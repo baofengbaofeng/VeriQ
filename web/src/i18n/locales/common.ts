@@ -247,6 +247,26 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Sign out": ["退出登录", "Sign out"],
     "Sign in": ["登录", "Sign in"],
     "Page not found": ["页面不存在", "Page not found"],
+    "Status page error heading": ["错误", "ERROR"],
+    "The page may have moved or the address may be incorrect.": [
+        "页面可能已移动，或访问地址有误",
+        "The page may have moved or the address may be incorrect.",
+    ],
+    "Something went wrong": ["页面出错了", "Something went wrong"],
+    "VeriQ could not load this page. Try again.": [
+        "VeriQ 无法加载当前页面，请重试",
+        "VeriQ could not load this page. Try again.",
+    ],
+    "Coming soon": ["即将上线", "Coming soon"],
+    "This feature is being prepared and is not available yet.": [
+        "此功能正在准备中，暂未开放",
+        "This feature is being prepared and is not available yet.",
+    ],
+    "Scheduled maintenance": ["系统维护中", "Scheduled maintenance"],
+    "VeriQ is undergoing maintenance. Please check back later.": [
+        "VeriQ 正在维护，请稍后再访问",
+        "VeriQ is undergoing maintenance. Please check back later.",
+    ],
     "Return to VeriQ": ["返回 VeriQ", "Return to VeriQ"],
     "Export failed": ["导出失败", "Export failed"],
     "Draft changed before validation": ["草稿在校验前已更改", "Draft changed before validation"],
@@ -254,7 +274,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "无法连接 VeriQ，请重试。",
         "Unable to reach VeriQ. Please try again.",
     ],
-    "Unable to connect to VeriQ.": ["无法连接 VeriQ。", "Unable to connect to VeriQ."],
+    "Unable to connect to VeriQ.": ["无法连接 VeriQ", "Unable to connect to VeriQ."],
     "Unable to sign out. Please retry.": ["无法退出登录，请重试。", "Unable to sign out. Please retry."],
     "Device approved. Return to the device to finish registration.": [
         "设备已批准，请返回设备完成登记。",

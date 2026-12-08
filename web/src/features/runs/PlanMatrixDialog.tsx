@@ -1,13 +1,97 @@
 import type { PlatformComponents } from "@veriq/contracts";
+import { useQueries } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { useCollectionPage } from "../../components/collection-page";
 import { FormDialog } from "../../components/FormDialog";
+import { StatusTag } from "../../components/StatusTag";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import { Tooltip } from "../../components/Tooltip";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { pageQueryString } from "../../lib/page-query";
 import { ApiError, request } from "../../transport/api";
+import { CloudResourceAdapter } from "../resources/adapters";
+import { runtimeApi } from "../runtimes/adapters";
 
 type Plan = Pick<PlatformComponents["schemas"]["ExecutionPlanDTO"], "id" | "name" | "revision">;
 type Matrix = PlatformComponents["schemas"]["ExecutionPlanMatrixPreview"];
+
+function useMatrixNames(workspaceId: string, items: Matrix["items"], signal: AbortSignal) {
+    const resources = new CloudResourceAdapter(workspaceId);
+    const versionIds = [
+        ...new Set(
+            items.flatMap(({ caseVersionId, datasetVersionId }) =>
+                datasetVersionId ? [caseVersionId, datasetVersionId] : [caseVersionId],
+            ),
+        ),
+    ];
+    const runtimeIds = [...new Set(items.flatMap((item) => item.compatibleRuntimeIds))];
+    const versions = useQueries({
+        queries: versionIds.map((id) => ({
+            queryKey: ["workspace", workspaceId, "pinned-version", id],
+            queryFn: ({ signal: querySignal }: { signal: AbortSignal }) =>
+                resources.versionOption(id, AbortSignal.any([signal, querySignal])),
+            retry: false,
+        })),
+    });
+    const runtimes = useQueries({
+        queries: runtimeIds.map((id) => ({
+            queryKey: ["workspace", workspaceId, "runtime", "selected", id],
+            queryFn: ({ signal: querySignal }: { signal: AbortSignal }) =>
+                runtimeApi.detail(workspaceId, id, AbortSignal.any([signal, querySignal])),
+            retry: false,
+        })),
+    });
+    return {
+        versions: new Map(
+            versions.flatMap(({ data }) => (data ? [[data.id, `${data.resourceName} · v${data.versionNo}`]] : [])),
+        ),
+        runtimes: new Map(runtimes.flatMap(({ data }) => (data ? [[data.id, data.name]] : []))),
+    };
+}
+
+function MatrixName({ id, name }: { id: string; name?: string }) {
+    return (
+        <Tooltip content={<code>{id}</code>}>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: make the UUID tooltip reachable by keyboard. */}
+            <span tabIndex={0}>{name || <code>{id.slice(-12)}</code>}</span>
+        </Tooltip>
+    );
+}
+
+function CompatibleDevices({ ids, names }: { ids: readonly string[]; names: ReadonlyMap<string, string> }) {
+    if (!ids.length) return tx("No compatible Runtimes");
+    const remaining = ids.slice(2);
+    return (
+        <>
+            {ids.slice(0, 2).map((id, index) => (
+                <Fragment key={id}>
+                    {index > 0 && " · "}
+                    <MatrixName id={id} name={names.get(id)} />
+                </Fragment>
+            ))}
+            {remaining.length > 0 && (
+                <>
+                    {" · "}
+                    <Tooltip
+                        content={remaining.map((id) => (
+                            <div key={id}>
+                                {names.get(id)} <code>{id}</code>
+                            </div>
+                        ))}
+                    >
+                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: make the remaining device tooltip reachable. */}
+                        <span
+                            tabIndex={0}
+                            aria-label={tx("{{count}} more compatible devices", { count: remaining.length })}
+                        >
+                            +{remaining.length}
+                        </span>
+                    </Tooltip>
+                </>
+            )}
+        </>
+    );
+}
 
 export function PlanMatrixDialog({
     workspaceId,
@@ -53,6 +137,7 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
     });
     const title = tx("Execution matrix");
     const items = preview.data?.items ?? [];
+    const names = useMatrixNames(workspaceId, items, signal);
     const headers = [
         "Suite entry",
         "Case version",
@@ -65,15 +150,19 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
     const conflict = preview.error instanceof ApiError && preview.error.code === "PLAN_REVISION_CONFLICT";
     return (
         <div className="vq-plan-matrix">
-            <p>{tx("Plan matrix revision", { name: plan.name, revision: plan.revision })}</p>
-            {preview.data && (
-                <p>
-                    {tx("Plan matrix device requirements", {
-                        location: tx(`Run source: ${preview.data.executionLocation}`),
-                        engine: preview.data.engineVersion,
-                    })}
-                </p>
-            )}
+            <div className="vq-plan-matrix-summary">
+                <StatusTag tone="neutral">
+                    {tx("Plan matrix revision", { name: plan.name, revision: plan.revision })}
+                </StatusTag>
+                {preview.data && (
+                    <StatusTag tone="neutral">
+                        {tx("Plan matrix device requirements", {
+                            location: tx(`Run source: ${preview.data.executionLocation}`),
+                            engine: preview.data.engineVersion,
+                        })}
+                    </StatusTag>
+                )}
+            </div>
             <DataTable label={title} view={{ ...preview.view, rows: items }} busy={preview.isFetching}>
                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                 <TableViewport as="section" aria-label={title} tabIndex={0}>
@@ -81,7 +170,11 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                         <thead>
                             <tr>
                                 {headers.map((header) => (
-                                    <th scope="col" key={header}>
+                                    <th
+                                        scope="col"
+                                        key={header}
+                                        className={header === "Suite entry" ? "vq-plan-numeric" : undefined}
+                                    >
                                         {tx(header)}
                                     </th>
                                 ))}
@@ -114,26 +207,28 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                             item.rowKey,
                                         ])}
                                     >
-                                        <th scope="row">{item.suiteEntryIndex + 1}</th>
+                                        <th scope="row" className="vq-plan-numeric">
+                                            {item.suiteEntryIndex + 1}
+                                        </th>
                                         <td>
-                                            <code>{item.caseVersionId}</code>
+                                            <MatrixName
+                                                id={item.caseVersionId}
+                                                name={names.versions.get(item.caseVersionId)}
+                                            />
                                         </td>
-                                        <td>{item.datasetVersionId && <code>{item.datasetVersionId}</code>}</td>
+                                        <td>
+                                            {item.datasetVersionId && (
+                                                <MatrixName
+                                                    id={item.datasetVersionId}
+                                                    name={names.versions.get(item.datasetVersionId)}
+                                                />
+                                            )}
+                                        </td>
                                         <td>{item.rowKey}</td>
                                         <td>{item.roleKey}</td>
                                         <td>{item.browser}</td>
                                         <td>
-                                            {item.compatibleRuntimeIds.length ? (
-                                                <ul>
-                                                    {item.compatibleRuntimeIds.map((id) => (
-                                                        <li key={id}>
-                                                            <code>{id}</code>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            ) : (
-                                                tx("No compatible Runtimes")
-                                            )}
+                                            <CompatibleDevices ids={item.compatibleRuntimeIds} names={names.runtimes} />
                                         </td>
                                     </tr>
                                 ))

@@ -2,41 +2,48 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-block-end: 12px;
 }
 
 .vq-runtime-toolbar h2 {
     margin: 0;
+    margin-inline-end: auto;
 }
 
-.vq-runtime-workspace form > .vq-field {
-    width: min(100%, 360px);
+.vq-runtime-form {
+    grid-template-columns: minmax(0, 1fr);
 }
 
-.vq-runtime-workspace .vq-field :is(input, .vq-select-trigger) {
+.vq-runtime-form .vq-field :is(input, .vq-select-trigger) {
     width: 100%;
 }
 
-.vq-runtime-workspace .vq-select-trigger > span:first-child {
+.vq-runtime-form .vq-select-trigger > span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.vq-runtime-section,
-.vq-runtime-controls {
+.vq-runtime-controls,
+.vq-runtime-approval {
     display: grid;
-    gap: 12px;
+    gap: 16px;
     min-width: 0;
 }
-.vq-runtime-section h2,
-.vq-runtime-section p {
+
+.vq-runtime-controls > :not(:first-child),
+.vq-runtime-approval-preview {
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--vq-border);
+}
+
+.vq-runtime-form :is(h3, p),
+.vq-runtime-approval > :is(h2, p) {
     margin: 0;
 }
-.vq-runtime-section > .vq-btn {
-    justify-self: start;
-}
+
 .vq-runtime-workspace > [role="tabpanel"] {
     min-width: 0;
 }
@@ -46,19 +53,11 @@
 }
 
 .vq-runtime-devices-table {
-    min-width: 46rem;
+    min-width: 48rem;
 }
 
 .vq-runtime-accounts-table {
     min-width: 22rem;
-}
-
-.vq-runtime-devices-table th:nth-child(2) {
-    width: 12rem;
-}
-
-.vq-runtime-name {
-    overflow-wrap: anywhere;
 }
 
 table :is(td, th).vq-runtime-row-actions {
@@ -69,6 +68,71 @@ table :is(td, th).vq-runtime-row-actions {
     display: block;
     margin-block-start: 4px;
     color: var(--vq-muted);
+}
+
+.vq-runtime-members {
+    min-inline-size: 0;
+}
+
+.vq-runtime-members:has(.vq-runtime-member-directory) {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.vq-runtime-sharing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+.vq-runtime-sharing-label {
+    font-weight: 600;
+}
+
+.vq-runtime-sharing .check {
+    gap: 6px;
+    margin: 0;
+    font-weight: 400;
+}
+
+.vq-runtime-member-directory {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+}
+
+.vq-runtime-member-directory .table-scroll {
+    max-block-size: min(350px, 44dvh);
+    scrollbar-gutter: stable both-edges;
+}
+
+.vq-runtime-member-table {
+    min-inline-size: 24rem;
+}
+
+.vq-runtime-member-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+}
+
+.vq-runtime-member-table .vq-runtime-member-selection {
+    width: 32px;
+    padding-inline: 8px;
+    text-align: center;
+}
+
+.vq-runtime-member-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-runtime-member-directory .vq-pagination {
+    margin: 0;
 }
 
 .vq-runtime-members[aria-invalid="true"] {
@@ -82,9 +146,4 @@ table :is(td, th).vq-runtime-row-actions {
 .vq-dialog .vq-button.vq-runtime-confirm {
     background: var(--vq-danger, #b42318);
     color: #fff;
-}
-
-.vq-runtime-workspace form,
-.vq-runtime-create-form {
-    grid-template-columns: minmax(0, 1fr);
 }

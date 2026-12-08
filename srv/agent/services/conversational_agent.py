@@ -58,6 +58,7 @@ from srv.ai.providers import (
 )
 from srv.ai.services.output_policy import sanitize
 from srv.config.settings import Settings
+from srv.core.contracts import _schema
 from srv.core.problem import Problem
 from srv.operations.audit_context import audit_actor
 from srv.persistence.db import (
@@ -258,11 +259,17 @@ class _RoutedStream:
                 self.output.proposal = None
             result = await self._run_tool(tool, arguments)
             self._record_tool_result(tool, name, result)
-            summary = self.access.service.step_summary(tool.result_kind, result)
-            self.output.steps.append({"name": step_name, "status": "SUCCEEDED", "summary": summary})
+            step: dict[str, Any] = {"name": step_name, "status": "SUCCEEDED"}
+            if tool.result_kind == "catalog":
+                step["configurationSearch"] = self.access.service.configuration_search_step(
+                    arguments, result
+                )
+            else:
+                step["summary"] = self.access.service.step_summary(tool.result_kind, result)
+            self.output.steps.append(step)
             if not await self.publish(
                 "step",
-                {"id": step_id, "name": step_name, "status": "SUCCEEDED", "summary": summary},
+                {"id": step_id, **step},
             ):
                 return {"error": "AGENT_ACCESS_REVOKED"}
             # The employee sees the exact full draft, while the model receives only the
@@ -755,6 +762,27 @@ class ConversationalAgent:
         if denied:
             raise denied
         return result
+
+    @staticmethod
+    def configuration_search_step(
+        arguments: dict[str, Any], result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Keep the validated kind, returned count and a small sample of redacted catalog names.
+
+        The step never retains search text, requested IDs, candidate IDs or resource contents.
+        """
+        kinds = _schema()["$defs"]["ResourceKind"]["enum"]
+        items = result["items"]
+        matches = []
+        for item in items[:3]:
+            kind = item["kind"]
+            name = item["name"][:160].strip()
+            if kind in kinds and name:
+                matches.append({"kind": kind, "name": name})
+        details: dict[str, Any] = {"matchCount": len(items), "matches": matches}
+        if "kind" in arguments:
+            details["kind"] = arguments["kind"]
+        return details
 
     @staticmethod
     def step_summary(result_kind: str, result: dict[str, Any]) -> str:

@@ -2,7 +2,7 @@ import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { DialogActions, Button } from "@veriq/ui";
+import { Checkbox, DialogActions, Button } from "@veriq/ui";
 import {
     accepts,
     validateSchema,
@@ -143,8 +143,7 @@ function DatasetFieldDialog({
                 <div className="vq-dataset-field-options">
                     {(["required", "nullable"] as const).map((flag) => (
                         <label key={flag} className="vq-check">
-                            <input
-                                type="checkbox"
+                            <Checkbox
                                 checked={field[flag]}
                                 onChange={(event) =>
                                     setField((previous) => ({ ...previous, [flag]: event.target.checked }))

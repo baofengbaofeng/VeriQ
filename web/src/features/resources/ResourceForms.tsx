@@ -29,7 +29,7 @@ import {
     useSet,
     type VersionOption,
 } from "./fields";
-import { Button, Section } from "@veriq/ui";
+import { Checkbox, Button, Section } from "@veriq/ui";
 /**
  * The kind enum order available in the create-resource dropdown, aligned with the contract ResourceKind and
  * containing no deprecated values. Order changes must be synced to create-form tests.
@@ -548,8 +548,7 @@ function SchemaFields({ path, label }: { path: string; label: string }) {
                     </ResourceSelect>
                     <label className="vq-check">
                         {tx("必需 / Required")}
-                        <input
-                            type="checkbox"
+                        <Checkbox
                             checked={required.includes(key)}
                             onChange={(e) =>
                                 set(path, {

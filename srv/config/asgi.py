@@ -14,6 +14,7 @@ from django.core.exceptions import RequestAborted
 from django.core.handlers.asgi import ASGIHandler, ASGIRequest
 from django.http import HttpResponseBase, JsonResponse
 from django.urls import URLPattern, re_path, resolve
+from django.utils.cache import patch_vary_headers
 from uvicorn import Config, Server
 
 from srv.accounts.delivery import Delivery
@@ -205,6 +206,19 @@ def _register_published(patterns: list[URLPattern], site: Any) -> None:
         patterns.append(_route_pattern(SPA_RESOURCE_DETAIL_PATTERN, published))
 
 
+def _is_unknown_browser_document(request: ASGIRequest) -> bool:
+    """Send the console's 404 shell only for a document navigation to a page-shaped path."""
+    segments = request.path_info.strip("/").split("/")
+    return (
+        request.method in {"GET", "HEAD"}
+        and request.headers.get("Sec-Fetch-Mode") == "navigate"
+        and request.headers.get("Sec-Fetch-Dest") == "document"
+        and request.accepts("text/html")
+        and segments[0] not in {"assets", "guides", "trace-viewer", "component-preview", "health"}
+        and all(segment and "." not in segment for segment in segments)
+    )
+
+
 def make_asgi_app(
     settings: Settings, db: Database, delivery: Delivery | None = None
 ) -> ControlASGI:
@@ -236,8 +250,19 @@ def make_asgi_app(
     setattr(preview_data, "body_limit", lambda _: 0)
     patterns.append(_route_pattern("/component-preview/data", preview_data))
     patterns.append(_route_pattern(r"/(?:api|internal)(?:/.*)?", unknown_path))
-    _register_published(patterns, components["published_site"])
-    patterns.append(_route_pattern(r"/.*", unknown_path))
+    site = components["published_site"]
+    _register_published(patterns, site)
+
+    async def unknown_page(request: ASGIRequest) -> HttpResponseBase:
+        if site is not None and _is_unknown_browser_document(request):
+            response = await respond_published(request, site, "index.html", error_status=404)
+        else:
+            response = routing_error(request, status=404)
+        patch_vary_headers(response, ("Accept", "Sec-Fetch-Mode", "Sec-Fetch-Dest"))
+        return response
+
+    setattr(unknown_page, "body_limit", lambda _: MAX_HTTP_BODY_BYTES)
+    patterns.append(_route_pattern(r"/.*", unknown_page))
     setattr(urlconf, "urlpatterns", patterns)
     application = ControlASGI(components, urlconf, active_tasks, db)
     components["table_query_sweeper"].start()

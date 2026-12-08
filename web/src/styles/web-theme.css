@@ -395,7 +395,7 @@
 }
 [data-theme="dark"]
     :is(
-        input,
+        input:where(:not(.vq-choice)),
         select,
         textarea,
         .vq-input,

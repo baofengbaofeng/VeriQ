@@ -269,13 +269,18 @@ class RuntimeGrants(NativeAPIView):
         authorize_workspace(request, workspace_id, Permission.EXECUTE, write=True)
         state = native_state(request)
         users = sorted(data["userIds"])
+        previous = _users(grants)
+        actor_id = native_employee(request).business_id
+        if actor_id in previous and actor_id not in users:
+            raise Problem(
+                409, "SELF_REMOVAL_FORBIDDEN", "You cannot remove your own device sharing grant"
+            )
         if runtime_active_members(state.alias, workspace_id).filter(
             user_id__in=users
         ).count() != len(users):
             raise Problem(
                 422, "INVALID_REFERENCE", "Share target must be a current Workspace member"
             )
-        previous = _users(grants)
         grants.exclude(user_id__in=users).delete()
         RuntimeGrantRow.objects.using(state.alias).bulk_create(
             [

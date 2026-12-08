@@ -2,9 +2,9 @@
 
 ## Real Entry Points and Fixtures
 
-Look up the page's primary spec in the [Web page inventory](../../../../tests/e2e/WEB-PAGES.md) and update that spec
-with changes to the page's route, behavior, validation, or permissions. Web and desktop GUI tests are discovered
-independently from `tests/e2e/browser` and `tests/e2e/desktop`.
+Look up the page's primary spec in the [Web page inventory](../../../../tests/e2e/WEB-PAGES.md) to locate browser
+coverage. Run focused checks for individual changes. Update the E2E specs and run consolidated regression when
+requested by the user. Web and desktop GUI tests are discovered independently from `tests/e2e/browser` and `tests/e2e/desktop`.
 
 
 - Enter the actual page through the corresponding Web route. Resource lists, menus, drawers, and writes can be

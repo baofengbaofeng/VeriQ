@@ -7,7 +7,7 @@ import { additionalResourceKinds, resourcePages } from "../features/resources/re
  * subscriptions.
  */
 
-import { tx, useAppLocale } from "../i18n/locale";
+import { useAppLocale } from "../i18n/locale";
 import { ExecutionPlansPage } from "../features/runs/ExecutionPlansPage";
 import { AgentWindowProvider } from "../features/agent/agent-window";
 import { AiPage } from "../features/ai/AiPage";
@@ -21,12 +21,11 @@ import { ReportPage } from "../features/reports/ReportPage";
 import { reportDiagnosticTarget } from "../features/reports/report-location";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useLocation, Link, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { useLocation, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { accountApi, type User } from "../features/accounts/adapters";
 import { ApiError } from "../transport/api";
 import { Auth } from "../features/accounts/auth-context";
 import { AuthLayout } from "./auth-layout";
-import { Panel } from "../components/ui";
 import { SignIn, Setup, ResetRequest, ResetConfirm } from "../features/accounts/auth";
 import { Account } from "../features/accounts/account";
 import { AdminUsers } from "../features/accounts/users";
@@ -40,17 +39,31 @@ import { isScopedFormPath } from "./agent-forms/form-destination";
 import { catalogDetailRoute } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { EnvironmentPage } from "../features/resources/environments/EnvironmentPage";
-import { LanguageDropdown } from "../i18n/locale-ui";
 import { resourceListPathForDetail } from "./workspace-route";
 import { WorkspaceDirectory } from "../features/workspaces/WorkspaceDirectory";
-import { AppShell, PageBreadcrumb } from "./layout";
+import { AppShell } from "./layout";
 import { PageLoading } from "../components/PageLoading";
 import { InboxProvider } from "../features/notifications/InboxProvider";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { useOperationFeedback } from "../components/operation-feedback";
 import { ConsoleAudit } from "./ConsoleAudit";
+import { ConsoleRenderBoundary, StatusPage, legacyStatusPageRoutes, statusPageRoutes } from "./StatusPage";
 
 export function ConsoleApp() {
+    const { pathname, search, hash } = useLocation();
+    const path = pathname.toLowerCase().replace(/\/$/, "");
+    const canonical = legacyStatusPageRoutes[path];
+    if (canonical) return <Navigate to={{ pathname: canonical, search, hash }} replace />;
+    const status = statusPageRoutes[path];
+    if (status) return <StatusPage kind={status} />;
+    return (
+        <ConsoleRenderBoundary>
+            <ConsoleSession />
+        </ConsoleRenderBoundary>
+    );
+}
+
+function ConsoleSession() {
     const { pathname, search, key: locationKey } = useLocation();
     const routeParams = new URLSearchParams(search);
     const diagnosticPage = pathname === "/reports" && routeParams.has("runId") && reportDiagnosticTarget(routeParams);
@@ -59,7 +72,7 @@ export function ConsoleApp() {
     const [user, setUser] = useState<User | null>(null),
         [ready, setReady] = useState(false),
         [initialized, setInitialized] = useState(false),
-        [failure, setFailure] = useState("");
+        [failure, setFailure] = useState<"500" | "503">();
     const mounted = useRef(false),
         identityGeneration = useRef(0),
         loadGeneration = useRef(0),
@@ -105,14 +118,18 @@ export function ConsoleApp() {
         const current = () => mounted.current && loadGeneration.current === request;
         try {
             if (!current()) return;
-            setFailure("");
+            setFailure(undefined);
             const setup = await accountApi.setup();
             if (!current()) return;
             setInitialized(setup.initialized);
             await readIdentity(identityRequest);
             if (current()) setReady(true);
-        } catch {
-            if (current()) setFailure("Unable to connect to VeriQ.");
+        } catch (error) {
+            if (current()) {
+                const internal =
+                    error instanceof ApiError && error.status >= 500 && ![502, 503, 504].includes(error.status);
+                setFailure(internal ? "500" : "503");
+            }
         }
     }, [readIdentity]);
     useEffect(() => {
@@ -149,19 +166,7 @@ export function ConsoleApp() {
             if (logoutIntent.current === request) logoutIntent.current = null;
         }
     }, [readIdentity, showFailure]);
-    if (failure)
-        return (
-            <main id="main-content" className="vq-standalone" tabIndex={-1}>
-                <PageBreadcrumb currentLabel="VeriQ unavailable" />
-                <LanguageDropdown />
-                <Panel title={tx("VeriQ unavailable")}>
-                    <p role="alert">{tx(failure)}</p>
-                    <button type="button" onClick={() => void load()}>
-                        {tx("Retry")}
-                    </button>
-                </Panel>
-            </main>
-        );
+    if (failure) return <StatusPage kind={failure} onRetry={() => void load()} />;
     if (!ready)
         return (
             <main id="main-content" className="vq-standalone vq-startup" tabIndex={-1}>
@@ -240,14 +245,6 @@ export function ConsoleApp() {
                 <Route path="/execution-plans" element={<ExecutionPlansPage />} />
                 <Route path="/invitations/accept" element={invitation} />
                 <Route path="/" element={<Navigate to={user ? "/account" : initialized ? "/login" : "/setup"} />} />
-                <Route
-                    path="*"
-                    element={
-                        <Panel title={tx("Page not found")}>
-                            <Link to="/">{tx("Return to VeriQ")}</Link>
-                        </Panel>
-                    }
-                />
             </Route>
         );
         // The browser uses its own sign-in partition; sign in in place at the fixed form address, restoring only the
@@ -271,6 +268,7 @@ export function ConsoleApp() {
             <Routes>
                 {authRoutes}
                 {consoleRoutes}
+                <Route path="*" element={<StatusPage kind="404" />} />
             </Routes>
         );
     };

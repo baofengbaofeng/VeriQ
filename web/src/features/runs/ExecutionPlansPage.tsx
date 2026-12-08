@@ -4,10 +4,10 @@ import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useAgentWindow } from "../agent/agent-window";
-import { DialogActions } from "@veriq/ui";
+import { Checkbox, DialogActions } from "@veriq/ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
-import { pageQueryString, type Page } from "../../lib/page-query";
-import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
+import { pageQueryString, type Page, type PageQuery } from "../../lib/page-query";
+import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 /**
  * The execution plans page manages published asset selections and restricted automation identities for the lifetime
  * of the current employee and space; switching identity or space unmounts every form and one-time token, and the
@@ -20,19 +20,27 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { Auth } from "../accounts/auth-context";
 import { inheritAgentFormSignal, request } from "../../transport/api";
-import { runtimeApi } from "../runtimes/adapters";
+import { runtimeApi, type Runtime } from "../runtimes/adapters";
 import { type Workspace } from "../workspaces/adapters";
 import { IconButton, Button } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
+import { Sheet } from "../../components/Sheet";
+import { OneTimeTokenField } from "../../components/OneTimeTokenField";
+import { DetailTable } from "../../components/DetailTable";
+import { SourceEditor } from "../../components/SourceEditor";
+import { PagedSearchCombobox, usePagedOptions } from "../../components/PagedSearchCombobox";
+import { ConfirmDialog } from "../../i18n/locale-ui";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { Field } from "../../components/Field";
+import { FilterMultiSelect } from "../../components/CollectionFilterFields";
 import { nonBlankTextPattern, parseInputJson } from "../../components/inline-form-validation";
 import { Select, SelectItem } from "../../components/Select";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
-import { Panel, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
-import { TableFilters, TableResetButton } from "../../components/TableFilters";
+import { TableFilters } from "../../components/TableFilters";
+import { Tooltip } from "../../components/Tooltip";
 import { CloudResourceAdapter } from "../resources/adapters";
 import { PlanMatrixDialog } from "./PlanMatrixDialog";
 import icons from "../../styles/admin-icons.svg?no-inline";
@@ -51,7 +59,20 @@ const TRIGGER_MESSAGES = {
 } satisfies Record<S["TriggerReceipt"]["decision"], string>;
 
 const TOKEN_PURPOSES = ["EXECUTION", "MAINTENANCE", "RUNTIME_ENROLLMENT"] as const;
-const UNSELECTED = "unselected";
+const TOKEN_STATUSES = ["ISSUED", "CONSUMED", "REVOKED"] as const;
+const OVERLAP_POLICIES = ["QUEUE", "SKIP", "REJECT"] as const;
+const PLAN_BROWSERS = [
+    ["chromium", "chromium"],
+    ["firefox", "firefox"],
+    ["webkit", "webkit"],
+] as const;
+const maxPlanDevices = 20;
+const maxTokenPlans = 50;
+const addIcon = (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+);
 const emptyPlanErrors = { roles: false, variables: false, browsers: false, runtimes: false };
 
 /**
@@ -72,7 +93,10 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
         return <PlanTokenForm key={user.id + selected} workspaceId={workspace.id} signal={signal} />;
     }
     return (
-        <Panel title={tx("执行计划")}>
+        <section className="vq-execution-plans">
+            <h1 className="vq-visually-hidden" tabIndex={-1}>
+                {tx("执行计划")}
+            </h1>
             <WorkspaceStatus />
             {workspace && (
                 <PlanWorkspace
@@ -81,7 +105,7 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
                     requestedPlanId={requested ? (params.get("planId") ?? "") : ""}
                 />
             )}
-        </Panel>
+        </section>
     );
 }
 
@@ -113,119 +137,111 @@ function VersionSelector({
     });
     const selectedVersion = pinned.data?.kind === kind ? pinned.data : undefined;
     const resource = resourceChoice ?? selectedVersion?.resourceId ?? "";
-    const resources = useCollectionPage({
-        queryKey: ["workspace", workspace, "plan-resources", kind],
-        queryFn: ({ pageParam, signal: q }) =>
-            adapter.list({ ...pageParam, kind, excludeStatus: "ARCHIVED" }, AbortSignal.any([signal, q])),
-    });
-    const versions = useCollectionPage({
-        queryKey: ["workspace", workspace, "plan-versions", resource],
-        queryFn: ({ pageParam, signal: q }) => adapter.versions(resource, pageParam, AbortSignal.any([signal, q])),
-        enabled: !!resource,
-    });
-    const resourceOptions = useSelectedOptions(
-        ["workspace", workspace, "plan-resource"],
-        [resource],
-        resources.data?.items ?? [],
-        (row) => row.id,
-        (id, qs) => adapter.resource(id, AbortSignal.any([qs, signal])),
-    );
-    const listed = (versions.data?.items ?? []).map((row) => ({ id: row.id, versionNo: row.versionNo }));
-    if (selectedVersion?.resourceId === resource && !listed.some((v) => v.id === selectedVersion.id))
-        listed.push(selectedVersion);
     const isSuite = kind === "SUITE";
     const resourceId = `plan-${kind.toLowerCase()}-resource`;
     const versionId = `plan-${kind.toLowerCase()}-version`;
+    const resourceLabel = tx(isSuite ? "套件 / Suite" : "环境 / Environment");
+    const versionLabel = tx(isSuite ? "Suite version" : "Environment version");
     const resourcePrompt = tx("选择资源 / Select resource");
     const versionPrompt = tx("选择已发布版本 / Select published version");
     return (
-        <fieldset>
-            <legend>{tx(isSuite ? "套件 / Suite" : "环境 / Environment")}</legend>
-            {resources.isPending && <Spinner label={tx("Loading resources…")} size="compact" />}
-            {resources.isSuccess && !resources.data.items.length && <p>{tx("No resources available.")}</p>}
-            {resource && versions.isPending && <Spinner label={tx("Loading versions…")} size="compact" />}
-            {resource && versions.isSuccess && !listed.length && <p>{tx("No published versions available.")}</p>}
-            <Field
-                label={tx(isSuite ? "Suite resource" : "Environment resource")}
-                hint={tx("Choose a resource to see its versions.")}
-                htmlFor={resourceId}
-            >
-                <Select
+        <div className="vq-plan-version-row">
+            <Field label={resourceLabel} hint={tx("Choose a resource to see its versions.")} htmlFor={resourceId}>
+                <PagedSearchCombobox
                     id={resourceId}
-                    appearance="default-dropdown"
-                    escapeClosesSelectOnly
+                    portal
+                    queryKey={["workspace", workspace, "plan-resources", kind]}
+                    read={(params, q) => adapter.list({ ...params, kind, excludeStatus: "ARCHIVED" }, q)}
+                    readSelected={adapter.resource}
+                    signal={signal}
                     value={resource}
+                    rowId={(row) => row.id}
+                    rowLabel={(row) => row.name}
+                    rowTooltip={(row) => `${row.name} · ${row.key}`}
                     placeholder={resourcePrompt}
-                    onValueChange={(next) => {
-                        setResourceChoice(next === UNSELECTED ? "" : next);
+                    fallbackLabel={resource || resourcePrompt}
+                    toggleLabel={resourceLabel}
+                    loadingLabel={tx("Loading resources…")}
+                    emptyLabel={tx("No resources available.")}
+                    emptyOption={resource ? { label: resourcePrompt, when: "unfiltered-with-results" } : undefined}
+                    onChange={(id) => {
+                        if (id === resource) return;
+                        setResourceChoice(id);
                         onChange("");
                     }}
-                >
-                    <SelectItem value={UNSELECTED}>{resourcePrompt}</SelectItem>
-                    {resourceOptions.map((r) => (
-                        <SelectItem key={r.id} value={r.id}>
-                            {r.name}
-                        </SelectItem>
-                    ))}
-                </Select>
+                />
             </Field>
-            <CollectionControls
-                label={tx("更多资源 / More resources")}
-                view={resources.view}
-                busy={resources.isFetching}
-            />
-            <Field
-                label={tx(isSuite ? "Suite version" : "Environment version")}
-                hint={tx("Use a published version.")}
-                htmlFor={versionId}
-                required
-            >
-                <Select
+            <Field label={versionLabel} hint={tx("Use a published version.")} htmlFor={versionId} required>
+                <PagedSearchCombobox<S["ResourceVersionOptionDTO"]>
+                    key={resource}
                     id={versionId}
-                    appearance="default-dropdown"
-                    escapeClosesSelectOnly
-                    required
+                    portal
+                    minPopupWidth={360}
+                    singleLineOptions
+                    queryKey={["workspace", workspace, "plan-versions", resource]}
+                    read={(params, q) => adapter.versionOptions({ ...params, kind, resourceId: resource }, q)}
+                    signal={signal}
                     value={value}
+                    disabled={!resource}
+                    enabled={!!resource}
+                    required
+                    rowId={(row) => row.id}
+                    rowLabel={(row) => `v${row.versionNo}`}
+                    rowColumns={(row) => [`v${row.versionNo}`, row.id]}
+                    rowTooltip={(row) => `v${row.versionNo} · ${row.id}`}
                     placeholder={versionPrompt}
-                    onValueChange={(next) => onChange(next === UNSELECTED ? "" : next)}
-                >
-                    <SelectItem value={UNSELECTED}>{versionPrompt}</SelectItem>
-                    {value && !listed.some((v) => v.id === value) && <SelectItem value={value}>{value}</SelectItem>}
-                    {listed.map((v) => (
-                        <SelectItem key={v.id} value={v.id}>
-                            {v.versionNo} — {v.id}
-                        </SelectItem>
-                    ))}
-                </Select>
+                    toggleLabel={versionLabel}
+                    loadingLabel={tx("Loading versions…")}
+                    fallbackLabel={selectedVersion ? `v${selectedVersion.versionNo}` : value || versionPrompt}
+                    emptyLabel={tx("No published versions available.")}
+                    emptyOption={value ? { label: versionPrompt, when: "unfiltered-with-results" } : undefined}
+                    onChange={onChange}
+                />
             </Field>
-            <CollectionControls
-                label={tx("更多版本 / More versions")}
-                view={versions.view}
-                busy={versions.isFetching}
-            />
-            {(resources.error || versions.error) && (
-                <p role="alert">{resources.error?.message ?? versions.error?.message}</p>
-            )}
-        </fieldset>
+            {pinned.error && <p role="alert">{pinned.error.message}</p>}
+        </div>
     );
 }
 
-function usePlanList(workspaceId: string, signal: AbortSignal, archived?: boolean, enabled = true) {
+function readPlanPage(
+    workspaceId: string,
+    params: PageQuery & { archived?: boolean; overlapPolicy?: string },
+    signal: AbortSignal,
+) {
+    return request<Page<Plan>>(
+        `/workspaces/${workspaceId}/execution-plans${pageQueryString(params)}`,
+        "GET",
+        undefined,
+        signal,
+    );
+}
+
+async function* readPlanPages(workspaceId: string, signal: AbortSignal, archived?: boolean) {
+    let page = 1;
+    let totalPages: number;
+    do {
+        const result = await readPlanPage(workspaceId, { page, size: 100, archived }, signal);
+        yield result.items;
+        totalPages = result.totalPages;
+        page += 1;
+    } while (page <= totalPages);
+}
+
+function usePlanList(
+    workspaceId: string,
+    signal: AbortSignal,
+    { archived, overlapPolicy, enabled = true }: { archived?: boolean; overlapPolicy?: string; enabled?: boolean } = {},
+) {
     return useCollectionPage({
-        queryKey: ["workspace", workspaceId, "plans", archived],
+        queryKey: ["workspace", workspaceId, "plans", archived, overlapPolicy],
         queryFn: ({ pageParam, signal: qs }) =>
-            request<Page<Plan>>(
-                "/workspaces/" + workspaceId + "/execution-plans" + pageQueryString({ ...pageParam, archived }),
-                "GET",
-                undefined,
-                AbortSignal.any([signal, qs]),
-            ),
+            readPlanPage(workspaceId, { ...pageParam, archived, overlapPolicy }, AbortSignal.any([signal, qs])),
         enabled,
     });
 }
 
 /**
- * Validate a required set together, leaving each checkbox independently selectable.
+ * Present a required choice group and associate its hint and validation.
  */
 function RequiredChoices({
     label,
@@ -264,6 +280,200 @@ function RequiredChoices({
                 {hint}
             </small>
         </fieldset>
+    );
+}
+
+function PlanDeviceTable({
+    devices,
+    selected,
+    onChange,
+    loading,
+    disabled,
+    error,
+}: {
+    devices: readonly Runtime[];
+    selected: readonly string[];
+    onChange: (ids: string[]) => void;
+    loading: boolean;
+    disabled: boolean;
+    error?: string;
+}) {
+    const label = tx("执行设备 / Runtimes");
+    const rows = new Map(devices.map((device) => [device.id, device]));
+    const missing = selected.filter((id) => !rows.has(id));
+    const ids = [...rows.keys(), ...missing];
+    const allSelected = ids.length > 0 && ids.length === selected.length;
+    const selectionTooLarge = !allSelected && ids.length > maxPlanDevices;
+    const limitHintId = useId();
+
+    return (
+        <>
+            <DataTable label={label}>
+                <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
+                    <Table aria-label={label} numberRows={false}>
+                        <thead>
+                            <tr>
+                                <th scope="col" className="vq-plan-choice-selection">
+                                    <Checkbox
+                                        ref={(input) => {
+                                            if (input) input.indeterminate = selected.length > 0 && !allSelected;
+                                        }}
+                                        aria-label={tx("Select all execution devices")}
+                                        aria-describedby={selectionTooLarge ? limitHintId : undefined}
+                                        checked={allSelected}
+                                        disabled={disabled || loading || !!error || !ids.length || selectionTooLarge}
+                                        onChange={(event) => onChange(event.target.checked ? ids : [])}
+                                    />
+                                </th>
+                                <th scope="col">{tx("Execution device name")}</th>
+                                <th scope="col">{tx("Execution device description")}</th>
+                                <th scope="col">{tx("Device trust")}</th>
+                            </tr>
+                        </thead>
+                        <TableBody columns={4} loading={loading} loadingLabel={label}>
+                            {error && (
+                                <tr>
+                                    <TableStateCell colSpan={4}>
+                                        <span role="alert">{error}</span>
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {!ids.length && !error && (
+                                <tr>
+                                    <TableStateCell colSpan={4}>
+                                        {tx("No registered Runtimes in this Workspace.")}
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {ids.map((id) => {
+                                const device = rows.get(id);
+                                const [name, ...description] = (device?.name ?? id).split(/\s*·\s*/);
+                                const checked = selected.includes(id);
+                                return (
+                                    <tr key={id}>
+                                        <td className="vq-plan-choice-selection">
+                                            <Checkbox
+                                                aria-label={tx("Select execution device {{name}}", {
+                                                    name: device?.name ?? id,
+                                                })}
+                                                checked={checked}
+                                                disabled={disabled || (!checked && selected.length >= maxPlanDevices)}
+                                                onChange={(event) =>
+                                                    onChange(
+                                                        event.target.checked
+                                                            ? [...selected, id]
+                                                            : selected.filter((value) => value !== id),
+                                                    )
+                                                }
+                                            />
+                                        </td>
+                                        <td>{name}</td>
+                                        <td>{description.join(" · ")}</td>
+                                        <td>{device && tx(`Trust: ${device.trustStatus}`)}</td>
+                                    </tr>
+                                );
+                            })}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
+            {selectionTooLarge && (
+                <small className="vq-field-hint" id={limitHintId}>
+                    {tx("A plan can include up to {{count}} execution devices.", { count: maxPlanDevices })}
+                </small>
+            )}
+        </>
+    );
+}
+
+function AuthorizedPlanTable({
+    plans,
+    selected,
+    onChange,
+    loading,
+    disabled,
+    error,
+}: {
+    plans: readonly Plan[];
+    selected: readonly string[];
+    onChange: (ids: string[]) => void;
+    loading: boolean;
+    disabled: boolean;
+    error?: string;
+}) {
+    const label = tx("授权计划 / Allowed plans");
+    const allChecked = plans.length > 0 && plans.length === selected.length;
+    const overLimit = plans.length > maxTokenPlans;
+    const limitHintId = useId();
+    return (
+        <>
+            <DataTable label={label}>
+                <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
+                    <Table aria-label={label} numberRows={false}>
+                        <thead>
+                            <tr>
+                                <th scope="col" className="vq-plan-choice-selection">
+                                    <Checkbox
+                                        ref={(input) => {
+                                            if (input) input.indeterminate = selected.length > 0 && !allChecked;
+                                        }}
+                                        aria-label={tx("Select all execution plans")}
+                                        aria-describedby={overLimit ? limitHintId : undefined}
+                                        checked={allChecked}
+                                        disabled={disabled || loading || !!error || !plans.length || overLimit}
+                                        onChange={(event) =>
+                                            onChange(event.target.checked ? plans.map(({ id }) => id) : [])
+                                        }
+                                    />
+                                </th>
+                                <th scope="col">{tx("Plan name")}</th>
+                            </tr>
+                        </thead>
+                        <TableBody columns={2} loading={loading} loadingLabel={label}>
+                            {error && (
+                                <tr>
+                                    <TableStateCell colSpan={2}>
+                                        <span role="alert">{error}</span>
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {!plans.length && !error && (
+                                <tr>
+                                    <TableStateCell colSpan={2}>{tx("No active execution plans.")}</TableStateCell>
+                                </tr>
+                            )}
+                            {plans.map(({ id, name }) => {
+                                const checked = selected.includes(id);
+                                return (
+                                    <tr key={id}>
+                                        <td className="vq-plan-choice-selection">
+                                            <Checkbox
+                                                aria-label={name}
+                                                checked={checked}
+                                                disabled={disabled || (!checked && selected.length >= maxTokenPlans)}
+                                                onChange={(event) =>
+                                                    onChange(
+                                                        event.target.checked
+                                                            ? [...selected, id]
+                                                            : selected.filter((value) => value !== id),
+                                                    )
+                                                }
+                                            />
+                                        </td>
+                                        <td>{name}</td>
+                                    </tr>
+                                );
+                            })}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
+            {overLimit && (
+                <small className="vq-field-hint" id={limitHintId}>
+                    {tx("A token can include up to {{count}} execution plans.", { count: maxTokenPlans })}
+                </small>
+            )}
+        </>
     );
 }
 
@@ -325,8 +535,13 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const [tab, setTab] = useState<"plans" | ServiceTab>("plans");
     const [planOpen, setPlanOpen] = useState(false);
     const [previewPlan, setPreviewPlan] = useState<Plan | null>(null);
+    const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+    const [closedRequestedPlanId, setClosedRequestedPlanId] = useState("");
+    const [receiptOpen, setReceiptOpen] = useState(false);
     const [planErrors, setPlanErrors] = useState(emptyPlanErrors);
     const [planStatus, setPlanStatus] = useState("");
+    const [planOverlap, setPlanOverlap] = useState("");
+    const createPlanTrigger = useRef<HTMLButtonElement>(null);
     const clearPlanError = (key: keyof typeof emptyPlanErrors) =>
         setPlanErrors((current) => (current[key] ? { ...current, [key]: false } : current));
     const canManageAccounts = !workspace.archived && hasWorkspacePermission(workspace, "manage_workspace");
@@ -339,26 +554,23 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         [browsers, setBrowsers] = useState<string[]>(["chromium"]),
         [runtimeIds, setRuntimeIds] = useState<string[]>([]),
         [policy, setPolicy] = useState<Write["overlapPolicy"]>("QUEUE"),
-        [retries, setRetries] = useState(0),
+        [retries, setRetries] = useState("0"),
         [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
     const triggerKey = useRef<{ plan: string; key: string }>();
-    const plans = usePlanList(workspace.id, signal, planStatus ? planStatus === "archived" : undefined);
-    const runtimes = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "plan-runtimes"],
-        queryFn: ({ pageParam, signal: q }) => runtimeApi.list(workspace.id, pageParam, AbortSignal.any([signal, q])),
+    const plans = usePlanList(workspace.id, signal, {
+        archived: planStatus ? planStatus === "archived" : undefined,
+        overlapPolicy: planOverlap || undefined,
     });
-    const runtimeOptions = useSelectedOptions(
-        ["workspace", workspace.id, "runtime"],
-        runtimeIds,
-        runtimes.data?.items ?? [],
-        (row) => row.id,
-        (id, qs) => runtimeApi.detail(workspace.id, id, AbortSignal.any([qs, signal])),
-    );
+    const runtimes = useQuery({
+        queryKey: ["workspace", workspace.id, "plan-runtimes"],
+        queryFn: ({ signal: querySignal }) => runtimeApi.listAll(workspace.id, AbortSignal.any([signal, querySignal])),
+        enabled: planOpen,
+    });
     const status = useQuery({
         queryKey: ["workspace", workspace.id, "plan-status", receipt?.runId],
         queryFn: ({ signal: q }) =>
             request<S["RunDTO"]>(base + "/runs/" + receipt!.runId, "GET", undefined, AbortSignal.any([signal, q])),
-        enabled: !!receipt,
+        enabled: !!receipt && receiptOpen,
         refetchInterval: (query) => (query.state.data?.state === "FINISHED" ? false : 2000),
     });
     const requested = useQuery({
@@ -374,7 +586,16 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     });
     const rows = plans.data?.items ?? [];
     const planView = { ...plans.view, rows };
-    const refresh = () => cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "plans"] });
+    const detailPlan = selectedPlan ?? (requestedPlanId === closedRequestedPlanId ? undefined : requested.data);
+    const closePlanDetail = () => {
+        setSelectedPlan(null);
+        setClosedRequestedPlanId(requestedPlanId);
+    };
+    const refresh = () =>
+        Promise.all([
+            cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "plans"] }),
+            cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "requested-plan", requestedPlanId] }),
+        ]);
     const edit = (p: Plan | null) => {
         setPlanOpen(true);
         setPlanErrors(emptyPlanErrors);
@@ -387,7 +608,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         setBrowsers(p?.browsers ?? ["chromium"]);
         setRuntimeIds(p?.runtimeIds ?? []);
         setPolicy(p?.overlapPolicy ?? "QUEUE");
-        setRetries(p?.maxCaseRetries ?? 0);
+        setRetries(String(p?.maxCaseRetries ?? 0));
     };
     const archive = (plan: Plan, waitingFrom: HTMLElement) =>
         act(
@@ -415,11 +636,144 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 if (!signal.aborted) {
                     setReceipt(result);
                     triggerKey.current = undefined;
-                    complete(TRIGGER_MESSAGES[result.decision]);
+                    complete(TRIGGER_MESSAGES[result.decision], () => {
+                        closePlanDetail();
+                        setReceiptOpen(true);
+                    });
                 }
             },
             { waitingFrom, signal },
         );
+    const archiveAction = (plan: Plan) => (
+        <ConfirmDialog
+            title="Archive execution plan?"
+            trigger={
+                <IconButton
+                    tone="danger"
+                    aria-label={tx("归档 / Archive")}
+                    tooltip={tx("归档 / Archive")}
+                    disabled={busy}
+                >
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#archive`} />
+                    </svg>
+                </IconButton>
+            }
+            confirmClassName="vq-btn-danger"
+            confirmAfterClose
+            onConfirm={(button) => {
+                if (button) {
+                    void archive(plan, button);
+                    closePlanDetail();
+                }
+            }}
+        >
+            {tx("Archived execution plans can no longer be triggered.")}
+        </ConfirmDialog>
+    );
+    const discussPlan = (plan: Plan) => {
+        const overlap = tx(`Overlap: ${plan.overlapPolicy}`);
+        const state = tx(plan.archived ? "归档 / Archived" : "Active plan");
+        const details = [
+            [tx("Plan ID"), plan.id],
+            [tx("Revision"), String(plan.revision)],
+            [tx("Status"), state],
+            [tx("Overlap policy"), overlap],
+        ] as const;
+        const fields = [
+            [tx("Plan name"), plan.name],
+            ...details,
+            [tx("Suite version"), plan.suiteVersionId],
+            [tx("Environment version"), plan.environmentVersionId],
+            [tx("Plan roles"), plan.roleKeys.join(", ")],
+            [tx("浏览器 / Browsers"), plan.browsers.join(", ")],
+            [tx("执行设备 / Runtimes"), plan.runtimeIds.slice(0, 20).join(", ")],
+            [tx("整用例重试 / Case retries"), plan.maxCaseRetries],
+            [
+                tx("Plan variable keys"),
+                Object.keys(plan.variables)
+                    .slice(0, 20)
+                    .map((key) => Array.from(key).slice(0, 80).join(""))
+                    .join(", "),
+            ],
+        ];
+        agentWindow?.open({
+            kind: "draft",
+            workspaceId: workspace.id,
+            title: `${tx("执行计划")} · ${plan.name}`,
+            context: {},
+            summary: { title: tx("执行计划"), subtitle: plan.name, details },
+            prompt: [
+                tx(
+                    "Review this execution plan and suggest suitable changes. Flag anything that needs more information.",
+                ),
+                ...fields.map(([label, value]) => `${label}: ${value}`),
+            ].join("\n"),
+            attachments: [],
+        });
+    };
+    const planActions = (p: Plan) => (
+        <>
+            {canEdit && !p.archived && (
+                <>
+                    <IconButton
+                        tone="secondary"
+                        aria-label={tx("编辑 / Edit")}
+                        tooltip={tx("编辑 / Edit")}
+                        disabled={busy}
+                        onClick={() => {
+                            closePlanDetail();
+                            edit(p);
+                        }}
+                    >
+                        <svg aria-hidden="true" width="16" height="16">
+                            <use href={`${icons}#edit`} />
+                        </svg>
+                    </IconButton>
+                    {archiveAction(p)}
+                    {agentWindow && (
+                        <IconButton
+                            onClick={() => discussPlan(p)}
+                            aria-label={tx("Discuss with Agent")}
+                            tooltip={tx("Discuss with Agent")}
+                        >
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                <use href={`${icons}#robot`} />
+                            </svg>
+                        </IconButton>
+                    )}
+                </>
+            )}
+            {canExecute && !p.archived && (
+                <>
+                    <IconButton
+                        tone="secondary"
+                        aria-label={tx("Preview execution matrix")}
+                        tooltip={tx("Preview execution matrix")}
+                        disabled={busy}
+                        onClick={() => {
+                            closePlanDetail();
+                            setPreviewPlan(p);
+                        }}
+                    >
+                        <svg aria-hidden="true" width="16" height="16">
+                            <use href={`${icons}#table`} />
+                        </svg>
+                    </IconButton>
+                    <IconButton
+                        aria-label={tx("触发 / Trigger")}
+                        tooltip={tx("触发 / Trigger")}
+                        disabled={busy}
+                        onClick={(event) => void trigger(p, event.currentTarget)}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                            <use href={`${icons}#execution`} />
+                        </svg>
+                    </IconButton>
+                </>
+            )}
+        </>
+    );
     return (
         <div className="vq-plan-workspace">
             <PageLoading pending={plans.isPending || (!!requestedPlanId && requested.isPending)} initialOnly />
@@ -440,44 +794,23 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 className="vq-settings-tabs"
             />
             <SettingsPanel tab="plans" selected={tab} prefix="execution-management">
-                <section className="vq-plan-section" aria-labelledby="execution-plan-list">
-                    <div className="vq-plan-toolbar">
-                        <h2 id="execution-plan-list">{tx("Plan list")}</h2>
-                        <div className="vq-plan-actions">
-                            <Link to="/runtimes" className="vq-plan-link">
-                                {tx("设备登记、共享与凭证投递 / Runtime enrollment and permissions")}
-                            </Link>
+                <section className="vq-plan-section" aria-label={tx("Plan list")}>
+                    {(canEdit || receipt) && (
+                        <div className="vq-plan-identity-actions">
+                            {receipt && (
+                                <Button tone="secondary" disabled={busy} onClick={() => setReceiptOpen(true)}>
+                                    {tx("Trigger status")}
+                                </Button>
+                            )}
                             {canEdit && (
-                                <Button size="regular" disabled={busy} onClick={() => edit(null)}>
+                                <Button ref={createPlanTrigger} disabled={busy} onClick={() => edit(null)}>
+                                    {addIcon}
                                     {tx("创建计划 / Create plan")}
                                 </Button>
                             )}
                         </div>
-                    </div>
-                    <p>{tx("计划只保存执行选择；定时由外部调度器调用 HTTP。 / Scheduling is external.")}</p>
-                    {(error || plans.error || runtimes.error) && (
-                        <p role="alert">{tx(error || plans.error?.message || runtimes.error?.message || "")}</p>
                     )}
-                    {requested.data && !rows.some((row) => row.id === requested.data.id) && (
-                        <section aria-label={tx("执行计划")}>
-                            <strong>{requested.data.name}</strong>
-                            {canEdit && <Button onClick={() => edit(requested.data)}>{tx("Edit")}</Button>}
-                            {canExecute && !requested.data.archived && (
-                                <>
-                                    <Button
-                                        tone="secondary"
-                                        disabled={busy}
-                                        onClick={() => setPreviewPlan(requested.data)}
-                                    >
-                                        {tx("Preview execution matrix")}
-                                    </Button>
-                                    <Button onClick={(event) => void trigger(requested.data, event.currentTarget)}>
-                                        {tx("触发 / Trigger")}
-                                    </Button>
-                                </>
-                            )}
-                        </section>
-                    )}
+                    {(error || plans.error) && <p role="alert">{tx(error || plans.error?.message || "")}</p>}
                     {!plans.isPending && requestedPlanId && requested.isPending && (
                         <Spinner label={tx("加载计划 / Loading plans…")} size="compact" />
                     )}
@@ -503,9 +836,21 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             ],
                                             onChange: setPlanStatus,
                                         },
+                                        {
+                                            label: tx("Overlap policy"),
+                                            value: planOverlap,
+                                            choices: [
+                                                ["", tx("Table show all")],
+                                                ...OVERLAP_POLICIES.map(
+                                                    (value) => [value, tx(`Overlap: ${value}`)] as const,
+                                                ),
+                                            ],
+                                            onChange: setPlanOverlap,
+                                        },
                                     ]}
                                     onReset={() => {
                                         setPlanStatus("");
+                                        setPlanOverlap("");
                                         planView.setSearch("");
                                     }}
                                 />
@@ -527,17 +872,19 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                             <TableViewport as="section" aria-label={tx("Plan list")} tabIndex={0}>
                                 <Table className="vq-plan-table" aria-label={tx("Plan list")}>
                                     <colgroup>
-                                        <col className="vq-plan-name-column" />
-                                        <col className="vq-plan-policy-column" />
-                                        <col className="vq-plan-revision-column" />
-                                        <col className="vq-plan-status-column" />
+                                        <col />
+                                        <col />
+                                        <col />
+                                        <col />
                                         <col className="vq-plan-actions-column" />
                                     </colgroup>
                                     <thead>
                                         <tr>
                                             <th scope="col">{tx("Plan name")}</th>
                                             <th scope="col">{tx("Overlap policy")}</th>
-                                            <th scope="col">{tx("Revision")}</th>
+                                            <th scope="col" className="vq-plan-numeric">
+                                                {tx("Revision")}
+                                            </th>
                                             <th scope="col">{tx("Status")}</th>
                                             <TableActionHeader scope="col" />
                                         </tr>
@@ -551,7 +898,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             <tr>
                                                 <TableStateCell colSpan={5}>
                                                     {tx(
-                                                        planView.search || planStatus
+                                                        planView.search || planStatus || planOverlap
                                                             ? "No matching execution plans."
                                                             : "No execution plans yet.",
                                                     )}
@@ -562,101 +909,24 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             <tr key={p.id}>
                                                 <th scope="row">{p.name}</th>
                                                 <td>{tx(`Overlap: ${p.overlapPolicy}`)}</td>
-                                                <td>{p.revision}</td>
+                                                <td className="vq-plan-numeric">{p.revision}</td>
                                                 <td>
                                                     <StatusTag tone={p.archived ? "neutral" : "success"}>
                                                         {tx(p.archived ? "归档 / Archived" : "Active plan")}
                                                     </StatusTag>
                                                 </td>
                                                 <TableActionCell>
-                                                    <RowActions className="vq-plan-actions">
-                                                        {canEdit && !p.archived && (
-                                                            <>
-                                                                <IconButton
-                                                                    tone="secondary"
-                                                                    aria-label={tx("编辑 / Edit")}
-                                                                    tooltip={tx("编辑 / Edit")}
-                                                                    disabled={busy}
-                                                                    onClick={() => edit(p)}
-                                                                >
-                                                                    <svg aria-hidden="true" width="16" height="16">
-                                                                        <use href={`${icons}#edit`} />
-                                                                    </svg>
-                                                                </IconButton>
-                                                                <IconButton
-                                                                    tone="danger"
-                                                                    aria-label={tx("归档 / Archive")}
-                                                                    tooltip={tx("归档 / Archive")}
-                                                                    disabled={busy}
-                                                                    onClick={(event) =>
-                                                                        void archive(p, event.currentTarget)
-                                                                    }
-                                                                >
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 16 16"
-                                                                    >
-                                                                        <use href={`${icons}#revoke`} />
-                                                                    </svg>
-                                                                </IconButton>
-                                                                {agentWindow && (
-                                                                    <IconButton
-                                                                        onClick={() =>
-                                                                            agentWindow.open({
-                                                                                kind: "plan",
-                                                                                workspaceId: workspace.id,
-                                                                                planId: p.id,
-                                                                            })
-                                                                        }
-                                                                        aria-label={tx("Discuss with Agent")}
-                                                                        tooltip={tx("Discuss with Agent")}
-                                                                    >
-                                                                        <svg
-                                                                            aria-hidden="true"
-                                                                            width="16"
-                                                                            height="16"
-                                                                            viewBox="0 0 24 24"
-                                                                        >
-                                                                            <use href={`${icons}#robot`} />
-                                                                        </svg>
-                                                                    </IconButton>
-                                                                )}
-                                                            </>
-                                                        )}
-                                                        {canExecute && !p.archived && (
-                                                            <>
-                                                                <IconButton
-                                                                    tone="secondary"
-                                                                    aria-label={tx("Preview execution matrix")}
-                                                                    tooltip={tx("Preview execution matrix")}
-                                                                    disabled={busy}
-                                                                    onClick={() => setPreviewPlan(p)}
-                                                                >
-                                                                    <svg aria-hidden="true" width="16" height="16">
-                                                                        <use href={`${icons}#table`} />
-                                                                    </svg>
-                                                                </IconButton>
-                                                                <IconButton
-                                                                    aria-label={tx("触发 / Trigger")}
-                                                                    tooltip={tx("触发 / Trigger")}
-                                                                    disabled={busy}
-                                                                    onClick={(event) =>
-                                                                        void trigger(p, event.currentTarget)
-                                                                    }
-                                                                >
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 24 24"
-                                                                    >
-                                                                        <use href={`${icons}#execution`} />
-                                                                    </svg>
-                                                                </IconButton>
-                                                            </>
-                                                        )}
+                                                    <RowActions>
+                                                        <IconButton
+                                                            aria-label={tx("View plan")}
+                                                            tooltip={tx("View plan")}
+                                                            onClick={() => setSelectedPlan(p)}
+                                                        >
+                                                            <svg aria-hidden="true" width="16" height="16">
+                                                                <use href={`${icons}#view`} />
+                                                            </svg>
+                                                        </IconButton>
+                                                        {planActions(p)}
                                                     </RowActions>
                                                 </TableActionCell>
                                             </tr>
@@ -667,6 +937,63 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         </DataTable>
                     )}
                 </section>
+                <FormDialog
+                    open={!!detailPlan}
+                    onOpenChange={(open) => !open && closePlanDetail()}
+                    title={detailPlan?.name ?? tx("View plan")}
+                    size="large"
+                >
+                    {detailPlan && (
+                        <>
+                            <DetailTable
+                                label={tx("View plan")}
+                                fields={[
+                                    {
+                                        label: tx("Status"),
+                                        value: (
+                                            <StatusTag tone={detailPlan.archived ? "neutral" : "success"}>
+                                                {tx(detailPlan.archived ? "归档 / Archived" : "Active plan")}
+                                            </StatusTag>
+                                        ),
+                                    },
+                                    { label: tx("Plan ID"), value: <code>{detailPlan.id}</code> },
+                                    { label: tx("Revision"), value: detailPlan.revision },
+                                    { label: tx("Suite version"), value: <code>{detailPlan.suiteVersionId}</code> },
+                                    {
+                                        label: tx("Environment version"),
+                                        value: <code>{detailPlan.environmentVersionId}</code>,
+                                    },
+                                    { label: tx("Plan roles"), value: detailPlan.roleKeys.join(", ") },
+                                    { label: tx("浏览器 / Browsers"), value: detailPlan.browsers.join(", ") },
+                                    {
+                                        label: tx("执行设备 / Runtimes"),
+                                        value: (
+                                            <div className="vq-plan-device-ids">
+                                                {detailPlan.runtimeIds.map((id) => (
+                                                    <code key={id}>{id}</code>
+                                                ))}
+                                            </div>
+                                        ),
+                                    },
+                                    { label: tx("Overlap policy"), value: tx(`Overlap: ${detailPlan.overlapPolicy}`) },
+                                    { label: tx("整用例重试 / Case retries"), value: detailPlan.maxCaseRetries },
+                                ]}
+                            />
+                            <SourceEditor
+                                label={tx("Plan variables")}
+                                value={JSON.stringify(detailPlan.variables, null, 2)}
+                                readOnly
+                                compact
+                                automaticTabNavigation
+                            />
+                            {!detailPlan.archived && (canEdit || canExecute) && (
+                                <DialogActions>
+                                    <RowActions>{planActions(detailPlan)}</RowActions>
+                                </DialogActions>
+                            )}
+                        </>
+                    )}
+                </FormDialog>
                 <PlanMatrixDialog
                     workspaceId={workspace.id}
                     plan={canExecute ? previewPlan : null}
@@ -674,29 +1001,57 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                     close={() => setPreviewPlan(null)}
                 />
                 {receipt && (
-                    <section className="vq-plan-section" aria-label={tx("Trigger status")}>
-                        <h2>{tx("Trigger status")}</h2>
-                        <p role="status">
-                            {[
-                                tx(`Decision: ${receipt.decision}`),
-                                status.data && tx(`Run state: ${status.data.state}`),
-                                status.data?.outcome && tx(`Run outcome: ${status.data.outcome}`),
-                                status.data?.source && tx(`Run source: ${status.data.source}`),
-                                status.data?.reasonCode,
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                        </p>
+                    <FormDialog
+                        open={receiptOpen}
+                        onOpenChange={setReceiptOpen}
+                        title={tx("Trigger status")}
+                        busy={busy}
+                        size="large"
+                    >
+                        {status.isPending && <Spinner label={tx("Trigger status")} />}
                         {status.error && <p role="alert">{tx(status.error.message)}</p>}
-                        <div className="vq-plan-actions">
-                            <Link to={`/reports?runId=${receipt.runId}&workspaceId=${workspace.id}`}>
-                                {tx("运行报告 / Run report")}
-                            </Link>
-                            {canExecute && status.data?.state !== "FINISHED" && (
-                                <Button
-                                    tone="danger"
-                                    disabled={busy}
-                                    onClick={(event) =>
+                        <DetailTable
+                            label={tx("Trigger status")}
+                            fields={[
+                                { label: tx("Run ID"), value: <code>{receipt.runId}</code> },
+                                { label: tx("Status"), value: tx(`Decision: ${receipt.decision}`) },
+                                ...(status.data
+                                    ? [
+                                          { label: tx("Run state"), value: tx(`Run state: ${status.data.state}`) },
+                                          ...(status.data.outcome
+                                              ? [
+                                                    {
+                                                        label: tx("Result"),
+                                                        value: tx(`Run outcome: ${status.data.outcome}`),
+                                                    },
+                                                ]
+                                              : []),
+                                          { label: tx("Source"), value: tx(`Run source: ${status.data.source}`) },
+                                          ...(status.data.reasonCode
+                                              ? [
+                                                    {
+                                                        label: tx("Reason code"),
+                                                        value: <code>{status.data.reasonCode}</code>,
+                                                    },
+                                                ]
+                                              : []),
+                                      ]
+                                    : []),
+                            ]}
+                        />
+                        <DialogActions>
+                            {canExecute && status.data && status.data.state !== "FINISHED" && (
+                                <ConfirmDialog
+                                    title="Cancel this run?"
+                                    trigger={
+                                        <Button tone="danger" disabled={busy}>
+                                            {tx("取消运行 / Cancel Run")}
+                                        </Button>
+                                    }
+                                    confirmClassName="vq-btn-danger"
+                                    confirmAfterClose
+                                    onConfirm={(button) =>
+                                        button &&
                                         void act(
                                             async (complete) => {
                                                 await request(
@@ -708,26 +1063,33 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                 complete("Run cancellation requested.");
                                                 await status.refetch();
                                             },
-                                            { waitingFrom: event.currentTarget, signal },
+                                            { waitingFrom: button, signal },
                                         )
                                     }
                                 >
-                                    {tx("取消运行 / Cancel Run")}
-                                </Button>
+                                    {tx("A running test will stop when the execution device processes the request.")}
+                                </ConfirmDialog>
                             )}
-                        </div>
-                    </section>
+                            <Link
+                                className="vq-btn vq-btn-secondary"
+                                to={`/reports?runId=${receipt.runId}&workspaceId=${workspace.id}`}
+                            >
+                                {tx("运行报告 / Run report")}
+                            </Link>
+                        </DialogActions>
+                    </FormDialog>
                 )}
                 {canEdit && (
-                    <FormDialog
+                    <Sheet
                         open={planOpen}
-                        size="extra-wide"
-                        onOpenChange={setPlanOpen}
+                        size="narrow"
+                        resizable
+                        fallbackFocus={createPlanTrigger}
+                        onOpenChange={(open) => !busy && setPlanOpen(open)}
                         title={editing ? tx("编辑计划 / Edit plan") : tx("创建计划 / Create plan")}
-                        busy={busy}
                     >
                         <form
-                            className="vq-plan-section"
+                            className="vq-plan-section vq-plan-editor"
                             aria-label={tx("Execution plan form")}
                             onSubmit={(e) => {
                                 e.preventDefault();
@@ -758,7 +1120,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             browsers: browsers as Write["browsers"],
                                             runtimeIds,
                                             overlapPolicy: policy,
-                                            maxCaseRetries: retries,
+                                            maxCaseRetries: Number(retries),
                                             variables: parsedVariables as Write["variables"],
                                             ...(editing ? { revision: editing.revision } : {}),
                                         };
@@ -796,126 +1158,88 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     onChange={(e) => setName(e.target.value)}
                                 />
                             </Field>
-                            <div className="vq-plan-fields">
-                                <VersionSelector
-                                    workspace={workspace.id}
-                                    kind="SUITE"
-                                    value={suite}
-                                    onChange={setSuite}
-                                    signal={signal}
-                                />
-                                <VersionSelector
-                                    workspace={workspace.id}
-                                    kind="ENVIRONMENT"
-                                    value={environment}
-                                    onChange={setEnvironment}
-                                    signal={signal}
-                                />
-                            </div>
-                            <div className="vq-plan-fields">
-                                <Field
-                                    label={tx("Plan roles")}
-                                    hint={tx("Separate environment role keys with commas.")}
-                                    invalid={planErrors.roles}
+                            <VersionSelector
+                                workspace={workspace.id}
+                                kind="SUITE"
+                                value={suite}
+                                onChange={setSuite}
+                                signal={signal}
+                            />
+                            <VersionSelector
+                                workspace={workspace.id}
+                                kind="ENVIRONMENT"
+                                value={environment}
+                                onChange={setEnvironment}
+                                signal={signal}
+                            />
+                            <Field
+                                label={tx("Plan roles")}
+                                hint={tx("Separate environment role keys with commas.")}
+                                invalid={planErrors.roles}
+                                required
+                            >
+                                <input
                                     required
-                                >
-                                    <input
-                                        required
-                                        value={roles}
-                                        onFocus={() => clearPlanError("roles")}
-                                        onChange={(e) => setRoles(e.target.value)}
-                                    />
-                                </Field>
+                                    value={roles}
+                                    onFocus={() => clearPlanError("roles")}
+                                    onChange={(e) => setRoles(e.target.value)}
+                                />
+                            </Field>
+                            <Field
+                                label={tx("Plan variables")}
+                                hint={tx("Enter a JSON object with values to use at the start of each run.")}
+                                invalid={planErrors.variables}
+                                htmlFor="plan-variables"
+                                required
+                            >
+                                <SourceEditor
+                                    id="plan-variables"
+                                    label="Plan variables"
+                                    value={variables}
+                                    readOnly={busy}
+                                    automaticTabNavigation
+                                    onFocus={() => clearPlanError("variables")}
+                                    onChange={setVariables}
+                                />
+                            </Field>
+                            <div className="vq-plan-spaced-field">
                                 <Field
-                                    label={tx("Plan variables")}
-                                    hint={tx("Enter a JSON object with values to use at the start of each run.")}
-                                    invalid={planErrors.variables}
-                                    htmlFor="plan-variables"
-                                    required
-                                >
-                                    <textarea
-                                        id="plan-variables"
-                                        required
-                                        rows={3}
-                                        value={variables}
-                                        onFocus={() => clearPlanError("variables")}
-                                        onChange={(e) => setVariables(e.target.value)}
-                                    />
-                                </Field>
-                            </div>
-                            <div className="vq-plan-fields">
-                                <RequiredChoices
                                     label={tx("浏览器 / Browsers")}
                                     hint={tx("Select one or more browsers.")}
+                                    htmlFor="plan-browsers"
                                     invalid={planErrors.browsers}
-                                    clearError={() => clearPlanError("browsers")}
+                                    required
                                 >
-                                    <div className="vq-plan-choices">
-                                        {["chromium", "firefox", "webkit"].map((b) => (
-                                            <label key={b} className="check">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={browsers.includes(b)}
-                                                    onChange={(e) =>
-                                                        setBrowsers(
-                                                            e.target.checked
-                                                                ? [...browsers, b]
-                                                                : browsers.filter((v) => v !== b),
-                                                        )
-                                                    }
-                                                />
-                                                {b}
-                                            </label>
-                                        ))}
-                                    </div>
-                                </RequiredChoices>
-                                <RequiredChoices
-                                    label={tx("执行设备 / Runtimes")}
-                                    hint={tx("Select one or more devices.")}
-                                    invalid={planErrors.runtimes}
-                                    clearError={() => clearPlanError("runtimes")}
-                                >
-                                    <div className="vq-plan-choices">
-                                        {runtimeOptions.map((r) => (
-                                            <label key={r.id} className="check">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={runtimeIds.includes(r.id)}
-                                                    disabled={runtimeIds.length >= 20 && !runtimeIds.includes(r.id)}
-                                                    onChange={(e) =>
-                                                        setRuntimeIds(
-                                                            e.target.checked
-                                                                ? [...runtimeIds, r.id]
-                                                                : runtimeIds.filter((v) => v !== r.id),
-                                                        )
-                                                    }
-                                                />
-                                                {r.name} · {tx(`Trust: ${r.trustStatus}`)}
-                                            </label>
-                                        ))}
-                                        {runtimeIds
-                                            .filter((id) => !runtimeOptions.some((r) => r.id === id))
-                                            .map((id) => (
-                                                <label key={id} className="check">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked
-                                                        onChange={() =>
-                                                            setRuntimeIds(runtimeIds.filter((v) => v !== id))
-                                                        }
-                                                    />
-                                                    {id}
-                                                </label>
-                                            ))}
-                                    </div>
-                                    <CollectionControls
-                                        label={tx("更多设备 / More Runtimes")}
-                                        view={runtimes.view}
-                                        busy={runtimes.isFetching}
+                                    <FilterMultiSelect
+                                        id="plan-browsers"
+                                        label={tx("浏览器 / Browsers")}
+                                        placeholder={tx("Select browsers")}
+                                        value={browsers}
+                                        choices={PLAN_BROWSERS}
+                                        onChange={setBrowsers}
+                                        onFocus={() => clearPlanError("browsers")}
+                                        disabled={busy}
+                                        portal
+                                        required
                                     />
-                                </RequiredChoices>
+                                </Field>
                             </div>
-                            <div className="vq-plan-fields">
+                            <RequiredChoices
+                                label={tx("执行设备 / Runtimes")}
+                                hint={tx("Select one or more devices.")}
+                                invalid={planErrors.runtimes}
+                                clearError={() => clearPlanError("runtimes")}
+                            >
+                                <PlanDeviceTable
+                                    devices={runtimes.data ?? []}
+                                    selected={runtimeIds}
+                                    onChange={setRuntimeIds}
+                                    loading={runtimes.isPending}
+                                    disabled={busy}
+                                    error={runtimes.error && !runtimes.data ? tx(runtimes.error.message) : undefined}
+                                />
+                            </RequiredChoices>
+                            <div className="vq-plan-spaced-field">
                                 <Field
                                     label={tx("Overlap policy")}
                                     hint={tx("Choose what happens when a prior run is still active.")}
@@ -927,47 +1251,52 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         appearance="default-dropdown"
                                         escapeClosesSelectOnly
                                         required
+                                        disabled={busy}
                                         value={policy}
                                         onValueChange={(next) => setPolicy(next as Write["overlapPolicy"])}
                                     >
-                                        {(["QUEUE", "SKIP", "REJECT"] as const).map((value) => (
+                                        {OVERLAP_POLICIES.map((value) => (
                                             <SelectItem key={value} value={value}>
                                                 {tx(`Overlap: ${value}`)}
                                             </SelectItem>
                                         ))}
                                     </Select>
                                 </Field>
-                                <Field
-                                    label={tx("整用例重试 / Case retries")}
-                                    hint={tx("Maximum retries for an eligible case.")}
-                                    htmlFor="plan-case-retries"
-                                    required
-                                >
-                                    <Select
-                                        id="plan-case-retries"
-                                        appearance="default-dropdown"
-                                        escapeClosesSelectOnly
-                                        required
-                                        value={String(retries)}
-                                        onValueChange={(next) => setRetries(Number(next))}
-                                    >
-                                        <SelectItem value="0">0</SelectItem>
-                                        <SelectItem value="1">1</SelectItem>
-                                    </Select>
-                                </Field>
                             </div>
-                            <div className="vq-plan-actions">
+                            <Field
+                                label={tx("整用例重试 / Case retries")}
+                                hint={tx("Enter 0 for no retry or 1 to allow one retry for an eligible case.")}
+                                htmlFor="plan-case-retries"
+                                required
+                            >
+                                <input
+                                    id="plan-case-retries"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    max={1}
+                                    step={1}
+                                    required
+                                    readOnly={busy}
+                                    value={retries}
+                                    onChange={(event) => setRetries(event.target.value)}
+                                />
+                            </Field>
+                            <DialogActions>
+                                <Button
+                                    size="regular"
+                                    tone="secondary"
+                                    disabled={busy}
+                                    onClick={() => setPlanOpen(false)}
+                                >
+                                    {tx("Cancel")}
+                                </Button>
                                 <Button size="regular" type="submit" disabled={busy}>
                                     {tx("保存计划 / Save plan")}
                                 </Button>
-                                {editing && (
-                                    <Button size="regular" tone="secondary" onClick={() => edit(null)}>
-                                        {tx("新建 / New plan")}
-                                    </Button>
-                                )}
-                            </div>
+                            </DialogActions>
                         </form>
-                    </FormDialog>
+                    </Sheet>
                 )}
             </SettingsPanel>
             {canManageAccounts && (
@@ -980,6 +1309,41 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 />
             )}
         </div>
+    );
+}
+
+function useTokenPlanNames(
+    workspaceId: string,
+    tokens: readonly S["ServiceTokenMetadata"][] | undefined,
+    signal: AbortSignal,
+    enabled: boolean,
+) {
+    const ids = useMemo(() => [...new Set(tokens?.flatMap((token) => token.planIds))].sort(), [tokens]);
+    return useQuery({
+        queryKey: ["workspace", workspaceId, "plans", "token-plan-names", ids],
+        enabled: enabled && ids.length > 0,
+        queryFn: async ({ signal: querySignal }) => {
+            const remaining = new Set(ids);
+            const names = new Map<string, string>();
+            const active = AbortSignal.any([signal, querySignal]);
+            for await (const rows of readPlanPages(workspaceId, active)) {
+                for (const row of rows) {
+                    if (remaining.delete(row.id)) names.set(row.id, row.name);
+                }
+                if (!remaining.size) break;
+            }
+            return names;
+        },
+        retry: false,
+    }).data;
+}
+
+function TokenReference({ id, label }: { id: string; label: string }) {
+    return (
+        <Tooltip content={<code>{id}</code>}>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the full identifier is available on focus. */}
+            <span tabIndex={0}>{label}</span>
+        </Tooltip>
     );
 }
 
@@ -1011,72 +1375,116 @@ function ServiceAccounts({
     const { busy, error, submit } = useAction();
     const [createOpen, setCreateOpen] = useState(false);
     const [issueOpen, setIssueOpen] = useState(false);
+    const issueTokenTrigger = useRef<HTMLButtonElement>(null);
     const [tokenFilter, setTokenFilter] = useState("");
+    const [tokenStatusFilter, setTokenStatusFilter] = useState("");
+    const [accountStatus, setAccountStatus] = useState("");
     const [issueErrors, setIssueErrors] = useState({ operations: false, plans: false });
     const clearIssueError = (key: keyof typeof issueErrors) =>
         setIssueErrors((current) => (current[key] ? { ...current, [key]: false } : current));
-    const [account, setAccount] = useState(""),
+    const [selectedAccount, setAccount] = useState(""),
         [name, setName] = useState(""),
         [delivery, setDelivery] = useState<{ id: string; secret: string; visible: boolean }>(),
         [purpose, setPurpose] = useState<S["ServiceTokenDTO"]["purpose"]>("EXECUTION"),
         [scopes, setScopes] = useState<string[]>(["trigger", "read", "cancel"]),
         [planIds, setPlanIds] = useState<string[]>([]);
-    const planChoices = usePlanList(workspace, signal, false, issueOpen && purpose === "EXECUTION");
-    const plans = useSelectedOptions(
-        ["workspace", workspace, "token-plan"],
-        planIds,
-        planChoices.data?.items ?? [],
-        (row) => row.id,
-        (id, qs) =>
-            request<Plan>(
-                "/workspaces/" + workspace + "/execution-plans/" + encodeURIComponent(id),
-                "GET",
-                undefined,
-                AbortSignal.any([qs, signal]),
-            ),
-    );
-    const accounts = useCollectionPage({
-        queryKey: ["workspace", workspace, "service-accounts"],
-        queryFn: ({ pageParam, signal: q }) =>
-            request<Page<S["ServiceAccountDTO"]>>(
-                base + pageQueryString(pageParam),
-                "GET",
-                undefined,
-                AbortSignal.any([signal, q]),
-            ),
+    const planChoices = useQuery({
+        queryKey: ["workspace", workspace, "plans", "token-choices"],
+        enabled: issueOpen && tab === "tokens" && purpose === "EXECUTION",
+        queryFn: async ({ signal: querySignal }) => {
+            const active = AbortSignal.any([signal, querySignal]);
+            const plans = new Map<string, Plan>();
+            for await (const rows of readPlanPages(workspace, active, false)) {
+                for (const row of rows) plans.set(row.id, row);
+            }
+            return [...plans.values()];
+        },
     });
+    const plans = planChoices.data ?? [];
+    const availablePlanIds = new Set(plans.map(({ id }) => id));
+    const selectedPlanIds = planIds.filter((id) => availablePlanIds.has(id));
+    const disabled = accountStatus ? accountStatus === "disabled" : undefined;
+    const accounts = useCollectionPage({
+        queryKey: ["workspace", workspace, "service-accounts", disabled],
+        queryFn: ({ pageParam, signal: q }) =>
+            runtimeApi.accounts(workspace, { ...pageParam, disabled }, AbortSignal.any([signal, q])),
+        enabled: tab === "accounts",
+    });
+    const tokenAccounts = usePagedOptions({
+        queryKey: ["workspace", workspace, "token-account-options", executionOnly],
+        read: (params, q) =>
+            runtimeApi.accounts(workspace, { ...params, disabled: executionOnly ? false : undefined }, q),
+        rowId: (row) => row.id,
+        signal,
+        enabled: tab === "tokens",
+    });
+    const account = selectedAccount || tokenAccounts.rows[0]?.id || "";
+    const accountRead = async (id: string, q: AbortSignal) =>
+        (await runtimeApi.accounts(workspace, { id, size: 1 }, q)).items[0];
     const accountOptions = useSelectedOptions(
         ["workspace", workspace, "account"],
         [account],
-        accounts.data?.items ?? [],
+        [...tokenAccounts.rows, ...(accounts.data?.items ?? [])],
         (row) => row.id,
-        async (id, qs) =>
-            (
-                await request<Page<S["ServiceAccountDTO"]>>(
-                    base + pageQueryString({ id, size: 1 }),
-                    "GET",
-                    undefined,
-                    AbortSignal.any([qs, signal]),
-                )
-            ).items[0],
+        (id, q) => accountRead(id, AbortSignal.any([signal, q])),
     );
     const tokenQueryPurpose = executionOnly ? "EXECUTION" : tokenFilter;
     const accountsLabel = tx(executionOnly ? "CI service accounts tab" : "Service accounts");
     const tokensLabel = tx(executionOnly ? "Plan tokens" : "Service tokens");
-    const canManageSelected = accountOptions.some((row) => row.id === account && !row.disabled);
-    const accountInputId = useId();
+    const currentAccount = accountOptions.find((row) => row.id === account);
+    const canManageSelected = !!currentAccount && !currentAccount.disabled;
+    const tokenAccountPrefix = `${prefix}-token-account`;
+    const tokenAccountRows =
+        currentAccount && !tokenAccounts.rows.some((row) => row.id === account)
+            ? [...tokenAccounts.rows, currentAccount]
+            : tokenAccounts.rows;
     const tokens = useCollectionPage({
-        queryKey: ["workspace", workspace, "service-tokens", account, tokenQueryPurpose],
+        queryKey: ["workspace", workspace, "service-tokens", account, tokenQueryPurpose, tokenStatusFilter],
         queryFn: ({ pageParam, signal: qs }) =>
             request<S["ServiceTokenPage"]>(
-                base + "/" + account + "/tokens" + pageQueryString({ ...pageParam, purpose: tokenQueryPurpose }),
+                base +
+                    "/" +
+                    account +
+                    "/tokens" +
+                    pageQueryString({ ...pageParam, purpose: tokenQueryPurpose, status: tokenStatusFilter }),
                 "GET",
                 undefined,
                 AbortSignal.any([signal, qs]),
             ),
-        enabled: !!account,
+        enabled: !!account && tab === "tokens",
     });
     const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone });
+    const formatCount = new Intl.NumberFormat(language);
+    const addedColumns = [
+        {
+            label: tx("Service account created at"),
+            value: (row: S["ServiceAccountDTO"]) => row.createdAt && formatDate(row.createdAt),
+        },
+        {
+            label: tx("Service account creator"),
+            value: (row: S["ServiceAccountDTO"]) =>
+                row.createdBy?.kind === "SYSTEM" ? tx("Service account created by system") : row.createdBy?.displayName,
+        },
+        {
+            label: tx("Last token issued at"),
+            value: (row: S["ServiceAccountDTO"]) => row.lastIssuedAt && formatDate(row.lastIssuedAt),
+        },
+        {
+            label: tx("Active token count"),
+            value: (row: S["ServiceAccountDTO"]) =>
+                row.activeTokenCount === undefined ? undefined : formatCount.format(row.activeTokenCount),
+        },
+        {
+            label: tx("Owned registered device count"),
+            value: (row: S["ServiceAccountDTO"]) =>
+                row.registeredDeviceCount === undefined ? undefined : formatCount.format(row.registeredDeviceCount),
+        },
+    ];
+    const accountColumns = [
+        { label: tx("Service account name"), value: (row: S["ServiceAccountDTO"]) => row.name },
+        { label: tx("Status"), value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled") },
+        ...(executionOnly ? [] : addedColumns),
+    ];
     // Search and download share the token metadata projection already displayed by the UI; the secret delivered
     // once at issuance never enters the table data.
     const tokenPurpose = ({ purpose }: S["ServiceTokenMetadata"]) => tx(`Token purpose: ${purpose}`);
@@ -1093,6 +1501,7 @@ function ServiceAccounts({
             .filter(Boolean)
             .join(" · ");
     const visibleTokens = tokens.data?.items;
+    const tokenPlanNames = useTokenPlanNames(workspace, visibleTokens, signal, tab === "tokens");
     const tokenView = { ...tokens.view, rows: visibleTokens ?? [] };
     const act = (action: Parameters<typeof submit>[0], options?: Parameters<typeof submit>[1]) => {
         setDelivery(undefined);
@@ -1107,7 +1516,7 @@ function ServiceAccounts({
             },
             { waitingFrom, signal },
         );
-    const choices =
+    const operationValues =
         purpose === "EXECUTION"
             ? ["trigger", "read", "cancel"]
             : [
@@ -1117,6 +1526,17 @@ function ServiceAccounts({
                   "artifacts/expire",
                   "lifecycle/expire",
               ];
+    const operationChoices = operationValues.map(
+        (operation) => [operation, purpose === "EXECUTION" ? tx(`Token scope: ${operation}`) : operation] as const,
+    );
+    const expiryHint =
+        purpose === "RUNTIME_ENROLLMENT"
+            ? tx("10 分钟内一次登记 / One enrollment within 10 minutes")
+            : tx("有效期 24 小时，可立即吊销 / Expires in 24 hours; revocable");
+    const purposeHint =
+        purpose === "RUNTIME_ENROLLMENT"
+            ? `${tx("Select the permitted use before issuing a token.")} ${expiryHint}`
+            : tx("Token purpose and validity hint");
     return (
         <section className="vq-plan-section vq-plan-identities" aria-label={accountsLabel} hidden={tab === "plans"}>
             {(error || accounts.error || tokens.error) && (
@@ -1164,6 +1584,9 @@ function ServiceAccounts({
                         />
                     </Field>
                     <DialogActions>
+                        <Button size="regular" tone="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
+                            {tx("Cancel")}
+                        </Button>
                         <Button size="regular" type="submit" disabled={busy}>
                             {tx("创建账号 / Create account")}
                         </Button>
@@ -1173,6 +1596,7 @@ function ServiceAccounts({
             <SettingsPanel tab="accounts" selected={tab} prefix={prefix}>
                 <div className="vq-plan-identity-actions">
                     <Button size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
+                        {addIcon}
                         {tx("创建账号 / Create account")}
                     </Button>
                 </div>
@@ -1183,31 +1607,50 @@ function ServiceAccounts({
                         searchLabel={tx("Search service accounts")}
                         busy={busy || accounts.isFetching}
                         exportAllowed={canExportWorkspaceTable("ADMIN")}
-                        beforeDownload={<TableResetButton onReset={() => accounts.view.setSearch("")} />}
-                        exportColumns={[
-                            { label: tx("Service account name"), value: (row) => row.name },
-                            { label: tx("Status"), value: (row) => tx(row.disabled ? "Disabled" : "Enabled") },
-                        ]}
+                        beforeDownload={
+                            <TableFilters
+                                filters={[
+                                    {
+                                        label: tx("Status"),
+                                        value: accountStatus,
+                                        onChange: setAccountStatus,
+                                        choices: [
+                                            ["", tx("Table show all")],
+                                            ["enabled", tx("Enabled")],
+                                            ["disabled", tx("Disabled")],
+                                        ],
+                                    },
+                                ]}
+                                onReset={() => {
+                                    setAccountStatus("");
+                                    accounts.view.setSearch("");
+                                }}
+                            />
+                        }
+                        exportColumns={accountColumns}
                     >
                         <TableViewport>
                             <Table className="vq-service-account-table" aria-label={accountsLabel}>
                                 <thead>
                                     <tr>
-                                        <th scope="col">{tx("Service account name")}</th>
-                                        <th scope="col">{tx("Status")}</th>
+                                        {accountColumns.map(({ label }) => (
+                                            <th scope="col" key={label}>
+                                                {label}
+                                            </th>
+                                        ))}
                                         <TableActionHeader scope="col" />
                                     </tr>
                                 </thead>
                                 <TableBody
-                                    columns={3}
+                                    columns={accountColumns.length + 1}
                                     loading={accounts.isFetching && !accounts.data?.items.length}
                                     loadingLabel={tx("Loading service accounts…")}
                                 >
                                     {!accounts.data?.items.length && (
                                         <tr>
-                                            <TableStateCell colSpan={3}>
+                                            <TableStateCell colSpan={accountColumns.length + 1}>
                                                 {tx(
-                                                    accounts.view.search
+                                                    accounts.view.search || accountStatus
                                                         ? "No matching service accounts."
                                                         : "No service accounts yet.",
                                                 )}
@@ -1222,6 +1665,10 @@ function ServiceAccounts({
                                                     {tx(row.disabled ? "Disabled" : "Enabled")}
                                                 </StatusTag>
                                             </td>
+                                            {!executionOnly &&
+                                                addedColumns.map(({ label, value }) => (
+                                                    <td key={label}>{value(row)}</td>
+                                                ))}
                                             <TableActionCell>
                                                 <IconButton
                                                     tone="secondary"
@@ -1239,7 +1686,9 @@ function ServiceAccounts({
                                                         requestAnimationFrame(() => {
                                                             if (!signal.aborted)
                                                                 document
-                                                                    .getElementById(accountInputId)
+                                                                    .getElementById(
+                                                                        `${tokenAccountPrefix}-${row.id}-tab`,
+                                                                    )
                                                                     ?.focus({ preventScroll: true });
                                                         });
                                                     }}
@@ -1257,97 +1706,132 @@ function ServiceAccounts({
                     </DataTable>
                 )}
             </SettingsPanel>
-            <SettingsPanel tab="tokens" selected={tab} prefix={prefix}>
-                <div className="vq-plan-toolbar">
-                    <Field
-                        label={tx("Service account")}
-                        hint={tx("Choose an account to manage its tokens.")}
-                        htmlFor={accountInputId}
-                    >
-                        <Select
-                            id={accountInputId}
-                            appearance="default-dropdown"
-                            disabled={busy}
-                            value={account}
-                            placeholder={tx("选择账号 / Select account")}
-                            onValueChange={(next) => {
-                                setAccount(next === UNSELECTED ? "" : next);
-                                setDelivery(undefined);
-                            }}
-                        >
-                            <SelectItem value={UNSELECTED}>{tx("选择账号 / Select account")}</SelectItem>
-                            {accountOptions.map((a) => (
-                                <SelectItem key={a.id} value={a.id} disabled={executionOnly && a.disabled}>
-                                    {a.name}
-                                    {a.disabled ? tx(" (disabled)") : ""}
-                                </SelectItem>
-                            ))}
-                        </Select>
-                    </Field>
-                    <div className="vq-plan-actions">
-                        <CollectionControls
-                            label={tx("更多账号 / More accounts")}
-                            view={accounts.view}
-                            busy={accounts.isFetching}
-                        />
-                        {canManageSelected && (
-                            <Button
-                                tone="danger"
-                                disabled={busy}
-                                onClick={(event) =>
-                                    void act(
-                                        async (complete) => {
-                                            await request(base + "/" + account + "/disable", "POST", {}, signal);
-                                            if (!signal.aborted) {
-                                                setAccount("");
-                                                complete(
-                                                    "Service account disabled; its devices can no longer authenticate.",
-                                                );
-                                            }
-                                            await accounts.refetch();
-                                        },
-                                        { waitingFrom: event.currentTarget, signal },
-                                    )
-                                }
-                            >
-                                {tx("禁用账号 / Disable account")}
+            <SettingsPanel tab="tokens" selected={tab} prefix={prefix} className="vq-plan-token-layout">
+                <div className="vq-plan-account-nav">
+                    {tokenAccounts.error && (
+                        <div role="alert">
+                            <p>{tx(tokenAccounts.error.message)}</p>
+                            <Button tone="secondary" onClick={tokenAccounts.retry}>
+                                {tx("Retry")}
                             </Button>
-                        )}
-                        {canManageSelected && (
-                            <Button
-                                size="regular"
-                                disabled={busy}
-                                onClick={() => {
-                                    setIssueErrors({ operations: false, plans: false });
-                                    setIssueOpen(true);
+                        </div>
+                    )}
+                    {!tokenAccountRows.length &&
+                        !tokenAccounts.error &&
+                        (tokenAccounts.busy ? (
+                            <Spinner label={tx("Loading service accounts…")} size="compact" />
+                        ) : (
+                            <p>{tx("No service accounts yet.")}</p>
+                        ))}
+                    {!!tokenAccountRows.length && (
+                        <>
+                            <SettingsTabList
+                                tabs={tokenAccountRows.map((row) => ({
+                                    id: row.id,
+                                    label: row.name + (row.disabled ? tx(" (disabled)") : ""),
+                                }))}
+                                selected={account}
+                                activate={(id) => {
+                                    if (busy || id === account) return;
+                                    setAccount(id);
+                                    setDelivery(undefined);
                                 }}
-                            >
-                                {tx("签发令牌 / Issue token")}
-                            </Button>
-                        )}
-                    </div>
+                                prefix={tokenAccountPrefix}
+                                label={accountsLabel}
+                                className="vq-vertical-tabs"
+                                orientation="vertical"
+                            />
+                            {tokenAccounts.more && (
+                                <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>
+                                    {tx("Load more")}
+                                </Button>
+                            )}
+                        </>
+                    )}
                 </div>
-                {accounts.isSuccess && !accounts.data.items.length && !account && (
-                    <p>{tx(accounts.view.search ? "No matching service accounts." : "No service accounts yet.")}</p>
-                )}
-                {account && (
-                    <>
-                        <FormDialog
+                {tokenAccountRows
+                    .filter((row) => row.id !== account)
+                    .map((row) => (
+                        <SettingsPanel key={row.id} tab={row.id} selected={account} prefix={tokenAccountPrefix}>
+                            {null}
+                        </SettingsPanel>
+                    ))}
+                {currentAccount && (
+                    <SettingsPanel tab={account} selected={account} prefix={tokenAccountPrefix}>
+                        <div className="vq-plan-actions">
+                            {canManageSelected && (
+                                <Button
+                                    ref={issueTokenTrigger}
+                                    size="regular"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setIssueErrors({ operations: false, plans: false });
+                                        setIssueOpen(true);
+                                    }}
+                                >
+                                    {addIcon}
+                                    {tx("签发令牌 / Issue token")}
+                                </Button>
+                            )}
+                            {canManageSelected && (
+                                <ConfirmDialog
+                                    title="Disable this service account?"
+                                    trigger={
+                                        <Button tone="danger" disabled={busy}>
+                                            {tx("禁用账号 / Disable account")}
+                                        </Button>
+                                    }
+                                    confirmClassName="vq-btn-danger"
+                                    confirmAfterClose
+                                    onConfirm={(button) =>
+                                        button &&
+                                        void act(
+                                            async (complete) => {
+                                                await request(base + "/" + account + "/disable", "POST", {}, signal);
+                                                if (!signal.aborted) {
+                                                    setAccount("");
+                                                    complete(
+                                                        "Service account disabled; its devices can no longer authenticate.",
+                                                    );
+                                                }
+                                                await Promise.all([
+                                                    cache.invalidateQueries({
+                                                        queryKey: ["workspace", workspace, "service-accounts"],
+                                                    }),
+                                                    cache.invalidateQueries({
+                                                        queryKey: ["workspace", workspace, "token-account-options"],
+                                                    }),
+                                                    cache.invalidateQueries({
+                                                        queryKey: ["workspace", workspace, "account"],
+                                                    }),
+                                                ]);
+                                            },
+                                            { waitingFrom: button, signal },
+                                        )
+                                    }
+                                >
+                                    {tx("Devices under this account will no longer authenticate.")}
+                                </ConfirmDialog>
+                            )}
+                        </div>
+                        <Sheet
                             title={tx("签发令牌 / Issue token")}
                             open={issueOpen}
-                            onOpenChange={setIssueOpen}
-                            busy={busy}
+                            size="narrow"
+                            resizable
+                            fallbackFocus={issueTokenTrigger}
+                            onOpenChange={(open) => !busy && setIssueOpen(open)}
                             onAfterClose={() =>
                                 setDelivery((current) => (current ? { ...current, visible: true } : current))
                             }
                         >
                             <form
-                                className="vq-plan-section"
+                                className="vq-plan-section vq-plan-editor"
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     const invalid = {
                                         operations: purpose !== "RUNTIME_ENROLLMENT" && !scopes.length,
-                                        plans: purpose === "EXECUTION" && !planIds.length,
+                                        plans: purpose === "EXECUTION" && !selectedPlanIds.length,
                                     };
                                     setIssueErrors(invalid);
                                     if (invalid.operations || invalid.plans) return;
@@ -1359,7 +1843,7 @@ function ServiceAccounts({
                                                 {
                                                     purpose,
                                                     ...(purpose !== "RUNTIME_ENROLLMENT" ? { operations: scopes } : {}),
-                                                    ...(purpose === "EXECUTION" ? { planIds } : {}),
+                                                    ...(purpose === "EXECUTION" ? { planIds: selectedPlanIds } : {}),
                                                 },
                                                 signal,
                                             );
@@ -1385,13 +1869,14 @@ function ServiceAccounts({
                                 {!executionOnly && (
                                     <Field
                                         label={tx("Token purpose")}
-                                        hint={tx("Select the permitted use before issuing a token.")}
+                                        hint={purposeHint}
                                         htmlFor="plan-token-purpose"
                                         required
                                     >
                                         <Select
                                             id="plan-token-purpose"
                                             appearance="default-dropdown"
+                                            escapeClosesSelectOnly
                                             required
                                             disabled={busy}
                                             value={purpose}
@@ -1410,40 +1895,28 @@ function ServiceAccounts({
                                         </Select>
                                     </Field>
                                 )}
-                                <p>
-                                    {purpose === "RUNTIME_ENROLLMENT"
-                                        ? tx("10 分钟内一次登记 / One enrollment within 10 minutes")
-                                        : tx("有效期 24 小时，可立即吊销 / Expires in 24 hours; revocable")}
-                                </p>
+                                {executionOnly && <small className="vq-field-hint">{expiryHint}</small>}
                                 {purpose !== "RUNTIME_ENROLLMENT" && (
-                                    <RequiredChoices
+                                    <Field
                                         label={tx("操作 / Operations")}
                                         hint={tx("Select one or more permitted operations.")}
+                                        htmlFor="plan-token-operations"
                                         invalid={issueErrors.operations}
-                                        clearError={() => clearIssueError("operations")}
-                                        disabled={busy}
+                                        required
                                     >
-                                        <div className="vq-plan-choices">
-                                            {choices.map((operation) => (
-                                                <label key={operation} className="check">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={scopes.includes(operation)}
-                                                        onChange={(e) =>
-                                                            setScopes(
-                                                                e.target.checked
-                                                                    ? [...scopes, operation]
-                                                                    : scopes.filter((s) => s !== operation),
-                                                            )
-                                                        }
-                                                    />
-                                                    {purpose === "EXECUTION"
-                                                        ? tx(`Token scope: ${operation}`)
-                                                        : operation}
-                                                </label>
-                                            ))}
-                                        </div>
-                                    </RequiredChoices>
+                                        <FilterMultiSelect
+                                            id="plan-token-operations"
+                                            label={tx("操作 / Operations")}
+                                            placeholder={tx("Select token operations")}
+                                            choices={operationChoices}
+                                            value={scopes}
+                                            onChange={setScopes}
+                                            onFocus={() => clearIssueError("operations")}
+                                            disabled={busy}
+                                            portal
+                                            required
+                                        />
+                                    </Field>
                                 )}
                                 {purpose === "EXECUTION" && (
                                     <RequiredChoices
@@ -1459,35 +1932,35 @@ function ServiceAccounts({
                                                     "Service-owned or explicitly Workspace-shared Runtimes only.",
                                             )}
                                         </small>
-                                        <div className="vq-plan-choices">
-                                            <CollectionControls label={tx("执行计划")} view={planChoices.view} />
-                                            {plans.map((p) => (
-                                                <label key={p.id} className="check">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={planIds.includes(p.id)}
-                                                        disabled={planIds.length >= 50 && !planIds.includes(p.id)}
-                                                        onChange={(e) =>
-                                                            setPlanIds(
-                                                                e.target.checked
-                                                                    ? [...planIds, p.id]
-                                                                    : planIds.filter((id) => id !== p.id),
-                                                            )
-                                                        }
-                                                    />
-                                                    {p.name}
-                                                </label>
-                                            ))}
-                                        </div>
+                                        <AuthorizedPlanTable
+                                            plans={plans}
+                                            selected={selectedPlanIds}
+                                            onChange={setPlanIds}
+                                            loading={planChoices.isPending}
+                                            disabled={busy}
+                                            error={planChoices.error ? tx(planChoices.error.message) : undefined}
+                                        />
                                     </RequiredChoices>
                                 )}
                                 <DialogActions>
-                                    <Button size="regular" type="submit" disabled={busy}>
+                                    <Button
+                                        size="regular"
+                                        tone="secondary"
+                                        disabled={busy}
+                                        onClick={() => setIssueOpen(false)}
+                                    >
+                                        {tx("Cancel")}
+                                    </Button>
+                                    <Button
+                                        size="regular"
+                                        type="submit"
+                                        disabled={busy || (purpose === "EXECUTION" && !planChoices.isSuccess)}
+                                    >
                                         {tx("签发令牌 / Issue token")}
                                     </Button>
                                 </DialogActions>
                             </form>
-                        </FormDialog>
+                        </Sheet>
                         {delivery?.visible && (
                             <FormDialog
                                 open={true}
@@ -1498,10 +1971,19 @@ function ServiceAccounts({
                             >
                                 <section className="vq-token-delivery" aria-label={tx("One-time token")}>
                                     <p>{tx("仅显示一次，请保存到 CI 秘密变量。 / Shown once; save in CI secrets.")}</p>
-                                    <output>{delivery.secret}</output>
-                                    <Button tone="secondary" onClick={() => setDelivery(undefined)}>
-                                        {tx("关闭令牌 / Dismiss token")}
-                                    </Button>
+                                    <OneTimeTokenField
+                                        token={delivery.secret}
+                                        label={tx("One-time token")}
+                                        hideLabel
+                                        copyLabel={tx("Copy service token")}
+                                        copiedLabel={tx("Service token copied")}
+                                        copyError={tx("Could not copy the service token.")}
+                                    />
+                                    <DialogActions>
+                                        <Button tone="secondary" onClick={() => setDelivery(undefined)}>
+                                            {tx("关闭令牌 / Dismiss token")}
+                                        </Button>
+                                    </DialogActions>
                                 </section>
                             </FormDialog>
                         )}
@@ -1512,29 +1994,43 @@ function ServiceAccounts({
                                 searchLabel={tx("Search service tokens")}
                                 busy={busy || tokens.isFetching || tokens.isError}
                                 beforeDownload={
-                                    executionOnly ? (
-                                        <TableResetButton onReset={() => tokenView.setSearch("")} />
-                                    ) : (
-                                        <TableFilters
-                                            filters={[
-                                                {
-                                                    label: tx("Token purpose"),
-                                                    value: tokenFilter,
-                                                    choices: [
-                                                        ["", tx("Table show all")],
-                                                        ...TOKEN_PURPOSES.map(
-                                                            (value) => [value, tx(`Token purpose: ${value}`)] as const,
-                                                        ),
-                                                    ],
-                                                    onChange: setTokenFilter,
-                                                },
-                                            ]}
-                                            onReset={() => {
-                                                setTokenFilter("");
-                                                tokenView.setSearch("");
-                                            }}
-                                        />
-                                    )
+                                    <TableFilters
+                                        filters={[
+                                            ...(!executionOnly
+                                                ? [
+                                                      {
+                                                          label: tx("Token purpose"),
+                                                          value: tokenFilter,
+                                                          choices: [
+                                                              ["", tx("Table show all")] as const,
+                                                              ...TOKEN_PURPOSES.map(
+                                                                  (value) =>
+                                                                      [value, tx(`Token purpose: ${value}`)] as const,
+                                                              ),
+                                                          ],
+                                                          onChange: setTokenFilter,
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                label: tx("Status"),
+                                                value: tokenStatusFilter,
+                                                choices: [
+                                                    ["", tx("Table show all")],
+                                                    ...TOKEN_STATUSES.map(
+                                                        (value) =>
+                                                            [value, tx(`Token state: ${value.toLowerCase()}`)] as const,
+                                                    ),
+                                                ],
+                                                onChange: setTokenStatusFilter,
+                                            },
+                                        ]}
+                                        onReset={() => {
+                                            setTokenFilter("");
+                                            setTokenStatusFilter("");
+                                            tokenView.setSearch("");
+                                        }}
+                                    />
                                 }
                                 exportColumns={[
                                     { label: tx("Token ID"), value: ({ id }) => id },
@@ -1571,7 +2067,7 @@ function ServiceAccounts({
                                                 <tr>
                                                     <TableStateCell colSpan={7}>
                                                         {tx(
-                                                            tokenView.search || tokenFilter
+                                                            tokenView.search || tokenFilter || tokenStatusFilter
                                                                 ? "No matching service tokens."
                                                                 : "No tokens issued for this account.",
                                                         )}
@@ -1580,7 +2076,14 @@ function ServiceAccounts({
                                             )}
                                             {tokenView.rows.map((token) => (
                                                 <tr key={token.id}>
-                                                    <th scope="row">{token.id}</th>
+                                                    <th scope="row">
+                                                        <TokenReference
+                                                            id={token.id}
+                                                            label={tx("Token reference", {
+                                                                reference: token.id.slice(-12),
+                                                            })}
+                                                        />
+                                                    </th>
                                                     <td>{tokenPurpose(token)}</td>
                                                     <td>
                                                         <time dateTime={token.expiresAt}>
@@ -1588,7 +2091,21 @@ function ServiceAccounts({
                                                         </time>
                                                     </td>
                                                     <td>{tokenOperations(token)}</td>
-                                                    <td>{token.planIds.join(", ")}</td>
+                                                    <td>
+                                                        {token.planIds.map((id) => (
+                                                            <div key={id}>
+                                                                <TokenReference
+                                                                    id={id}
+                                                                    label={
+                                                                        tokenPlanNames?.get(id) ??
+                                                                        tx("Plan reference", {
+                                                                            reference: id.slice(-12),
+                                                                        })
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        ))}
+                                                    </td>
                                                     <td>
                                                         <StatusTag
                                                             tone={
@@ -1604,24 +2121,28 @@ function ServiceAccounts({
                                                     </td>
                                                     <TableActionCell>
                                                         {!token.revoked && (
-                                                            <IconButton
-                                                                tone="danger"
-                                                                aria-label={tx("吊销 / Revoke")}
-                                                                tooltip={tx("吊销 / Revoke")}
-                                                                disabled={busy}
-                                                                onClick={(event) =>
-                                                                    void revokeToken(token.id, event.currentTarget)
+                                                            <ConfirmDialog
+                                                                title="Revoke this service token?"
+                                                                confirmClassName="vq-btn-danger"
+                                                                confirmAfterClose
+                                                                onConfirm={(button) =>
+                                                                    button && void revokeToken(token.id, button)
+                                                                }
+                                                                trigger={
+                                                                    <IconButton
+                                                                        tone="danger"
+                                                                        aria-label={tx("吊销 / Revoke")}
+                                                                        tooltip={tx("吊销 / Revoke")}
+                                                                        disabled={busy}
+                                                                    >
+                                                                        <svg aria-hidden="true" width="16" height="16">
+                                                                            <use href={`${icons}#revoke`} />
+                                                                        </svg>
+                                                                    </IconButton>
                                                                 }
                                                             >
-                                                                <svg
-                                                                    aria-hidden="true"
-                                                                    width="16"
-                                                                    height="16"
-                                                                    viewBox="0 0 16 16"
-                                                                >
-                                                                    <use href={`${icons}#revoke`} />
-                                                                </svg>
-                                                            </IconButton>
+                                                                {tx("New requests using this token will be rejected.")}
+                                                            </ConfirmDialog>
                                                         )}
                                                     </TableActionCell>
                                                 </tr>
@@ -1631,7 +2152,7 @@ function ServiceAccounts({
                                 </TableViewport>
                             </DataTable>
                         )}
-                    </>
+                    </SettingsPanel>
                 )}
             </SettingsPanel>
         </section>

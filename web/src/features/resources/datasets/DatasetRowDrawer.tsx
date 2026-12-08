@@ -2,7 +2,7 @@
  * A new data row maintains temporary field values in a right-side push drawer; confirmation parses and validates by
  * field definitions, while cancellation leaves the draft unchanged.
  */
-import { DialogActions } from "@veriq/ui";
+import { Checkbox, DialogActions } from "@veriq/ui";
 import { useId, useState } from "react";
 import { accepts, validateSchema, valueType, type DataFieldV2, type DataRowV2, type JsonValue } from "@veriq/contracts";
 import { Button } from "../../../components/Button";
@@ -185,9 +185,8 @@ export function DatasetRowDrawer({
                                 invalid={!disabled && invalidValues.has(name)}
                             >
                                 {field.type === "boolean" ? (
-                                    <input
+                                    <Checkbox
                                         id={fieldId}
-                                        type="checkbox"
                                         checked={input.text === "true"}
                                         disabled={disabled}
                                         onChange={(event) => patch(name, { text: String(event.target.checked) })}
@@ -217,8 +216,7 @@ export function DatasetRowDrawer({
                                 <div className="vq-dataset-row-flags">
                                     {!field.required && (
                                         <label className="vq-check">
-                                            <input
-                                                type="checkbox"
+                                            <Checkbox
                                                 checked={input.enabled}
                                                 onChange={(event) => patch(name, { enabled: event.target.checked })}
                                             />
@@ -227,8 +225,7 @@ export function DatasetRowDrawer({
                                     )}
                                     {field.nullable && (
                                         <label className="vq-check">
-                                            <input
-                                                type="checkbox"
+                                            <Checkbox
                                                 disabled={!input.enabled}
                                                 checked={input.nullValue}
                                                 onChange={(event) => patch(name, { nullValue: event.target.checked })}

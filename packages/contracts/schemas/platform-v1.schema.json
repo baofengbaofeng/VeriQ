@@ -10635,6 +10635,29 @@
                     "type": "string",
                     "maxLength": 2000
                 },
+                "configurationSearch": {
+                    "type": "object",
+                    "description": "Bounded catalog lookup details projected from authorized, redacted results.",
+                    "properties": {
+                        "kind": { "$ref": "#/$defs/ResourceKind" },
+                        "matchCount": { "type": "integer", "minimum": 0 },
+                        "matches": {
+                            "type": "array",
+                            "maxItems": 3,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "kind": { "$ref": "#/$defs/ResourceKind" },
+                                    "name": { "type": "string", "minLength": 1, "maxLength": 160 }
+                                },
+                                "required": ["kind", "name"],
+                                "additionalProperties": false
+                            }
+                        }
+                    },
+                    "required": ["matchCount", "matches"],
+                    "additionalProperties": false
+                },
                 "status": {
                     "type": "string",
                     "enum": ["SUCCEEDED", "FAILED"]

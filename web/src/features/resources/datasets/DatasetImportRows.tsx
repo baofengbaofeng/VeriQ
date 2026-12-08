@@ -3,7 +3,7 @@ import { Spinner } from "../../../components/Spinner";
 import { TableResetButton } from "../../../components/TableFilters";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { Section } from "@veriq/ui";
+import { Radio, Section } from "@veriq/ui";
 import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../../components/Select";
 import { SearchCombobox } from "../../../components/SearchCombobox";
@@ -682,8 +682,7 @@ export function ImportRows({
                             <div className="vq-dataset-import-options">
                                 {formatOptions.map((option) => (
                                     <label key={option}>
-                                        <input
-                                            type="radio"
+                                        <Radio
                                             name={formatId}
                                             value={option}
                                             checked={format === option}

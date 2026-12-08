@@ -32,7 +32,7 @@
 | `/quality/manual-tests`                  | `manual-tests.spec.ts` 分派、步骤、筛选、标题字重与跨页缺陷入口                                                                   | `manual-tests.spec.ts`                     |
 | `/quality/test-defects`                  | `test-defects.spec.ts` 登记、附件、筛选及 `quality-evidence.spec.ts`                                                              | `test-defects.spec.ts`                     |
 | `/execution-plans`                       | `execution-plans.spec.ts`、`console/execution-plan-token-result.spec.ts`                                                          | `execution-plans.spec.ts`                  |
-| `/runtimes`                              | `z-runtimes.spec.ts`、`execution-device-consistency.spec.ts`                                                                      | `execution-devices.spec.ts`                |
+| `/runtimes`                              | `execution-device-consistency.spec.ts`、`workspace-effects.spec.ts`（工作区切换与审批草稿） | `execution-devices.spec.ts`                |
 | `/reports`                               | `pages/reports.spec.ts`（执行尝试、门禁、日志和证据）、`journeys/reports.spec.ts`、`agent-domain-entry.spec.ts`（报告分析草稿）、`trace-viewer.spec.ts` | `reports.spec.ts`                          |
 | `/reports/audit`                         | `reports.spec.ts`、`console/role-policy-audit.spec.ts`                                                                            | `workspace-audit.spec.ts`                  |
 | `/ai/generation-analysis`                | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                                                 | `ai-generation-analysis.spec.ts`           |

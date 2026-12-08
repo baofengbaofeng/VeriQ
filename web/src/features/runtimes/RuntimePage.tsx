@@ -1,3 +1,5 @@
+import { OneTimeTokenField } from "../../components/OneTimeTokenField";
+import { Checkbox, Radio, DialogActions } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
@@ -15,16 +17,20 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/FormDialog";
+import { TableFilters } from "../../components/TableFilters";
+import { Tooltip } from "../../components/Tooltip";
+import { useDisplayTimestamp } from "../../i18n/display-time-zone";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { DetailTable } from "../../components/DetailTable";
 import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { Navigate } from "react-router-dom";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { workspaceApi, type Workspace } from "../workspaces/adapters";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Workspace } from "../workspaces/adapters";
 import { runtimeApi, type Runtime } from "./adapters";
+import { MemberShares } from "./MemberShares";
 import { Auth } from "../accounts/auth-context";
-import { Button, Field, Select, SelectItem, type ButtonProps } from "../../components";
+import { Button, Field, Input, Select, SelectItem, type ButtonProps } from "../../components";
 import { Notice, Panel, useAction } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -32,6 +38,12 @@ import icons from "../../styles/admin-icons.svg?no-inline";
 import "./runtimes.css";
 
 type DeviceForm = "access" | "credential-delivery";
+const deviceStatuses = ["ONLINE", "OFFLINE", "REVOKED"] as const;
+const addIcon = (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+);
 
 /**
  * Hands the space confirmed by the top-bar directory to the device and service-account panels; permission checks
@@ -43,23 +55,21 @@ export function RuntimePage({ form }: { form?: DeviceForm } = {}) {
     const { workspace } = useWorkspaceDirectory();
     if (!user) return <Navigate to="/login" />;
     return (
-        <Panel title={tx("Runtimes")}>
-            <WorkspaceStatus />
-            {form !== "credential-delivery" && (
-                <p>{tx("Register a device and choose who may use it. Registration alone does not start a worker.")}</p>
-            )}
+        <Panel title={tx("Runtimes")} hideTitle={!form}>
+            <WorkspaceStatus inline={!!form} />
             {workspace && <RuntimeWorkspace key={user.id + workspace.id} workspace={workspace} form={form} />}
         </Panel>
     );
 }
 
 function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: DeviceForm }) {
-    useAppLocale();
+    const timestamp = useDisplayTimestamp();
     const { signal } = useWorkspace(),
         client = useQueryClient(),
         a = useAction();
-    const [tab, setTab] = useState<"devices" | "approval" | "accounts">("devices");
+    const [tab, setTab] = useState<"devices" | "accounts">("devices");
     const [approvalOpen, setApprovalOpen] = useState(false);
+    const [excludeStatus, setExcludeStatus] = useState<(typeof deviceStatuses)[number]>();
     const [code, setCode] = useState(""),
         [preview, setPreview] = useState<Awaited<ReturnType<typeof runtimeApi.inspect>> | null>(null),
         [sharing, setSharing] = useState("private"),
@@ -68,13 +78,18 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
     const inspectGeneration = useRef(0);
     const sharingId = useId();
     const runtimes = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "runtimes"],
-        queryFn: ({ pageParam, signal }) => runtimeApi.list(workspace.id, pageParam, signal),
+        queryKey: ["workspace", workspace.id, "runtimes", excludeStatus],
+        queryFn: ({ pageParam, signal: querySignal }) =>
+            runtimeApi.list(
+                workspace.id,
+                { ...pageParam, excludeStatus },
+                signal ? AbortSignal.any([signal, querySignal]) : querySignal,
+            ),
     });
     const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
     const writable = !workspace.archived && hasWorkspacePermission(workspace, "execute");
     const approval = (
-        <section aria-label={tx("Approve device")}>
+        <section className="vq-runtime-approval" aria-label={tx("Approve device")}>
             {form && <h2>{tx("Approve a device")}</h2>}
             <p>
                 {tx(
@@ -83,6 +98,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 )}
             </p>
             <form
+                className="vq-runtime-form"
                 onSubmit={(e) => {
                     e.preventDefault();
                     setPreview(null);
@@ -105,7 +121,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 }}
             >
                 <Field label={tx("Approval code")} hint={tx("Enter the twelve characters from the device.")} required>
-                    <input
+                    <Input
                         value={code}
                         pattern="[A-Z2-7]{12}"
                         required
@@ -119,12 +135,20 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                         autoComplete="off"
                     />
                 </Field>
-                <Button type="submit" tone="primary" size="regular" disabled={a.busy}>
-                    {tx("Inspect device")}
-                </Button>
+                <DialogActions>
+                    {!form && !preview && (
+                        <Button tone="secondary" onClick={() => setApprovalOpen(false)} disabled={a.busy}>
+                            {tx("Cancel")}
+                        </Button>
+                    )}
+                    <Button type="submit" tone="primary" size="regular" disabled={a.busy}>
+                        {tx("Inspect device")}
+                    </Button>
+                </DialogActions>
             </form>
             {preview && (
                 <form
+                    className="vq-runtime-form vq-runtime-approval-preview"
                     onSubmit={(e) => {
                         e.preventDefault();
                         if (sharing === "members" && !users.length) {
@@ -155,13 +179,20 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     }}
                 >
                     <h3>{preview.name}</h3>
-                    <p>
-                        {tx("Reported: ")}
-                        {preview.capabilities.os} / {preview.capabilities.arch}
-                        {tx("; engine ")}
-                        {preview.capabilities.engineVersion}
-                        {tx("; browsers")} {preview.capabilities.browsers.join(", ") || tx("none")}
-                    </p>
+                    <DetailTable
+                        label={tx("Device details")}
+                        fields={[
+                            {
+                                label: tx("Operating system and architecture"),
+                                value: `${preview.capabilities.os} / ${preview.capabilities.arch}`,
+                            },
+                            { label: tx("Reported engine version"), value: preview.capabilities.engineVersion },
+                            {
+                                label: tx("Reported browsers"),
+                                value: preview.capabilities.browsers.join(", ") || tx("no browsers"),
+                            },
+                        ]}
+                    />
                     <Field
                         label={tx("Sharing")}
                         htmlFor={sharingId}
@@ -193,30 +224,69 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                             onFocus={() => setMembersRequired(false)}
                         />
                     )}
-                    <Button type="submit" tone="primary" size="regular" disabled={a.busy}>
-                        {tx("Approve device")}
-                    </Button>
+                    <DialogActions>
+                        {!form && (
+                            <Button tone="secondary" onClick={() => setApprovalOpen(false)} disabled={a.busy}>
+                                {tx("Cancel")}
+                            </Button>
+                        )}
+                        <Button type="submit" tone="primary" size="regular" disabled={a.busy}>
+                            {tx("Approve device")}
+                        </Button>
+                    </DialogActions>
                 </form>
             )}
             <Notice error={a.error} />
         </section>
     );
-    const runtimeRows = (runtimes.data?.items ?? []).map((runtime) => (
-        <RuntimeEntry
-            key={runtime.id}
-            runtime={runtime}
-            refresh={refresh}
-            accessControls={form !== "credential-delivery"}
-            direct={!!form}
-            writable={writable}
-            archived={workspace.archived}
-            canDeliver={
-                form !== "access" && !workspace.archived && hasWorkspacePermission(workspace, "manage_environment")
-            }
-        />
-    ));
+    const canDeliver =
+        form !== "access" && !workspace.archived && hasWorkspacePermission(workspace, "manage_environment");
+    const runtimeRows = (runtimes.data?.items ?? []).map((runtime) => {
+        const facts = deviceFacts(runtime, timestamp);
+        const entry = (
+            <RuntimeEntry
+                runtime={runtime}
+                details={facts.details}
+                refresh={refresh}
+                accessControls={form !== "credential-delivery"}
+                direct={!!form}
+                writable={writable}
+                archived={workspace.archived}
+                canDeliver={canDeliver}
+            />
+        );
+        if (form)
+            return (
+                <article key={runtime.id}>
+                    <h3>{runtime.name}</h3>
+                    {entry}
+                </article>
+            );
+        return (
+            <tr key={runtime.id}>
+                <td>
+                    <Tooltip content={runtime.id}>
+                        <span>{runtime.name}</span>
+                    </Tooltip>
+                </td>
+                <td>{facts.location}</td>
+                <td>{facts.owner}</td>
+                <td>
+                    <StatusTag tone={runtimeStatusTones[runtime.status]}>{facts.status}</StatusTag>
+                </td>
+                <td>
+                    <StatusTag tone={runtimeTrustTones[runtime.trustStatus]}>{facts.trust}</StatusTag>
+                </td>
+                <td>{facts.sharing}</td>
+                <td>{facts.lastSeen}</td>
+                <TableActionCell className="vq-runtime-row-actions">{entry}</TableActionCell>
+            </tr>
+        );
+    });
     const empty = tx(
-        runtimes.view.search.trim() ? "No matching devices." : "No registered Runtimes in this Workspace.",
+        runtimes.view.search.trim() || excludeStatus
+            ? "No matching devices."
+            : "No registered Runtimes in this Workspace.",
     );
     return (
         <div className="vq-runtime-workspace">
@@ -225,7 +295,6 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 <SettingsTabList
                     tabs={[
                         { id: "devices" as const, label: tx("Registered devices") },
-                        ...(writable ? [{ id: "approval" as const, label: tx("Approve device") }] : []),
                         ...(hasWorkspacePermission(workspace, "manage_workspace")
                             ? [{ id: "accounts" as const, label: tx("Deployment service accounts") }]
                             : []),
@@ -242,38 +311,28 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 (form ? (
                     approval
                 ) : (
-                    <>
-                        <SettingsPanel tab="approval" selected={tab} prefix="device-management">
-                            <section className="vq-runtime-section">
-                                <h2>{tx("Approve a device")}</h2>
-                                <p>
-                                    {tx(
-                                        "Run VeriQ login on your device, then enter its approval code. " +
-                                            "Confirm that you recognize the device before approving.",
-                                    )}
-                                </p>
-                                <Button size="regular" onClick={() => setApprovalOpen(true)}>
-                                    {tx("Approve device")}
-                                </Button>
-                            </section>
-                        </SettingsPanel>
-                        <FormDialog
-                            open={approvalOpen}
-                            onOpenChange={setApprovalOpen}
-                            title={tx("Approve a device")}
-                            busy={a.busy}
-                        >
-                            <div className="vq-runtime-workspace">{approval}</div>
-                        </FormDialog>
-                    </>
+                    <FormDialog
+                        open={approvalOpen}
+                        onOpenChange={setApprovalOpen}
+                        title={tx("Approve a device")}
+                        busy={a.busy}
+                    >
+                        {approval}
+                    </FormDialog>
                 ))}
             <DeviceListPanel direct={!!form} selected={tab}>
-                <header className="vq-runtime-toolbar">
-                    <h2>{tx("Registered devices")}</h2>
-                    <Button tone="secondary" onClick={() => void runtimes.refetch()}>
-                        {tx("Refresh devices")}
-                    </Button>
-                </header>
+                {(form || writable) && (
+                    <header className="vq-runtime-toolbar">
+                        {form ? (
+                            <h2>{tx("Registered devices")}</h2>
+                        ) : (
+                            <Button tone="primary" onClick={() => setApprovalOpen(true)}>
+                                {addIcon}
+                                {tx("New device approval")}
+                            </Button>
+                        )}
+                    </header>
+                )}
                 {runtimes.error && <Notice error={runtimes.error.message} />}
                 {form ? (
                     <>
@@ -293,12 +352,28 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                         searchLabel={tx("Search devices")}
                         busy={runtimes.isFetching}
                         beforeDownload={
-                            <Button size="regular" tone="secondary" onClick={() => runtimes.view.setSearch("")}>
-                                {tx("Table show all")}
-                            </Button>
+                            <TableFilters
+                                filters={[
+                                    {
+                                        label: tx("Exclude device status"),
+                                        value: excludeStatus ?? "",
+                                        choices: [
+                                            ["", tx("All")],
+                                            ...deviceStatuses.map(
+                                                (status) => [status, tx(`Device status: ${status}`)] as const,
+                                            ),
+                                        ],
+                                        onChange: (value) =>
+                                            setExcludeStatus(deviceStatuses.find((status) => status === value)),
+                                    },
+                                ]}
+                                onReset={() => {
+                                    setExcludeStatus(undefined);
+                                    runtimes.view.setSearch("");
+                                }}
+                            />
                         }
                     >
-                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
                         <TableViewport as="section" tabIndex={0} aria-label={tx("Registered devices")}>
                             <Table className="vq-runtime-devices-table" aria-label={tx("Registered devices")}>
                                 <thead>
@@ -308,17 +383,19 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                         <th scope="col">{tx("Device owner type")}</th>
                                         <th scope="col">{tx("Status")}</th>
                                         <th scope="col">{tx("Current trust")}</th>
+                                        <th scope="col">{tx("Sharing")}</th>
+                                        <th scope="col">{tx("Last seen")}</th>
                                         <TableActionHeader scope="col" className="vq-runtime-row-actions" />
                                     </tr>
                                 </thead>
                                 <TableBody
-                                    columns={6}
+                                    columns={8}
                                     loading={runtimes.isFetching && !runtimeRows.length}
                                     loadingLabel={tx("Loading devices…")}
                                 >
                                     {runtimes.isSuccess && !runtimeRows.length && (
                                         <tr>
-                                            <TableStateCell colSpan={6}>{empty}</TableStateCell>
+                                            <TableStateCell colSpan={8}>{empty}</TableStateCell>
                                         </tr>
                                     )}
                                     {runtimeRows}
@@ -337,90 +414,9 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
     );
 }
 
-function MemberShares({
-    ws,
-    selected,
-    onChange,
-    required = false,
-    invalid,
-    onFocus,
-}: {
-    ws: string;
-    selected: string[];
-    onChange: (users: string[]) => void;
-    required?: boolean;
-    invalid?: boolean;
-    onFocus?: () => void;
-}) {
-    useAppLocale();
-    const hintId = useId();
-    const members = useCollectionPage({
-        queryKey: ["workspace", ws, "runtime-share-members"],
-        queryFn: ({ pageParam, signal }) =>
-            workspaceApi.members(ws, { ...pageParam, active: true, userDisabled: false }, signal),
-    });
-    const rows = members.data?.items ?? [];
-    const shown = new Set(rows.map(({ userId }) => userId));
-    const missing = [...new Set(selected)].filter((id) => !shown.has(id));
-    // Out-of-page authorizations are back-read precisely by member ID; a successful empty page keeps the removable
-    // entry, avoiding mistaking a failed request for a disabled member.
-    const details = useQueries({
-        queries: missing.map((userId) => ({
-            queryKey: ["workspace", ws, "share-member", userId],
-            queryFn: async ({ signal }: { signal: AbortSignal }) =>
-                (await workspaceApi.members(ws, { userId, active: true, userDisabled: false, size: 1 }, signal))
-                    .items[0] ?? null,
-            retry: false,
-        })),
-    });
-    const choices = [...rows, ...details.flatMap(({ isSuccess, data }) => (isSuccess && data ? [data] : []))];
-    return (
-        <fieldset
-            aria-describedby={required ? hintId : undefined}
-            aria-invalid={invalid || undefined}
-            onFocus={onFocus}
-            className="vq-runtime-members"
-        >
-            <legend>
-                {required && (
-                    <span className="vq-field-required" aria-hidden="true">
-                        *{" "}
-                    </span>
-                )}
-                {tx("Members allowed to use this device")}
-            </legend>
-            {members.isPending && <Spinner label={tx("Loading members…")} size="compact" />}
-            {members.error && <Notice error={members.error.message} />}
-            {choices.map((m) => (
-                <label className="check" key={m.userId}>
-                    <input
-                        type="checkbox"
-                        checked={selected.includes(m.userId)}
-                        onChange={(e) =>
-                            onChange(
-                                e.target.checked ? [...selected, m.userId] : selected.filter((id) => id !== m.userId),
-                            )
-                        }
-                    />
-                    {m.displayName} ({m.email})
-                </label>
-            ))}
-            {missing.map((id, index) =>
-                details[index]?.isSuccess && details[index].data === null ? (
-                    <label className="check" key={id}>
-                        <input type="checkbox" checked onChange={() => onChange(selected.filter((v) => v !== id))} />
-                        {tx("Unavailable member ({id})", { id })}
-                    </label>
-                ) : null,
-            )}
-            <CollectionControls label={tx("Load more members")} view={members.view} busy={members.isFetching} />
-            {required && <small id={hintId}>{tx("Select at least one member.")}</small>}
-        </fieldset>
-    );
-}
-
 function RuntimeEntry({
     runtime,
+    details,
     refresh,
     writable,
     archived,
@@ -429,6 +425,7 @@ function RuntimeEntry({
     direct,
 }: {
     runtime: Runtime;
+    details: ReactNode;
     refresh: () => Promise<unknown>;
     writable: boolean;
     archived: boolean;
@@ -441,15 +438,14 @@ function RuntimeEntry({
         { signal } = useWorkspace(),
         a = useAction();
     const trustId = useId();
+    const shareScopeId = useId();
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [detailsOpen, setDetailsOpen] = useState(false);
-    const controlsAvailable =
-        (accessControls && runtime.canManage && writable) ||
-        (accessControls &&
-            user?.systemAdmin &&
-            !archived &&
-            (runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0)) ||
-        (canDeliver && (runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0));
+    const active = runtime.status !== "REVOKED";
+    const sharedWithOthers = runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0;
+    const canEditSharing = active && accessControls && runtime.canManage && writable;
+    const canEditTrust = active && accessControls && user?.systemAdmin && !archived && sharedWithOthers;
+    const canEditDelivery = active && canDeliver && sharedWithOthers;
     const [shared, setShared] = useState(runtime.sharedWithWorkspace),
         [users, setUsers] = useState(runtime.sharedWithUserIds),
         [trust, setTrust] = useState<"MANAGED" | "USER_REGISTERED">(
@@ -459,165 +455,231 @@ function RuntimeEntry({
     useEffect(() => {
         setShared(runtime.sharedWithWorkspace);
         setUsers(runtime.sharedWithUserIds);
+    }, [runtime.sharedWithWorkspace, runtime.sharedWithUserIds]);
+    useEffect(() => {
         setTrust(runtime.trustStatus === "MANAGED" ? "MANAGED" : "USER_REGISTERED");
+    }, [runtime.trustStatus]);
+    useEffect(() => {
         setDelivery(runtime.allowCredentialDelivery);
-    }, [runtime]);
+    }, [runtime.allowCredentialDelivery]);
     const controls = (
         <div className="vq-runtime-controls">
-            {accessControls && runtime.canManage && writable && runtime.status !== "REVOKED" && (
-                <>
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void a.submit(
-                                async (complete) => {
-                                    await runtimeApi.grants(
-                                        runtime.workspaceId,
-                                        runtime.id,
-                                        {
-                                            workspaceId: runtime.workspaceId,
-                                            userIds: users,
-                                            sharedWithWorkspace: shared,
-                                        },
-                                        signal,
-                                    );
-                                    complete("Sharing updated. Trust approval has been reset.");
-                                    await refresh();
-                                },
-                                { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
-                            );
-                        }}
-                    >
+            {canEditSharing && (
+                <form
+                    className="vq-runtime-form"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        const userIds = shared ? runtime.sharedWithUserIds.filter((id) => id === user?.id) : users;
+                        void a.submit(
+                            async (complete) => {
+                                await runtimeApi.grants(
+                                    runtime.workspaceId,
+                                    runtime.id,
+                                    {
+                                        workspaceId: runtime.workspaceId,
+                                        userIds,
+                                        sharedWithWorkspace: shared,
+                                    },
+                                    signal,
+                                );
+                                complete("Sharing updated. Trust approval has been reset.");
+                                await refresh();
+                            },
+                            { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
+                        );
+                    }}
+                >
+                    <div className="vq-runtime-sharing" role="radiogroup" aria-labelledby={shareScopeId}>
+                        <span id={shareScopeId} className="vq-runtime-sharing-label">
+                            {tx("Sharing")}
+                        </span>
                         <label className="check">
-                            <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+                            <Radio name={shareScopeId} checked={shared} onChange={() => setShared(true)} />
                             {tx("Share with the Workspace")}
                         </label>
-                        <MemberShares ws={runtime.workspaceId} selected={users} onChange={setUsers} />
-                        <Button type="submit" size="regular" tone="primary" disabled={a.busy}>
+                        <label className="check">
+                            <Radio name={shareScopeId} checked={!shared} onChange={() => setShared(false)} />
+                            {tx("Share with members")}
+                        </label>
+                    </div>
+                    {!shared && (
+                        <>
+                            <MemberShares
+                                ws={runtime.workspaceId}
+                                selected={users}
+                                onChange={setUsers}
+                                table
+                                protectedUserId={user?.id}
+                            />
+                            {!users.length && (
+                                <small>{tx("The device stays private when no members are selected.")}</small>
+                            )}
+                        </>
+                    )}
+                    <DialogActions>
+                        <Button type="submit" tone="primary" disabled={a.busy}>
                             {tx("Save sharing")}
                         </Button>
-                    </form>
-                    <ConfirmDialog
-                        title="Revoke device"
-                        trigger="Revoke device"
-                        confirmLabel={tx("Revoke device")}
-                        confirmClassName="vq-btn-danger vq-runtime-confirm"
-                        disabled={a.busy}
-                        confirmAfterClose
-                        onConfirm={(trigger) => {
-                            if (!trigger || signal?.aborted) return;
-                            void a.submit(
-                                async (complete) => {
-                                    await runtimeApi.revoke(runtime.workspaceId, runtime.id, signal);
-                                    complete("Runtime revoked. New device operations are denied.");
-                                    await refresh();
-                                },
-                                { waitingFrom: trigger, signal },
-                            );
-                        }}
-                    >
-                        {tx("Revoked devices can no longer authenticate or run tests.")}
-                    </ConfirmDialog>
-                </>
+                        <ConfirmDialog
+                            title="Revoke device"
+                            trigger="Revoke device"
+                            triggerClassName="vq-btn-danger"
+                            confirmLabel={tx("Revoke device")}
+                            confirmClassName="vq-btn-danger vq-runtime-confirm"
+                            disabled={a.busy}
+                            confirmAfterClose
+                            onConfirm={(trigger) => {
+                                if (!trigger || signal?.aborted) return;
+                                void a.submit(
+                                    async (complete) => {
+                                        await runtimeApi.revoke(runtime.workspaceId, runtime.id, signal);
+                                        setSettingsOpen(false);
+                                        complete("Runtime revoked. New device operations are denied.");
+                                        await refresh();
+                                    },
+                                    { waitingFrom: trigger, signal },
+                                );
+                            }}
+                        >
+                            {tx("Revoked devices can no longer authenticate or run tests.")}
+                        </ConfirmDialog>
+                    </DialogActions>
+                </form>
             )}
-            {accessControls &&
-                user?.systemAdmin &&
-                !archived &&
-                runtime.status !== "REVOKED" &&
-                (runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0) && (
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void a.submit(
-                                async (complete) => {
-                                    await runtimeApi.trust(
-                                        runtime.workspaceId,
-                                        runtime.id,
-                                        { trustStatus: trust, allowCredentialDelivery: false },
-                                        signal,
-                                    );
-                                    complete("Current trust updated.");
-                                    await refresh();
-                                },
-                                { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
-                            );
-                        }}
+            {canEditTrust && (
+                <form
+                    className="vq-runtime-form"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void a.submit(
+                            async (complete) => {
+                                await runtimeApi.trust(
+                                    runtime.workspaceId,
+                                    runtime.id,
+                                    { trustStatus: trust, allowCredentialDelivery: false },
+                                    signal,
+                                );
+                                complete("Current trust updated.");
+                                await refresh();
+                            },
+                            { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
+                        );
+                    }}
+                >
+                    <h3>{tx("Device trust")}</h3>
+                    <Field
+                        label={tx("Current trust")}
+                        htmlFor={trustId}
+                        hint={tx("Changing hardware trust clears approval for credential delivery.")}
+                        required
                     >
-                        <Field
-                            label={tx("Current trust")}
-                            htmlFor={trustId}
-                            hint={tx("Changing hardware trust clears approval for credential delivery.")}
+                        <Select
+                            id={trustId}
+                            appearance="default-dropdown"
+                            value={trust}
+                            onValueChange={(next) => {
+                                if (next !== "MANAGED" && next !== "USER_REGISTERED") return;
+                                setTrust(next);
+                                if (next !== "MANAGED") setDelivery(false);
+                            }}
                             required
                         >
-                            <Select
-                                id={trustId}
-                                appearance="default-dropdown"
-                                value={trust}
-                                onValueChange={(next) => {
-                                    if (next !== "MANAGED" && next !== "USER_REGISTERED") return;
-                                    setTrust(next);
-                                    if (next !== "MANAGED") setDelivery(false);
-                                }}
-                                required
-                            >
-                                <SelectItem value="USER_REGISTERED">{tx("User registered")}</SelectItem>
-                                <SelectItem value="MANAGED">{tx("Managed")}</SelectItem>
-                            </Select>
-                        </Field>
-                        <Button type="submit" size="regular" tone="primary" disabled={a.busy}>
+                            <SelectItem value="USER_REGISTERED">{tx("User registered")}</SelectItem>
+                            <SelectItem value="MANAGED">{tx("Managed")}</SelectItem>
+                        </Select>
+                    </Field>
+                    <DialogActions>
+                        <Button type="submit" tone="primary" disabled={a.busy}>
                             {tx("Save trust")}
                         </Button>
-                    </form>
-                )}
-            {canDeliver &&
-                runtime.status !== "REVOKED" &&
-                (runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0) && (
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void a.submit(
-                                async (complete) => {
-                                    await runtimeApi.delivery(runtime.workspaceId, runtime.id, delivery, signal);
-                                    complete("Workspace credential delivery updated.");
-                                    await refresh();
-                                },
-                                { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
-                            );
-                        }}
-                    >
-                        <h4>{tx("Workspace credential delivery")}</h4>
-                        <p>
-                            {tx(
-                                "Workspace owners and administrators may approve delivery after hardware trust is ma" +
-                                    "naged. Updating hardware trust clears this approval.",
-                            )}
-                        </p>
-                        <label className="check">
-                            <input
-                                type="checkbox"
-                                checked={delivery}
-                                disabled={runtime.trustStatus !== "MANAGED"}
-                                onChange={(e) => setDelivery(e.target.checked)}
-                            />
-                            {tx("Allow platform credential delivery")}
-                        </label>
-                        <Button
-                            type="submit"
-                            size="regular"
-                            tone="primary"
-                            disabled={a.busy || runtime.trustStatus !== "MANAGED"}
-                        >
+                    </DialogActions>
+                </form>
+            )}
+            {canEditDelivery && (
+                <form
+                    className="vq-runtime-form"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void a.submit(
+                            async (complete) => {
+                                await runtimeApi.delivery(runtime.workspaceId, runtime.id, delivery, signal);
+                                complete("Workspace credential delivery updated.");
+                                await refresh();
+                            },
+                            { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
+                        );
+                    }}
+                >
+                    <h3>{tx("Workspace credential delivery")}</h3>
+                    <p>
+                        {tx(
+                            "Workspace owners and administrators may approve delivery after hardware trust is ma" +
+                                "naged. Updating hardware trust clears this approval.",
+                        )}
+                    </p>
+                    <label className="check">
+                        <Checkbox
+                            checked={delivery}
+                            disabled={runtime.trustStatus !== "MANAGED"}
+                            onChange={(e) => setDelivery(e.target.checked)}
+                        />
+                        {tx("Allow platform credential delivery")}
+                    </label>
+                    <DialogActions>
+                        <Button type="submit" tone="primary" disabled={a.busy || runtime.trustStatus !== "MANAGED"}>
                             {tx("Save credential delivery")}
                         </Button>
-                    </form>
-                )}
+                    </DialogActions>
+                </form>
+            )}
             <Notice error={a.error} />
         </div>
     );
+    if (direct) {
+        return (
+            <>
+                {details}
+                {controls}
+            </>
+        );
+    }
+    return (
+        <RowActions>
+            <RuntimeRowButton icon="view" label={tx("View device details")} onClick={() => setDetailsOpen(true)} />
+            <FormDialog open={detailsOpen} onOpenChange={setDetailsOpen} title={runtime.name} size="large">
+                {details}
+            </FormDialog>
+            {(canEditSharing || canEditTrust || canEditDelivery) && (
+                <>
+                    <RuntimeRowButton
+                        icon="settings"
+                        label={tx("Manage device")}
+                        onClick={() => setSettingsOpen(true)}
+                    />
+                    <FormDialog
+                        open={settingsOpen}
+                        onOpenChange={setSettingsOpen}
+                        title={runtime.name}
+                        size="medium"
+                        busy={a.busy}
+                    >
+                        {controls}
+                    </FormDialog>
+                </>
+            )}
+        </RowActions>
+    );
+}
+
+const runtimeStatusTones = { PENDING: "warning", ONLINE: "success", OFFLINE: "neutral", REVOKED: "danger" } as const;
+const runtimeTrustTones = { MANAGED: "success", USER_REGISTERED: "neutral", REVOKED: "danger" } as const;
+
+function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
     const location = tx(`Device location: ${runtime.location}`);
     const owner = runtime.ownerType === "USER" ? tx("Personal device") : tx("Service account device");
     const status = tx(`Device status: ${runtime.status}`);
-    const currentTrust = tx(`Trust: ${runtime.trustStatus}`);
+    const trust = tx(`Trust: ${runtime.trustStatus}`);
+    const lastSeen = runtime.lastSeenAt && <time dateTime={runtime.lastSeenAt}>{timestamp(runtime.lastSeenAt)}</time>;
     const sharing = runtime.sharedWithWorkspace
         ? tx("Shared with Workspace")
         : runtime.sharedWithUserIds.length
@@ -627,11 +689,13 @@ function RuntimeEntry({
         <DetailTable
             label={tx("Device details")}
             fields={[
+                { label: tx("Device ID"), value: <code>{runtime.id}</code> },
                 { label: tx("Device location"), value: location },
                 { label: tx("Device owner type"), value: owner },
                 { label: tx("Status"), value: status },
-                { label: tx("Current trust"), value: currentTrust },
+                { label: tx("Current trust"), value: trust },
                 { label: tx("Sharing"), value: sharing },
+                { label: tx("Last seen"), value: lastSeen },
                 {
                     label: tx("Workspace credential delivery"),
                     value: runtime.allowCredentialDelivery ? tx("Enabled") : tx("Disabled"),
@@ -648,59 +712,8 @@ function RuntimeEntry({
             ]}
         />
     );
-    if (direct) {
-        return (
-            <article>
-                <h3>{runtime.name}</h3>
-                {details}
-                {controls}
-            </article>
-        );
-    }
-    return (
-        <tr>
-            <td className="vq-runtime-name">{runtime.name}</td>
-            <td>{location}</td>
-            <td>{owner}</td>
-            <td>
-                <StatusTag tone={runtimeStatusTones[runtime.status]}>{status}</StatusTag>
-            </td>
-            <td>{currentTrust}</td>
-            <TableActionCell className="vq-runtime-row-actions">
-                <RowActions>
-                    <RuntimeRowButton
-                        icon="view"
-                        label={tx("View device details")}
-                        onClick={() => setDetailsOpen(true)}
-                    />
-                    <FormDialog open={detailsOpen} onOpenChange={setDetailsOpen} title={runtime.name}>
-                        {details}
-                    </FormDialog>
-                    {controlsAvailable && runtime.status !== "REVOKED" && (
-                        <>
-                            <RuntimeRowButton
-                                icon="settings"
-                                label={tx("Manage device")}
-                                onClick={() => setSettingsOpen(true)}
-                            />
-                            <FormDialog
-                                open={settingsOpen}
-                                onOpenChange={setSettingsOpen}
-                                title={runtime.name}
-                                description={tx("Manage device")}
-                                busy={a.busy}
-                            >
-                                <div className="vq-runtime-workspace">{controls}</div>
-                            </FormDialog>
-                        </>
-                    )}
-                </RowActions>
-            </TableActionCell>
-        </tr>
-    );
+    return { location, owner, status, trust, sharing, lastSeen, details };
 }
-
-const runtimeStatusTones = { PENDING: "warning", ONLINE: "success", OFFLINE: "neutral", REVOKED: "danger" } as const;
 
 function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: string; label: string }) {
     return (
@@ -713,30 +726,35 @@ function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: stri
 }
 
 function ServiceAccounts({ workspace }: { workspace: Workspace }) {
-    useAppLocale();
+    const { language } = useAppLocale();
+    const displayTimestamp = useDisplayTimestamp();
+    const formatCount = new Intl.NumberFormat(language);
     const { signal } = useWorkspace(),
         a = useAction();
     const [token, setToken] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [name, setName] = useState("");
+    const [disabled, setDisabled] = useState<boolean>();
     const accounts = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "service-accounts"],
-        queryFn: ({ pageParam, signal }) => runtimeApi.accounts(workspace.id, pageParam, signal),
+        queryKey: ["workspace", workspace.id, "service-accounts", disabled],
+        queryFn: ({ pageParam, signal: querySignal }) =>
+            runtimeApi.accounts(
+                workspace.id,
+                { ...pageParam, disabled },
+                signal ? AbortSignal.any([signal, querySignal]) : querySignal,
+            ),
     });
+    const columnCount = workspace.archived ? 7 : 8;
     return (
-        <section>
-            <h2>{tx("Deployment service accounts")}</h2>
-            <p>
-                {tx(
-                    "Use a one-time registration token with VeriQ enroll-service. Registration does not grant manage" +
-                        "d trust.",
-                )}
-            </p>
+        <section aria-label={tx("Deployment service accounts")}>
             {!workspace.archived && (
                 <>
-                    <Button size="regular" disabled={a.busy} onClick={() => setCreateOpen(true)}>
-                        {tx("Create service account")}
-                    </Button>
+                    <header className="vq-runtime-toolbar">
+                        <Button tone="primary" disabled={a.busy} onClick={() => setCreateOpen(true)}>
+                            {addIcon}
+                            {tx("Create service account")}
+                        </Button>
+                    </header>
                     <FormDialog
                         open={createOpen}
                         onOpenChange={setCreateOpen}
@@ -744,7 +762,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                         busy={a.busy}
                     >
                         <form
-                            className="vq-runtime-create-form"
+                            className="vq-runtime-form"
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 void a.submit(
@@ -771,7 +789,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                 hint={tx("Use a name that identifies the deployment account.")}
                                 required
                             >
-                                <input
+                                <Input
                                     name="name"
                                     required
                                     maxLength={160}
@@ -780,9 +798,14 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                     onChange={(event) => setName(event.target.value)}
                                 />
                             </Field>
-                            <Button type="submit" size="regular" tone="primary" disabled={a.busy}>
-                                {tx("Create service account")}
-                            </Button>
+                            <DialogActions>
+                                <Button tone="secondary" disabled={a.busy} onClick={() => setCreateOpen(false)}>
+                                    {tx("Cancel")}
+                                </Button>
+                                <Button type="submit" tone="primary" disabled={a.busy}>
+                                    {tx("Create service account")}
+                                </Button>
+                            </DialogActions>
                         </form>
                     </FormDialog>
                 </>
@@ -794,33 +817,52 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                 searchLabel={tx("Search deployment accounts")}
                 busy={accounts.isFetching}
                 beforeDownload={
-                    <Button size="regular" tone="secondary" onClick={() => accounts.view.setSearch("")}>
-                        {tx("Table show all")}
-                    </Button>
+                    <TableFilters
+                        filters={[
+                            {
+                                label: tx("Status"),
+                                value: disabled === undefined ? "" : String(disabled),
+                                choices: [
+                                    ["", tx("All")],
+                                    ["false", tx("Enabled")],
+                                    ["true", tx("Disabled")],
+                                ],
+                                onChange: (value) => setDisabled(value ? value === "true" : undefined),
+                            },
+                        ]}
+                        onReset={() => {
+                            setDisabled(undefined);
+                            accounts.view.setSearch("");
+                        }}
+                    />
                 }
             >
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
                 <TableViewport as="section" tabIndex={0} aria-label={tx("Deployment service accounts")}>
                     <Table className="vq-runtime-accounts-table" aria-label={tx("Deployment service accounts")}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Name")}</th>
                                 <th scope="col">{tx("Status")}</th>
+                                <th scope="col">{tx("Service account created at")}</th>
+                                <th scope="col">{tx("Service account creator")}</th>
+                                <th scope="col">{tx("Last token issued at")}</th>
+                                <th scope="col">{tx("Active token count")}</th>
+                                <th scope="col">{tx("Owned registered device count")}</th>
                                 {!workspace.archived && (
                                     <TableActionHeader scope="col" className="vq-runtime-row-actions" />
                                 )}
                             </tr>
                         </thead>
                         <TableBody
-                            columns={workspace.archived ? 2 : 3}
+                            columns={columnCount}
                             loading={accounts.isFetching && !accounts.data?.items.length}
                             loadingLabel={tx("Loading service accounts…")}
                         >
                             {accounts.isSuccess && !accounts.data.items.length && (
                                 <tr>
-                                    <TableStateCell colSpan={workspace.archived ? 2 : 3}>
+                                    <TableStateCell colSpan={columnCount}>
                                         {tx(
-                                            accounts.view.search.trim()
+                                            accounts.view.search.trim() || disabled !== undefined
                                                 ? "No matching deployment accounts."
                                                 : "No deployment service accounts.",
                                         )}
@@ -829,11 +871,40 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                             )}
                             {accounts.data?.items.map((account) => (
                                 <tr key={account.id}>
-                                    <td className="vq-runtime-name">{account.name}</td>
+                                    <td>{account.name}</td>
                                     <td>
                                         <StatusTag tone={account.disabled ? "neutral" : "success"}>
                                             {tx(account.disabled ? "Disabled" : "Enabled")}
                                         </StatusTag>
+                                    </td>
+                                    <td>
+                                        {account.createdAt && (
+                                            <time dateTime={account.createdAt}>
+                                                {displayTimestamp(account.createdAt)}
+                                            </time>
+                                        )}
+                                    </td>
+                                    <td>
+                                        {account.createdBy?.kind === "SYSTEM"
+                                            ? tx("Service account created by system")
+                                            : account.createdBy?.displayName}
+                                    </td>
+                                    <td>
+                                        {account.lastIssuedAt && (
+                                            <time dateTime={account.lastIssuedAt}>
+                                                {displayTimestamp(account.lastIssuedAt)}
+                                            </time>
+                                        )}
+                                    </td>
+                                    <td>
+                                        {account.activeTokenCount === undefined
+                                            ? null
+                                            : formatCount.format(account.activeTokenCount)}
+                                    </td>
+                                    <td>
+                                        {account.registeredDeviceCount === undefined
+                                            ? null
+                                            : formatCount.format(account.registeredDeviceCount)}
                                     </td>
                                     {!workspace.archived && (
                                         <TableActionCell className="vq-runtime-row-actions">
@@ -857,6 +928,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                                                                 if (!signal?.aborted)
                                                                                     setToken(result.token);
                                                                             });
+                                                                        await accounts.refetch();
                                                                     },
                                                                     {
                                                                         waitingFrom: event.currentTarget,
@@ -923,12 +995,20 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                 title={tx("Enrollment token issued")}
                 description={tx("Expires in ten minutes. Pass through standard input, never a command argument.")}
             >
-                <Field label={tx("One-time enrollment token")}>
-                    <input readOnly value={token} autoComplete="off" />
-                </Field>
-                <Button size="regular" tone="secondary" onClick={() => setToken("")}>
-                    {tx("Dismiss token")}
-                </Button>
+                {token && (
+                    <OneTimeTokenField
+                        token={token}
+                        label={tx("One-time enrollment token")}
+                        copyLabel={tx("Copy enrollment token")}
+                        copiedLabel={tx("Enrollment token copied")}
+                        copyError={tx("Could not copy the enrollment token.")}
+                    />
+                )}
+                <DialogActions>
+                    <Button tone="secondary" onClick={() => setToken("")}>
+                        {tx("Dismiss token")}
+                    </Button>
+                </DialogActions>
             </FormDialog>
             <Notice error={a.error} />
         </section>

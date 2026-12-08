@@ -4,7 +4,7 @@ import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
-import { DialogHeading, DialogCloseButton, DialogDescription, DialogActions, DialogSurface } from "@veriq/ui";
+import { Checkbox, DialogHeading, DialogCloseButton, DialogDescription, DialogActions, DialogSurface } from "@veriq/ui";
 import { useCollectionPage } from "../../components/collection-page";
 /**
  * Workspace management page: create/rename/archive spaces, and manage member roles, invitations, and invitation
@@ -897,11 +897,7 @@ function WorkspaceMembers({
                             </FormField>
                             <div className="vq-workspace-invite-delivery">
                                 <label className="check">
-                                    <input
-                                        type="checkbox"
-                                        name="sendEmail"
-                                        aria-describedby="workspace-invite-delivery-help"
-                                    />
+                                    <Checkbox name="sendEmail" aria-describedby="workspace-invite-delivery-help" />
                                     {tx("Send by configured SMTP")}
                                 </label>
                                 <p id="workspace-invite-delivery-help" className="vq-field-hint">
@@ -1218,7 +1214,7 @@ export function AcceptInvitation({
                         )}
                     </p>
                     <label className="check">
-                        <input type="checkbox" checked={newAccount} onChange={(e) => setNewAccount(e.target.checked)} />
+                        <Checkbox checked={newAccount} onChange={(e) => setNewAccount(e.target.checked)} />
                         {tx("Create a new account")}
                     </label>
                     <form

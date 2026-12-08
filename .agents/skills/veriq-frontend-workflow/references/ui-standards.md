@@ -17,10 +17,12 @@
 
 ## Data Tables
 
-- All tables reuse VeriQ's `DataTable`, and the table body and footer use only Data Table 3. This applies to Web and
+- All tables reuse VeriQ's `DataTable`, with Data Table 3 as the default body and footer. This applies to Web and
   Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
   actually rendered in messages. Use shared typography and preserve themes and control styles.
   [TailAdmin React example][Data Table 3] · [Shared table][DataTable]
+- Device sharing uses the Basic Table 2 member-selection presentation in the shared table shell. Put the select-all
+  checkbox before the row numbers and use a shared avatar beside the display name. Select-all applies to the current page.
 - Center the heading and values of row-number and explicit sequence columns horizontally. Vertically center all header
   and data cells. Leave missing values blank and show meaningful values such as zero. Long values stay on one line and
   expand their columns. Use the table viewport for horizontal scrolling.
@@ -79,6 +81,9 @@
   navigation, background tasks, proposal confirmation, workspace form entry, and message table actions. Align action
   groups to the right and wrap long groups within the message. Keep report navigation as a link in Web. Composer
   submission and dialog actions use their respective component styles.
+- Every new Agent session receives a title at creation. Contextual shortcuts use the localized context type and the
+  target name or a short reference. A session without context starts with a generated creation-time title and can pick
+  up its topic after the first substantive reply. Resuming a notification keeps the existing session and its title.
 - Show read-only field values at regular weight (400) in summary and detail views. Apply this to identifiers, gate
   text, and reason lists in Agent context cards. Headings, field labels, and dedicated metric displays retain their hierarchy.
 - Use `ConfirmDialog` for pre-execution confirmation. Operations initiated by the user that require waiting show in
@@ -96,6 +101,9 @@
 
 ## Dialog Padding
 
+- Open compact record details and short management forms in shared centered dialogs. Choose the width from the standard
+  presets to fit the fields and actions.
+- Shared borderless detail tables use 36px rows for single-line values. Field names use semibold and values use regular weight.
 - All dialogs (form, confirmation, operation feedback, and detail dialogs) must have equal left and right padding in
   the content area, consistent across Web, Electron, and shared components.
 - Use the same horizontal padding value; the title, body, form, and bottom action area follow the same left and right
@@ -161,6 +169,18 @@
   the existing bilingual entry. Clear domain terms, identifiers, and raw user data may be kept according to business
   meaning. Product enum values should be mapped to the current language at the display layer.
   [Web localization] · [Electron copy]
+
+## Form Selection Controls
+
+- Use the shared `Checkbox` and `Radio` in Web and desktop forms. Their TailAdmin Form Elements appearance has a
+  16px mark, distinct checked, unchecked and disabled states in both themes, and an indeterminate checkbox state.
+  Keep label activation, exclusive group keyboard navigation and normal form submission behavior.
+- Execution plans use a browser multi-select dropdown, an overlap policy single-select dropdown, and a numeric field
+  for zero or one case retry. The version selector fills the right column of each resource row, and its label, input,
+  and hint share a left edge. The resource selector fills the remaining width. Version popups show the version number
+  and identifier on one line. The execution device table shows a select-all checkbox followed by the two name parts
+  separated by ` · ` and the device trust state. It has no search or pagination. The header checkbox reflects partial
+  selection and respects the plan's device limit.
 
 ## Right-Side Drawer
 

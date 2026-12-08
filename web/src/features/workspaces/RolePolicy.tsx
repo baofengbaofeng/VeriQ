@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../transport/api";
@@ -145,8 +146,7 @@ function RoleEditor({
                         (role !== "OWNER" && (permission === "ownership" || permission === "manage_role_policy"));
                     return (
                         <label key={permission}>
-                            <input
-                                type="checkbox"
+                            <Checkbox
                                 checked={draft[role].includes(permission)}
                                 disabled={fixed}
                                 onChange={(event) => {

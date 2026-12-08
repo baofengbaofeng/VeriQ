@@ -5826,6 +5826,48 @@ export interface AgentTurnDTO {
 export interface AgentTurnStepDTO {
   name: string;
   summary?: string;
+  /**
+   * Bounded catalog lookup details projected from authorized, redacted results.
+   */
+  configurationSearch?: {
+    kind?: ResourceKind;
+    matchCount: number;
+    /**
+     * @maxItems 3
+     */
+    matches:
+      | []
+      | [
+          {
+            kind: ResourceKind;
+            name: string;
+          }
+        ]
+      | [
+          {
+            kind: ResourceKind;
+            name: string;
+          },
+          {
+            kind: ResourceKind;
+            name: string;
+          }
+        ]
+      | [
+          {
+            kind: ResourceKind;
+            name: string;
+          },
+          {
+            kind: ResourceKind;
+            name: string;
+          },
+          {
+            kind: ResourceKind;
+            name: string;
+          }
+        ];
+  };
   status: "SUCCEEDED" | "FAILED";
   errorCode?: string;
 }

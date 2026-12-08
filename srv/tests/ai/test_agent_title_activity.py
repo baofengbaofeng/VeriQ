@@ -34,9 +34,17 @@ async def test_automatic_title_tracks_topics_but_preserves_followup_context(site
     async with emulator() as model:
         await conversation(client, workspace, model)
         model.output = {"reply": "I can help prepare that configuration."}
+        before = (await client.get(collection)).json()["data"]
+        rejected = await client.post(collection, json={"title": " \t "})
+        assert rejected.status_code == 400
+        assert (await client.get(collection)).json()["data"] == before
         created = await client.post(collection, json={})
         assert created.status_code == 201
-        route = f"{collection}/{created.json()['data']['id']}"
+        session = created.json()["data"]
+        created_at = session["createdAt"][:19].replace("T", " ")
+        assert session["title"] == f"Agent · {created_at} UTC"
+        assert not model.calls
+        route = f"{collection}/{session['id']}"
         prompts = ["Configure checkout smoke", "Thanks", "配置会员数据集"]
         titles = ["Configure checkout smoke", "Configure checkout smoke", "配置会员数据集"]
         for prompt, title in zip(prompts, titles, strict=True):

@@ -42,15 +42,15 @@ textarea {
     background: white;
     color: #202c32;
 }
-input[type="checkbox"] {
-    display: inline-block;
-    width: auto;
-    margin-right: 8px;
-}
 label {
     display: block;
     line-height: 1.8;
     margin-bottom: 12px;
+}
+label:has(> .vq-choice) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 .field-required {
     color: #a62d2d;
@@ -421,7 +421,7 @@ main {
     min-height: 28px;
     padding: 4px 8px;
 }
-.recording-workspace input,
+.recording-workspace input:not(.vq-choice),
 .recording-workspace select,
 .recording-workspace textarea {
     padding: 5px 7px;
@@ -431,8 +431,7 @@ main {
     align-items: center;
     gap: 8px;
 }
-.recording-workspace .recording-inline input,
-.recording-step input[type="checkbox"] {
+.recording-workspace .recording-inline input:not(.vq-choice) {
     width: auto;
 }
 .recording-browser {

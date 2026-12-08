@@ -14,21 +14,40 @@
                 Save a repeatable automated execution configuration, preview the variants it will create, and trigger a
                 run in the current workspace.
             </p>
+            <h2>Find and manage plans</h2>
+            <p>
+                Search the plan list or filter by status and overlap policy. Use the View plan icon to inspect saved
+                selections and initial variables. Create plan and Edit open a drawer on the right. Discuss with Agent
+                starts a private conversation and fills an editable draft with the plan context. Send it when ready. The
+                Service accounts tab lets workspace managers filter by status and see creation, issuance and device
+                counts. In Service tokens, select an account from the vertical tabs, then filter its tokens by purpose
+                or status. After acknowledging successful issuance, copy the token in the one-time dialog. Closing the
+                dialog discards the displayed token.
+            </p>
             <h2>Plan fields</h2>
             <dl>
                 <dt>Plan name, Suite version, and Environment version</dt>
-                <dd>Choose the suite and environment resources, then select their published versions.</dd>
+                <dd>
+                    Choose the suite and its published version on the same row. Choose the environment and its published
+                    version on the next row. Editing keeps the saved versions selected.
+                </dd>
                 <dt>Plan roles and Plan variables</dt>
                 <dd>
-                    Enter environment role Keys separated by commas and a JSON object containing initial values. Use
-                    <code>{}</code> when you need no initial values.
+                    Enter environment role Keys separated by commas. Use the JSON source editor to enter a JSON object
+                    with initial values. Enter <code>{}</code> when you need no initial values.
                 </dd>
                 <dt>Browsers and Runtimes</dt>
-                <dd>Select one or more browsers and one or more devices that can run the plan.</dd>
+                <dd>
+                    Select one or more browsers from the dropdown. The device table shows name, description, and trust.
+                    Check individual devices or use the header checkbox to select or clear all. A plan supports up to 20
+                    devices.
+                </dd>
                 <dt>Overlap policy and Case retries</dt>
                 <dd>
-                    Choose <strong>Queue</strong>, <strong>Skip</strong>, or <strong>Reject</strong> for triggers that
-                    overlap an unfinished run. Case retries sets the maximum retries for an eligible case.
+                    Select <strong>Queue</strong>, <strong>Skip</strong>, or <strong>Reject</strong> from the dropdown
+                    for triggers that overlap an unfinished run. Enter <code>0</code> to disable retries or
+                    <code>1</code>
+                    to allow one retry for an eligible case.
                 </dd>
             </dl>
             <h2>Run the checkout smoke suite</h2>
@@ -48,8 +67,8 @@
                     versions, data row Keys, role, browser, and compatible devices for the variants shown.
                 </li>
                 <li>
-                    Choose <strong>Trigger</strong>. Check <strong>Trigger status</strong> and open
-                    <strong>Run report</strong> to follow the returned run.
+                    Choose <strong>Trigger</strong> and acknowledge the result. Check
+                    <strong>Trigger status</strong> and open <strong>Run report</strong> to follow the returned run.
                 </li>
             </ol>
             <h2>Result and scheduling</h2>
@@ -63,21 +82,33 @@
         <article lang="zh-CN">
             <h1>执行计划</h1>
             <p>为当前工作区保存可重复运行的自动化配置，预览将生成的执行变体，并触发运行。</p>
+            <h2>查找和管理计划</h2>
+            <p>
+                在计划列表中按名称搜索，也可按状态和重叠策略筛选。点击查看图标可检查已保存的执行选项和初始变量。
+                创建和编辑计划使用右侧推窗。「与 Agent
+                讨论」创建私有会话并预填可编辑的计划上下文草稿，确认后可手动发送。
+                工作区管理者可以在「服务账号」中按状态筛选并查看创建、签发和设备统计。
+                在「服务令牌」中从纵向页签选择账号，再按用途或状态筛选其令牌。
+                确认签发成功后，在一次性弹窗复制令牌。关闭弹窗后清除已展示的令牌。
+            </p>
             <h2>计划字段</h2>
             <dl>
                 <dt>计划名称、套件版本与环境版本</dt>
-                <dd>先选择套件和环境资源，再分别选择已发布版本。</dd>
+                <dd>套件及其已发布版本同排，环境及其已发布版本在下一行。编辑时保留已保存的版本。</dd>
                 <dt>计划角色与计划变量</dt>
                 <dd>
-                    输入环境中的角色 Key，多个 Key 用逗号分隔。初始变量使用 JSON 对象，没有初始值时填写
+                    输入环境中的角色 Key，多个 Key 用逗号分隔。在 JSON 源码编辑器中填写初始变量。没有初始值时填写
                     <code>{}</code>。
                 </dd>
                 <dt>浏览器与执行设备</dt>
-                <dd>至少选择一种浏览器和一台可执行该计划的设备。</dd>
+                <dd>
+                    从下拉框选择至少一种浏览器。执行设备表格分列显示设备名称、设备说明和信任状态，可逐项勾选，也可用表头复选框全选或取消全选。每个计划最多可选择
+                    20 台设备。
+                </dd>
                 <dt>重叠策略与整用例重试</dt>
                 <dd>
-                    上一次运行尚未结束时，可选择「排队」「跳过」或「拒绝」。<!--
-                    -->整用例重试设置符合条件的用例最多可重试多少次。
+                    上一次运行尚未结束时，从下拉框选择「排队」「跳过」或「拒绝」。整用例重试输入
+                    <code>0</code> 表示不重试，输入 <code>1</code> 表示符合条件的用例可重试一次。
                 </dd>
             </dl>
             <h2>结账冒烟测试触发示例</h2>
@@ -96,7 +127,7 @@
                     在已保存的行中选择「预览执行矩阵」，核对变体所用的用例版本、数据集版本、数据行
                     Key、角色、浏览器和兼容设备。
                 </li>
-                <li>选择「触发」，查看「触发状态」，再打开「运行报告」跟踪返回的运行。</li>
+                <li>选择「触发」并确认结果。随后在「触发状态」弹窗查看状态，或打开「运行报告」跟踪该运行。</li>
             </ol>
             <h2>操作结果与定时触发</h2>
             <p>

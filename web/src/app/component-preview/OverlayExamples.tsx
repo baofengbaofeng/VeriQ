@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { DialogActions } from "@veriq/ui";
+import { Checkbox, DialogActions, Radio } from "@veriq/ui";
 import { ActionDialog } from "../../components/ActionDialog";
 import { Button, Field, Input, Sheet, Textarea } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
@@ -142,6 +142,26 @@ export function FormExample({ active }: { active: boolean }) {
                     <Field label={t("name")} hint={t("nameHint")} required>
                         <Input name="name" required pattern={nonBlankTextPattern(80)} maxLength={80} />
                     </Field>
+                    <div className="vq-preview-controls" role="group" aria-label={t("checkboxInputs")}>
+                        <label className="check">
+                            <Checkbox name="enabled" defaultChecked />
+                            {tx("Enabled")}
+                        </label>
+                        <label className="check">
+                            <Checkbox defaultChecked disabled />
+                            {tx("Disabled")}
+                        </label>
+                    </div>
+                    <div className="vq-preview-controls" role="radiogroup" aria-label={t("radioButtons")}>
+                        <label className="check">
+                            <Radio name="example-status" value="ready" defaultChecked />
+                            {t("ready")}
+                        </label>
+                        <label className="check">
+                            <Radio name="example-status" value="paused" />
+                            {t("paused")}
+                        </label>
+                    </div>
                     <DialogActions>
                         <Button size="regular" tone="secondary" onClick={() => setOpen(false)}>
                             {tx("Cancel")}

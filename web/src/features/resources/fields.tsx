@@ -33,7 +33,7 @@ import {
     useSensors,
 } from "@dnd-kit/core";
 import type { DataFieldV2, JsonValue, ResourceKind, ResourceDocumentV1 } from "@veriq/contracts";
-import { Button, Section } from "@veriq/ui";
+import { Checkbox, Button, Section } from "@veriq/ui";
 import { useTranslation } from "react-i18next";
 import { Field as FormField } from "../../components";
 import { useEditorTranslationOptions } from "./i18n";
@@ -146,9 +146,8 @@ export function Field({
                     control={control}
                     name={name as FieldPath<EditorValues>}
                     render={({ field }) => (
-                        <input
+                        <Checkbox
                             id={id}
-                            type="checkbox"
                             aria-labelledby={labelId}
                             aria-describedby={descriptionId}
                             disabled={disabled}
@@ -716,9 +715,8 @@ export function JsonValueControl({
             {type === "boolean" && (
                 <label className="vq-check">
                     {label}
-                    <input
+                    <Checkbox
                         aria-label={label}
-                        type="checkbox"
                         checked={value as boolean}
                         onChange={(e) => onChange(e.target.checked)}
                     />
@@ -899,8 +897,7 @@ export function StringList({ name, label, choices }: { name: string; label: stri
                 {choices ? (
                     choices.map((choice) => (
                         <label key={choice} className="vq-check">
-                            <input
-                                type="checkbox"
+                            <Checkbox
                                 checked={value.includes(choice)}
                                 onChange={(e) =>
                                     set(

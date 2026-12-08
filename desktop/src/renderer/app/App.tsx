@@ -497,6 +497,7 @@ export function App() {
                                     management={deviceManagement}
                                     agent={agent}
                                     workspace={workspace}
+                                    userId={userId}
                                     language={language}
                                     busy={busy}
                                     action={action}

@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import { useState } from "react";
 import { FormDialog, type Workspace } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -36,6 +37,7 @@ interface DeviceManagementProps {
     management: ReturnType<typeof useDeviceManagement>;
     agent: AgentState | undefined;
     workspace: Workspace | undefined;
+    userId: string | undefined;
     language: "zh" | "en";
     busy: boolean;
     action(work: () => Promise<unknown>, showResult?: boolean): Promise<void>;
@@ -45,7 +47,15 @@ interface DeviceManagementProps {
  * Device identity is stored by the standalone Agent, authorization submission still uses the workspace currently
  * selected by the employee, and the enrollment result is polled after server confirmation.
  */
-export function DeviceManagement({ management, agent, workspace, language, busy, action }: DeviceManagementProps) {
+export function DeviceManagement({
+    management,
+    agent,
+    workspace,
+    userId,
+    language,
+    busy,
+    action,
+}: DeviceManagementProps) {
     const {
         deviceName,
         setDeviceName,
@@ -150,25 +160,27 @@ export function DeviceManagement({ management, agent, workspace, language, busy,
             </FormDialog>
             <div className="toolbar">
                 <label>
-                    <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} />
+                    <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
                     共享给工作区 / Share with workspace
                 </label>
                 <button
                     type="button"
                     className="vq-btn vq-btn-primary"
-                    disabled={busy || !workspace || !agent?.device}
+                    disabled={busy || !workspace || !agent?.device || !userId}
                     onClick={() =>
                         void action(async () => {
-                            if (!workspace || !agent?.device) return;
+                            if (!workspace || !agent?.device || !userId) return;
+                            const params = { workspaceId: workspace.id, runtimeId: agent.device.id };
+                            const current = (await bridge.cloud({
+                                operation: "getRuntime",
+                                params,
+                            })) as S["RuntimeDTO"];
                             await bridge.cloud({
                                 operation: "updateRuntimeGrants",
-                                params: {
-                                    workspaceId: workspace.id,
-                                    runtimeId: agent.device.id,
-                                },
+                                params,
                                 data: {
                                     workspaceId: workspace.id,
-                                    userIds: [],
+                                    userIds: current.sharedWithUserIds.filter((id) => id === userId),
                                     sharedWithWorkspace: shared,
                                 },
                             });

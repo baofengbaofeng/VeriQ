@@ -9,6 +9,7 @@ import { cva } from "class-variance-authority";
 import { DialogActions, DialogDescription, DialogHeading, DialogSurface } from "./dialog-surface";
 import { Tooltip } from "./Tooltip";
 export { Tooltip };
+export { Checkbox, Radio } from "./choice-controls";
 export { HelpIcon } from "./help-icon";
 export {
     DialogActions,

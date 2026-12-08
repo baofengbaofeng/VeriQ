@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import veriqLogo from "../../../../../assets/branding/veriq-logo.svg";
 import { Button } from "../../../components/Button";
 import { Spinner } from "../../../components/Spinner";
 import { ApiError } from "../../../transport/api";
@@ -168,23 +169,9 @@ export function RunCard({
     const finished = value?.finishedCaseCount;
     return (
         <div className="vq-agent-reply vq-agent-system-message">
-            <span className="vq-agent-avatar" aria-hidden="true">
-                <svg
-                    aria-hidden="true"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                >
-                    <rect x="4" y="4" width="16" height="7" rx="2" />
-                    <rect x="4" y="13" width="16" height="7" rx="2" />
-                    <path d="M8 7.5h1m-1 9h1" strokeLinecap="round" />
-                </svg>
-            </span>
+            <img className="vq-agent-avatar vq-agent-system-avatar" src={veriqLogo} alt="" />
             <div className="vq-agent-reply-content">
-                <span className="vq-agent-reply-name">{tx("VeriQ System")}</span>
+                <span className="vq-agent-reply-name">VeriQ</span>
                 <section className="vq-agent-reply-body vq-agent-run" aria-label={tx("Run status")}>
                     <h4>{tx("Run status")}</h4>
                     <p>

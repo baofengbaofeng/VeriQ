@@ -145,9 +145,11 @@ def _range_response(
     relative: str,
     headers: dict[str, str],
     length: int,
+    *,
+    error_status: int | None = None,
 ) -> HttpResponseBase:
     """Deliver the requested byte range, releasing the descriptor immediately for HEAD."""
-    status = 206 if "Content-Range" in headers else 200
+    status = error_status or (206 if "Content-Range" in headers else 200)
     media_type, encoding = mimetypes.guess_type(relative)
     if encoding == "gzip":
         media_type = "application/gzip"
@@ -192,7 +194,9 @@ def _conditional_response(
     return None
 
 
-def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> HttpResponseBase:
+def _file_response(
+    request: HttpRequest, site: PublishedSite, relative: str, *, error_status: int | None = None
+) -> HttpResponseBase:
     if request.method not in {"GET", "HEAD"}:
         return routing_error(request, status=405)
     if relative not in site.public_files:
@@ -208,6 +212,11 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
     try:
         facts = os.fstat(stream.fileno())
         length, modified = facts.st_size, int(facts.st_mtime)
+        if error_status is not None:
+            headers = {**_headers(request), "Content-Length": str(length)}
+            return _range_response(
+                request, stream, relative, headers, length, error_status=error_status
+            )
         etag = '"' + site.public_digests[relative] + '"'
         headers = _asset_headers(request, site, relative, modified, etag)
         conditional = _conditional_response(request, etag, modified, headers)
@@ -236,7 +245,7 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
 
 
 async def respond_published(
-    request: HttpRequest, site: PublishedSite, relative: str
+    request: HttpRequest, site: PublishedSite, relative: str, *, error_status: int | None = None
 ) -> HttpResponseBase:
     """Open the approved file outside the request thread, then serve the response as an ASGI byte stream."""
-    return await sync_to_async(_file_response)(request, site, relative)
+    return await sync_to_async(_file_response)(request, site, relative, error_status=error_status)

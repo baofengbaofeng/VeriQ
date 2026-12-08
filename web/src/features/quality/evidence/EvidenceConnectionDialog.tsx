@@ -1,5 +1,5 @@
 import { IconButton } from "../../../components/Button";
-import { DialogSurface } from "@veriq/ui";
+import { Checkbox, DialogSurface } from "@veriq/ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { Button, Field, Input, Select, SelectItem, Textarea } from "../../../components";
@@ -277,7 +277,7 @@ function ConnectionForm({
                     />
                 )}
                 <label className="vq-evidence-checkbox">
-                    <input type="checkbox" name="enabled" defaultChecked={connection?.enabled ?? true} />
+                    <Checkbox name="enabled" defaultChecked={connection?.enabled ?? true} />
                     {tx("Enable connection")}
                 </label>
             </fieldset>

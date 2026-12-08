@@ -371,6 +371,10 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     overflow: visible;
 }
 
+.vq-table-filter-menu .vq-table-filter-category {
+    font-weight: 400;
+}
+
 .vq-table-filter-category > svg {
     flex: none;
     margin-inline-start: auto;

@@ -343,6 +343,7 @@
     display: flex;
     flex: none;
     flex-direction: column;
+    align-items: stretch;
     gap: 0;
     margin-block: 0.85rem 0;
     padding: 0;
@@ -361,7 +362,6 @@
     align-self: stretch;
     align-items: center;
     gap: 8px 12px;
-    border-top: 1px solid var(--agent-border);
     padding: 10px 14px;
 }
 .vq-agent-composer-attachments {
@@ -722,6 +722,11 @@
     overflow-wrap: anywhere;
 }
 
+:root[data-veriq-web] .vq-agent-assistant-text,
+:root[data-veriq-web] .vq-agent-assistant-text .vq-agent-md :is(p, blockquote, .vq-data-table) {
+    color: var(--vq-brand-text);
+}
+
 .vq-agent-md {
     min-width: 0;
     line-height: 1.55;
@@ -964,6 +969,11 @@
 
 .vq-agent-system-message {
     margin-block-start: 0.65rem;
+}
+
+.vq-agent-system-avatar {
+    background: transparent;
+    object-fit: contain;
 }
 
 .vq-agent-run {

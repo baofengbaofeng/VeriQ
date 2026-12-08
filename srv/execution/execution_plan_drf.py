@@ -28,9 +28,12 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, argument, boolean_filter, text_filter
+from srv.transport.pagination import Page, argument, boolean_filter, enums, text_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
+
+
+OVERLAP_POLICIES = ("QUEUE", "SKIP", "REJECT")
 
 
 class PlanWrite(RequestSerializer[Any]):
@@ -44,7 +47,7 @@ class PlanWrite(RequestSerializer[Any]):
     environmentVersionId = serializers.CharField(trim_whitespace=False)
     browsers = serializers.ListField()
     runtimeIds = serializers.ListField()
-    overlapPolicy = serializers.ChoiceField(choices=("QUEUE", "SKIP", "REJECT"))
+    overlapPolicy = serializers.ChoiceField(choices=OVERLAP_POLICIES)
     maxCaseRetries = serializers.IntegerField()
     roleKeys = serializers.ListField()
     variables = serializers.DictField()
@@ -73,7 +76,7 @@ class PlanCollection(NativeAPIView):
     """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """Check workspace view permission and filter plans by name, archive, and search.
+        """Check workspace view permission and filter by name, archive, policy, and search.
 
         Return the page ordered by business ID and the match total.
         """
@@ -86,6 +89,7 @@ class PlanCollection(NativeAPIView):
             page,
             archived=boolean_filter(args, "archived"),
             name=text_filter(args, "name"),
+            overlap_policies=enums(args, "overlapPolicy", set(OVERLAP_POLICIES)),
         )
         return Response(page.result([plan_representation(plan) for plan in rows], count))
 

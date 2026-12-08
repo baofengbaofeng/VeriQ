@@ -4,7 +4,7 @@ import { StatusTag, type StatusTone } from "../../components/StatusTag";
 import { DetailTable } from "../../components/DetailTable";
 import { TableActionCell } from "../../components/TableActions";
 import { Tooltip } from "../../components/Tooltip";
-import { Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
+import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
 import { useDisplayTimestamp } from "../../i18n/display-time-zone";
 import { tx } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
@@ -139,8 +139,8 @@ export function DiagnosticAttemptEvents({
     const { t } = useTranslation("reports", { i18n: reportI18n });
     const timestamp = useDisplayTimestamp();
     const steps = new Map(display?.steps.map((step) => [step.id, step]));
-    return (
-        <TableViewport pinEdges={false} className="report-event-viewport">
+    const table = (
+        <TableViewport pinEdges={false}>
             <Table
                 appearance="standard"
                 numberRows={false}
@@ -232,7 +232,9 @@ export function DiagnosticAttemptEvents({
                                 <td>
                                     {typeof payload.severity === "string" && (
                                         <StatusTag tone={severityTones[payload.severity]}>
-                                            {t(`severityLabel.${payload.severity}`, { defaultValue: payload.severity })}
+                                            {t(`severityLabel.${payload.severity}`, {
+                                                defaultValue: payload.severity,
+                                            })}
                                         </StatusTag>
                                     )}
                                 </td>
@@ -281,4 +283,5 @@ export function DiagnosticAttemptEvents({
             </Table>
         </TableViewport>
     );
+    return <DataTable label={t("steps")}>{table}</DataTable>;
 }

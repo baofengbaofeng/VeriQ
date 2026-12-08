@@ -8,10 +8,12 @@ from uuid import UUID, uuid4
 
 
 from bundle_fixture import seed_bundle, seed_offline_import
+from employee_fixture import new_member
 from srv.agent.models import AgentHistoryTurnRow
 from srv.core.clock import now
 from srv.devices.models import RuntimeBindingRow, RuntimeRow
 from srv.execution.models import CaseExecutionRow, JobRow, RunRow
+from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.persistence.optional_values import ABSENT_TIME
 from srv.reports.models import ArtifactRow
@@ -471,6 +473,64 @@ async def test_runtime_directory_mutations_preserve_owner_consent_and_revoke(sit
     )
     assert refused_delivery.status_code == 401
     assert (await client.get(route)).json()["data"] == revoked.json()["data"]
+
+
+async def test_device_sharing_cannot_remove_requesters_existing_grant(site):
+    """Reject direct self-removal before modifying grants, trust, delivery, or the success audit."""
+    client, db = site
+    workspace = await _workspace(client)
+    owner = (await client.get("/api/v1/account")).json()["data"]["id"]
+    other = await new_member(client, workspace, role="EXECUTOR")
+    identifier = str(uuid4())
+    alias = orm_alias(db.settings)
+    await run_orm_transaction(
+        alias,
+        lambda: _seed_runtime(
+            alias, workspace, owner, identifier, "Device sharing protection", "USER_REGISTERED"
+        ),
+    )
+    route = f"/api/v1/workspaces/{workspace}/runtimes/{identifier}"
+    registered = await client.put(
+        route + "/grants",
+        json={"workspaceId": workspace, "userIds": [owner, other], "sharedWithWorkspace": True},
+    )
+    assert registered.status_code == 200, registered.text
+    trust = await client.put(
+        route + "/trust", json={"trustStatus": "MANAGED", "allowCredentialDelivery": False}
+    )
+    assert trust.status_code == 200, trust.text
+    delivery = await client.put(
+        route + "/credential-delivery", json={"allowCredentialDelivery": True}
+    )
+    assert delivery.status_code == 200, delivery.text
+    before = delivery.json()["data"]
+    audits = AuditRow.objects.using(alias).filter(
+        workspace_id=workspace, target_id=identifier, action="runtime.grants_changed"
+    )
+    committed = await audits.acount()
+    assert committed == 1
+
+    for workspace_shared in (False, True):
+        rejected = await client.put(
+            route + "/grants",
+            json={
+                "workspaceId": workspace,
+                "userIds": [other],
+                "sharedWithWorkspace": workspace_shared,
+            },
+        )
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json()["code"] == "SELF_REMOVAL_FORBIDDEN"
+        assert (await client.get(route)).json()["data"] == before
+        assert await audits.acount() == committed
+
+    allowed = await client.put(
+        route + "/grants",
+        json={"workspaceId": workspace, "userIds": [owner], "sharedWithWorkspace": False},
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]["sharedWithUserIds"] == [owner]
+    assert await audits.acount() == committed + 1
 
 
 async def test_native_bundle_metadata_preserves_retention_history(site):

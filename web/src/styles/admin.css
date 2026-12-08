@@ -494,14 +494,10 @@ form {
     grid-column: 1 / -1;
     margin: 0;
 }
-.panel label:has(> input:is([type="checkbox"], [type="radio"])) {
+.panel label:has(> .vq-choice) {
     display: flex;
     align-items: center;
     gap: 6px;
-}
-.panel input:is([type="checkbox"], [type="radio"]) {
-    width: auto;
-    accent-color: var(--vq-brand);
 }
 .vq-ai {
     max-width: none;

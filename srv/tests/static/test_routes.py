@@ -83,7 +83,8 @@ async def _published(static_package, production_settings):
         "/resources/assertion /resources/environments /resources/flows /resources/cases /resources/suites "
         "/resources/requirements /quality/dashboard /quality/manual-tests /quality/test-defects "
         "/ai/generation-analysis /ai/history /reports /reports/audit /notifications /execution-plans "
-        "/invitations/accept /integrations/mcp/review"
+        "/invitations/accept /integrations/mcp/review /errors/404 /errors/500 /errors/503 /errors/coming-soon "
+        "/errors/maintenance /error-404 /error-500 /error-503 /coming-soon /maintenance"
     ).split(),
 )
 async def test_registered_spa_refresh_and_head(published, static_package, path):
@@ -224,7 +225,7 @@ async def test_unknown_and_missing_files_never_fallback(published, static_packag
     First add raw HTML to the directory after startup, simulating a file that should not be public. A newly added
     directory file cannot automatically gain publish eligibility. Parameters cover APIs, internal entry points, and
     unregistered page subpaths. Missing JS, CSS, and images must also be a real 404. The two release metadata files and
-    the hidden Vite graph cannot be read directly. Accept: HTML does not change any error branch. JSON Content-Type
+    the hidden Vite graph cannot be read directly. Accept: HTML alone does not change the error branch. JSON Content-Type
     excludes an accidental return of the entry. ErrorEnvelope validation checks the requestId field without assuming the
     error response keeps extra headers. This preserves the existing API.send_error response semantics.
     """
@@ -234,6 +235,30 @@ async def test_unknown_and_missing_files_never_fallback(published, static_packag
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["code"] == "NOT_FOUND"
     validate_api("ErrorEnvelope", response.json())
+
+
+async def test_unknown_browser_document_preserves_404_without_publishing_requested_path(
+    published, static_package
+):
+    client, _ = published
+    entry = (static_package / "index.html").read_bytes()
+    navigation = {
+        "Accept": "text/html",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Dest": "document",
+    }
+    response = await client.get("/unknown-page", headers={**navigation, "Range": "bytes=0-2"})
+    assert response.status_code == 404 and response.content == entry
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    assert "content-range" not in response.headers
+    head = await client.head("/unknown-page", headers=navigation)
+    assert head.status_code == 404 and head.content == b""
+    assert head.headers["content-length"] == str(len(entry))
+
+    for path in ("/api/v1/missing", "/internal/v1/missing", "/assets/missing", "/missing.js"):
+        response = await client.get(path, headers=navigation)
+        assert response.status_code == 404 and response.json()["code"] == "NOT_FOUND"
 
 
 async def test_published_cache_range_and_conditional_requests(published):

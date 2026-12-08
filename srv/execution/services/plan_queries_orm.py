@@ -60,8 +60,9 @@ def plan_page(
     *,
     archived: bool | None = None,
     name: str | None = None,
+    overlap_policies: list[str] | None = None,
 ) -> tuple[list[ExecutionPlanRow], int]:
-    """Count matches using consistent name, archive, and multi-field literal search conditions.
+    """Count matches using name, archive, overlap policy, and multi-field literal search conditions.
 
     Read the requested page once, ordered by plan business ID.
     """
@@ -70,9 +71,13 @@ def plan_page(
         plans = plans.filter(archived=archived)
     if name is not None:
         plans = plans.filter(name=name)
+    policy = Cast(KeyTextTransform("overlapPolicy", "selection"), CharField())
+    if overlap_policies or page.q:
+        plans = plans.alias(policy_text=policy)
+    if overlap_policies:
+        plans = plans.filter(policy_text__in=overlap_policies)
     if page.q:
         term = page.q.lower()
-        policy = Cast(KeyTextTransform("overlapPolicy", "selection"), CharField())
         labels = Case(
             When(policy_text="QUEUE", then=Value("排队")),
             When(policy_text="SKIP", then=Value("跳过")),
@@ -84,22 +89,18 @@ def plan_page(
             default=Value("启用 Active"),
             output_field=CharField(),
         )
-        plans = (
-            plans.alias(policy_text=policy)
-            .alias(
-                folded_name=Lower("name"),
-                folded_revision=Cast("revision", CharField()),
-                folded_policy=Lower(policy),
-                policy_label=labels,
-                folded_state=Lower(state),
-            )
-            .filter(
-                Q(folded_name__contains=term)
-                | Q(folded_revision__contains=term)
-                | Q(folded_policy__contains=term)
-                | Q(policy_label__contains=term)
-                | Q(folded_state__contains=term)
-            )
+        plans = plans.alias(
+            folded_name=Lower("name"),
+            folded_revision=Cast("revision", CharField()),
+            folded_policy=Lower(policy),
+            policy_label=labels,
+            folded_state=Lower(state),
+        ).filter(
+            Q(folded_name__contains=term)
+            | Q(folded_revision__contains=term)
+            | Q(folded_policy__contains=term)
+            | Q(policy_label__contains=term)
+            | Q(folded_state__contains=term)
         )
     count = plans.count()
     offset = (page.page - 1) * page.size

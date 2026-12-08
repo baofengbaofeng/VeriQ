@@ -6,6 +6,10 @@
 export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Manage device": ["管理设备", "Manage device"],
     "Device details": ["设备详情", "Device details"],
+    "Device ID": ["设备 ID", "Device ID"],
+    "Device trust": ["设备信任", "Device trust"],
+    "Exclude device status": ["排除设备状态", "Exclude device status"],
+    "Last seen": ["最后在线时间", "Last seen"],
     "View device details": ["查看设备详情", "View device details"],
     "Device location": ["位置", "Location"],
     "Device owner type": ["所有者类型", "Owner type"],
@@ -32,15 +36,12 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "No matching deployment accounts.": ["没有匹配的部署账号。", "No matching deployment accounts."],
     "Select at least one member.": ["至少选择一名成员。", "Select at least one member."],
     Workspace: ["工作区", "Workspace"],
-    "Register a device and choose who may use it. Registration alone does not start a worker.": [
-        "登记设备并选择可使用它的成员。完成登记不会自动启动 Worker。",
-        "Register a device and choose who may use it. Registration alone does not start a worker.",
-    ],
     "Create or join a Workspace before registering a device.": [
         "登记设备前，请先创建或加入工作区。",
         "Create or join a Workspace before registering a device.",
     ],
     "Approve device": ["审批设备", "Approve device"],
+    "New device approval": ["新增设备审批", "New device approval"],
     "Approve a device": ["审批设备", "Approve a device"],
     ["Run VeriQ login on your device, then enter its approval code. Confirm that you recognize the device before " +
     "approving."]: [
@@ -54,9 +55,6 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
         "Enter the twelve characters from the device.",
     ],
     "Inspect device": ["检查设备", "Inspect device"],
-    "Reported:": ["上报信息：", "Reported:"],
-    "; engine": ["；引擎", "; engine"],
-    "; browsers": ["；浏览器", "; browsers"],
     Sharing: ["共享范围", "Sharing"],
     "Choose who may run tests on this device.": [
         "选择可以在此设备上运行测试的成员范围。",
@@ -66,7 +64,6 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Share with this Workspace": ["共享给当前工作区", "Share with this Workspace"],
     "Share with selected members": ["共享给所选成员", "Share with selected members"],
     "Registered devices": ["已登记设备", "Registered devices"],
-    "Refresh devices": ["刷新设备", "Refresh devices"],
     "Loading devices…": ["正在加载设备…", "Loading devices…"],
     "No registered Runtimes in this Workspace.": [
         "此工作区尚无已登记的运行时。",
@@ -74,7 +71,20 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     ],
     "Load more devices": ["加载更多设备", "Load more devices"],
     "Members allowed to use this device": ["允许使用此设备的成员", "Members allowed to use this device"],
+    "Member display name": ["成员显示名", "Member display name"],
+    "Member email": ["成员邮箱", "Member email"],
+    "Search workspace members": ["搜索工作区成员", "Search workspace members"],
+    "No matching workspace members.": ["没有匹配的工作区成员", "No matching workspace members."],
+    "Select all members on this page": ["全选本页成员", "Select all members on this page"],
+    "Select up to 100 members.": ["最多选择 100 名成员", "Select up to 100 members."],
+    "Share with {{name}}": ["共享给 {{name}}", "Share with {{name}}"],
+    "Remove {{name}} from sharing": ["从共享范围移除 {{name}}", "Remove {{name}} from sharing"],
+    "You cannot remove your own device sharing grant": [
+        "不能移除自己的设备共享授权",
+        "You cannot remove your own device sharing grant",
+    ],
     "Unavailable member ({id})": ["不可用成员（{id}）", "Unavailable member ({id})"],
+    "Member details unavailable ({id})": ["无法读取成员详情（{id}）", "Member details unavailable ({id})"],
     "Personal device": ["个人设备", "Personal device"],
     "Service account device": ["服务账号设备", "Service account device"],
     "no browsers": ["无浏览器", "no browsers"],
@@ -82,6 +92,11 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Shared with selected members": ["已共享给所选成员", "Shared with selected members"],
     Private: ["私有", "Private"],
     "Share with the Workspace": ["共享给工作区", "Share with the Workspace"],
+    "Share with members": ["共享给成员", "Share with members"],
+    "The device stays private when no members are selected.": [
+        "未选择成员时，设备保持私有",
+        "The device stays private when no members are selected.",
+    ],
     "Save sharing": ["保存共享设置", "Save sharing"],
     "Revoke device": ["吊销设备", "Revoke device"],
     "Current trust": ["当前信任状态", "Current trust"],
@@ -102,10 +117,12 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Allow platform credential delivery": ["允许平台投递凭证", "Allow platform credential delivery"],
     "Save credential delivery": ["保存凭证投递设置", "Save credential delivery"],
     "Deployment service accounts": ["部署服务账号", "Deployment service accounts"],
-    "Use a one-time registration token with VeriQ enroll-service. Registration does not grant managed trust.": [
-        "通过 VeriQ enroll-service 使用一次性登记令牌。完成登记不自动授予受管理信任。",
-        "Use a one-time registration token with VeriQ enroll-service. Registration does not grant managed trust.",
-    ],
+    "Service account created at": ["创建时间", "Created at"],
+    "Service account creator": ["创建人", "Created by"],
+    "Service account created by system": ["系统", "System"],
+    "Last token issued at": ["最近签发时间", "Last token issued at"],
+    "Active token count": ["有效令牌数", "Active tokens"],
+    "Owned registered device count": ["名下登记设备数", "Owned registered devices"],
     "Create service account": ["创建服务账号", "Create service account"],
     "Use a name that identifies the deployment account.": [
         "输入便于识别部署账号用途的名称。",
@@ -116,6 +133,12 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Issue enrollment token": ["签发设备登记令牌", "Issue enrollment token"],
     "Disable service account": ["禁用服务账号", "Disable service account"],
     "One-time enrollment token": ["一次性设备登记令牌", "One-time enrollment token"],
+    "Copy enrollment token": ["复制", "Copy"],
+    "Enrollment token copied": ["已复制", "Copied"],
+    "Could not copy the enrollment token.": [
+        "无法复制令牌，请手动复制。",
+        "Could not copy the token. Copy it manually.",
+    ],
     "Enrollment token issued": ["设备登记令牌已签发", "Enrollment token issued"],
     "Expires in ten minutes. Pass through standard input, never a command argument.": [
         "十分钟后过期。请通过标准输入传递，不要作为命令行参数。",

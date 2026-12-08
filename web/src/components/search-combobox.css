@@ -249,6 +249,12 @@
     min-width: 0;
 }
 
+.vq-workspace-combobox-popup[data-single-line-options] .vq-workspace-combobox-option > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .vq-workspace-combobox-option:has(> .vq-combobox-option-prefix) {
     justify-content: flex-start;
     gap: 8px;

@@ -52,6 +52,8 @@ const copy = {
     pin: ["收藏样例", "Add to favorites"],
     pinned: ["已收藏样例", "Example added to favorites"],
     form: ["表单弹窗", "Form dialog"],
+    checkboxInputs: ["复选框", "Checkboxes"],
+    radioButtons: ["单选按钮", "Radio buttons"],
     name: ["样例名称", "Example name"],
     nameHint: ["输入一个易于识别的名称。", "Enter a descriptive name."],
     savedName: ["已保存名称：", "Saved name: "],

@@ -90,6 +90,8 @@ type ComboboxPresentation = Pick<
     | "disabled"
     | "required"
     | "portal"
+    | "minPopupWidth"
+    | "singleLineOptions"
     | "placeholder"
     | "toggleLabel"
     | "loadingLabel"

@@ -139,16 +139,6 @@
     margin-inline-start: auto;
 }
 
-.report-event-viewport {
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-}
-
-.report-event-viewport > .report-event-table {
-    border: 0;
-    border-radius: 0;
-}
-
 .report-event-table .report-event-value {
     min-inline-size: 6rem;
 }

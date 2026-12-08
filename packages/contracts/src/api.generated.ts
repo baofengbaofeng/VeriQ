@@ -5933,6 +5933,17 @@ export interface components {
             name: string;
             summary?: string;
             /**
+             * @description Bounded catalog lookup details projected from authorized, redacted results.
+             */
+            configurationSearch?: {
+                kind?: components["schemas"]["ResourceKind"];
+                matchCount: number;
+                matches: {
+                    kind: components["schemas"]["ResourceKind"];
+                    name: string;
+                }[];
+            };
+            /**
              * @enum {string}
              */
             status: "SUCCEEDED" | "FAILED";
@@ -6736,6 +6747,17 @@ export interface components {
             workspaceId: components["schemas"]["Id"];
             name: string;
             disabled: boolean;
+            createdAt?: components["schemas"]["Timestamp"];
+            createdBy?: {
+                /**
+                 * @enum {unknown}
+                 */
+                kind: "USER" | "SYSTEM";
+                displayName: string | null;
+            } | null;
+            lastIssuedAt?: components["schemas"]["Timestamp"] | null;
+            activeTokenCount?: number;
+            registeredDeviceCount?: number;
         };
         ServiceTokenDTO: {
             id: components["schemas"]["Id"];
@@ -15642,6 +15664,7 @@ export interface operations {
                 size?: number;
                 q?: string;
                 archived?: boolean;
+                overlapPolicy?: "QUEUE" | "SKIP" | "REJECT";
                 name?: string;
             };
             header?: never;
@@ -16763,6 +16786,7 @@ export interface operations {
                 size?: number;
                 q?: string;
                 id?: components["schemas"]["Id"];
+                disabled?: boolean;
             };
             header?: never;
             path: {
@@ -20392,6 +20416,7 @@ export interface operations {
                 size?: number;
                 q?: string;
                 purpose?: "MAINTENANCE" | "EXECUTION" | "RUNTIME_ENROLLMENT";
+                status?: "ISSUED" | "CONSUMED" | "REVOKED";
             };
             header?: never;
             path: {

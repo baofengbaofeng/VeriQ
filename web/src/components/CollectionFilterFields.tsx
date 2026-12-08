@@ -1,5 +1,5 @@
 import { parseDate, type DateValue } from "@internationalized/date";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import {
     Button as CalendarButton,
     Calendar,
@@ -24,13 +24,19 @@ export function FilterMultiSelect<Value extends string>({
     value,
     choices,
     onChange,
+    placeholder = tx("All"),
+    ...control
 }: {
     id: string;
     label: string;
     value: readonly Value[];
     choices: readonly (readonly [Value, string])[];
     onChange: (values: Value[]) => void;
-}) {
+    placeholder?: string;
+} & Pick<
+    ComponentProps<typeof SearchCombobox>,
+    "aria-describedby" | "aria-invalid" | "disabled" | "onFocus" | "portal" | "required"
+>) {
     const { language } = useAppLocale();
     const [search, setSearch] = useState("");
     const term = search.trim().toLocaleLowerCase(language);
@@ -39,10 +45,11 @@ export function FilterMultiSelect<Value extends string>({
         .map(([id, label]) => ({ id, label }));
     return (
         <SearchCombobox
+            {...control}
             id={id}
             value=""
-            label={value.length ? "" : tx("All")}
-            placeholder={tx("All")}
+            label={value.length ? "" : placeholder}
+            placeholder={placeholder}
             toggleLabel={label}
             options={options}
             search={search}

@@ -351,32 +351,6 @@ fieldset.vq-dataset-control-lock {
     border-radius: 4px;
     cursor: pointer;
 }
-.vq-dataset-import-options label > input[type="radio"] {
-    appearance: none;
-    display: grid;
-    place-items: center;
-    flex: none;
-    box-sizing: border-box;
-    inline-size: 16px;
-    block-size: 16px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--vq-muted);
-    border-radius: 50%;
-    background: var(--vq-surface, var(--vq-text-input-background));
-    cursor: inherit;
-}
-.vq-dataset-import-options label > input[type="radio"]:checked {
-    border-color: var(--vq-button-fill, var(--vq-brand));
-    background: var(--vq-button-fill, var(--vq-brand));
-}
-.vq-dataset-import-options label > input[type="radio"]:checked::after {
-    content: "";
-    inline-size: 8px;
-    block-size: 8px;
-    border-radius: 50%;
-    background: #fff;
-}
 .vq-dataset-import-options label:has(> input:disabled) {
     opacity: 0.6;
     cursor: default;
@@ -384,15 +358,6 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-import-radio-source .vq-dataset-import-file {
     grid-template-rows: auto auto;
     gap: 6px;
-}
-@media (forced-colors: active) {
-    .vq-dataset-import-options label > input[type="radio"] {
-        appearance: auto;
-        forced-color-adjust: auto;
-    }
-    .vq-dataset-import-options label > input[type="radio"]:checked::after {
-        display: none;
-    }
 }
 /*
  * * Following TailAdmin's file-drop style, the dashed border and centered action are laid out here; the
@@ -614,12 +579,10 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-table tr:last-child td {
     border-bottom: 0;
 }
-.vq-dataset-table td > :is(input, select) {
+.vq-dataset-table td > :is(input:not(.vq-choice), select) {
     width: 100%;
 }
-.vq-dataset-table td > input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
+.vq-dataset-table td > .vq-choice {
     margin: 8px 0;
 }
 .vq-dataset-cell {
@@ -663,13 +626,11 @@ fieldset.vq-dataset-control-lock {
     gap: 0;
     min-width: 0;
 }
-.vq-dataset-cell > .vq-value > label > :is(input, textarea, select) {
+.vq-dataset-cell > .vq-value > label > :is(input:not(.vq-choice), textarea, select) {
     width: 100%;
     min-width: 0;
 }
-.vq-dataset-cell > .vq-value > label > input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
+.vq-dataset-cell > .vq-value > label > .vq-choice {
     margin-block: 8px;
 }
 .vq-dataset-cell > .vq-value > label > textarea {
@@ -728,12 +689,6 @@ fieldset.vq-dataset-control-lock {
     display: flex;
     align-items: center;
     gap: 10px;
-}
-.vq-check input[type="checkbox"],
-.vq-resources input[type="checkbox"] {
-    width: 19px;
-    height: 19px;
-    flex: 0 0 19px;
 }
 .vq-create {
     max-width: none;

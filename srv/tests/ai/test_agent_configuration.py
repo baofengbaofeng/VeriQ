@@ -345,6 +345,7 @@ async def test_streamed_configuration_discovery_proposes_but_does_not_save(site)
         assert result.is_success, result.text
         lines = result.text.splitlines()
         done = json.loads(lines[lines.index("event: done") + 1].removeprefix("data: "))
+        assert done["status"] == "COMPLETED", done.get("errorCode")
         live_reply = "".join(
             json.loads(lines[index + 1].removeprefix("data: "))["text"]
             for index, line in enumerate(lines)
@@ -356,6 +357,21 @@ async def test_streamed_configuration_discovery_proposes_but_does_not_save(site)
             ("find_configuration_v1", "SUCCEEDED"),
             ("prepare_resource_draft_v1", "SUCCEEDED"),
         ]
+        search = {"matchCount": 1, "matches": [{"kind": "DATASET", "name": existing["name"]}]}
+        assert done["steps"][0]["configurationSearch"] == search
+        streamed_steps = [
+            json.loads(lines[index + 1].removeprefix("data: "))
+            for index, line in enumerate(lines)
+            if line == "event: step"
+        ]
+        assert [
+            step["configurationSearch"] for step in streamed_steps if "configurationSearch" in step
+        ] == [search]
+        history = await c.get(path)
+        assert history.is_success, history.text
+        saved = next(turn for turn in history.json()["data"]["items"] if turn["id"] == done["id"])
+        assert saved["steps"] == done["steps"]
+        assert "private-unselected-row-value" not in result.text + history.text
         tools = [tool["function"]["name"] for tool in model.calls[0]["body"]["tools"]]
         assert "find_configuration_v1" in tools and "prepare_resource_draft_v1" in tools
         messages = model.calls[1]["body"]["messages"]
@@ -369,3 +385,31 @@ async def test_streamed_configuration_discovery_proposes_but_does_not_save(site)
         confirm = await submit(c, path, "confirm draft", expected_proposal=done["id"])
         assert confirm["receipt"]["revision"] == 2
         assert (await c.get(draft_url)).json()["data"]["content"] == proposal["resource"]["content"]
+
+        model.stream_responses.extend(
+            [
+                [
+                    _tool_delta(
+                        "find_configuration_v1",
+                        {"kind": "FLOW", "query": "private-lookup-term"},
+                        "lookup-flow",
+                    )
+                ],
+                [_completion_delta({"content": "No matching flow."}, "stop")],
+            ]
+        )
+        empty = await c.post(
+            f"{path}/stream",
+            json={"requestId": str(uuid4()), "text": "Find a workflow configuration"},
+        )
+        assert empty.is_success, empty.text
+        empty_lines = empty.text.splitlines()
+        empty_turn = json.loads(
+            empty_lines[empty_lines.index("event: done") + 1].removeprefix("data: ")
+        )
+        assert empty_turn["steps"][0]["configurationSearch"] == {
+            "kind": "FLOW",
+            "matchCount": 0,
+            "matches": [],
+        }
+        assert "private-lookup-term" not in empty.text

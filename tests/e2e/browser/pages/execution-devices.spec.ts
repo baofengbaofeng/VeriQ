@@ -66,7 +66,7 @@ async function attachDoctorChecks(directory: string, origin: string) {
  */
 async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
     await page.goto("/runtimes");
-    await expect(page.getByRole("heading", { name: "Runtimes", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Runtimes", exact: true })).toBeAttached();
     await chooseWorkspace(page, workspaceId);
 }
 
@@ -182,18 +182,18 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     try {
         const code = await issuedCode.promise;
         codeReceived = true;
-        await page.getByRole("tab", { name: "Approve device", exact: true }).click();
         await page.getByRole("button", { name: "Approve device", exact: true }).click();
         const approval = page.getByRole("dialog", { name: "Approve a device", exact: true });
         await approval.getByLabel("Approval code").fill(code);
         await approval.getByRole("button", { name: "Inspect device", exact: true }).click();
-        await expect(approval.getByRole("button", { name: "Approve device", exact: true }).locator("..")).toContainText(
-            "Browser laptop",
-        );
+        await expect(approval.getByRole("heading", { name: "Browser laptop", exact: true })).toBeVisible();
         await approval.getByRole("button", { name: "Approve device", exact: true }).click();
         await acknowledgeOperation(page, "Device approved");
         await expect(approval).toHaveCount(0);
-        await page.getByRole("tab", { name: "Registered devices", exact: true }).click();
+        await expect(page.getByRole("tab", { name: "Registered devices", exact: true })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
         expect(await exit).toBe(0);
         const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
         expect(

@@ -466,16 +466,16 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     })
                     .click();
                 const heading = page.getByRole("heading", { level: 1, name: entry.heading, exact: true });
-                await expect(heading).toBeVisible();
+                if (entry.link === "Runtimes") await expect(heading).toBeAttached();
+                else await expect(heading).toBeVisible();
                 if (navigationList) expect(await (await navigationList).finished()).toBeNull();
                 const selector = workspacePicker(page);
                 const input = entry.input;
                 const openForm = async () => {
                     if (entry.link === "Workspaces") await renameButton.click();
-                    else if (entry.link === "Runtimes") {
-                        await page.getByRole("tab", { name: "Approve device", exact: true }).click();
+                    else if (entry.link === "Runtimes")
                         await page.getByRole("button", { name: "Approve device", exact: true }).click();
-                    } else await page.getByRole("button", { name: "Create plan", exact: true }).click();
+                    else await page.getByRole("button", { name: "Create plan", exact: true }).click();
                 };
                 const closeForm = async () => {
                     if (entry.link === "Workspaces")
@@ -499,7 +499,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     entry.link === "Workspaces"
                         ? renameButton
                         : entry.link === "Runtimes"
-                          ? page.getByRole("tab", { name: "Approve device", exact: true })
+                          ? page.getByRole("button", { name: "Approve device", exact: true })
                           : page.getByRole("button", { name: "Create plan", exact: true }),
                 ).toBeVisible();
                 await expect.poll(() => pendingLists.size).toBe(0);

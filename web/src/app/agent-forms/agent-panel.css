@@ -89,6 +89,20 @@
     padding-block-end: 16px;
 }
 
+.vq-agent-panel-body > .vq-spinner,
+.vq-agent-unconfigured {
+    flex: 1;
+}
+
+.vq-agent-unconfigured {
+    display: grid;
+    place-items: center;
+}
+
+.vq-agent-panel-body > .vq-agent-unconfigured > [role="status"] {
+    color: inherit;
+}
+
 .vq-agent-panel-resize {
     position: absolute;
     inset-inline: 16px;
@@ -137,14 +151,6 @@
 .vq-agent-panel-body .vq-agent-composer {
     flex: 0 1 auto;
     min-block-size: 0;
-}
-
-.vq-agent-panel-body .vq-agent-idle-composer {
-    margin-block-start: auto;
-}
-
-.vq-agent-idle-composer .vq-agent-composer-footer {
-    border-top: 0;
 }
 
 .vq-agent-panel-body .vq-agent-composer-fields {

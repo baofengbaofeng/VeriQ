@@ -21,6 +21,7 @@ import { ApiError } from "../../../transport/api";
 import { type Workspace } from "../../workspaces/adapters";
 import type { FormLauncher } from "../forms/workspace-forms";
 import type { ReportAdapter } from "../../reports/adapters";
+import { resourcePages } from "../../resources/resource-routes";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "../adapters";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
@@ -54,15 +55,25 @@ type Turn = AgentSchemas["AgentTurnDTO"];
 
 // Steps during streaming carry temporary IDs for ordered updates, while persisted steps have no ID; both share tool
 // name, status, summary, and error code.
-type Step = {
+type Step = Omit<AgentSchemas["AgentTurnStepDTO"], "status"> & {
     id?: string;
-    name: string;
     status: "RUNNING" | "SUCCEEDED" | "FAILED";
-    summary?: string;
-    errorCode?: string;
 };
 
 const stepStatus = { RUNNING: "Running", SUCCEEDED: "Succeeded", FAILED: "Failed" };
+
+function stepDescription(step: Step) {
+    const lookup = step.configurationSearch;
+    if (!lookup) return step.summary;
+    const scope = lookup.kind ? tx(resourcePages[lookup.kind].label) : tx("Workspace configuration");
+    const count = lookup.matchCount
+        ? tx("Returned {{count}} configuration items", { count: lookup.matchCount })
+        : tx("No matching configuration");
+    const names = lookup.matches.map(({ kind, name }) =>
+        kind === lookup.kind ? name : `${tx(resourcePages[kind].label)}: ${name}`,
+    );
+    return [scope, count, ...names].join(" · ");
+}
 
 // When the same page reopens a session, the query cache may still show an old proposal; the pending-review denial
 // stays in the retry scope until the new proposal actually displays.
@@ -81,17 +92,19 @@ function mergeTurns(loaded: Turn[], updates: Map<string, Turn>): Turn[] {
     return [...result.values()];
 }
 
-// Normal confirmation and chat confirmation can reference the same run; each turn keeps its own business receipt,
-// and report queries deduplicate by the actual run ID.
-function runReferences(turns: Turn[]): RunReference[] {
-    const result = new Map<string, RunReference>();
+// Keep each Run at its first mention, even when later turns add a dispatch decision or reference it again.
+function runReferences(turns: Turn[]): (RunReference & { turnId: string })[] {
+    const result = new Map<string, RunReference & { turnId: string }>();
     for (const turn of turns) {
         const receipt = turn.receipt && "runId" in turn.receipt ? turn.receipt : undefined;
         if (turn.relatedRunId && !result.has(turn.relatedRunId))
-            result.set(turn.relatedRunId, { id: turn.relatedRunId });
-        if (receipt?.type === "TRIGGER_PLAN")
-            result.set(receipt.runId, { id: receipt.runId, decision: receipt.decision });
-        else if (receipt && !result.has(receipt.runId)) result.set(receipt.runId, { id: receipt.runId });
+            result.set(turn.relatedRunId, { id: turn.relatedRunId, turnId: turn.id });
+        if (receipt?.type === "TRIGGER_PLAN") {
+            const turnId = result.get(receipt.runId)?.turnId ?? turn.id;
+            result.set(receipt.runId, { id: receipt.runId, turnId, decision: receipt.decision });
+        } else if (receipt && !result.has(receipt.runId)) {
+            result.set(receipt.runId, { id: receipt.runId, turnId: turn.id });
+        }
     }
     return [...result.values()];
 }
@@ -283,12 +296,16 @@ function Thread({
     const currentTurns = history.data?.items ?? [];
     const turns = mergeTurns(
         focusedTurn.isSuccess && !currentTurns.some((turn) => turn.id === focusedTurn.data.id)
-            ? [...currentTurns, focusedTurn.data]
+            ? [...currentTurns, focusedTurn.data].sort(
+                  (left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+              )
             : currentTurns,
         updates,
     );
+    const references = runReferences(turns);
+    const focusedRun = references.filter((run) => !completedRuns.has(run.id)).at(-1);
     // A single page still renders with the original DOM. Multiple pages mount only visible turns, keeping the
-    // focused turn and the turn used for notification positioning.
+    // focused turn, notification target, and the one turn that owns the live Run subscription.
     const virtualHistory = turns.length > 100;
     const historyWindow = useVirtualizer({
         count: turns.length,
@@ -301,7 +318,7 @@ function Thread({
         anchorTo: "end",
         rangeExtractor: (range) => {
             const indexes = new Set(defaultRangeExtractor(range));
-            for (const turnId of [focusTurnId, focusedHistoryId]) {
+            for (const turnId of [focusTurnId, focusedHistoryId, focusedRun?.turnId]) {
                 if (!turnId) continue;
                 const index = turns.findIndex((turn) => turn.id === turnId);
                 if (index >= 0) indexes.add(index);
@@ -361,7 +378,6 @@ function Thread({
         messages.scrollTo({ top: messages.scrollHeight, behavior: autoScrolled.current ? "smooth" : "instant" });
         autoScrolled.current = true;
     }, [focusTurnId, lastTurnKey, sessionId, history.atLatest, presentation]);
-    const references = runReferences(turns);
     const tasks = useAgentTasks({
         runIds: references.map((run) => run.id),
         owner,
@@ -372,7 +388,6 @@ function Thread({
         onReadDenied,
         enabled: sessionId === id && current.isSuccess,
     });
-    const focused = references.filter((run) => !completedRuns.has(run.id)).at(-1)?.id;
     const phrase = agentConfirmation(text);
     const isConfirmation = !!phrase;
     const contextLabel = draftContext?.requirementDocumentId
@@ -483,7 +498,9 @@ function Thread({
         void act("send", async () => {
             const downloads: File[] = [];
             for (const file of sourceFiles) downloads.push(await file.download(signal));
-            const allFiles = downloads.length ? stageAgentAttachments(files, downloads, supportsImages === true) : files;
+            const allFiles = downloads.length
+                ? stageAgentAttachments(files, downloads, supportsImages === true)
+                : files;
             const attachments = await encodeAgentAttachments(allFiles, signal);
             const data = await agentSubmission(
                 retryKey,
@@ -714,7 +731,9 @@ function Thread({
                 ) : (
                     <p role="alert">{tx("The requested Agent reply is no longer available.")}</p>
                 ))}
-            {history.isSuccess && turns.length === 0 && !(presentation && contextId) && <p className="vq-agent-centered">{tx("No messages yet.")}</p>}
+            {history.isSuccess && turns.length === 0 && !(presentation && contextId) && (
+                <p className="vq-agent-centered">{tx("No messages yet.")}</p>
+            )}
             <ol
                 ref={historyRef}
                 className="vq-agent-history"
@@ -877,42 +896,47 @@ function Thread({
                                                     aria-label={tx("Tool activity")}
                                                     aria-live="polite"
                                                 >
-                                                    {steps.map((step, index) => (
-                                                        <li
-                                                            key={step.id ?? index}
-                                                            className="vq-agent-step"
-                                                            data-status={step.status}
-                                                        >
-                                                            <span className="vq-agent-step-icon" aria-hidden="true">
-                                                                {step.status === "RUNNING" ? (
-                                                                    <span className="vq-agent-spinner" />
-                                                                ) : step.status === "SUCCEEDED" ? (
-                                                                    "✓"
-                                                                ) : (
-                                                                    "✕"
+                                                    {steps.map((step, index) => {
+                                                        const description = stepDescription(step);
+                                                        return (
+                                                            <li
+                                                                key={step.id ?? index}
+                                                                className="vq-agent-step"
+                                                                data-status={step.status}
+                                                            >
+                                                                <span className="vq-agent-step-icon" aria-hidden="true">
+                                                                    {step.status === "RUNNING" ? (
+                                                                        <span className="vq-agent-spinner" />
+                                                                    ) : step.status === "SUCCEEDED" ? (
+                                                                        "✓"
+                                                                    ) : (
+                                                                        "✕"
+                                                                    )}
+                                                                </span>
+                                                                <span className="vq-agent-step-name">
+                                                                    {tx(step.name)}
+                                                                </span>
+                                                                <span className="vq-agent-step-status">
+                                                                    {tx(stepStatus[step.status])}
+                                                                </span>
+                                                                {description && (
+                                                                    <span className="vq-agent-step-summary">
+                                                                        {description}
+                                                                    </span>
                                                                 )}
-                                                            </span>
-                                                            <span className="vq-agent-step-name">{tx(step.name)}</span>
-                                                            <span className="vq-agent-step-status">
-                                                                {tx(stepStatus[step.status])}
-                                                            </span>
-                                                            {step.summary && (
-                                                                <span className="vq-agent-step-summary">
-                                                                    {step.summary}
-                                                                </span>
-                                                            )}
-                                                            {step.errorCode && (
-                                                                <span className="vq-agent-step-error">
-                                                                    {agentProblem(step.errorCode)}
-                                                                </span>
-                                                            )}
-                                                        </li>
-                                                    ))}
+                                                                {step.errorCode && (
+                                                                    <span className="vq-agent-step-error">
+                                                                        {agentProblem(step.errorCode)}
+                                                                    </span>
+                                                                )}
+                                                            </li>
+                                                        );
+                                                    })}
                                                 </ul>
                                             )}
                                             {turn.reply && (
                                                 <div
-                                                    className="vq-agent-reply-body"
+                                                    className="vq-agent-reply-body vq-agent-assistant-text"
                                                     data-agent-reply={turn.status === "COMPLETED" ? turn.id : undefined}
                                                     ref={turn.id === focusTurnId ? requestedReply : undefined}
                                                     tabIndex={turn.id === focusTurnId ? -1 : undefined}
@@ -921,7 +945,10 @@ function Thread({
                                                 </div>
                                             )}
                                             {turn.status === "RUNNING" && partial && (
-                                                <p className="vq-agent-reply-body" role="status">
+                                                <p
+                                                    className="vq-agent-reply-body vq-agent-assistant-text"
+                                                    role="status"
+                                                >
                                                     {partial}
                                                     <span className="vq-agent-cursor" aria-hidden="true" />
                                                 </p>
@@ -1091,27 +1118,35 @@ function Thread({
                                 />
                             )}
                             {turn.receipt && <ActionReceipt receipt={turn.receipt} />}
+                            {references
+                                .filter((run) => run.turnId === turn.id)
+                                .map((run) => (
+                                    <RunCard
+                                        key={run.id}
+                                        workspaceId={workspace.id}
+                                        owner={owner}
+                                        run={run}
+                                        reports={reports}
+                                        signal={signal}
+                                        onWorkspaceReadDenied={onWorkspaceReadDenied}
+                                        focused={run.id === focusedRun?.id}
+                                        navigate={navigate}
+                                        reportTerminal={reportTerminal}
+                                        follow={
+                                            editable && tasks.canFollow(run.id) ? () => tasks.follow(run.id) : undefined
+                                        }
+                                        analyze={
+                                            plan && tasks.canFollow(run.id)
+                                                ? () => tasks.follow(run.id, true)
+                                                : undefined
+                                        }
+                                        followingBusy={tasks.busy}
+                                    />
+                                ))}
                         </li>
                     );
                 })}
             </ol>
-            {references.map((run) => (
-                <RunCard
-                    key={run.id}
-                    workspaceId={workspace.id}
-                    owner={owner}
-                    run={run}
-                    reports={reports}
-                    signal={signal}
-                    onWorkspaceReadDenied={onWorkspaceReadDenied}
-                    focused={run.id === focused}
-                    navigate={navigate}
-                    reportTerminal={reportTerminal}
-                    follow={editable && tasks.canFollow(run.id) ? () => tasks.follow(run.id) : undefined}
-                    analyze={plan && tasks.canFollow(run.id) ? () => tasks.follow(run.id, true) : undefined}
-                    followingBusy={tasks.busy}
-                />
-            ))}
         </>
     );
     const toolbar = presentation ? (

@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { ActionDialog } from "../../components/ActionDialog";
@@ -419,8 +420,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                             <div className="vq-ai-form-row vq-ai-form-actions">
                                 <div className="vq-ai-enabled-field">
                                     <label className="vq-ai-check">
-                                        <input
-                                            type="checkbox"
+                                        <Checkbox
                                             aria-describedby={imageHintId}
                                             checked={form.supportsImages ?? false}
                                             disabled={busy}
@@ -436,8 +436,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                 </div>
                                 <div className="vq-ai-enabled-field">
                                     <label className="vq-ai-check">
-                                        <input
-                                            type="checkbox"
+                                        <Checkbox
                                             aria-describedby={enabledHintId}
                                             checked={form.enabled}
                                             onChange={(e) => setForm({ ...form, enabled: e.target.checked })}

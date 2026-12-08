@@ -48,8 +48,6 @@ import type { ReportNavigation } from "./attachments/RunCard";
 import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
 import { AgentSessionHistory } from "./sessions/AgentSessionHistory";
-import { AgentAttachmentPicker } from "./attachments/Attachments";
-import { hasWorkspacePermission } from "../workspaces/workspace-access";
 
 /**
  * * The private session list reuses the server's pagination structure; active and archived use separate cache keys for
@@ -103,11 +101,10 @@ interface WorkspaceProps {
     parentSignal?: AbortSignal;
     navigate: ReportNavigation;
     formLauncher?: FormLauncher;
-    initialPlanId?: string;
     context?: AgentContext;
     contextSummary?: AgentContextSummary;
     contextMessage?: string;
-    shortcutAttachments?: AgentDraftAttachment[];
+    shortcut?: { title: string; attachments: AgentDraftAttachment[] };
     archivedFilter?: boolean;
     ownerName?: string;
     target?: AgentNotificationTarget;
@@ -201,7 +198,7 @@ function WorkspaceReadBoundary({
             </div>
         );
     }
-    return <WorkspaceConversation {...props} signal={signal} onWorkspaceReadDenied={onWorkspaceReadDenied} />;
+    return <WorkspaceModelBoundary {...props} signal={signal} onWorkspaceReadDenied={onWorkspaceReadDenied} />;
 }
 
 /**
@@ -210,6 +207,49 @@ function WorkspaceReadBoundary({
  */
 interface WorkspaceConversationProps extends WorkspaceScope {
     onWorkspaceReadDenied: (error: unknown) => void;
+}
+
+type WorkspaceConversationModelProps = WorkspaceConversationProps & {
+    configured: boolean;
+    supportsImages: boolean | undefined;
+};
+
+function WorkspaceModelBoundary(props: WorkspaceConversationProps) {
+    const { workspace, owner, adapter, signal, onWorkspaceReadDenied } = props;
+    const presentation = useContext(AgentConversationPresentation);
+    const { settings } = useAgentSettings(workspace, owner, adapter, signal, onWorkspaceReadDenied);
+    const configured = settings.data?.providerStatus !== "UNCONFIGURED";
+    if (presentation && !settings.data) {
+        return settings.isError ? (
+            <div className="vq-agent">
+                <AgentError error={settings.error} retry={() => void settings.refetch()} />
+            </div>
+        ) : (
+            <Spinner label={tx("Loading VeriQ…")} />
+        );
+    }
+    if (presentation && !configured) {
+        return (
+            <div className="vq-agent-unconfigured">
+                <p className="vq-agent-empty" role="status">
+                    {tx("No AI Provider configured")}
+                </p>
+            </div>
+        );
+    }
+    return (
+        <WorkspaceConversationMount
+            {...props}
+            configured={configured}
+            supportsImages={settings.isPending ? undefined : settings.data?.supportsImages === true}
+        />
+    );
+}
+
+function WorkspaceConversationMount({ signal: parentSignal, ...props }: WorkspaceConversationModelProps) {
+    // A model change can unmount the conversation while the panel's settings and workspace stay mounted.
+    const signal = useRequestLifetime(parentSignal)?.signal;
+    return signal ? <WorkspaceConversation {...props} signal={signal} /> : <Spinner label={tx("Loading VeriQ…")} />;
 }
 
 // A private-session denial removes only that row; refresh and incremental pagination still keep other authorized
@@ -231,18 +271,19 @@ function WorkspaceConversation({
     signal,
     navigate,
     formLauncher,
-    initialPlanId,
     context,
     contextSummary,
     contextMessage,
-    shortcutAttachments,
+    shortcut,
     onWorkspaceReadDenied,
     archivedFilter = false,
     ownerName = "",
     target,
     resume,
     onReplyVisible,
-}: WorkspaceConversationProps) {
+    configured,
+    supportsImages,
+}: WorkspaceConversationModelProps) {
     const presentation = useContext(AgentConversationPresentation);
     const [search, setSearch] = useState("");
     const [sessionSearch, setSessionSearch] = useState("");
@@ -268,7 +309,6 @@ function WorkspaceConversation({
     const creation = useRef(false);
     const autoDraftAttempted = useRef(false);
     const activeSelection = useRef<AbortController>();
-    const remainingPlan = useRef(initialPlanId);
     const cache = useQueryClient();
     const key = ["workspace", workspace.id, "agent", owner, "sessions"];
     const activeSessions = useSessionPages({
@@ -299,8 +339,6 @@ function WorkspaceConversation({
     });
     const activeRows = activeSessions.data?.items ?? [];
     const archivedRows = archivedSessions.data?.items ?? [];
-    const { settings } = useAgentSettings(workspace, owner, adapter, signal, onWorkspaceReadDenied);
-    const configured = settings.data?.providerStatus !== "UNCONFIGURED";
 
     const choose = useCallback(
         (id?: string, initialMessage = "", focusTurnId?: string) => {
@@ -420,22 +458,28 @@ function WorkspaceConversation({
         }
     }
 
-    // New sessions no longer require a user-entered title; the server generates a default name. The plan-page ID is
-    // used only for the first new session's editable draft in this workspace.
+    // Shortcut drafts start with their own subject and stay editable until the employee sends a message.
     async function createNew(fromShortcut = false) {
         if ((!configured && !fromShortcut) || creation.current || workspace.archived || signal.aborted) return;
         creation.current = true;
         setCreating(true);
         try {
-            const session = await adapter.createSession({}, signal);
+            const title = fromShortcut ? shortcut?.title : undefined;
+            const characters = Array.from(title?.replace(/\s+/gu, " ").trim() ?? "");
+            const session = await adapter.createSession(
+                characters.length > 160
+                    ? { title: characters.slice(0, 159).join("").trimEnd() + "…" }
+                    : characters.length
+                      ? { title: characters.join("") }
+                      : {},
+                signal,
+            );
             // While the first query has not yet written to the list cache, invalidation would reuse the in-flight
             // request, so cancel the active-session query started before creation.
             // When re-reading the post-submission directory, the directory can show the just-opened session.
             await cache.cancelQueries({ queryKey: [...key, false] });
             signal.throwIfAborted();
-            const planId = remainingPlan.current;
-            remainingPlan.current = undefined;
-            choose(session.id, planId ? tx("Discuss changes to execution plan {{planId}}.", { planId }) : "");
+            choose(session.id, "");
             const draft = resume?.current?.drafts.get(session.id);
             if (fromShortcut && draft) draft.shortcutSession = true;
             void cache.invalidateQueries({ queryKey: key });
@@ -458,7 +502,7 @@ function WorkspaceConversation({
     }
 
     useEffect(() => {
-        if (shortcutAttachments === undefined || resume?.current || autoDraftAttempted.current || signal.aborted) return;
+        if (!shortcut || resume?.current || autoDraftAttempted.current || signal.aborted) return;
         autoDraftAttempted.current = true;
         void createNew(true);
     });
@@ -483,7 +527,9 @@ function WorkspaceConversation({
             signal.throwIfAborted();
             await Promise.all([
                 cache.invalidateQueries({ queryKey: key }),
-                cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "agent", owner, "session", renaming.id] }),
+                cache.invalidateQueries({
+                    queryKey: ["workspace", workspace.id, "agent", owner, "session", renaming.id],
+                }),
             ]);
             feedback.complete("success", tx("Conversation renamed."), undefined, () => setRenaming(null));
         } catch (failure) {
@@ -496,7 +542,7 @@ function WorkspaceConversation({
 
     const draftState = selected && resume?.current?.drafts.get(selected.id);
     const isShortcutSession = draftState?.shortcutSession === true;
-    const conversationContext = shortcutAttachments === undefined || isShortcutSession ? context : undefined;
+    const conversationContext = !shortcut || isShortcutSession ? context : undefined;
     const conversation = selected ? (
         <Conversation
             key={selected.id}
@@ -506,13 +552,13 @@ function WorkspaceConversation({
             actionsHost={conversationActions}
             onRename={() => openRename(selected.id, selectedTitle)}
             modelConfigured={configured}
-            supportsImages={settings.isPending ? undefined : settings.data?.supportsImages === true}
+            supportsImages={supportsImages}
             sessionId={selected.id}
             draftState={draftState}
-            initialSourceAttachments={isShortcutSession ? shortcutAttachments : undefined}
+            initialSourceAttachments={isShortcutSession ? shortcut?.attachments : undefined}
             initialMessage={
                 selected.initialMessage ||
-                ((shortcutAttachments === undefined || isShortcutSession) && contextMessage) ||
+                ((!shortcut || isShortcutSession) && contextMessage) ||
                 (conversationContext?.requirementDocumentId
                     ? tx("Design tests from this requirement. Ask about unresolved rules first.")
                     : conversationContext?.runId
@@ -543,17 +589,7 @@ function WorkspaceConversation({
             }}
         />
     ) : (
-        <>
-            <p className="vq-agent-empty">{tx("Choose or create a conversation.")}</p>
-            {presentation && !configured && !workspace.archived &&
-                hasWorkspacePermission(workspace, "edit") && hasWorkspacePermission(workspace, "execute") && (
-                    <div className="vq-agent-composer vq-agent-idle-composer">
-                        <div className="vq-agent-composer-footer">
-                            <AgentAttachmentPicker disabled reattach={false} labeled />
-                        </div>
-                    </div>
-                )}
-        </>
+        <p className="vq-agent-empty">{tx("Choose or create a conversation.")}</p>
     );
 
     const renameButton = (id: string, title: string) => (
@@ -715,9 +751,7 @@ function WorkspaceConversation({
                                     className="vq-workspace-icon"
                                     aria-label={tx("New conversation")}
                                     disabled={creating}
-                                    onClick={() =>
-                                        void createNew(shortcutAttachments !== undefined && !resume?.current)
-                                    }
+                                    onClick={() => void createNew(!!shortcut && !resume?.current)}
                                 >
                                     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
                                         <path

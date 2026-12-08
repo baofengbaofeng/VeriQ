@@ -5,16 +5,15 @@ import type { AgentDraftAttachment } from "./draft-attachment";
 
 export type AgentWindowTarget =
     | ({ kind: "notification" } & AgentNotificationTarget)
-    | { kind: "context"; workspaceId: string; context: AgentContext; prompt?: string }
     | {
           kind: "draft";
           workspaceId: string;
+          title: string;
           context: AgentContext;
           summary?: AgentContextSummary;
           prompt: string;
           attachments: AgentDraftAttachment[];
-      }
-    | { kind: "plan"; workspaceId: string; planId: string };
+      };
 
 type AgentWindowRequest = { sequence: number; target: AgentWindowTarget };
 type AgentWindowState = {

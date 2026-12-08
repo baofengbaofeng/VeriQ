@@ -1,0 +1,108 @@
+/* TailAdmin Form Elements selection controls. The input owns the accessible state and form value. */
+input.vq-choice {
+    --vq-choice-edge: #d1d5db;
+    --vq-choice-surface: #fff;
+    --vq-choice-disabled-edge: #e5e7eb;
+    --vq-choice-disabled-surface: #f9fafb;
+    --vq-choice-disabled-icon: #d1d5db;
+    --vq-choice-accent: #465fff;
+    --vq-choice-hover: #465fff;
+    --vq-choice-indicator: #fff;
+    appearance: none;
+    display: inline-block;
+    box-sizing: border-box;
+    flex: 0 0 16px;
+    inline-size: 16px;
+    block-size: 16px;
+    min-inline-size: 16px;
+    min-block-size: 16px;
+    margin: 0;
+    padding: 0;
+    vertical-align: middle;
+    border: 1px solid var(--vq-choice-edge);
+    border-radius: 6px;
+    background: var(--vq-choice-surface) center / 12px no-repeat;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+    color: var(--vq-choice-indicator);
+    cursor: pointer;
+}
+
+[data-theme="dark"] input.vq-choice {
+    --vq-choice-edge: #374151;
+    --vq-choice-surface: #101828;
+    --vq-choice-disabled-edge: #1f2937;
+    --vq-choice-disabled-surface: #1f293780;
+    --vq-choice-disabled-icon: #6b7280;
+    --vq-choice-hover: #7592ff;
+}
+
+input.vq-choice[type="radio"] {
+    border-radius: 50%;
+}
+
+input.vq-choice:not(:disabled):hover {
+    border-color: var(--vq-choice-hover);
+}
+
+input.vq-choice:is(:checked, :where([type="checkbox"]):indeterminate) {
+    border-color: var(--vq-choice-accent);
+    background-color: var(--vq-choice-accent);
+}
+
+input.vq-choice:is(:checked, :where([type="checkbox"]):indeterminate):not(:disabled):hover {
+    border-color: #3641f5;
+    background-color: #3641f5;
+}
+
+input.vq-choice[type="checkbox"]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.4 6.2 2.2 2.2L9.7 3.5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+input.vq-choice[type="checkbox"]:indeterminate {
+    background-image: linear-gradient(var(--vq-choice-indicator), var(--vq-choice-indicator));
+    background-size: 8px 2px;
+}
+
+input.vq-choice[type="radio"]:checked {
+    background-image: radial-gradient(circle, var(--vq-choice-indicator) 4px, transparent 4px);
+}
+
+input.vq-choice[aria-invalid="true"] {
+    --vq-choice-edge: var(--vq-field-error-color, #f04438);
+    --vq-choice-accent: var(--vq-field-error-color, #f04438);
+    --vq-choice-hover: var(--vq-field-error-color, #f04438);
+}
+
+input.vq-choice:disabled {
+    border-color: var(--vq-choice-disabled-edge);
+    background-color: var(--vq-choice-disabled-surface);
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+input.vq-choice:disabled:is(:checked, :where([type="checkbox"]):indeterminate) {
+    --vq-choice-indicator: var(--vq-choice-disabled-icon);
+    background-color: transparent;
+}
+
+input.vq-choice[type="checkbox"]:checked:disabled:not(:indeterminate) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.4 6.2 2.2 2.2L9.7 3.5' fill='none' stroke='%239ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@media (forced-colors: active) {
+    input.vq-choice {
+        forced-color-adjust: none;
+        --vq-choice-edge: ButtonText;
+        --vq-choice-surface: ButtonFace;
+        --vq-choice-accent: Highlight;
+        --vq-choice-hover: Highlight;
+        --vq-choice-disabled-edge: GrayText;
+        --vq-choice-disabled-surface: ButtonFace;
+        --vq-choice-disabled-icon: GrayText;
+    }
+
+    input.vq-choice:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+}

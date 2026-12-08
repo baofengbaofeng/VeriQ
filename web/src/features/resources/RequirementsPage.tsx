@@ -76,7 +76,7 @@ function RequirementDocuments({
     const [importing, setImporting] = useState(false);
     const [selected, setSelected] = useState<Revision>();
     const agentWindow = useAgentWindow();
-    const pendingRequirement = useRef<string>();
+    const pendingRequirement = useRef<{ id: string; name: string }>();
     const requestSignal = (current: AbortSignal) => (signal ? AbortSignal.any([current, signal]) : current);
     const list = useCollectionPage({
         queryKey: ["requirement-documents", owner, workspace.id],
@@ -161,13 +161,16 @@ function RequirementDocuments({
                     if (!open) setSelected(undefined);
                 }}
                 onAfterClose={() => {
-                    const requirementDocumentId = pendingRequirement.current;
+                    const requirement = pendingRequirement.current;
                     pendingRequirement.current = undefined;
-                    if (requirementDocumentId && writable && !signal?.aborted) {
+                    if (requirement && writable && !signal?.aborted) {
                         agentWindow?.open({
-                            kind: "context",
+                            kind: "draft",
                             workspaceId: workspace.id,
-                            context: { domain: "TEST_DESIGN", requirementDocumentId },
+                            title: `${tx("Requirement revision")} · ${requirement.name}`,
+                            context: { domain: "TEST_DESIGN", requirementDocumentId: requirement.id },
+                            prompt: tx("Design tests from this requirement. Ask about unresolved rules first."),
+                            attachments: [],
                         });
                     }
                 }}
@@ -186,7 +189,10 @@ function RequirementDocuments({
                             <Button
                                 tone="secondary"
                                 onClick={() => {
-                                    pendingRequirement.current = detail.data.documentId;
+                                    pendingRequirement.current = {
+                                        id: detail.data.documentId,
+                                        name: detail.data.sourceName,
+                                    };
                                     setSelected(undefined);
                                 }}
                             >

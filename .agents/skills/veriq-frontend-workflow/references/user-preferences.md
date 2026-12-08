@@ -7,6 +7,7 @@ the user's own words.
 ## Confirmed Direction
 - All dialogs have equal left and right padding in the content area, and a vertical scrollbar must not make one side
   look wider; the title, body, form, and action area follow the same symmetric boundaries.
+- Use centered dialogs for compact read-only details and short sets of management controls, as on the execution devices page.
 - Every place that uses a badge style removes the dot before the text; workspace status and other badges follow the
   same requirement.
 - Similar features should follow the same operation structure. The user explicitly required element catalog details

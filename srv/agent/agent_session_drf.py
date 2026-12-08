@@ -251,7 +251,7 @@ class AgentSessions(NativeAPIView):
     def post(self, request: Request, workspace_id: str) -> Response:
         """Create a private session in the current employee's writable workspace.
 
-        The title comes from the contract or uses the default, and the manual title lock state is
+        The title is submitted by the caller or generated from the creation time. The manual title lock state is
         recorded.
         """
         data = self.body(request, "AgentSessionCreate", AgentSessionCreate)

@@ -119,6 +119,10 @@ The web interface framework, navigation icons, resource cards, forms, and table 
 
 The top workspace searchable selector references `src/components/ui/combobox.tsx` and `src/pages/main/forms/form-elements/select-inputs/combobox-select-input.tsx` from the same v2.5.1 commit, adapted to the existing React 18, backend search, and batched loading interfaces, without introducing its Base UI dependencies.
 
+Web and Electron form selection controls use the visual styles of `src/components/ui/checkbox.tsx` and `src/components/ui/radio-group.tsx` from the same MIT-licensed revision. The shared VeriQ components retain the form and keyboard behavior of HTML inputs.
+
+The Web status pages use the free 404 layout and include its `public/images/shape/grid-01.svg` and the light and dark 404, 500, 503, and maintenance files from `public/images/error/` at the same MIT-licensed revision. [404 source](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/blob/486ed748b21e032a4432effeca4ef3684fa223d3/src/pages/main/pages/error-404/index.tsx) · [Illustration source](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed748b21e032a4432effeca4ef3684fa223d3/public/images/error)
+
 ### Upstream License Text
 
 MIT License

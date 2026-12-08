@@ -29,9 +29,9 @@ Do not infer higher-level acceptance from lower-level "green".
   has one primary spec under `tests/e2e/browser/pages`. Keep drawers and tabs with their owning page. Cross-page
   operation journeys live under `browser/journeys`. Browser interaction fixtures and fault injection may have their
   own focused specs under `browser/components`.
-- A PR changing a page's route, functionality, validation, permissions, or persisted behavior changes the corresponding
-  E2E spec in the same PR. Route additions, renames, and removals also update the page inventory. A cross-page change
-  updates its affected journey as well.
+- During the user-requested consolidated regression, update the corresponding E2E specs for route, functionality,
+  validation, permission, and persistence changes. Update the inventory for route changes and the affected journeys
+  for cross-page changes. Verify individual iterations with focused checks.
 - Verify real reads and writes through isolated test data and the running service. Intercepted responses can cover
   timing, error and rendering states. Product HTTP validation and persistence also require real requests.
 - Keep desktop GUI specs under `tests/e2e/desktop`. Browser and desktop Playwright use independent discovery and

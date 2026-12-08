@@ -425,12 +425,6 @@
     text-align: start;
 }
 
-.vq-ai-provider-dialog .vq-ai-check > input[type="checkbox"] {
-    flex: none;
-    inline-size: auto;
-    margin: 0;
-}
-
 /*
  * The actions column is right-aligned as a whole, and the column heading and gear button share one width
  * so the heading text's left edge aligns with the left edge of the corresponding action button.

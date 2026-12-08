@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import type { LocatorV1 } from "@veriq/contracts";
 import {
     isStaticLocatorSelector,
@@ -117,8 +118,7 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
                 locator.by === "label" ||
                 locator.by === "placeholder") && (
                 <label>
-                    <input
-                        type="checkbox"
+                    <Checkbox
                         disabled={locator.by === "role" && !locator.name}
                         checked={locator.exact ?? locator.by !== "role"}
                         onChange={(event) => change({ ...locator, exact: event.target.checked })}

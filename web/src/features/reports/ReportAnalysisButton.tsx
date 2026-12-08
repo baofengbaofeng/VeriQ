@@ -132,6 +132,7 @@ export function ReportAnalysisButton({
             agent.open({
                 kind: "draft",
                 workspaceId,
+                title: `${t("analysisContextTitle")} · ${run.id.split("-").at(-1)}`,
                 context: { domain: "EXECUTION_REPORT", runId: run.id },
                 summary: {
                     title: t("analysisContextTitle"),
@@ -155,7 +156,12 @@ export function ReportAnalysisButton({
 
     return (
         agent && (
-            <Button tone="secondary" disabled={preparing || !active} aria-busy={preparing} onClick={() => void openDraft()}>
+            <Button
+                tone="secondary"
+                disabled={preparing || !active}
+                aria-busy={preparing}
+                onClick={() => void openDraft()}
+            >
                 {tx("Analyze report with Agent")}
             </Button>
         )

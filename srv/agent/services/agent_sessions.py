@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
 
 
-DEFAULT_SESSION_TITLE = "New conversation"
+_LEGACY_SESSION_TITLE = "New conversation"
 AGENT_STREAM_TIMEOUT_SECONDS = 300
 _TITLE_FIRST_SENTENCE = re.compile(r"[\r\n。！？!?]+|\.\s+")
 _TITLE_SMALL_TALK = re.compile(
@@ -30,6 +30,10 @@ _TITLE_FOLLOW_UP = re.compile(
 )
 
 
+def _initial_session_title(created_at: datetime) -> str:
+    return f"Agent · {created_at:%Y-%m-%d %H:%M:%S} UTC"
+
+
 def update_automatic_title(row: AgentSessionRow, text: str) -> None:
     """In a successful settlement transaction holding the session write guard, extract a topic.
 
@@ -37,12 +41,13 @@ def update_automatic_title(row: AgentSessionRow, text: str) -> None:
     """
     if row.title_locked:
         return
+    has_topic = row.title not in (_LEGACY_SESSION_TITLE, _initial_session_title(row.created_at))
     for sentence in _TITLE_FIRST_SENTENCE.split(text):
         candidate = " ".join(sentence.split()).strip(" #*`-.,:;、，；：")
         if (
             not any(character.isalpha() for character in candidate)
             or _TITLE_SMALL_TALK.fullmatch(candidate)
-            or (row.title != DEFAULT_SESSION_TITLE and _TITLE_FOLLOW_UP.match(candidate))
+            or (has_topic and _TITLE_FOLLOW_UP.match(candidate))
             or any(marker in candidate for marker in ("[REDACTED]", "[WITHHELD_REFERENCE]"))
         ):
             continue
@@ -62,13 +67,14 @@ def new_private_session(
     # pylint: disable-next=import-outside-toplevel
     from srv.agent.models import AgentSessionRow
 
+    created_at = now()
     return AgentSessionRow.objects.using(alias).create(
         business_id=str(uuid4()),
         workspace_id=workspace_id,
         user_id=employee_id,
-        title=title.strip() if title is not None else DEFAULT_SESSION_TITLE,
+        title=title.strip() if title is not None else _initial_session_title(created_at),
         title_locked=title is not None,
-        created_at=now(),
+        created_at=created_at,
         archived=False,
         created_by=actor,
         updated_by=actor,

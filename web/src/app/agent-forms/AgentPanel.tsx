@@ -1,7 +1,7 @@
 /**
  * The top bar anchors a floating conversation panel. Only an explicit draft shortcut creates a draft session.
  */
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { focusDialogOnOpen } from "@veriq/ui";
@@ -36,15 +36,35 @@ export function AgentPanel() {
     const request = agentWindow?.request;
     const target = request?.target;
     const notification = target?.kind === "notification" ? target : undefined;
-    const shortcut = target && !notification && target.workspaceId === selected ? request?.sequence : undefined;
+    const draft = target?.kind === "draft" && target.workspaceId === selected ? target : undefined;
+    const shortcut = draft ? request?.sequence : undefined;
     const recordAudit = useUiAudit();
     const onDismiss = useSheetDismissal();
-    const [open, setOpen] = useState(false);
+    const owner = user?.id;
+    const preferenceKey = owner ? `veriq.agent-panel.open.${owner}` : undefined;
+    const [open, setOpen] = useState(() => {
+        try {
+            return !!preferenceKey && sessionStorage.getItem(preferenceKey) === "1";
+        } catch {
+            return false;
+        }
+    });
+    const setPanelOpen = useCallback(
+        (value: boolean) => {
+            setOpen(value);
+            if (!preferenceKey) return;
+            try {
+                sessionStorage.setItem(preferenceKey, value ? "1" : "0");
+            } catch {
+                // The current window still works when browser storage is unavailable.
+            }
+        },
+        [preferenceKey],
+    );
     const [panel, setPanel] = useState<HTMLDivElement | null>(null);
     const [height, setHeight] = useState<number>();
     const trigger = useRef<HTMLButtonElement>(null);
     const keepOutsideFocus = useRef(false);
-    const owner = user?.id;
     // Each explicit shortcut starts with its own draft while automatic dismissal retains it.
     const conversationScope = owner && selected ? `${owner}/${selected}/${shortcut ?? "default"}` : undefined;
     const resume = useMemo<{ current: AgentPanelResume | undefined } | undefined>(
@@ -54,8 +74,8 @@ export function AgentPanel() {
     const activeWorkspace = !notification || workspace?.id === notification.workspaceId ? workspace : undefined;
     const activeWorkspaceId = activeWorkspace?.id;
     useEffect(() => {
-        if (request && (notification || shortcut !== undefined)) setOpen(true);
-    }, [notification, request, shortcut]);
+        if (request && (notification || shortcut !== undefined)) setPanelOpen(true);
+    }, [notification, request, setPanelOpen, shortcut]);
     useEffect(() => {
         if (target && target.kind !== "notification" && target.workspaceId !== selected) agentWindow?.clear();
     }, [agentWindow, selected, target]);
@@ -75,7 +95,7 @@ export function AgentPanel() {
     const toggleLabel = tx(open ? "Close Agent window" : "Open Agent window");
     const close = tx("Close");
     function changeOpen(value: boolean) {
-        setOpen(value);
+        setPanelOpen(value);
         if (!value) {
             if (resume) resume.current = undefined;
             agentWindow?.clear();
@@ -83,7 +103,7 @@ export function AgentPanel() {
     }
     function dismissOutside() {
         keepOutsideFocus.current = true;
-        setOpen(false);
+        setPanelOpen(false);
         if (notification) agentWindow?.clear();
     }
     return (
@@ -157,7 +177,9 @@ export function AgentPanel() {
                 <div className="vq-agent-panel-header">
                     <Dialog.Title>
                         <span className="vq-agent-panel-emblem">
-                            <svg aria-hidden="true" width="16" height="16"><use href={`${icons}#agent-assistant`} /></svg>
+                            <svg aria-hidden="true" width="16" height="16">
+                                <use href={`${icons}#agent-assistant`} />
+                            </svg>
                         </span>
                         {title}
                     </Dialog.Title>
@@ -201,27 +223,10 @@ export function AgentPanel() {
                                     reports={adapters.reports}
                                     parentSignal={signal}
                                     target={notification}
-                                    initialPlanId={
-                                        shortcut !== undefined && target?.kind === "plan" ? target.planId : undefined
-                                    }
-                                    context={
-                                        shortcut !== undefined &&
-                                        (target?.kind === "context" || target?.kind === "draft")
-                                            ? target.context
-                                            : undefined
-                                    }
-                                    contextMessage={
-                                        shortcut !== undefined &&
-                                        (target?.kind === "context" || target?.kind === "draft")
-                                            ? target.prompt
-                                            : undefined
-                                    }
-                                    contextSummary={shortcut !== undefined && target?.kind === "draft" ? target.summary : undefined}
-                                    shortcutAttachments={
-                                        shortcut !== undefined && target?.kind === "draft"
-                                            ? target.attachments
-                                            : undefined
-                                    }
+                                    context={draft?.context}
+                                    contextMessage={draft?.prompt}
+                                    contextSummary={draft?.summary}
+                                    shortcut={draft}
                                     resume={resume}
                                     onReplyVisible={acknowledgeAgentReply}
                                     formLauncher={launcher}

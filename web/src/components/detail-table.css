@@ -9,7 +9,7 @@
 }
 
 .vq-detail-table table :is(th, td) {
-    padding: 6px 0;
+    padding: 4px 0;
     border: 0;
     font-weight: 400;
 }
@@ -18,4 +18,7 @@
     padding-inline-end: 8px;
     font-weight: 600;
     white-space: nowrap;
+}
+.vq-detail-table {
+    --vq-table-row-height: 36px;
 }

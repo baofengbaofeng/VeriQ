@@ -145,6 +145,8 @@ export function SearchCombobox({
     onReset,
     onOpenChange,
     portal = false,
+    minPopupWidth = 240,
+    singleLineOptions = false,
     onChange,
     more,
     less,
@@ -174,6 +176,8 @@ export function SearchCombobox({
     onReset: () => void;
     onOpenChange?: (open: boolean) => void;
     portal?: boolean;
+    minPopupWidth?: number;
+    singleLineOptions?: boolean;
     onChange: (value: string) => void;
     more?: boolean;
     less?: boolean;
@@ -259,7 +263,7 @@ export function SearchCombobox({
             const above = anchor.top - (dialog?.top ?? 0) - 12;
             const below = (dialog?.bottom ?? window.innerHeight) - anchor.bottom - 12;
             const top = above > below && below < 200;
-            const width = Math.min(Math.max(anchor.width, 240), window.innerWidth - 24);
+            const width = Math.min(Math.max(anchor.width, minPopupWidth), window.innerWidth - 24);
             setBounds({
                 top,
                 height: Math.max(80, Math.min(360, top ? above : below)),
@@ -296,7 +300,7 @@ export function SearchCombobox({
             window.removeEventListener("scroll", position, true);
             window.removeEventListener("resize", position);
         };
-    }, [open, portal, isMultiple, closeMenu]);
+    }, [open, portal, minPopupWidth, isMultiple, closeMenu]);
     useEffect(() => {
         if (open && keyboard && option)
             document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -322,6 +326,7 @@ export function SearchCombobox({
             ref={popup}
             className="vq-workspace-menu vq-workspace-combobox-popup"
             data-side={bounds.top ? "top" : "bottom"}
+            data-single-line-options={singleLineOptions || undefined}
             style={{ maxHeight: bounds.height }}
         >
             <div
@@ -345,7 +350,9 @@ export function SearchCombobox({
                             id={`${listId}-${index}`}
                             role="option"
                             tabIndex={-1}
-                            aria-label={item.prefix ? `${item.prefix} · ${item.label}` : item.columns ? item.label : undefined}
+                            aria-label={
+                                item.prefix ? `${item.prefix} · ${item.label}` : item.columns ? item.label : undefined
+                            }
                             aria-selected={selectedIds.has(item.id)}
                             aria-disabled={item.disabled || undefined}
                             className="vq-workspace-combobox-option"
@@ -495,7 +502,11 @@ export function SearchCombobox({
                         {searchInput}
                     </div>
                 ) : (
-                    <Tooltip content={labelTooltip ?? (label || null)} className="vq-combobox-tooltip" disableHoverableContent>
+                    <Tooltip
+                        content={labelTooltip ?? (label || null)}
+                        className="vq-combobox-tooltip"
+                        disableHoverableContent
+                    >
                         {searchInput}
                     </Tooltip>
                 )}

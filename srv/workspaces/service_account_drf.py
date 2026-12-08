@@ -13,9 +13,11 @@ from django.db.models import (
     BooleanField,
     Case,
     CharField,
+    Count,
     F,
     Func,
     JSONField,
+    Max,
     Q,
     QuerySet,
     Value,
@@ -28,19 +30,22 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.accounts.models import EmployeeRow
 from srv.agent.native_receipts import record_workspace_form_receipt
 from srv.agent.services.agent_form_receipts import FORM_ORIGIN_HEADER
 from srv.core.clock import now, stamp
 from srv.core.problem import Problem
 from srv.core.token_digest import digest
+from srv.devices.models import RuntimeBindingRow
 from srv.execution.models import ExecutionPlanRow
+from srv.operations.audit_context import UNATTRIBUTED
 from srv.transport.native_control import (
     DjangoQueryArguments,
     NativeAPIView,
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, enums, identifier_filter
+from srv.transport.pagination import Page, boolean_filter, enums, identifier_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
@@ -81,6 +86,73 @@ def _account_payload(row: ServiceAccountRow) -> dict[str, str | bool]:
     }
 
 
+def _account_directory_items(
+    alias: str, workspace: WorkspaceRow, rows: list[ServiceAccountRow]
+) -> list[dict[str, Any]]:
+    """Enrich the authorized account page with its creators, token statistics, and owned registrations."""
+    if not rows:
+        return []
+    account_ids = [row.business_id for row in rows]
+    creator_ids = {
+        row.created_by.removeprefix("USER:")
+        for row in rows
+        if row.created_by.startswith("USER:") or row.created_by == row.initiator_user_id
+    }
+    creators = dict(
+        EmployeeRow.objects.using(alias)
+        .filter(business_id__in=creator_ids)
+        .values_list("business_id", "display_name")
+    )
+    token_stats = {
+        account_id: (last_issued, active_count)
+        for account_id, last_issued, active_count in (
+            ServiceTokenRow.objects.using(alias)
+            .filter(service_account_id__in=account_ids)
+            .values("service_account_id")
+            .annotate(
+                last_issued=Max("created_at"),
+                active_count=Count(
+                    "id",
+                    filter=Q(expires_at__gt=now(), has_consumed_at=False, has_revoked_at=False),
+                ),
+            )
+            .values_list("service_account_id", "last_issued", "active_count")
+        )
+    }
+    device_counts = dict(
+        RuntimeBindingRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace.business_id,
+            active=True,
+            runtime__has_owner_service_account_id=True,
+            runtime__owner_service_account_id__in=account_ids,
+        )
+        .values("runtime__owner_service_account_id")
+        .annotate(registered_count=Count("id"))
+        .values_list("runtime__owner_service_account_id", "registered_count")
+    )
+    items = []
+    for row in rows:
+        last_issued, active_count = token_stats.get(row.business_id, (None, 0))
+        creator_name = creators.get(row.created_by.removeprefix("USER:"))
+        created_by = None
+        if creator_name is not None:
+            created_by = {"kind": "USER", "displayName": creator_name}
+        elif row.created_by.startswith("SYSTEM:") and row.created_by != UNATTRIBUTED:
+            created_by = {"kind": "SYSTEM", "displayName": None}
+        items.append(
+            {
+                **_account_payload(row),
+                "createdAt": stamp(row.created_at),
+                "createdBy": created_by,
+                "lastIssuedAt": stamp(last_issued) if last_issued is not None else None,
+                "activeTokenCount": 0 if workspace.archived or row.disabled else active_count,
+                "registeredDeviceCount": device_counts.get(row.business_id, 0),
+            }
+        )
+    return items
+
+
 def _token_payload(row: ServiceTokenRow) -> dict[str, Any]:
     return {
         "id": row.business_id,
@@ -111,6 +183,13 @@ def _record_change(request: Request, workspace: WorkspaceRow, action: str, targe
     )
 
 
+TOKEN_STATUS = {
+    "ISSUED": Q(has_revoked_at=False, has_consumed_at=False),
+    "CONSUMED": Q(has_consumed_at=True),
+    "REVOKED": Q(has_revoked_at=True),
+}
+
+
 def _token_search(query: QuerySet[ServiceTokenRow], text: str) -> QuerySet[ServiceTokenRow]:
     local_expiry = Func(F("expires_at"), Value("+00:00"), Value("+08:00"), function="CONVERT_TZ")
     fields: tuple[Combinable, ...] = (
@@ -125,9 +204,9 @@ def _token_search(query: QuerySet[ServiceTokenRow], text: str) -> QuerySet[Servi
             When(purpose="MAINTENANCE", then=Value("维护 Maintenance")),
             output_field=CharField(),
         ),
-        Case(When(has_revoked_at=True, then=Value("已吊销 Revoked"))),
-        Case(When(has_consumed_at=True, then=Value("已使用 Consumed"))),
-        Case(When(has_revoked_at=False, has_consumed_at=False, then=Value("已签发 Issued"))),
+        Case(When(TOKEN_STATUS["REVOKED"], then=Value("已吊销 Revoked"))),
+        Case(When(TOKEN_STATUS["CONSUMED"], then=Value("已使用 Consumed"))),
+        Case(When(TOKEN_STATUS["ISSUED"], then=Value("已签发 Issued"))),
         *(
             Case(
                 When(
@@ -158,18 +237,19 @@ def _token_search(query: QuerySet[ServiceTokenRow], text: str) -> QuerySet[Servi
 
 class _ServiceAccounts(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
-        """Check workspace management permission, then filter service accounts by ID and search.
+        """Check workspace management permission, then filter accounts by ID, disabled state, and search.
 
         The stable page and total are returned within the same workspace scope.
         """
-        authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
+        workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
+        alias = native_state(request).alias
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
-        accounts = ServiceAccountRow.objects.using(native_state(request).alias).filter(
-            workspace_id=workspace_id
-        )
+        accounts = ServiceAccountRow.objects.using(alias).filter(workspace_id=workspace_id)
         if (target := identifier_filter(args, "id")) is not None:
             accounts = accounts.filter(business_id=target)
+        if (disabled := boolean_filter(args, "disabled")) is not None:
+            accounts = accounts.filter(disabled=disabled)
         if page.q:
             term = page.q.lower()
             accounts = accounts.alias(
@@ -177,8 +257,12 @@ class _ServiceAccounts(NativeAPIView):
             ).filter(Q(folded_name__contains=term) | Q(folded_id__contains=term))
         count = accounts.count()
         start = (page.page - 1) * page.size
-        rows = accounts.order_by("business_id")[start : start + page.size] if start < count else ()
-        return Response(page.result([_account_payload(row) for row in rows], count))
+        rows = (
+            list(accounts.order_by("business_id")[start : start + page.size])
+            if start < count
+            else []
+        )
+        return Response(page.result(_account_directory_items(alias, workspace, rows), count))
 
     def post(self, request: Request, workspace_id: str) -> Response:
         """Check current workspace writability and management permission, then create the service account.
@@ -228,7 +312,7 @@ class _ServiceTokens(NativeAPIView):
     def get(self, request: Request, workspace_id: str, account_id: str) -> Response:
         """First verify the service account belongs to a manageable workspace.
 
-        Token public metadata is then paged by purpose and search, with the current match total.
+        Token metadata is paged by purpose, status and search, with the current match total.
         """
         authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         _account(request, workspace_id, account_id)
@@ -239,6 +323,8 @@ class _ServiceTokens(NativeAPIView):
         )
         if purposes := enums(args, "purpose", set(SERVICE_TOKEN_PURPOSES)):
             tokens = tokens.filter(purpose__in=purposes)
+        if statuses := enums(args, "status", set(TOKEN_STATUS)):
+            tokens = tokens.filter(TOKEN_STATUS[statuses[0]])
         if page.q:
             tokens = _token_search(tokens, page.q)
         count = tokens.count()

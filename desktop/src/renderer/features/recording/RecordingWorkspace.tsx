@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import { stepPhases } from "../../../shared/recording-draft.js";
 import { desktopEnumLabel } from "../../presentation/desktop-enums";
 import { RecordingVersionScope } from "./RecordingVersionScope";
@@ -1340,8 +1341,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             <p>未选中时使用全部已冻结行。 / An empty selection uses all frozen rows.</p>
                             {rowChoices.view.rows.map(({ id: key }) => (
                                 <label className="recording-inline" key={key}>
-                                    <input
-                                        type="checkbox"
+                                    <Checkbox
                                         checked={draft.dataRowKeys.includes(key)}
                                         onChange={(event) =>
                                             change((item) => ({

@@ -1,3 +1,4 @@
+import { Checkbox } from "@veriq/ui";
 import type { StepPhase } from "../../../shared/recording-draft.js";
 import { SourceControls, useSourcePage } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
@@ -123,8 +124,7 @@ export function RecordingStepList({
                             {item.note ? ` · ${item.note}` : ""}
                         </summary>
                         <label>
-                            <input
-                                type="checkbox"
+                            <Checkbox
                                 checked={!item.disabled}
                                 onChange={(event) =>
                                     replace(step.id, (current) => ({ ...current, disabled: !event.target.checked }))

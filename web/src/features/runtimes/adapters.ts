@@ -1,5 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
-import { pageQueryString, type PageQuery } from "../../lib/page-query";
+import { pageQueryString, type CollectionQuery, type PageQuery } from "../../lib/page-query";
 import { request } from "../../transport/api";
 
 type Schemas = PlatformComponents["schemas"];
@@ -11,6 +11,20 @@ type Schemas = PlatformComponents["schemas"];
  * Every change must carry workspaceId; after revocation, no further jobs can be claimed.
  */
 export type Runtime = Schemas["RuntimeDTO"];
+
+async function listRuntimes(
+    ws: string,
+    options?: PageQuery & { excludeStatus?: Runtime["status"] },
+    signal?: AbortSignal,
+) {
+    return request<Schemas["RuntimeDTOPageEnvelope"]["data"]>(
+        `/workspaces/${ws}/runtimes${pageQueryString(options)}`,
+        "GET",
+        undefined,
+        signal,
+    );
+}
+
 /**
  * Dedicated API set for Runtime enrollment, authorization, trust, and service account token issuance within
  * Workspace scope. Service account tokens are used only for enrollment and do not replace user sessions.
@@ -31,13 +45,19 @@ export const runtimeApi = {
             { allowCredentialDelivery },
             signal,
         ),
-    list: (ws: string, options?: PageQuery, signal?: AbortSignal) =>
-        request<Schemas["RuntimeDTOPageEnvelope"]["data"]>(
-            `/workspaces/${ws}/runtimes` + pageQueryString(options),
-            "GET",
-            undefined,
-            signal,
-        ),
+    list: listRuntimes,
+    listAll: async (ws: string, signal: AbortSignal) => {
+        const devices: Runtime[] = [];
+        let page = 1;
+        let totalPages: number;
+        do {
+            const result = await listRuntimes(ws, { page, size: 100 }, signal);
+            devices.push(...result.items);
+            totalPages = result.totalPages;
+            page += 1;
+        } while (page <= totalPages);
+        return devices;
+    },
     inspect: (userCode: string, signal?: AbortSignal) =>
         request<Schemas["EnrollmentPreview"]>("/runtime/enrollments/inspect", "POST", { userCode }, signal),
     approve: (id: string, data: Schemas["EnrollmentApprove"], signal?: AbortSignal) =>
@@ -48,9 +68,13 @@ export const runtimeApi = {
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/trust`, "PUT", data, signal),
     revoke: (ws: string, id: string, signal?: AbortSignal) =>
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/revoke`, "POST", {}, signal),
-    accounts: (ws: string, options?: PageQuery, signal?: AbortSignal) =>
+    accounts: (
+        ws: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/service-accounts">,
+        signal?: AbortSignal,
+    ) =>
         request<Schemas["ServiceAccountDTOPageEnvelope"]["data"]>(
-            `/workspaces/${ws}/service-accounts` + pageQueryString(options),
+            `/workspaces/${ws}/service-accounts${pageQueryString(options)}`,
             "GET",
             undefined,
             signal,

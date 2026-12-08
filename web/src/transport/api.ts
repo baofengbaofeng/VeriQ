@@ -198,7 +198,17 @@ export async function request<T>(
         });
         const empty =
             response.status === 204 && method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);
-        const body = empty ? {} : await response.json();
+        const body = empty
+            ? {}
+            : await response.json().catch((error: unknown) => {
+                  // A gateway may return a plain-text or HTML error. Keep the HTTP status without using its body as UI text.
+                  if (response.status < 500) throw error;
+                  return {
+                      code: "SERVER_RESPONSE_ERROR",
+                      message: "Server response unavailable",
+                      requestId: response.headers.get("X-Request-Id") ?? "",
+                  };
+              });
         if (!retainCreate || !response.ok) active?.throwIfAborted();
         if (retainCreate && response.ok && owner !== sessionOwner)
             throw new DOMException("Session changed", "AbortError");

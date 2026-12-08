@@ -3,23 +3,34 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Runtimes | VeriQ Guide</title>
+        <title>Execution devices | VeriQ Guide</title>
         <script src="../guide.js"></script>
         <link rel="stylesheet" href="../guide.css" />
     </head>
     <body class="guide-article">
         <article lang="en">
-            <h1>Runtimes</h1>
+            <h1>Execution devices</h1>
             <p>
                 Register execution devices, check the capabilities they report, and control which workspace members may
                 use them.
             </p>
+            <p>Refreshing this tab keeps the current workspace while your access remains valid.</p>
             <h2>Device information and controls</h2>
             <dl>
                 <dt>Registered devices</dt>
                 <dd>
-                    Check the device name, location, owner type, status, trust, and sharing. Device details show its
-                    operating system, architecture, engine version, and browsers.
+                    Search the device list or choose <strong>Filter → Exclude device status</strong> to hide one status.
+                    <strong>All</strong> clears both and returns to the first page. The list shows sharing and the last
+                    time the device was seen in your selected time zone.
+                </dd>
+                <dt>Device details and management</dt>
+                <dd>
+                    Use the row's view icon to open a centered dialog with the device ID and reported capabilities.
+                    The settings icon opens a separate dialog with sharing, trust, and credential delivery controls
+                    allowed by your access. Choose workspace sharing or select individual members. The member table
+                    supports selecting the current page and removing individual selections. Your existing device
+                    sharing grant is protected in both modes. Saving member sharing with zero grants keeps the device
+                    private. Revocation asks for confirmation.
                 </dd>
                 <dt>Approval code and Sharing</dt>
                 <dd>
@@ -34,15 +45,20 @@
                 </dd>
                 <dt>Deployment service accounts</dt>
                 <dd>
-                    An authorized operator can create an account and issue a one-time enrollment token. It expires after
-                    ten minutes and is passed to <code>VeriQ enroll-service</code> through standard input.
+                    Search by account name or use <strong>Filter → Status</strong> to show enabled or disabled accounts.
+                    <strong>All</strong> clears the search and status filter. The list shows who created each account and
+                    when, its latest token issue time, the active token count, and how many non-revoked registered devices
+                    it owns. An authorized operator can create an account
+                    and issue a one-time enrollment token. Use <strong>Copy</strong> beside the token to copy it before
+                    closing the dialog. It expires after ten minutes and is passed to <code>VeriQ enroll-service</code>
+                    through standard input.
                 </dd>
             </dl>
             <h2>Approve a checkout browser runner</h2>
             <ol>
                 <li>
                     Start VeriQ login on the device named <code>QA Browser Runner</code>. In the target workspace, open
-                    <strong>Approve device</strong> and enter the code shown on that device, such as the format
+                    <strong>New device approval</strong> above the device table and enter the code shown on that device, such as the format
                     illustrated by <code>ABCD2345EFGH</code>.
                 </li>
                 <li>
@@ -52,8 +68,7 @@
                 </li>
                 <li>
                     Choose <strong>Approve device</strong> and return to the runner to complete registration. In
-                    <strong>Registered devices</strong>, choose <strong>Refresh devices</strong>, search for the runner,
-                    and verify its sharing and reported status.
+                    <strong>Registered devices</strong>, search for the runner and verify its sharing and reported status.
                 </li>
             </ol>
             <h2>Result and access changes</h2>
@@ -64,12 +79,20 @@
             </p>
         </article>
         <article lang="zh-CN">
-            <h1>运行时</h1>
+            <h1>执行设备</h1>
             <p>登记执行设备，核对设备上报的能力，并设置哪些工作区成员可使用设备。</p>
+            <p>在当前标签页刷新时，只要仍有访问权限，就会继续停留在当前工作区。</p>
             <h2>设备信息与操作</h2>
             <dl>
                 <dt>已登记设备</dt>
-                <dd>核对名称、位置、所有者类型、状态、信任和共享范围。设备详情显示系统与架构、引擎版本和浏览器。</dd>
+                <dd>
+                    搜索设备，或通过「筛选 → 排除设备状态」隐藏一种状态。选择「查看全部」会清除搜索与筛选并返回第一页。列表显示共享范围及按当前时区换算的最后在线时间。
+                </dd>
+                <dt>设备详情和管理</dt>
+                <dd>
+                    点击行末查看图标，在居中弹窗查看设备 ID 及上报能力。有管理权限时，设置图标打开居中弹窗，显示可操作的共享、信任和凭证投递设置。
+                    选择「共享给成员」后，可全选本页或单独移除其他成员。两种共享方式都保留当前账号已有的授权。成员授权为空时，设备保持私有。吊销设备需要确认。
+                </dd>
                 <dt>设备审批码与共享范围</dt>
                 <dd>输入设备显示的十二位审批码来检查设备。审批时可保持私有、共享给当前工作区，或共享给所选成员。</dd>
                 <dt>信任与凭证投递</dt>
@@ -79,15 +102,17 @@
                 </dd>
                 <dt>部署服务账号</dt>
                 <dd>
-                    有权限的人员可创建账号并签发一次性设备登记令牌。令牌十分钟后过期，通过标准输入传给
-                    <code>VeriQ enroll-service</code>。
+                    可按账号名称搜索，或通过<strong>筛选 → 状态</strong>查看已启用或已禁用的账号。<strong>查看全部</strong>清除搜索和状态筛选。
+                    列表显示创建时间、创建人、最近签发时间、有效令牌数和账号名下尚未被吊销的登记设备数。
+                    有权限的人员可创建账号并签发一次性设备登记令牌。关闭弹窗前可用令牌右侧的<strong>复制</strong>按钮复制完整令牌。
+                    令牌十分钟后过期，通过标准输入传给 <code>VeriQ enroll-service</code>。
                 </dd>
             </dl>
             <h2>结账浏览器执行设备审批示例</h2>
             <ol>
                 <li>
                     在名为 <code>QA Browser Runner</code> 的设备上启动 VeriQ
-                    登录。在目标工作区打开「审批设备」，输入设备显示的审批码。码的格式示例为 <code>ABCD2345EFGH</code>。
+                    登录。在目标工作区的设备表格上方点击「新增设备审批」，输入设备显示的审批码。码的格式示例为 <code>ABCD2345EFGH</code>。
                 </li>
                 <li>
                     选择「检查设备」，核对名称和上报能力，例如 <code>linux / x64</code> 和
@@ -95,7 +120,7 @@
                 </li>
                 <li>
                     选择「审批设备」，回到设备完成登记。<!--
-                    -->在「已登记设备」中选择「刷新设备」，搜索设备并核对共享范围与上报状态。
+                    -->在「已登记设备」中搜索设备并核对共享范围与上报状态。
                 </li>
             </ol>
             <h2>操作结果与访问变更</h2>

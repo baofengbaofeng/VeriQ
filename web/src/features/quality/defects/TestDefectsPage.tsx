@@ -786,6 +786,7 @@ function DefectDetailsDrawer({
                                 pendingAgent.current = {
                                     kind: "draft",
                                     workspaceId,
+                                    title: `${tx("Test defects")} · ${defect.title}`,
                                     context: { domain: "DEFECT_REPAIR", defectId: defect.id },
                                     prompt: defectPrompt(defect, context, repository),
                                     attachments: (defect.attachments ?? []).map((file) => ({

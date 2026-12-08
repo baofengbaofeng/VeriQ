@@ -35,7 +35,8 @@ Dependency changes follow the repository's approval and ADR rules.
   [Upstream Popover][u-popover] · [Workspace filter][workspace] · [Web Tooltip][tooltip]
 - **Display system tables.** Web, Electron, and shared views all reuse `DataTable`, adopting Data Table 3's table
   body, record range, pagination, and current-page download. Organize toolbars into groups according to Basic Table 5
-  for search, filtering, and operations. Use semantic `table` to preserve business columns and row operations. Center
+  for search, filtering, and operations. Unpaginated simple tables reuse the `DataTable` frame and themed surface.
+  Use semantic `table` to preserve business columns and row operations. Center
   sequence headings and values, vertically center cells, leave missing values blank, and let long text widen its column. Views
   with complete data reuse `useTableView` for filtering and pagination; server-side cursor views fetch the
   corresponding page and authorized records according to the actual cursor.
@@ -78,7 +79,7 @@ Dependency changes follow the repository's approval and ADR rules.
 - **Input, validation, and help.** Upstream `Field`, `Input`, `Textarea`, and `Tooltip`. Reuse Web `Input` and
   `Textarea` for single-line and multi-line input respectively, and use `Field` to associate descriptions and
   validation. Resource names and key names show ordinary descriptions and long help. For multi-line JSON input, see
-  the native `textarea` for execution plan variables.
+  the shared `SourceEditor` for execution plan variables.
   [Upstream Field][u-field] · [Upstream Input][u-input] · [Upstream Textarea][u-textarea]
   · [Upstream Tooltip][u-tooltip] · [Web Field][field] · [Web Input / Textarea][input] · [Web Tooltip][tooltip]
   · [Resource form][resources] · [Execution plan variables][execution-plans]
@@ -89,10 +90,10 @@ Dependency changes follow the repository's approval and ADR rules.
   [Upstream Button][u-button] · [Upstream ButtonGroup][u-button-group] · [Web Button][button]
   · [Shared UI][shared-ui] · [Resource actions][resources]
 - **Set a standalone item or a group of mutually exclusive items.** Upstream `Checkbox`, `RadioGroup`, and `Switch`
-  correspond to standalone checkboxes, a group of mutually exclusive values, and an instant toggle. Reuse existing
-  native controls and labels, such as the AI provider's enable checkbox that saves with the form, or the workspace
-  menu using a Radix radio group to select the current workspace. When a new standalone instant toggle is needed, see
-  upstream `Switch`.
+  correspond to standalone checkboxes, a group of mutually exclusive values, and an instant toggle. Use
+  `Checkbox` and `Radio` from `@veriq/ui` for Web and desktop forms. Reuse their label and keyboard behavior
+  for independent and mutually exclusive choices. The workspace menu uses a Radix radio group for menu selection.
+  See upstream `Switch` for standalone instant toggles.
   [Upstream Checkbox][u-checkbox] · [Upstream RadioGroup][u-radio-group] · [Upstream Switch][u-switch]
   · [Provider form][providers] · [Workspace menu][workspace-menu]
 

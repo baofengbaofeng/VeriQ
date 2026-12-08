@@ -88,15 +88,18 @@ export function SettingsPanel({
     tab,
     prefix,
     selected,
+    className,
     children,
 }: {
     tab: string;
     prefix: string;
     selected: string;
+    className?: string;
     children: ReactNode;
 }) {
     return (
         <div
+            className={className}
             role="tabpanel"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Read-only panels without controls must be Tab-reachable.
             tabIndex={0}

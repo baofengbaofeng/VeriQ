@@ -6,7 +6,7 @@ import { useCollectionPage, type CollectionView } from "../../components/collect
  * cancellation signal and query cache are still provided by the existing scope, so ordinary page changes keep the
  * selection, while switching accounts destroys the directory and target authorization results with the Provider.
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import { Auth } from "../accounts/auth-context";
@@ -14,6 +14,7 @@ import { workspaceApi, type Workspace } from "./adapters";
 import { Button } from "../../components";
 import { tx } from "../../i18n/locale";
 import { Notice } from "../../components/ui";
+import { ApiError } from "../../transport/api";
 import { useWorkspace } from "./WorkspaceContext";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,27 @@ const linkedRoutes = [
     "/quality/test-defects",
     "/resources/requirements",
 ];
+
+function readWorkspacePreference(key: string) {
+    if (!key) return "";
+    try {
+        const stored = sessionStorage.getItem(key) ?? "";
+        return uuid.test(stored) ? stored : "";
+    } catch {
+        return "";
+    }
+}
+
+function writeWorkspacePreference(key: string, id: string) {
+    if (!key) return;
+    try {
+        if (id) sessionStorage.setItem(key, id);
+        else sessionStorage.removeItem(key);
+    } catch {
+        // The current selection still works when browser storage is unavailable.
+    }
+}
+
 type Directory = {
     items: Workspace[];
     workspace?: Workspace;
@@ -68,6 +90,8 @@ export function WorkspaceDirectory({
     const client = useQueryClient();
     const location = useLocation();
     const navigate = useNavigate();
+    const preferenceKey = user ? `veriq.workspace.${user.id}` : "";
+    const [remembered, setRemembered] = useState(() => readWorkspacePreference(preferenceKey));
     const superseded = useRef<string>();
     const previousPath = useRef(location.pathname);
     const params = new URLSearchParams(location.search);
@@ -105,7 +129,11 @@ export function WorkspaceDirectory({
         !items.some((item) => item.id === candidate)
             ? ""
             : candidate;
-    const listed = items.find((item) => item.id === selected);
+    // Reopen the tab's last selection only after the directory or detail API confirms it for this employee.
+    const restoring =
+        !selected && !requested && !invalidTarget && !(candidate && directory.isPending) ? remembered : "";
+    const entryId = selected || restoring;
+    const listed = items.find((item) => item.id === entryId);
     const target = useQuery({
         queryKey: ["workspace-link", user?.id, location.key, requested],
         queryFn: ({ signal }) => workspaceApi.workspace(requested, signal),
@@ -115,12 +143,14 @@ export function WorkspaceDirectory({
         refetchOnReconnect: false,
     });
     const retained = useQuery({
-        queryKey: ["directory-entry", user?.id, selected],
-        queryFn: ({ signal }) => workspaceApi.workspace(selected, signal),
-        enabled: !!user && !!selected && !listed && !requested,
+        queryKey: ["directory-entry", user?.id, entryId],
+        queryFn: ({ signal }) => workspaceApi.workspace(entryId, signal),
+        enabled: !!user && !!entryId && !listed && !requested && !invalidTarget,
     });
     const authorized =
         target.isSuccess && target.isFetchedAfterMount && target.fetchStatus === "idle" ? target.data : undefined;
+    const entry = listed ?? (retained.isSuccess ? retained.data : undefined);
+    const inaccessible = retained.error instanceof ApiError && [403, 404].includes(retained.error.status);
     const first = items[0]?.id;
     useLayoutEffect(() => {
         if (requested) {
@@ -128,13 +158,41 @@ export function WorkspaceDirectory({
                 client.setQueryData(["directory-entry", user?.id, requested], authorized);
                 select(requested);
             }
-        } else if (!invalidTarget && !selected && first) select(first);
-    }, [requested, location.key, authorized, select, selected, first, user?.id, client, invalidTarget]);
-    let workspace = listed ?? (retained.isSuccess ? retained.data : undefined);
+        } else if (!invalidTarget && !selected) {
+            if (restoring && entry?.id === restoring) {
+                select(restoring);
+            } else if (!restoring || inaccessible) {
+                if (restoring) {
+                    writeWorkspacePreference(preferenceKey, "");
+                    setRemembered("");
+                }
+                if (first) select(first);
+            }
+        }
+    }, [
+        requested,
+        location.key,
+        authorized,
+        select,
+        selected,
+        first,
+        user?.id,
+        client,
+        invalidTarget,
+        restoring,
+        entry,
+        inaccessible,
+        preferenceKey,
+    ]);
+    let workspace = selected ? entry : undefined;
     if (requested) workspace = selected === requested ? authorized : undefined;
     // An invalid target for credential and dataset details must not fall back to the directory's first item,
     // avoiding briefly showing data from an unrelated workspace when a shared link is refreshed.
     if (invalidTarget) workspace = undefined;
+    const workspaceId = workspace?.id;
+    useEffect(() => {
+        if (workspaceId && workspaceId === selected) writeWorkspacePreference(preferenceKey, workspaceId);
+    }, [preferenceKey, selected, workspaceId]);
 
     // Mark this history entry's selection intent as superseded before updating the scope and clearing target
     // parameters; a slow response must not reclaim the selection before the address replacement commits.
@@ -193,7 +251,7 @@ export function WorkspaceDirectory({
                 created,
                 loading: !!user && !workspace && (directory.isPending || lookup.fetchStatus !== "idle"),
                 error:
-                    invalidTargetError ?? (requested || (!listed && selected) ? lookup.error : null) ?? directory.error,
+                    invalidTargetError ?? (requested || (!listed && entryId) ? lookup.error : null) ?? directory.error,
                 view: directory.view,
                 retry: () => {
                     if (lookup.error) void lookup.refetch();

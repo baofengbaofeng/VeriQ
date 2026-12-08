@@ -637,10 +637,6 @@ button:disabled {
     align-items: center;
 }
 
-.check input {
-    width: auto;
-}
-
 button + button {
     margin-left: 8px;
 }

@@ -45,11 +45,25 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     }
     reused = await c.post(collection + "/resolve", json=data)
     assert reused.status_code == 200 and reused.json()["data"]["id"] == original["id"]
-    created = await c.post(collection, json={**data, "name": "New plan"})
+    created = await c.post(collection, json={**data, "name": "New plan", "overlapPolicy": "SKIP"})
     assert created.status_code == 201, created.text
     plan_id = created.json()["data"]["id"]
     detail = f"{collection}/{plan_id}"
     assert (await c.get(detail)).json()["data"] == created.json()["data"]
+    filtered = await c.get(
+        collection, params={"overlapPolicy": "SKIP", "q": "New", "archived": "false", "size": 1}
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert filtered.json()["data"]["total"] == 1
+    assert [item["id"] for item in filtered.json()["data"]["items"]] == [plan_id]
+    no_matches = await c.get(collection, params={"overlapPolicy": "QUEUE", "q": "New"})
+    assert no_matches.json()["data"]["total"] == 0
+    for invalid in (
+        [("overlapPolicy", "skip")],
+        [("overlapPolicy", "QUEUE"), ("overlapPolicy", "SKIP")],
+    ):
+        rejected = await c.get(collection, params=invalid)
+        assert rejected.status_code == 400 and rejected.json()["code"] == "INVALID_FILTER"
     updated = await c.put(
         detail, json={**data, "name": "New plan", "variables": {"a": True}, "revision": 1}
     )

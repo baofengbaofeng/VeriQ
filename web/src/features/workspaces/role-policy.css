@@ -57,8 +57,3 @@
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }
-
-.vq-role-policy-permissions > label > input {
-    flex: none;
-    inline-size: auto;
-}

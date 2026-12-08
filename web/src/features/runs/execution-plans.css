@@ -1,48 +1,30 @@
-/*
- * The plan list, trigger receipts, and management forms share compact sections; dividers separate
- * the different tasks, and the input grid collapses to one column on narrow viewports.
- */
 .vq-plan-workspace {
     display: grid;
     min-width: 0;
-    gap: 16px;
+}
+
+.vq-plan-section,
+.vq-plan-identities > [role="tabpanel"]:not([hidden]) {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
 }
 
 .vq-plan-section {
-    display: grid;
-    min-width: 0;
-    gap: 10px;
     margin: 0;
-    padding-top: 14px;
-    border-top: 1px solid var(--vq-border);
 }
 
 .vq-plan-section :is(h2, p, small) {
     margin: 0;
 }
 
-/*
- * The top-level form lays out only complete field groups, with the page controlling the two columns
- * inside each group; the generic form's auto column count must not compress the version selectors again.
- */
-.vq-plan-workspace form {
-    grid-template-columns: minmax(0, 1fr);
-}
-
 form.vq-plan-section {
     grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-    max-width: 880px;
+    inline-size: 100%;
+    gap: 14px;
 }
 
-.vq-plan-section form {
-    display: grid;
-    max-width: 720px;
-    gap: 10px;
-    margin: 0;
-}
-
-.vq-plan-section fieldset {
+.vq-plan-section .vq-plan-required-choices {
     display: grid;
     min-width: 0;
     gap: 6px;
@@ -51,9 +33,34 @@ form.vq-plan-section {
     border-radius: 6px;
 }
 
-.vq-plan-section legend {
+.vq-plan-editor > .vq-plan-required-choices {
+    row-gap: 8px;
+    margin: 5px 0;
+    padding: 0;
+    border: 0;
+}
+
+.vq-plan-spaced-field {
+    margin-block: 5px;
+}
+
+:is(th, td).vq-plan-choice-selection {
+    width: 1%;
+    text-align: center;
+}
+
+.vq-plan-required-choices > legend {
     padding-inline: 4px;
     font-weight: 550;
+}
+
+.vq-plan-editor > .vq-plan-required-choices > legend {
+    padding: 0;
+    margin-block-end: 8px;
+}
+
+.vq-plan-editor > .vq-plan-required-choices[aria-invalid="true"] > legend {
+    color: var(--vq-field-error-color);
 }
 
 .vq-plan-section .vq-plan-required-choices[aria-invalid="true"] {
@@ -64,22 +71,53 @@ form.vq-plan-section {
     color: var(--vq-field-error-color);
 }
 
-.vq-plan-fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 10px 14px;
+.vq-plan-section .vq-field {
+    min-inline-size: 0;
 }
 
-.vq-plan-section .vq-field {
-    width: min(100%, 360px);
+.vq-plan-version-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(56px, max-content);
+    align-items: start;
+    gap: 8px 12px;
+}
+
+.vq-plan-version-row > [role="alert"] {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+}
+
+.vq-plan-editor #plan-variables .vq-monaco {
+    block-size: 176px;
+    margin: 0;
+}
+
+.vq-plan-editor .vq-field[data-invalid="true"] #plan-variables .vq-monaco {
+    border-color: var(--vq-field-error-color);
+}
+
+.vq-plan-section .vq-field > .vq-workspace-combobox {
+    inline-size: 100%;
+}
+
+.vq-plan-version-row > .vq-field:nth-child(2) > .vq-workspace-combobox {
+    /* Size the version column from its label and hint. */
+    contain: inline-size;
+}
+
+.vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker {
+    --vq-current-control-inline-padding: 4px;
+}
+
+.vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker > button {
+    inline-size: 20px;
 }
 
 .vq-plan-section .vq-field-label {
     white-space: nowrap;
 }
 
-.vq-plan-section :is(input:not([type="checkbox"]), .vq-select-trigger, textarea) {
+.vq-plan-section :is(input:not(.vq-choice), .vq-select-trigger):where(:not(.vq-monaco-field *)) {
     min-width: 0;
     width: 100%;
 }
@@ -90,102 +128,105 @@ form.vq-plan-section {
     white-space: nowrap;
 }
 
-.vq-plan-section .vq-btn {
-    justify-self: start;
-    margin: 0;
-    white-space: nowrap;
-}
-
-.vq-plan-choices {
+.vq-plan-actions,
+.vq-plan-identity-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-}
-
-.vq-plan-choices .check {
-    gap: 6px;
-    margin: 0;
-    overflow-wrap: anywhere;
-}
-
-.vq-plan-choices input {
-    flex: 0 0 auto;
-}
-
-/*
- * The action bar stays on one line and scrolls within its own area; table columns give status and value
- * their widths, while names longer than a column still render as complete text.
- */
-.vq-plan-toolbar,
-.vq-plan-actions {
-    display: flex;
-    min-width: 0;
+    min-inline-size: 0;
     align-items: center;
     gap: 8px;
-    white-space: nowrap;
-}
-
-.vq-plan-toolbar {
-    justify-content: space-between;
-    overflow-x: auto;
 }
 
 .vq-plan-identity-actions {
-    display: flex;
     justify-content: flex-end;
-    margin-block-end: 10px;
 }
 
-.vq-plan-section .vq-plan-toolbar:has(.vq-field) {
-    align-items: end;
-    justify-content: start;
+.vq-plan-identities {
+    container: plan-identities / inline-size;
 }
 
-.vq-plan-table {
-    min-width: 44rem;
+.vq-plan-token-layout {
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-items: start;
+    column-gap: 12px;
 }
 
-.vq-plan-table :is(th, td) {
-    padding: 7px 10px;
-    white-space: nowrap;
+.vq-plan-account-nav,
+.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+    display: grid;
+    min-inline-size: 0;
+    gap: 12px;
+}
+
+.vq-plan-account-nav {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    grid-template-rows: subgrid;
+    row-gap: normal;
+}
+
+.vq-plan-token-layout .vq-plan-actions {
+    grid-row: 1;
+}
+
+.vq-plan-token-layout > [role="tabpanel"] > .vq-data-table {
+    grid-row: 2;
+    align-self: start;
+}
+
+.vq-plan-account-nav [role="tab"] {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vq-plan-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.vq-plan-actions:empty {
+    display: none;
+}
+
+@container plan-identities (max-width: 36rem) {
+    .vq-plan-token-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        row-gap: 12px;
+    }
+
+    .vq-plan-token-layout > .vq-plan-account-nav,
+    .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+        grid-area: auto;
+    }
+
+    .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+        grid-template-rows: none;
+        row-gap: 12px;
+    }
 }
 
 .vq-plan-table tbody th,
 .vq-service-account-table tbody th {
-    font-weight: 550;
-}
-
-.vq-plan-name-column {
-    width: 25%;
-}
-
-.vq-plan-policy-column {
-    width: 14%;
-}
-
-.vq-plan-revision-column,
-.vq-plan-status-column {
-    width: 12%;
+    font-weight: 400;
 }
 
 .vq-plan-actions-column {
-    width: 11.5rem;
+    inline-size: 1%;
 }
 
-.vq-plan-table .vq-plan-actions .vq-icon-button {
-    flex: none;
+.vq-plan-table :is(th, td).vq-plan-numeric {
+    text-align: center;
 }
 
 .vq-service-account-table {
     min-inline-size: 22rem;
-}
-
-.vq-service-account-table :is(th, td) {
-    padding: 7px 10px;
-}
-
-.vq-service-account-table :is(th, td):last-child {
-    inline-size: 6rem;
 }
 
 .vq-token-table th:nth-child(3),
@@ -194,31 +235,10 @@ form.vq-plan-section {
     min-width: 8rem;
 }
 
-/*
- * One-time credentials stay inside the delivery area, and long tokens may wrap so the plaintext
- * does not push the page width or the bottom action buttons once revealed.
- */
 .vq-token-delivery {
     display: grid;
-    gap: 8px;
-    padding: 10px;
-    background: var(--vq-field);
-    border: 1px solid var(--vq-border);
-    border-radius: 6px;
-}
-
-.vq-token-delivery output {
-    overflow-wrap: anywhere;
-    user-select: all;
-}
-
-@media (max-width: 760px) {
-    :where(:root:not([data-veriq-web])) .vq-plan-fields {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    :where(:root:not([data-veriq-web])) .vq-plan-name-column {
-        width: 8rem;
-    }
+    gap: 12px;
+    min-inline-size: 0;
 }
 
 .vq-plan-identities[hidden] {
@@ -228,8 +248,9 @@ form.vq-plan-section {
 .vq-plan-identities > [role="tabpanel"] {
     min-width: 0;
 }
+[role="tabpanel"] > .vq-plan-section > .vq-data-table,
 .vq-plan-identities .vq-table-wrapper {
-    min-width: 0;
+    min-inline-size: 0;
 }
 
 .vq-plan-matrix {
@@ -248,4 +269,18 @@ form.vq-plan-section {
 
 .vq-plan-matrix .vq-plan-table td:last-child {
     min-width: 9rem;
+}
+
+.vq-plan-matrix-summary,
+.vq-plan-device-ids {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+}
+
+.vq-plan-matrix .vq-state {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
