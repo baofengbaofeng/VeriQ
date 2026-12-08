@@ -353,6 +353,13 @@
  * unified border color, preventing light cards from forming harsh bright bands on the canvas.
  */
 [data-theme="dark"] .vq-sidebar {
+    --vq-surface: oklch(21% 0.034 264.665);
+    --vq-border: oklch(27.8% 0.033 256.848);
+    --vq-nav-foreground: oklch(87.2% 0.01 258.338);
+    --vq-nav-icon-color: oklch(70.7% 0.022 261.325);
+    --vq-nav-hover: rgb(255 255 255 / 5%);
+    --vq-nav-selected: #7592ff;
+    --vq-nav-selected-background: rgb(70 95 255 / 12%);
     background: var(--vq-surface);
 }
 [data-theme="dark"] .vq-header {
@@ -435,11 +442,8 @@
 [data-theme="dark"] :is([role="status"], .vq-agent-field ins) {
     color: #75e0a7;
 }
-[data-theme="dark"] :is(.vq-nav :is(a, button):hover, tbody tr:hover td) {
+[data-theme="dark"] tbody tr:hover td {
     background: var(--vq-hover);
-}
-[data-theme="dark"] .vq-nav-item[aria-current="page"] {
-    background: var(--vq-brand-soft);
 }
 [data-theme="dark"] :is(.vq-ai pre, aside:not(.vq-sidebar)) {
     background: var(--vq-field);

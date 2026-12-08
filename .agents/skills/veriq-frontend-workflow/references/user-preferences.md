@@ -26,7 +26,8 @@ the user's own words.
   loaded and provide the loading label to assistive technology.
 - Place contextual help to the right of the account name in the Web sidebar footer. Truncate the name as space requires.
   Highlight both controls as one row with equal side spacing, and match the account menu to its full width in the
-  expanded sidebar. Theme and language open the same way as time zone. Place the time-zone search above its
+  expanded sidebar. When collapsed, show the avatar above Help, both centered, with the sidebar background on hover.
+  Theme and language open the same way as time zone. Place the time-zone search above its
   options and persist the selected zone for the employee in the current browser.
 - Use TailAdmin Default Tooltip for pointer and focus hints. Shared tables start at 10 rows and include first and last
   page controls.

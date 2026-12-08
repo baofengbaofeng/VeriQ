@@ -40,6 +40,13 @@
  * by a token, and the collapsed state narrows it to the icon-rail width via data-collapsed.
  */
 .vq-sidebar {
+    --vq-surface: #fff;
+    --vq-border: oklch(92.8% 0.006 264.531);
+    --vq-nav-foreground: oklch(37.3% 0.034 259.733);
+    --vq-nav-icon-color: oklch(55.1% 0.027 264.364);
+    --vq-nav-hover: oklch(96.7% 0.003 264.542);
+    --vq-nav-selected: #465fff;
+    --vq-nav-selected-background: #ecf3ff;
     width: var(--vq-sidebar-width);
     flex: 0 0 var(--vq-sidebar-width);
     background: var(--vq-surface);
@@ -124,10 +131,14 @@
     font-weight: 450;
 }
 .vq-nav {
+    --vq-nav-icon-size: 16px;
+    --vq-nav-group-padding: 8px;
+    --vq-nav-group-gap: 4px;
+    --vq-nav-sub-padding: 6px;
     gap: 3px;
 }
 .vq-nav-icon {
-    flex: 0 0 16px;
+    flex: 0 0 var(--vq-nav-icon-size, 16px);
 }
 .vq-nav-item,
 .vq-nav-sub {
@@ -197,7 +208,7 @@
 .vq-sidebar-footer {
     flex: none;
     margin-block-start: auto;
-    padding: 16px 20px;
+    padding: 12px 20px;
     border-top: 1px solid var(--vq-border);
     background: var(--vq-surface);
 }
@@ -205,11 +216,11 @@
     display: flex;
     align-items: center;
     gap: var(--vq-account-control-gap);
-    padding: 6px var(--vq-account-row-inset);
+    padding: 4px var(--vq-account-row-inset);
     border-radius: 8px;
     background: var(--vq-surface);
 }
-.vq-sidebar-account-row:is(:hover, :has(.vq-user-trigger[aria-expanded="true"])) {
+.vq-sidebar[data-collapsed="false"] .vq-sidebar-account-row:is(:hover, :has(.vq-user-trigger[aria-expanded="true"])) {
     background: var(--vq-hover);
 }
 .vq-sidebar-account {
@@ -221,10 +232,17 @@
     max-width: none;
 }
 .vq-sidebar[data-collapsed="true"] .vq-sidebar-footer {
-    --vq-account-help-size: 22px;
+    --vq-account-help-size: var(--vq-control-height);
     --vq-account-control-gap: 4px;
     --vq-account-row-inset: 4px;
     padding-inline: 6px;
+}
+.vq-sidebar[data-collapsed="true"] .vq-sidebar-account-row {
+    flex-direction: column;
+}
+.vq-sidebar[data-collapsed="true"] .vq-sidebar-account {
+    flex: none;
+    inline-size: var(--vq-control-height);
 }
 .vq-sidebar-account-row .vq-page-guide-trigger[data-vq-icon-only] {
     inline-size: var(--vq-account-help-size);
@@ -234,6 +252,9 @@
     border-color: transparent;
     background: transparent;
     filter: none;
+}
+.vq-sidebar[data-collapsed="true"] .vq-sidebar-account-row .vq-page-guide-trigger {
+    margin-inline-start: 0;
 }
 .vq-sidebar-account-row .vq-page-guide-trigger > svg {
     flex: none;
@@ -246,24 +267,21 @@
     filter: none;
 }
 .vq-sidebar[data-collapsed="true"] .vq-user-trigger {
-    flex-direction: column;
+    position: relative;
     justify-content: center;
-    gap: 0;
-    text-align: center;
-}
-.vq-sidebar[data-collapsed="true"] .vq-user-name {
-    max-width: 100%;
+    block-size: var(--vq-control-height);
+    padding: 0;
 }
 /*
  * Top-level navigation items combine an icon, text and a right-aligned collapse chevron.
  */
 .vq-nav-item {
-    --vq-current-control-inline-padding: 8px;
+    --vq-current-control-inline-padding: var(--vq-nav-group-padding);
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--vq-nav-group-gap);
     border-radius: 8px;
-    color: var(--vq-secondary);
+    color: var(--vq-nav-foreground);
     font-weight: 500;
     text-decoration: none;
 }
@@ -272,14 +290,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.vq-nav-item:hover {
-    background: var(--vq-hover);
-}
-.vq-nav-item[aria-current="page"],
-.vq-nav-item[aria-expanded="true"] {
-    background: var(--vq-brand-soft);
-    color: var(--vq-brand);
-}
 .vq-nav-item .vq-nav-icon:last-child {
     margin-inline-start: auto;
 }
@@ -287,11 +297,13 @@
     transform: rotate(-90deg);
 }
 /*
- * Submenu indentation leaves room for longer labels at the navigation font size.
+ * Place the submenu icon at the same inline start as the group label.
  */
 .vq-nav-children {
-    margin-inline-start: 28px;
-    margin-top: 8px;
+    margin-inline-start: calc(
+        var(--vq-nav-group-padding) + var(--vq-nav-icon-size) + var(--vq-nav-group-gap) - var(--vq-nav-sub-padding)
+    );
+    margin-top: 4px;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -304,19 +316,44 @@
     display: none;
 }
 .vq-nav-sub {
+    --vq-current-control-inline-padding: var(--vq-nav-sub-padding);
     display: flex;
     align-items: center;
+    gap: 6px;
     border-radius: 8px;
-    color: var(--vq-secondary);
+    color: var(--vq-nav-foreground);
+    font-size: var(--vq-text-size);
     font-weight: 450;
     text-decoration: none;
 }
-.vq-nav-sub:hover {
-    background: var(--vq-hover);
+.vq-nav-sub > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vq-nav :is(.vq-nav-item, .vq-nav-sub) > .vq-nav-icon {
+    color: var(--vq-nav-icon-color);
+}
+
+.vq-nav :is(.vq-nav-item, .vq-nav-sub):hover {
+    background: var(--vq-nav-hover);
+}
+
+.vq-nav :is(.vq-nav-item, .vq-nav-sub):hover > .vq-nav-icon {
+    color: var(--vq-nav-foreground);
+}
+
+.vq-nav :is(.vq-nav-item:is([data-current], [aria-expanded="true"]), .vq-nav-sub[aria-current="page"]) {
+    color: var(--vq-nav-selected);
+    background: var(--vq-nav-selected-background);
+}
+
+.vq-nav :is(.vq-nav-item:is([data-current], [aria-expanded="true"]), .vq-nav-sub[aria-current="page"]) > .vq-nav-icon {
+    color: inherit;
 }
 /*
- * When collapsed to icons, hide labels and submenus, keeping only top-level icons centered so the
- * narrow rail remains a tidy, clear icon navigation.
+ * The collapsed rail keeps each destination directly clickable and groups links in their original order.
  */
 .vq-sidebar[data-collapsed="true"] .vq-sidebar-header {
     padding: 20px 0 32px;
@@ -325,12 +362,18 @@
 .vq-sidebar[data-collapsed="true"] .vq-sidebar-brand .vq-brand-dark {
     display: none;
 }
-.vq-sidebar[data-collapsed="true"] .vq-nav-item {
-    justify-content: center;
-}
-.vq-sidebar[data-collapsed="true"] .vq-nav-item > :not(.vq-nav-icon:first-child),
 .vq-sidebar[data-collapsed="true"] .vq-nav-children {
-    display: none;
+    align-items: center;
+    gap: 2px;
+    margin: 0;
+}
+.vq-sidebar[data-collapsed="true"] .vq-nav-group + .vq-nav-group {
+    border-block-start: 1px solid var(--vq-border);
+    padding-block-start: 4px;
+}
+.vq-sidebar[data-collapsed="true"] .vq-nav-sub {
+    justify-content: center;
+    inline-size: var(--vq-control-height);
 }
 .panel {
     min-width: 0;

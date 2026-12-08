@@ -139,10 +139,11 @@
   stay compact. Shared dropdowns use the TailAdmin default background and mark the selected item with a checkmark.
   Use a subtle background color change on mouse hover.
 - Web and desktop controls keep their resting border, background, text, and shadow when focus changes. Mouse hover,
-  active selections, and validation have their own styles. The Web sidebar account and question-mark help controls
+  active selections, and validation have their own styles. In the expanded Web sidebar, the account and question-mark help controls
   share one padded row, with equal space to the side edges and space above and below. The row uses the current
-  theme's neutral hover color while hovered or open, including when the pointer enters the menu.
-  In the expanded sidebar the menu matches the row width.
+  theme's neutral hover color while hovered or open, including when the pointer enters the menu. The menu matches the
+  row width. In the collapsed sidebar, center the avatar above Help and retain the sidebar background on hover and
+  while the account menu is open.
   Theme, language, and time zone share the same submenu pattern. The time-zone submenu keeps a search field above
   its scrollable options.
   [Web styles][web-styles] · [Desktop styles][desktop-styles]

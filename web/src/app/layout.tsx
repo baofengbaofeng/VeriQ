@@ -48,54 +48,68 @@ function Icon({ name }: { name: string }) {
  * Reuse TailAdmin's single-link and submenu data structure, saving expansion preferences under stable identifiers;
  * translation is resolved only at render time.
  */
-type MenuGroup = { icon: string; label: string; items: { path: string; label: string; breadcrumbLabel?: string }[] };
+type MenuGroup = {
+    icon: string;
+    label: string;
+    items: { path: string; label: string; icon: string; breadcrumbLabel?: string }[];
+};
 const authoring: MenuGroup = {
     icon: "design",
     label: "测试设计",
     items: [
-        { path: "/resources/requirements", label: "Requirement docs", breadcrumbLabel: "Requirement documents" },
-        { path: "/resources/element-catalogs", label: "Element catalogs" },
-        { path: datasetListPath, label: "Datasets" },
-        { path: "/resources/fixtures", label: "Fixtures" },
-        { path: "/resources/assertion", label: "Assertion" },
-        { path: "/resources/environments", label: "Environments", breadcrumbLabel: "Execution environments" },
-        { path: "/resources/flows", label: "Flows" },
-        { path: "/resources/cases", label: "Cases" },
-        { path: "/resources/suites", label: "Suites" },
+        {
+            path: "/resources/requirements",
+            label: "Requirement docs",
+            icon: "nav-document",
+            breadcrumbLabel: "Requirement documents",
+        },
+        { path: "/resources/element-catalogs", label: "Element catalogs", icon: "nav-catalog" },
+        { path: datasetListPath, label: "Datasets", icon: "nav-database" },
+        { path: "/resources/fixtures", label: "Fixtures", icon: "nav-flask" },
+        { path: "/resources/assertion", label: "Assertion", icon: "code-check" },
+        {
+            path: "/resources/environments",
+            label: "Environments",
+            icon: "globe",
+            breadcrumbLabel: "Execution environments",
+        },
+        { path: "/resources/flows", label: "Flows", icon: "nav-workflow" },
+        { path: "/resources/cases", label: "Cases", icon: "nav-case" },
+        { path: "/resources/suites", label: "Suites", icon: "archive" },
     ],
 };
 const execution: MenuGroup = {
     icon: "execution",
     label: "执行",
     items: [
-        { path: "/execution-plans", label: "Plans" },
-        { path: "/runtimes", label: "Runtimes" },
-        { path: "/reports", label: "Reports" },
+        { path: "/execution-plans", label: "Plans", icon: "nav-calendar" },
+        { path: "/runtimes", label: "Runtimes", icon: "nav-device" },
+        { path: "/reports", label: "Reports", icon: "nav-report" },
     ],
 };
 const quality: MenuGroup = {
     icon: "code-check",
     label: "Quality management",
     items: [
-        { path: "/quality/dashboard", label: "Quality dashboard" },
-        { path: "/quality/manual-tests", label: "Manual tests" },
-        { path: "/quality/test-defects", label: "Test defects" },
+        { path: "/quality/dashboard", label: "Quality dashboard", icon: "nav-dashboard" },
+        { path: "/quality/manual-tests", label: "Manual tests", icon: "nav-checklist" },
+        { path: "/quality/test-defects", label: "Test defects", icon: "nav-bug" },
     ],
 };
 const aiNavigation: MenuGroup = {
     icon: "ai-settings",
     label: "AI",
     items: [
-        { path: aiGenerationAnalysisPath, label: "Generation & Analysis" },
-        { path: aiHistoryPath, label: "Call history" },
+        { path: aiGenerationAnalysisPath, label: "Generation & Analysis", icon: "agent-assistant" },
+        { path: aiHistoryPath, label: "Call history", icon: "nav-history" },
     ],
 };
 const administration: MenuGroup = {
     icon: "admin",
     label: "系统管理",
     items: [
-        { path: "/admin/users", label: "Users" },
-        { path: "/admin/audit", label: "Operation audit" },
+        { path: "/admin/users", label: "Users", icon: "admin" },
+        { path: "/admin/audit", label: "Operation audit", icon: "nav-audit" },
     ],
 };
 
@@ -222,28 +236,49 @@ export function PageBreadcrumb({
  * When a deep link is opened directly or the browser navigates forward and back, the group containing the target
  * expands with the route; a manual collapse affects only the current group.
  */
-function SidebarGroup({ group, open, onToggle }: { group: MenuGroup; open: boolean; onToggle: () => void }) {
+function SidebarGroup({
+    group,
+    open,
+    current,
+    collapsed,
+    onToggle,
+}: {
+    group: MenuGroup;
+    open: boolean;
+    current: boolean;
+    collapsed: boolean;
+    onToggle: () => void;
+}) {
     const id = useId();
     return (
         <div className="vq-nav-group">
-            <button
-                type="button"
-                className="vq-nav-item"
-                aria-label={tx(group.label)}
-                aria-expanded={open}
-                aria-controls={id}
-                onClick={onToggle}
-            >
-                <Icon name={group.icon} />
-                <span>{tx(group.label)}</span>
-                <Icon name="chevron" />
-            </button>
-            <div className="vq-nav-children" id={id} hidden={!open}>
-                {group.items.map((item) => (
-                    <NavLink className="vq-nav-sub" key={item.path} to={item.path}>
-                        {tx(item.label)}
-                    </NavLink>
-                ))}
+            {!collapsed && (
+                <button
+                    type="button"
+                    className="vq-nav-item"
+                    data-current={current || undefined}
+                    aria-label={tx(group.label)}
+                    aria-expanded={open}
+                    aria-controls={id}
+                    onClick={onToggle}
+                >
+                    <Icon name={group.icon} />
+                    <span>{tx(group.label)}</span>
+                    <Icon name="chevron" />
+                </button>
+            )}
+            <div className="vq-nav-children" id={id} hidden={!open && !collapsed}>
+                {group.items.map((item) => {
+                    const label = tx(item.label);
+                    return (
+                        <Tooltip key={item.path} content={collapsed ? label : null} side="right">
+                            <NavLink className="vq-nav-sub" aria-label={collapsed ? label : undefined} to={item.path}>
+                                <Icon name={item.icon} />
+                                {!collapsed && <span>{label}</span>}
+                            </NavLink>
+                        </Tooltip>
+                    );
+                })}
             </div>
         </div>
     );
@@ -253,8 +288,8 @@ function SidebarGroup({ group, open, onToggle }: { group: MenuGroup; open: boole
  * Both navigation and reopening the menu expand the group containing the current path according to the route's own
  * matching rules, preserving the user's collapse choices for other groups.
  */
-function revealCurrentGroup(groups: MenuGroup[], pathname: string) {
-    return groups.filter((group) => !group.items.some((item) => matchPath({ path: item.path, end: false }, pathname)));
+function groupContainsRoute(group: MenuGroup, pathname: string) {
+    return group.items.some((item) => matchPath({ path: item.path, end: false }, pathname));
 }
 /*
  * The sidebar keeps independent group expansion and reveals the active route's group on navigation.
@@ -266,13 +301,26 @@ function Sidebar({ collapsed, onLogout, ...zone }: { collapsed: boolean; onLogou
     const { user } = useContext(Auth);
     const location = useLocation();
     const [collapsedGroups, setCollapsedGroups] = useState<MenuGroup[]>([]);
+    const navigation = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        if (!collapsed) return;
+        // Keep the current link within the rail without moving focus or scrolling the page.
+        const nav = navigation.current;
+        const current = nav?.querySelector('[aria-current="page"]')?.getBoundingClientRect();
+        if (!nav || !current) return;
+        const viewport = nav.getBoundingClientRect();
+        if (current.top < viewport.top) nav.scrollTop += current.top - viewport.top;
+        else if (current.bottom > viewport.bottom) nav.scrollTop += current.bottom - viewport.bottom;
+    }, [collapsed, location.pathname]);
     useEffect(() => {
-        setCollapsedGroups((groups) => revealCurrentGroup(groups, location.pathname));
+        setCollapsedGroups((groups) => groups.filter((group) => !groupContainsRoute(group, location.pathname)));
     }, [location]);
     const renderGroup = (group: MenuGroup) => (
         <SidebarGroup
             group={group}
             open={!collapsedGroups.includes(group)}
+            current={groupContainsRoute(group, location.pathname)}
+            collapsed={collapsed}
             onToggle={() =>
                 setCollapsedGroups((groups) =>
                     groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group],
@@ -294,7 +342,7 @@ function Sidebar({ collapsed, onLogout, ...zone }: { collapsed: boolean; onLogou
                     )}
                 </Link>
             </div>
-            <nav className="vq-nav" id="vq-navigation" aria-label={tx("Main navigation")}>
+            <nav ref={navigation} className="vq-nav" id="vq-navigation" aria-label={tx("Main navigation")}>
                 {renderGroup(authoring)}
                 {renderGroup(execution)}
                 {renderGroup(quality)}
@@ -493,10 +541,11 @@ function UserMenu({
                         <DropdownMenu.Trigger
                             ref={trigger}
                             className="vq-user-trigger"
+                            aria-label={collapsed ? user.displayName : undefined}
                             aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
                         >
-                            <Avatar name={user.displayName} size={collapsed ? 16 : 32} showTitle={false} />
-                            <span className="vq-user-name">{user.displayName}</span>
+                            <Avatar name={user.displayName} showTitle={false} />
+                            {!collapsed && <span className="vq-user-name">{user.displayName}</span>}
                             {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
                         </DropdownMenu.Trigger>
                     </Tooltip>
