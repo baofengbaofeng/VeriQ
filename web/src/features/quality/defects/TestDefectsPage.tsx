@@ -1,4 +1,5 @@
 import { PageLoading } from "../../../components/PageLoading";
+import { Spinner } from "../../../components/Spinner";
 import { StatusTag } from "../../../components/StatusTag";
 import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -696,7 +697,7 @@ function DefectDetailsDrawer({
             }}
         >
             {detail.error && <Notice error={detail.error.message} />}
-            {!defect && !detail.error && <p role="status">{tx("Loading VeriQ…")}</p>}
+            {!defect && !detail.error && <Spinner label={tx("Loading VeriQ…")} />}
             {defect &&
                 (showEdit && editing ? (
                     <EditDefectForm
@@ -783,7 +784,7 @@ function DefectDetailsDrawer({
                             canInspectRepository={canInspectRepository}
                             onAnalyze={(context, repository) => {
                                 pendingAgent.current = {
-                                    kind: "defect",
+                                    kind: "draft",
                                     workspaceId,
                                     context: { domain: "DEFECT_REPAIR", defectId: defect.id },
                                     prompt: defectPrompt(defect, context, repository),

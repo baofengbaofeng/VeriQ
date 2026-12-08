@@ -18,9 +18,17 @@ import { createPortal } from "react-dom";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { tx } from "../i18n/locale";
 import { Tooltip } from "./Tooltip";
+import { Spinner } from "./Spinner";
 import "./search-combobox.css";
 
-type Option = { id: string; label: string; columns?: readonly string[]; disabled?: boolean };
+type Option = {
+    id: string;
+    label: string;
+    columns?: readonly string[];
+    prefix?: string;
+    tooltip?: string;
+    disabled?: boolean;
+};
 type MultipleSelection = {
     label: string;
     selected: readonly (Pick<Option, "id" | "label" | "columns"> & { removeLabel: string })[];
@@ -130,6 +138,7 @@ export function SearchCombobox({
     id,
     value,
     label,
+    labelTooltip,
     options: results,
     search,
     onSearch,
@@ -158,6 +167,7 @@ export function SearchCombobox({
     id: string;
     value: string;
     label: string;
+    labelTooltip?: string;
     options: Option[];
     search: string;
     onSearch: (value: string) => void;
@@ -325,12 +335,17 @@ export function SearchCombobox({
                 style={columnCount ? ({ "--vq-option-fields": columnCount - 1 } as CSSProperties) : undefined}
             >
                 {options.map((item, index) => (
-                    <Tooltip key={item.id} content={item.label} disableHoverableContent>
+                    <Tooltip
+                        key={item.id}
+                        content={item.tooltip ?? item.label}
+                        className="vq-combobox-tooltip"
+                        disableHoverableContent
+                    >
                         <div
                             id={`${listId}-${index}`}
                             role="option"
                             tabIndex={-1}
-                            aria-label={item.columns ? item.label : undefined}
+                            aria-label={item.prefix ? `${item.prefix} · ${item.label}` : item.columns ? item.label : undefined}
                             aria-selected={selectedIds.has(item.id)}
                             aria-disabled={item.disabled || undefined}
                             className="vq-workspace-combobox-option"
@@ -355,7 +370,12 @@ export function SearchCombobox({
                                     <span key={column}>{value}</span>
                                 ))
                             ) : (
-                                <span className="vq-combobox-option-label">{item.label}</span>
+                                <>
+                                    {item.prefix && <span className="vq-combobox-option-prefix">{item.prefix}</span>}
+                                    <span className="vq-combobox-option-label">
+                                        {item.prefix ? ` · ${item.label}` : item.label}
+                                    </span>
+                                </>
                             )}
                             {selectedIds.has(item.id) && (
                                 <svg aria-hidden="true" width="14" height="14">
@@ -369,11 +389,7 @@ export function SearchCombobox({
             {(showSelected || (!busy && !error)) && options.length === 0 && (
                 <div className="vq-workspace-combobox-status">{emptyLabel}</div>
             )}
-            {!showSelected && busy && (
-                <div className="vq-workspace-combobox-status" role="status">
-                    {loadingLabel}
-                </div>
-            )}
+            {!showSelected && busy && <Spinner label={loadingLabel} size="compact" />}
             {!showSelected && errorContent}
             {!showSelected && (more || less) && (
                 <div className="vq-workspace-combobox-actions">
@@ -479,7 +495,7 @@ export function SearchCombobox({
                         {searchInput}
                     </div>
                 ) : (
-                    <Tooltip content={label || null} disableHoverableContent>
+                    <Tooltip content={labelTooltip ?? (label || null)} className="vq-combobox-tooltip" disableHoverableContent>
                         {searchInput}
                     </Tooltip>
                 )}

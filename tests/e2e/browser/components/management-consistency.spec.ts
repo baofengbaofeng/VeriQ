@@ -651,12 +651,15 @@ test("administrator users keep the initial row, pinned actions and backend filte
         await route.fulfill({ json: { data: { ...pageData(records), size: Number(query.get("size")) } } });
     });
     await page.goto("/admin/users");
+    const spinner = page.getByRole("main").getByRole("status", { name: "正在加载", exact: true });
+    try {
+        await expect(spinner.locator("svg")).toBeVisible();
+        await expect(spinner).toHaveText("");
+    } finally {
+        release();
+    }
     const table = page.getByRole("table", { name: "全部用户", exact: true });
-    const loading = table.getByRole("row").nth(1);
     await expect(table.getByRole("columnheader")).toHaveCount(6);
-    await expect(loading.getByRole("status")).toHaveText("正在加载用户…");
-    await expect(loading).toHaveCSS("height", "48px");
-    release();
     const row = table.getByRole("row").filter({ hasText: directory.displayName });
     await expect(row).toHaveCSS("height", "48px");
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -860,8 +863,9 @@ test("administrator audit keeps the table during loading and clears backend filt
     await page.route("**/api/v1/admin/audit?*", async (route) => {
         const query = new URL(route.request().url()).searchParams;
         requests.push(query);
-        await gate;
-        const records = query.get("q") === "no match" ? [] : [audit];
+        const unmatched = query.get("q") === "no match";
+        if (unmatched) await gate;
+        const records = unmatched ? [] : [audit];
         const counts = records.length ? (query.has("actorId") ? [0, 3, 6] : [8, 14, 2]) : [0, 0, 0];
         const daily = counts.map((count, index) => ({ date: `2026-01-0${index + 1}`, count }));
         const points = daily.map(({ date, count }) => ({ at: date + "T00:00:00Z", count }));
@@ -873,7 +877,6 @@ test("administrator audit keeps the table during loading and clears backend filt
     });
     await page.goto("/admin/audit");
     const table = page.getByRole("table", { name: "Operation audit", exact: true });
-    const loading = table.getByRole("row").nth(1);
     await expect(page.getByRole("heading", { name: "Operation audit", level: 1 })).toHaveCSS(
         "clip",
         "rect(0px, 0px, 0px, 0px)",
@@ -888,9 +891,6 @@ test("administrator audit keeps the table during loading and clears backend filt
         "Outcome",
         "Time",
     ]);
-    await expect(loading.getByRole("status")).toHaveText("Loading VeriQ…");
-    await expect(loading).toHaveCSS("height", "48px");
-    release();
     await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
     const chart = page.getByRole("region", { name: "Audit activity", exact: true });
     const area = chart.locator(".recharts-area-area");
@@ -1074,6 +1074,16 @@ test("administrator audit keeps the table during loading and clears backend filt
     expect(requests.at(-1)?.get("source")).toBe("domain");
     const search = page.getByRole("searchbox", { name: "Search audit operations" });
     await search.fill("no match");
+    const loading = table.getByRole("row").nth(1);
+    const spinner = loading.getByRole("status", { name: "Loading VeriQ…" });
+    try {
+        await expect(table.getByRole("columnheader", { name: "Operation", exact: true })).toBeVisible();
+        await expect(spinner.locator("svg")).toBeVisible();
+        await expect(spinner).toHaveText("");
+        await expect(loading).toHaveCSS("height", "48px");
+    } finally {
+        release();
+    }
     await expect(table.getByRole("cell", { name: "No matching audit entries" })).toBeVisible();
     await expect(chart).toBeVisible();
     await expect(area).toBeAttached();
@@ -2262,8 +2272,10 @@ test("execution plan toolbar sends archive status to the server and pins the act
     await page.getByRole("menuitemradio", { name: "Archived", exact: true }).press("Enter");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    const loading = table.getByRole("cell").filter({ hasText: "Loading plans…" });
-    await expect(loading).toBeVisible();
+    const spinner = table.getByRole("status", { name: "Loading plans…" });
+    const loading = table.getByRole("cell").filter({ has: page.getByRole("status", { name: "Loading plans…" }) });
+    await expect(spinner.locator("svg")).toBeVisible();
+    await expect(spinner).toHaveText("");
     await expect(table.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
     expect((await loading.boundingBox())?.height).toBeCloseTo(rowHeight, 0);
     releaseArchive();
@@ -2344,8 +2356,8 @@ for (const language of ["en", "zh"]) {
         const path = `/account?workspaceId=${workspace.id}`;
         await page.goto(path);
         await page.getByRole("button", { name: zh ? "打开 Agent 窗口" : "Open Agent window", exact: true }).click();
-        await page.getByRole("combobox", { name: zh ? "选择会话" : "Choose a conversation", exact: true }).click();
-        await page.getByRole("option", { name: session.title, exact: true }).click();
+        await page.getByRole("button", { name: zh ? "会话历史" : "Session history", exact: true }).click();
+        await page.getByRole("button", { name: session.title, exact: true }).click();
         const input = page.locator(".vq-agent-composer textarea");
         await input.fill("Retained draft");
         const reply = page.locator(".vq-agent-reply-content").filter({ hasText: "Review the CI configuration." });
@@ -2689,29 +2701,19 @@ test("AI accepted generation remains pending until its confirmed terminal state"
         .click();
     await page.getByRole("button", { name: "Generate with reviewed context", exact: true }).click();
     const result = page.getByRole("dialog", { name: /^Proposed output · / });
-    const pending = result.getByRole("status");
-    await expect(pending).toContainText("Call in progress");
-    const progressLayout = () =>
-        pending.evaluate((element) => {
-            const range = document.createRange();
-            range.selectNodeContents(element);
-            const lines = range.getClientRects();
-            const text = range.getBoundingClientRect();
-            const body = element.parentElement?.getBoundingClientRect();
-            return {
-                lines: lines.length,
-                leftInset: text.left - (body?.left ?? 0),
-                rightInset: (body?.right ?? 0) - text.right,
-            };
-        });
-    const compact = await progressLayout();
-    expect(compact.lines).toBeGreaterThan(1);
-    expect(compact.leftInset).toBeCloseTo(0, 0);
+    const pending = result.getByRole("status", { name: "Running" });
+    const spinner = pending.locator("svg");
+    await expect(spinner).toBeVisible();
+    await expect(pending).toHaveText("");
+    const expectCenteredSpinner = async () => {
+        const [indicator, body] = await Promise.all([spinner.boundingBox(), pending.boundingBox()]);
+        if (!indicator || !body) throw new Error("Missing generation progress indicator");
+        expect(indicator.x + indicator.width / 2).toBeCloseTo(body.x + body.width / 2, 0);
+        expect(indicator.y + indicator.height / 2).toBeCloseTo(body.y + body.height / 2, 0);
+    };
+    await expectCenteredSpinner();
     await result.getByRole("button", { name: "Full width", exact: true }).click();
-    const wide = await progressLayout();
-    expect(wide.lines).toBe(1);
-    expect(wide.leftInset).toBeGreaterThan(0);
-    expect(wide.leftInset).toBeCloseTo(wide.rightInset, 0);
+    await expectCenteredSpinner();
     await result.getByRole("button", { name: "Minimum width", exact: true }).click();
     const original = await result.elementHandle();
     release();
@@ -2775,7 +2777,10 @@ test("AI unresolved progress is dismissed when its workspace view leaves", async
     await page.getByRole("button", { name: "Generate with reviewed context", exact: true }).click();
     await expect.poll(() => historyReads).toBeGreaterThanOrEqual(2);
     const result = page.getByRole("dialog", { name: "Proposed output · Running" });
-    await expect(result.getByRole("status")).toContainText("Call in progress");
+    await expect(result.getByRole("status")).toHaveText(
+        "Refresh history to inspect or cancel the durable reservation.",
+    );
+    await expect(result.getByRole("status", { name: "Running" })).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(/\/account$/);
     await expect(result).toHaveCount(0);

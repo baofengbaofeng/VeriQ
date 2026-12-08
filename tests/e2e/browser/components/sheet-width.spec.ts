@@ -60,12 +60,12 @@ test("fixture details retain drafts on the standalone page", async ({ page }) =>
     await expect(value).toHaveValue("/prepare");
 });
 
-test("Test Agent restores main width when its fixed panel closes", async ({ page }) => {
+test("Agent restores main width when its fixed panel closes", async ({ page }) => {
     await installed(page);
     const { workspaceId } = await editorScope(page, `panel-agent-${randomUUID()}`);
     await chooseWorkspace(page, workspaceId);
     const trigger = page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true });
-    const panel = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const panel = page.getByRole("dialog", { name: "Agent", exact: true });
     const main = page.locator("#main-content");
     const sidebar = page.locator("#vq-sidebar");
     await page.setViewportSize({ width: 1920, height: viewport.height });

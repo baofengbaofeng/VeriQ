@@ -39,8 +39,10 @@
   authorization scope of currently visible data. The filter panel and toolbar preserve existing font sizes and
   light/dark themes. The filter entry supports keyboard opening and operation, and focus returns to the trigger
   button after closing.
-- Display the full text of each table filter category, option, and summary on one line. The shared menu shows the selected count for
-  every nonempty multiselect category. The submenu shows the selected options with checkmarks.
+- Fit each VQ-C008 filter menu to its widest row and align the submenu arrows in a trailing column. Open a submenu on
+  the side that fits, or overlap the parent if neither side has enough room. Keep text on one line until it reaches the
+  full viewport limit, then wrap it so all text stays visible.
+  The shared menu shows the selected count for every nonempty multiselect category and marks the selected options.
 - Pagination, search, filtering, and sorting for all lists, selectors, and temporary previews are performed by a
   trusted backend; the frontend only submits conditions and renders the current page. HTTP, IPC, and temporary
   queries use `page` and `size` uniformly, with API defaults `1` and `25` and a maximum `size` of `100`. The
@@ -59,21 +61,26 @@
   not ready.
 - When a table has no records or filters match nothing, keep the `thead`, column header semantics, toolbar, and
   footer. In one row of `tbody`, use a single cell spanning all visible columns to display the corresponding empty
-  state centered. Loading and read failures follow the prompt of the page they are on.
+  state centered. During loading, place the shared Spinner in a cell spanning the table. Show read failures as errors.
 
-## Initial Page Loading
+## Loading and Progress
 
-- Use VQ-C020 for initial page reads in the Web console. Center the loading indicator horizontally and vertically in
-  the main content area below the breadcrumb. Adopt TailAdmin Blank’s themed surface, border, and 16px radius.
-  Provide a localized accessible status and honor reduced motion. Report pages omit visible loading text.
-  Keep subsequent filters, pagination, and partial reads within their own regions.
-- Use VQ-C021 for generic operation progress. Center Spinner 1 within the waiting region on both axes, expose a
-  localized status to assistive technology, and stop rotation under reduced motion. Keep specific instructions visible.
+- Use VQ-C021 Spinner 1 throughout Web, Electron, and shared views. Center it on both axes of the affected region,
+  including tables, dropdowns, charts, dialogs, previews, and standalone screens. Provide a localized accessible status
+  and render just the spinner for generic loading. Honor reduced motion and retain any operation-specific instructions.
+- Host the same spinner in the VQ-C020 TailAdmin Blank-style card for first Web page reads. Center the card in the
+  main region below the breadcrumb. Keep subsequent filters, pagination, and partial reads within their own regions.
 
 ## Operations, States, and Authorization
 
 - Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
   for other buttons according to their operation purpose.
+- In Web and Electron Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
+  navigation, background tasks, proposal confirmation, workspace form entry, and message table actions. Align action
+  groups to the right and wrap long groups within the message. Keep report navigation as a link in Web. Composer
+  submission and dialog actions use their respective component styles.
+- Show read-only field values at regular weight (400) in summary and detail views. Apply this to identifiers, gate
+  text, and reason lists in Agent context cards. Headings, field labels, and dedicated metric displays retain their hierarchy.
 - Use `ConfirmDialog` for pre-execution confirmation. Operations initiated by the user that require waiting show in
   progress in a single shared Dialog, and after the final result arrives, switch to success or failure in the same
   dialog. Acceptance or queuing is displayed as progress. While the dialog is open, the background form, list, and

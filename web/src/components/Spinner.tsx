@@ -1,10 +1,16 @@
 import "./spinner.css";
 
-export function Spinner({ label, className }: { label?: string; className?: string }) {
+export function Spinner({
+    label,
+    className,
+    size,
+}: { label?: string; className?: string; size?: "compact" }) {
     return (
         <div
             className={className ? `vq-spinner ${className}` : "vq-spinner"}
-            role={label ? "status" : undefined}
+            data-size={size}
+            role="status"
+            aria-hidden={label ? undefined : true}
             aria-label={label}
         >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">

@@ -56,10 +56,29 @@
 
 .vq-agent-panel-header h2 {
     margin: 0;
+    margin-inline-end: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-agent-panel-emblem {
+    display: grid;
+    place-items: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 8px;
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand);
+}
+
+.vq-agent-panel-header .vq-agent-model-trigger {
+    gap: 6px;
+    background: var(--vq-rail);
 }
 
 .vq-agent-panel-actions {
-    margin-inline-start: auto;
+    margin-inline-start: 0;
 }
 
 .vq-agent-panel-body {
@@ -98,13 +117,50 @@
 }
 
 .vq-agent-panel-body > .vq-agent,
+.vq-agent-panel-body .vq-agent-web-chat,
 .vq-agent-panel-body .vq-agent-thread {
-    flex: 1;
+    flex: 1 1 0;
     min-block-size: 0;
+}
+
+.vq-agent-panel-body > .vq-agent {
+    margin-block-start: 8px;
+    gap: 0;
 }
 
 .vq-agent-panel-body .vq-agent-thread {
     block-size: auto;
     padding: 0;
     border: 0;
+}
+
+.vq-agent-panel-body .vq-agent-composer {
+    flex: 0 1 auto;
+    min-block-size: 0;
+}
+
+.vq-agent-panel-body .vq-agent-idle-composer {
+    margin-block-start: auto;
+}
+
+.vq-agent-idle-composer .vq-agent-composer-footer {
+    border-top: 0;
+}
+
+.vq-agent-panel-body .vq-agent-composer-fields {
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.vq-agent-panel-body .vq-agent-composer-footer {
+    flex: none;
+    flex-wrap: nowrap;
+    padding: 7px 10px;
+}
+
+.vq-agent-panel-body :is(.vq-agent-send, .vq-agent-attach-labeled) {
+    width: auto;
+    padding-inline: 8px;
+    gap: 5px;
 }

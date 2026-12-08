@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { collectionPeriods, type CollectionPeriod } from "./collection-periods";
 import { tx, withoutFinalPeriod } from "../i18n/locale";
 import type { AnalyticsPlotProps } from "./AnalyticsPlot";
+import { Spinner } from "./Spinner";
 import "./analytics-chart.css";
 
 const AnalyticsPlot = lazy(() => import("./AnalyticsPlot"));
@@ -34,8 +35,8 @@ export function AnalyticsChart({
     ...plot
 }: Props) {
     const pending = (
-        <div className="vq-analytics-message" role="status">
-            {tx("Loading chart")}
+        <div className="vq-analytics-message">
+            <Spinner label={tx("Loading chart")} />
         </div>
     );
     return (

@@ -1,5 +1,5 @@
 /**
- * The top bar anchors a floating conversation panel. Only an explicit defect shortcut creates a draft session.
+ * The top bar anchors a floating conversation panel. Only an explicit draft shortcut creates a draft session.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -71,7 +71,7 @@ export function AgentPanel() {
         [selected],
     );
     if (!user) return null;
-    const title = tx("Test Agent");
+    const title = tx("Agent");
     const toggleLabel = tx(open ? "Close Agent window" : "Open Agent window");
     const close = tx("Close");
     function changeOpen(value: boolean) {
@@ -147,11 +147,20 @@ export function AgentPanel() {
                     }
                 }}
                 onEscapeKeyDown={(event) => {
+                    if (event.target instanceof Element && event.target.closest(".vq-agent-session-history")) {
+                        event.preventDefault();
+                        return;
+                    }
                     if (event.isTrusted) onDismiss();
                 }}
             >
                 <div className="vq-agent-panel-header">
-                    <Dialog.Title>{title}</Dialog.Title>
+                    <Dialog.Title>
+                        <span className="vq-agent-panel-emblem">
+                            <svg aria-hidden="true" width="16" height="16"><use href={`${icons}#agent-assistant`} /></svg>
+                        </span>
+                        {title}
+                    </Dialog.Title>
                     {activeWorkspace && (
                         <AgentModelControls
                             workspace={activeWorkspace}
@@ -197,18 +206,19 @@ export function AgentPanel() {
                                     }
                                     context={
                                         shortcut !== undefined &&
-                                        (target?.kind === "context" || target?.kind === "defect")
+                                        (target?.kind === "context" || target?.kind === "draft")
                                             ? target.context
                                             : undefined
                                     }
                                     contextMessage={
                                         shortcut !== undefined &&
-                                        (target?.kind === "context" || target?.kind === "defect")
+                                        (target?.kind === "context" || target?.kind === "draft")
                                             ? target.prompt
                                             : undefined
                                     }
-                                    defectDraft={
-                                        shortcut !== undefined && target?.kind === "defect"
+                                    contextSummary={shortcut !== undefined && target?.kind === "draft" ? target.summary : undefined}
+                                    shortcutAttachments={
+                                        shortcut !== undefined && target?.kind === "draft"
                                             ? target.attachments
                                             : undefined
                                     }
@@ -216,7 +226,10 @@ export function AgentPanel() {
                                     onReplyVisible={acknowledgeAgentReply}
                                     formLauncher={launcher}
                                     navigate={(runId) => (
-                                        <Link to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}>
+                                        <Link
+                                            className="vq-btn vq-btn-ghost"
+                                            to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}
+                                        >
                                             {tx("Open full report")}
                                         </Link>
                                     )}

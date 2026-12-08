@@ -2,11 +2,13 @@ import { expiredChoiceSource, SourceControls, useSourcePage, useChoiceSource } f
 import { VersionPicker, usePinnedVersion } from "./VersionPicker";
 import {
     DataTable,
+    Spinner,
     Table,
     TableBody,
     TableStateCell,
     TableViewport,
     useCollectionPage,
+    useAppLocale,
     type ResourceAdapter,
 } from "@veriq/web/desktop";
 import { Button } from "@veriq/ui";
@@ -100,6 +102,7 @@ export function AnnotationDataPanel({
     bindColumn,
     cancel,
 }: Props) {
+    const { language } = useAppLocale();
     const [versionId, setVersionId] = useState(matrixId);
     const detail = usePinnedVersion(adapter, workspaceId, event.action === "bindColumn" ? versionId : "");
     const version = detail.data;
@@ -228,12 +231,20 @@ export function AnnotationDataPanel({
                                 重试列查询 / Retry columns
                             </button>
                         )}
-                        {expiredReader && (
+                        {expiredReader && context.reader && context.reader.key !== expiredReader && (
                             <p role="status">
-                                {context.reader && context.reader.key !== expiredReader
-                                    ? "列已重新载入，请再次添加 / Column choices reloaded. Add the selection again."
-                                    : "列选择已过期，正在重新载入 / Column choices expired. Reloading."}
+                                列已重新载入，请再次添加 / Column choices reloaded. Add the selection again.
                             </p>
+                        )}
+                        {expiredReader && context.reader?.key === expiredReader && !context.error && (
+                            <Spinner
+                                size="compact"
+                                label={
+                                    language === "zh"
+                                        ? "列选择已过期，正在重新载入"
+                                        : "Column choices expired. Reloading."
+                                }
+                            />
                         )}
                         {selectionError && <p role="alert">{selectionError}</p>}
                         <div className="header-actions">

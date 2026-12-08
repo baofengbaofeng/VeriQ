@@ -20,7 +20,10 @@ the user's own words.
   horizontally scrollable below that width. Do routine browser checks at supported viewport sizes.
 - Continue the TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
   bilingual support, and focus standards; see ui-standards.md for details.
-- Display full filter menu labels on one line and show the selected count for every active multiselect filter.
+- Expand each filter menu to fit its widest row, with submenu arrows aligned in one trailing column. Reposition a
+  wide submenu to keep its text visible. Wrap text only when its full width exceeds the viewport limit.
+- Use the standard VQ-C021 Spinner for loading throughout Web and Electron. Center it on both axes of the region being
+  loaded and provide the loading label to assistive technology.
 - Place contextual help to the right of the account name in the Web sidebar footer. Truncate the name as space requires.
   Highlight both controls as one row with equal side spacing, and match the account menu to its full width in the
   expanded sidebar. Theme and language open the same way as time zone. Place the time-zone search above its
@@ -32,6 +35,8 @@ the user's own words.
   loading and completion text for automatic reads, including case executions.
 
 ## Consistency Guidelines Adopted from the Direction Above
+- Use VQ-C010 transparent buttons in Agent messages and align the actions to the right, including in VeriQ System messages.
+- Use regular weight (400) for read-only field values such as IDs, gate decisions, and reasons in Agent context cards.
 - Lists handle finding and selection, short create/edit forms use controlled dialogs, and complex details are
   partitioned by task; do not pile all auxiliary settings and history into the same long page.
 - The same feedback dialog shows both waiting and the final result, and input is preserved on failure. Switching tabs

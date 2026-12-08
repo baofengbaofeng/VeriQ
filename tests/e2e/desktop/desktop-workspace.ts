@@ -14,6 +14,6 @@ export async function selectDesktopWorkspace(page: DesktopPage, workspaceId: str
     await expect(select.locator(`option[value="${workspaceId}"]`)).toHaveCount(1);
     await select.selectOption(workspaceId);
     await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).workspace?.id).toBe(workspaceId);
-    await expect(page.getByRole("status").filter({ hasText: /^(正在读取…|Loading…)$/ })).toHaveCount(0);
+    await expect(page.getByRole("status", { name: /^(正在读取…|Loading…)$/ })).toHaveCount(0);
     await expect(select).toHaveValue(workspaceId);
 }

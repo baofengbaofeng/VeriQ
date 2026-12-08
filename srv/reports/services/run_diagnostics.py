@@ -1,5 +1,6 @@
 """Query retained failure groups and failed attempts recovered by a retry."""
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import (
@@ -30,6 +31,12 @@ _ERROR_CODES = _schema()["$defs"]["ProtectedExecutionErrorCode"]["enum"]
 FAILURE_CODES = set(_ERROR_CODES) | set(_FAILURES)
 
 
+@dataclass(frozen=True)
+class CaseDiagnosticFilters:
+    kinds: tuple[str, ...] = ()
+    failure_codes: tuple[str, ...] = ()
+
+
 def failure_attempts(attempts: QuerySet[Any], outcome: str) -> QuerySet[Any]:
     """Apply the same protected code or outcome fallback to groups and their member attempts."""
     code = Collate(Cast(KeyTextTransform("errorCode", "facts"), CharField()), "utf8mb4_bin")
@@ -57,26 +64,18 @@ def _failures(attempts: QuerySet[Any], outcome: str, search: str) -> QuerySet[An
     )
 
 
-def _recoveries(
-    report: "RunReport", attempts: QuerySet[Any], reference: str, outcome: str, search: str
-) -> QuerySet[Any, dict[str, Any]]:
-    cases = report.cases.filter(has_outcome=True, outcome_value="UNSTABLE")
-    if search:
-        cases = cases.alias(case_key=Lower("business_id")).filter(case_key__contains=search.lower())
+def retry_recoveries(
+    cases: QuerySet[Any], attempts: QuerySet[Any], reference: str, outcome: str
+) -> QuerySet[Any]:
+    """Use the same recovery criteria for grouped diagnostics and the report case table."""
     case_attempts = attempts.filter(**{reference: OuterRef("business_id")})
     first = case_attempts.order_by("attempt_no", "id").values(outcome)[:1]
     counts = case_attempts.order_by().values(reference).annotate(total=Count("id")).values("total")
     return (
-        cases.annotate(first_outcome=Subquery(first), attempt_count=Subquery(counts))
+        cases.filter(has_outcome=True, outcome_value="UNSTABLE")
+        .annotate(first_outcome=Subquery(first), attempt_count=Subquery(counts))
         .filter(first_outcome__in=_FAILURES, attempt_count__gt=1)
         .filter(Exists(case_attempts.filter(attempt_no__gt=1, **{outcome: "PASSED"})))
-        .order_by("business_id")
-        .values(
-            kind=Value("RETRY_RECOVERY"),
-            caseExecutionId=F("business_id"),
-            firstOutcome=F("first_outcome"),
-            attemptCount=F("attempt_count"),
-        )
     )
 
 
@@ -102,7 +101,21 @@ def diagnostics_page(report: "RunReport", kind: str, page: Page) -> dict[str, An
     if kind in {"FAILURE", "ALL"}:
         categories.append(_failures(attempts, outcome, page.q))
     if kind in {"RETRY_RECOVERY", "ALL"}:
-        categories.append(_recoveries(report, attempts, reference, outcome, page.q))
+        cases = report.cases
+        if page.q:
+            cases = cases.alias(case_key=Lower("business_id")).filter(
+                case_key__contains=page.q.lower()
+            )
+        categories.append(
+            retry_recoveries(cases, attempts, reference, outcome)
+            .order_by("business_id")
+            .values(
+                kind=Value("RETRY_RECOVERY"),
+                caseExecutionId=F("business_id"),
+                firstOutcome=F("first_outcome"),
+                attemptCount=F("attempt_count"),
+            )
+        )
 
     # Count both filtered categories, fetching only their overlap with the requested page.
     items: list[dict[str, Any]] = []

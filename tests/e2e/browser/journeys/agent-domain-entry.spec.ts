@@ -12,11 +12,18 @@ const previousTurnId = "99999999-9999-4999-8999-999999999999";
 const requirementDocumentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const time = "2026-06-30T12:30:00Z";
 const session = { id: sessionId, workspaceId: workspace.id, title: "Private chat", archived: false, createdAt: time };
+const olderSession = { ...session, id: "77777777-bbbb-4777-8777-777777777777", title: "Earlier investigation", archived: true };
 
 type Turn = PlatformComponents["schemas"]["AgentTurnDTO"];
 async function agentFixture(
     page: Page,
-    { failFirst = false, history }: { failFirst?: boolean; history?: Turn[] } = {},
+    { failFirst = false, history, supportsImages = false, configured = true, includeArchived = false }: {
+        failFirst?: boolean;
+        history?: Turn[];
+        supportsImages?: boolean;
+        configured?: boolean;
+        includeArchived?: boolean;
+    } = {},
 ) {
     let sessions = 0;
     const turns: Record<string, unknown>[] = [];
@@ -27,17 +34,25 @@ async function agentFixture(
         const data = (value: unknown) => route.fulfill({ json: { data: value } });
         switch (pathname.slice(workspacePath.length)) {
             case "/agent/settings":
-                return data({ providerStatus: "READY", supportsImages: false });
+                return data(configured ? { providerStatus: "READY", supportsImages } : { providerStatus: "UNCONFIGURED" });
             case "/agent/sessions":
                 if (request.method() === "POST") {
                     sessions++;
                     return data(session);
                 }
-                return data(pageData(searchParams.get("archived") === "true" ? [] : [session]));
+                return data(pageData(
+                    (searchParams.get("archived") === "true" ? (includeArchived ? [olderSession] : []) : [session])
+                        .filter((row) => row.title.toLowerCase().includes((searchParams.get("q") ?? "").toLowerCase())),
+                ));
             case `/agent/sessions/${sessionId}`:
                 return data(session);
             case `/agent/sessions/${sessionId}/turns`:
                 return data(pageData(persisted));
+            case `/agent/sessions/${olderSession.id}`:
+                return data(olderSession);
+            case `/agent/sessions/${olderSession.id}/turns`:
+            case `/agent/sessions/${sessionId}/tasks`:
+                return data(pageData([]));
             case `/agent/sessions/${sessionId}/turns/stream`: {
                 const submitted = request.postDataJSON();
                 turns.push(submitted);
@@ -66,23 +81,63 @@ async function agentFixture(
     return { sessions: () => sessions, turns };
 }
 
-test("report shortcut sends the exact run in a private chat and retries the same attachment request", async ({
-    page,
-}) => {
+async function openReportAnalysis(page: Page, supportsImages?: boolean) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await consoleFixture(page, "en", "OWNER");
-    const agent = await agentFixture(page, { failFirst: true });
+    const agent = await agentFixture(page, { failFirst: supportsImages, supportsImages, configured: supportsImages !== undefined, includeArchived: true });
+    const evidenceId = "d0d0d0d0-d0d0-40d0-80d0-d0d0d0d0d0d0";
+    const screenshotId = "d1d1d1d1-d1d1-41d1-81d1-d1d1d1d1d1d1";
+    const attemptId = "e0e0e0e0-e0e0-40e0-80e0-e0e0e0e0e0e0";
+    const log = Buffer.from("Checkout assertion timed out");
+    const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4t3YfAAS2Ako5Hvp4AAAAAElFTkSuQmCC";
+    const screenshot = Buffer.from(pngBase64, "base64");
+    const downloads: string[] = [];
+    await page.route(`**${workspacePath}/attempts/${attemptId}/artifacts/${evidenceId}`, (route) => {
+        downloads.push(evidenceId);
+        return route.fulfill({ contentType: "application/octet-stream", body: log });
+    });
+    await page.route(`**${workspacePath}/attempts/${attemptId}/artifacts/${screenshotId}`, (route) => {
+        downloads.push(screenshotId);
+        return route.fulfill({ contentType: "application/octet-stream", body: screenshot });
+    });
     await page.route(`**${workspacePath}/runs/${runId}/**`, (route) => {
-        const { pathname } = new URL(route.request().url());
+        const { pathname, searchParams } = new URL(route.request().url());
         if (pathname.endsWith("/events/stream")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+        if (pathname.endsWith("/report/cases") && searchParams.get("includeCaseTitles") === "true") {
+            return route.fulfill({ json: { data: pageData([{
+                id: originalRunId,
+                title: "Checkout validation",
+                diagnostics: { failureCodes: ["ASSERTION_FAILED"], retryRecovered: false },
+                attempts: [{ id: attemptId, outcome: "FAILED" }],
+            }]) } });
+        }
+        if (pathname.endsWith("/report/artifacts") && searchParams.get("caseExecutionId") === originalRunId) {
+            return route.fulfill({ json: { data: pageData([{
+                id: evidenceId,
+                attemptId,
+                caseExecutionId: originalRunId,
+                kind: "LOG",
+                sizeBytes: log.length,
+                sha256: "a".repeat(64),
+                state: "AVAILABLE",
+            }, {
+                id: screenshotId,
+                attemptId,
+                caseExecutionId: originalRunId,
+                kind: "SCREENSHOT",
+                sizeBytes: screenshot.length,
+                sha256: "b".repeat(64),
+                state: "AVAILABLE",
+            }]) } });
+        }
         if (!pathname.endsWith("/report/header")) return route.fallback();
         return route.fulfill({
             json: {
                 data: {
-                    run: { id: runId, state: "FINISHED", source: "MANUAL", outcome: "FAILED" },
+                    run: { id: runId, state: "FINISHED", source: "CONNECTED_LOCAL", outcome: "FAILED" },
                     statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 1 },
-                    gateAtExecution: { passed: true },
-                    gateNow: { passed: true },
+                    gateAtExecution: { passed: false, reasons: ["RUN_NOT_PASSED"] },
+                    gateNow: { passed: false, reasons: ["CURRENT_RUNTIME_AUTHORITY_REVOKED", "RUN_NOT_PASSED"] },
                 },
             },
         });
@@ -91,17 +146,105 @@ test("report shortcut sends the exact run in a private chat and retries the same
     await page.goto(reportPath);
     await page.getByRole("button", { name: "Analyze report with Agent" }).click();
     await expect(page).toHaveURL(reportPath);
-    await expect(page.getByRole("dialog", { name: "Test Agent", exact: true })).toBeVisible();
-    expect(agent.sessions()).toBe(0);
-    expect(agent.turns).toEqual([]);
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
     const draft = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(draft).toHaveValue(/Analyze this run[\s\S]*Run ID[\s\S]*Checkout validation[\s\S]*ASSERTION_FAILED/);
+    await expect(page.getByText(`log-${evidenceId}.txt`, { exact: true })).toBeVisible();
+    const screenshotName = `screenshot-${screenshotId}.png`;
+    await expect(page.getByText(screenshotName, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Not supported by this Agent model|Unsupported attachment format/)).toHaveCount(0);
+    expect(agent.sessions()).toBe(1);
+    expect(downloads).toEqual([]);
+    expect(agent.turns).toEqual([]);
+    return { draft, agent, evidenceId, log, screenshotId, screenshotName, pngBase64, downloads };
+}
+
+for (const { language, theme, open, history, status, report, analyze } of [
+    {
+        language: "en",
+        theme: "light",
+        open: "Open Agent window",
+        history: "Session history",
+        status: "Run status",
+        report: "Open full report",
+        analyze: "Analyze in background",
+    },
+    {
+        language: "zh",
+        theme: "dark",
+        open: "打开 Agent 窗口",
+        history: "会话历史",
+        status: "运行状态",
+        report: "打开完整报告",
+        analyze: "在后台分析",
+    },
+]) {
+    test(`Agent system message uses right-aligned transparent Run actions in ${theme} mode`, async ({ page }) => {
+        await consoleFixture(page, language, "OWNER");
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        await agentFixture(page, {
+            history: [{ id: turnId, text: "Run the plan", status: "COMPLETED", createdAt: time, relatedRunId: runId }],
+        });
+        await page.route(`**${workspacePath}/runs/${runId}/report/header`, (route) =>
+            route.fulfill({
+                json: {
+                    data: {
+                        run: { id: runId, workspaceId: workspace.id, state: "FINISHED", outcome: "FAILED" },
+                        statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+                        gateAtExecution: { passed: false },
+                        gateNow: { passed: false },
+                    },
+                },
+            }),
+        );
+        await page.goto(`/reports?workspaceId=${workspace.id}`);
+        await page.getByRole("button", { name: open, exact: true }).click();
+        await page.getByRole("button", { name: history, exact: true }).click();
+        await page.getByRole("button", { name: session.title, exact: true }).click();
+        if (theme === "dark") await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        const actions = page.getByRole("region", { name: status, exact: true }).locator(".vq-agent-message-actions");
+        const reportLink = actions.getByRole("link", { name: report, exact: true });
+        const analyzeButton = actions.getByRole("button", { name: analyze, exact: true });
+        for (const control of [reportLink, analyzeButton]) {
+            await expect(control).toHaveClass(/vq-btn-ghost/);
+            await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            await expect(control).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+        }
+        await expect(analyzeButton).toBeEnabled();
+        const rightInset = await analyzeButton.evaluate(
+            (button) => button.parentElement!.getBoundingClientRect().right - button.getBoundingClientRect().right,
+        );
+        expect(rightInset).toBeCloseTo(0, 0);
+        const href = `/reports?workspaceId=${workspace.id}&runId=${runId}`;
+        await expect(reportLink).toHaveAttribute("href", href);
+        await reportLink.click();
+        await expect(page).toHaveURL(new URL(href, page.url()).href);
+    });
+}
+
+test("report shortcut sends PNG failure evidence only on explicit submission and preserves it on retry", async ({
+    page,
+}) => {
+    const { draft, agent, evidenceId, log, screenshotId, screenshotName, pngBase64, downloads } =
+        await openReportAnalysis(page, true);
     await draft.fill("Explain the failed checkout.");
     await page.locator(".vq-agent-composer input[type=file]").setInputFiles({
         name: "notes.txt",
         mimeType: "text/plain",
         buffer: Buffer.from("Checkout observations"),
     });
+    const attachments = page.getByRole("list", { name: "Selected attachments", exact: true });
+    await expect(attachments.getByRole("listitem")).toHaveCount(2);
+    await expect(attachments.getByText(screenshotName, { exact: true })).toHaveCount(0);
+    const expand = page.getByRole("button", { name: "Show all 3 attachments", exact: true });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expand.press("Enter");
+    await expect(attachments.getByRole("listitem")).toHaveCount(3);
+    await expect(attachments.getByText(screenshotName, { exact: true })).toBeVisible();
+    const collapse = page.getByRole("button", { name: "Collapse attachments", exact: true });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await collapse.press("Space");
+    await expect(attachments.getByRole("listitem")).toHaveCount(2);
     expect(agent.turns).toEqual([]);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
@@ -121,9 +264,110 @@ test("report shortcut sends the exact run in a private chat and retries the same
                 mediaType: "text/plain",
                 dataBase64: Buffer.from("Checkout observations").toString("base64"),
             },
+            { name: `log-${evidenceId}.txt`, mediaType: "text/plain", dataBase64: log.toString("base64") },
+            { name: screenshotName, mediaType: "image/png", dataBase64: pngBase64 },
         ],
     });
     expect(agent.turns[1]).toEqual(agent.turns[0]);
+    expect(downloads).toEqual([evidenceId, screenshotId, evidenceId, screenshotId]);
+});
+
+test("report shortcut keeps PNG in the draft until removed for a text-only model", async ({ page }) => {
+    const { agent, downloads, evidenceId, screenshotName } = await openReportAnalysis(page, false);
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await send.click();
+    await expect(page.getByText(/The selected model does not accept images/)).toBeVisible();
+    expect(agent.turns).toEqual([]);
+    expect(downloads).toEqual([]);
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await page.getByRole("button", { name: `Remove ${screenshotName}`, exact: true }).click();
+    await send.click();
+    await expect(page.getByText("Private reply.", { exact: true })).toBeVisible();
+    expect(agent.turns).toHaveLength(1);
+    expect(downloads).toEqual([evidenceId]);
+});
+
+test("report shortcut stages PNG without a file warning when no model is configured", async ({ page }) => {
+    await openReportAnalysis(page);
+    await expect(page.locator(".vq-agent-panel-header").getByText("Unconfigured", { exact: true })).toBeVisible();
+    await expect(page.getByText("No model configured yet", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("You can confirm a run proposal here.", { exact: true })).toHaveCount(0);
+    const picker = page.getByRole("button", { name: "Add attachments", exact: true });
+    await expect(picker).toBeVisible();
+    await expect(picker).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "Close Agent window", exact: true }).click();
+    await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
+    await expect(picker).toBeVisible();
+    await expect(picker).toBeDisabled();
+});
+
+test("report shortcut preserves its draft when switching through the searchable history", async ({ page }) => {
+    const { agent, draft, downloads, screenshotName } = await openReportAnalysis(page, true);
+    const panel = page.getByRole("dialog", { name: "Agent", exact: true });
+    const historyButton = panel.getByRole("button", { name: "Session history", exact: true });
+    await panel.getByRole("button", { name: "View context", exact: true }).click();
+    await expect(panel.getByText(runId, { exact: true })).toBeVisible();
+    const values = panel.locator(".vq-agent-context-card dd");
+    await expect(values).toHaveCount(4);
+    for (const value of await values.all()) await expect(value).toHaveCSS("font-weight", "400");
+    await panel.getByRole("button", { name: "Hide context", exact: true }).click();
+    await draft.fill("Keep this report draft.");
+    await historyButton.click();
+    const history = panel.getByRole("region", { name: "Session history", exact: true });
+    await expect(history).toBeFocused();
+    await history.getByRole("button", { name: "Archived conversations", exact: true }).click();
+    const search = history.getByRole("searchbox", { name: "Search conversations", exact: true });
+    await search.fill("Earlier");
+    await history.getByRole("button", { name: "Earlier investigation", exact: true }).click();
+    await expect(panel.getByText("Earlier investigation", { exact: true })).toBeVisible();
+    await historyButton.click();
+    await history.getByRole("button", { name: "Recent", exact: true }).click();
+    await search.fill("");
+    await history.getByRole("button", { name: "Private chat", exact: true }).click();
+    await expect(draft).toHaveValue("Keep this report draft.");
+    await expect(panel.getByText(screenshotName, { exact: true })).toBeVisible();
+
+    const more = panel.getByRole("button", { name: "More conversation actions", exact: true });
+    await more.click();
+    const menu = panel.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Rename conversation", "Refresh conversation", "Background tasks", "Archive conversation"]);
+    await menu.getByRole("menuitem", { name: "Background tasks", exact: true }).click();
+    const tasks = panel.getByRole("region", { name: "Background tasks" });
+    await expect(tasks).toBeVisible();
+    await tasks.press("Escape");
+    await expect(more).toBeFocused();
+    expect(agent.turns).toEqual([]);
+    expect(downloads).toEqual([]);
+});
+
+test("report shortcut lets users remove files from a scrollable list at the minimum Agent height", async ({ page }) => {
+    const { agent, draft, downloads, screenshotName } = await openReportAnalysis(page, true);
+    const panel = page.getByRole("dialog", { name: "Agent", exact: true });
+    await panel.getByLabel("Resize Agent window", { exact: true }).press("Home");
+    await expect(panel).toHaveCSS("height", "450px");
+    await page.locator(".vq-agent-composer input[type=file]").setInputFiles(
+        [1, 2, 3, 4, 5].map((number) => ({
+            name: `checkout-test-notes-${String(number).repeat(70)}.txt`,
+            mimeType: "text/plain",
+            buffer: Buffer.from(`Checkout observation ${number}`),
+        })),
+    );
+    await panel.getByRole("button", { name: "Show all 7 attachments", exact: true }).click();
+    const list = panel.getByRole("list", { name: "Selected attachments", exact: true });
+    await expect(list.getByRole("listitem")).toHaveCount(7);
+    expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBeTruthy();
+    const name = list.getByText(`checkout-test-notes-${"1".repeat(70)}.txt`, { exact: true });
+    await expect(name).toHaveCSS("text-overflow", "ellipsis");
+    await name.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(await name.textContent() ?? "");
+    await list.getByRole("button", { name: `Remove ${screenshotName}`, exact: true }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(6);
+    await expect(draft).toHaveValue(/Analyze this run/);
+    await expect(panel.getByRole("button", { name: "View context", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: 1 });
+    expect(agent.turns).toEqual([]);
+    expect(downloads).toEqual([]);
 });
 
 const defectPath = `/quality/test-defects?workspaceId=${workspace.id}`;
@@ -178,10 +422,12 @@ test("repository analysis drafts a prompt and sends only after confirmation in t
     await expect(page.getByRole("button", { name: "与 Agent 分析缺陷", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "与 Agent 分析仓库代码", exact: true }).click();
     await expect(page).toHaveURL(defectPath);
-    await expect(page.getByRole("dialog", { name: "测试 Agent", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
     expect(agent.turns).toEqual([]);
     const draft = page.getByRole("textbox", { name: "消息", exact: true });
     await expect(draft).toHaveValue(/Git/);
+    await page.getByRole("button", { name: "查看上下文", exact: true }).click();
+    await expect(page.locator(".vq-agent-context-card dd")).toHaveCSS("font-weight", "400");
     expect(agent.sessions()).toBe(1);
     const text = await draft.inputValue();
     expect(agent.turns).toEqual([]);
@@ -203,7 +449,7 @@ test("defect analysis opens the Agent window and retains the draft after dismiss
     await openDefect(page, true);
     await page.getByRole("button", { name: "Analyze defect with Agent", exact: true }).click();
     await expect(page).toHaveURL(defectPath);
-    const dialog = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Agent", exact: true });
     await expect(dialog).toBeVisible();
     const draft = dialog.getByRole("textbox", { name: "Message", exact: true });
     await expect(draft).toHaveValue(
@@ -259,7 +505,7 @@ test("the design shortcut sends the selected requirement revision after explicit
     await page.goto("/resources/requirements");
     await page.getByRole("button", { name: "refund", exact: true }).click();
     await page.getByRole("button", { name: "Design tests with Agent", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Test Agent", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     const draft = "Design tests from this requirement. Ask about unresolved rules first.";
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(draft);
@@ -293,10 +539,11 @@ test("editing a private turn preserves its saved explicit target in a different 
     await openDefect(page);
     await page.getByRole("button", { name: "Analyze defect with Agent", exact: true }).click();
     await expect.poll(agent.sessions).toBe(1);
-    await page.getByRole("combobox", { name: "Choose a conversation" }).click();
-    await page.getByRole("option", { name: "Private chat" }).click();
+    await page.getByRole("button", { name: "Session history", exact: true }).click();
+    await page.getByRole("button", { name: "Private chat", exact: true }).click();
     await page.getByRole("button", { name: "Edit message" }).click();
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("Analyze the earlier run.");
+    await page.getByRole("button", { name: "View context", exact: true }).click();
     await expect(page.getByText(originalRunId, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Private reply.", { exact: true })).toBeVisible();
@@ -320,9 +567,9 @@ test("the execution plan shortcut opens an editable draft without leaving the li
         route.fulfill({ json: { data: pageData([plan]) } }),
     );
     await page.goto("/execution-plans");
-    await page.getByRole("button", { name: "Discuss with Test Agent", exact: true }).click();
+    await page.getByRole("button", { name: "Discuss with Agent", exact: true }).click();
     await expect(page).toHaveURL(/\/execution-plans$/);
-    const dialog = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Agent", exact: true });
     await expect(dialog).toBeVisible();
     expect(agent.sessions()).toBe(0);
     await dialog.getByRole("button", { name: "New conversation", exact: true }).click();

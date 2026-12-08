@@ -195,6 +195,18 @@ main {
     margin: auto;
     padding: 26px 34px;
 }
+.desktop-content:has(> main > .desktop-startup-spinner) {
+    display: flex;
+    flex-direction: column;
+}
+.desktop-content > main:has(> .desktop-startup-spinner) {
+    display: grid;
+    flex: 1;
+    width: 100%;
+}
+.desktop-content > main:has(> .desktop-startup-spinner) > :not(.desktop-startup-spinner) {
+    display: none;
+}
 .panel {
     background: white;
     border: 1px solid #dce4df;

@@ -714,16 +714,21 @@ td > small {
 .vq-pagination button:hover:where(:not(:disabled, [aria-current="page"])) {
     background: var(--vq-hover, var(--vq-brand-soft));
 }
-.vq-pagination button[aria-current="page"] {
+.vq-pagination:where(:not(.vq-pagination-transparent)) button[aria-current="page"] {
     background: var(--vq-button-fill, var(--vq-brand));
     color: #fff;
 }
-.vq-pagination button[aria-current="page"]:where(:hover:not(:disabled)) {
+.vq-pagination:where(:not(.vq-pagination-transparent)) button[aria-current="page"]:where(:hover:not(:disabled)) {
     background: var(--vq-button-fill-hover, var(--vq-brand-dark));
 }
 .vq-pagination button:disabled {
     opacity: 0.5;
     cursor: default;
+}
+.vq-pagination-transparent button[aria-current="page"] {
+    color: var(--vq-brand);
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .vq-vertical-tabs {
@@ -778,7 +783,7 @@ dt {
 
 dd {
     margin: 4px 0 18px;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 /*

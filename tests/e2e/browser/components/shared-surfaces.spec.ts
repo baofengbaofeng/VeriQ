@@ -172,12 +172,12 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await expect(closeTrigger).toHaveText("Close Agent window");
     await expect(closeTrigger).toHaveAttribute("aria-expanded", "true");
     await expect(closeTrigger.locator("use")).toHaveAttribute("href", /#agent-assistant$/);
-    const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const agent = page.getByRole("dialog", { name: "Agent", exact: true });
     await expect(agent).toBeFocused();
     await expect(agent).toHaveCSS("border-radius", "16px");
     await expect(agent.getByRole("button", { name: /^(Full width|Minimum width)$/ })).toHaveCount(0);
-    await agent.getByRole("combobox", { name: "Choose a conversation", exact: true }).click();
-    await agent.getByRole("option", { name: session.title, exact: true }).click();
+    await agent.getByRole("button", { name: "Session history", exact: true }).click();
+    await agent.getByRole("button", { name: session.title, exact: true }).click();
     const composer = agent.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill("Draft stays visible");
     const sidebarWidth = (await sidebar.boundingBox())?.width;
@@ -239,7 +239,7 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await page.evaluate(() => {
         window.dispatchEvent(new StorageEvent("storage", { key: "veriq.language", newValue: "zh" }));
     });
-    const localized = page.getByRole("dialog", { name: "测试 Agent", exact: true });
+    const localized = page.getByRole("dialog", { name: "Agent", exact: true });
     await expect(localized).toBeVisible();
     const localizedClose = page.getByRole("button", { name: "关闭 Agent 窗口", exact: true });
     await expect(localizedClose).toHaveText("关闭 Agent 窗口");
@@ -251,9 +251,9 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await page.setViewportSize({ width: 1919, height: 800 });
     await localizedTrigger.click();
     await expect(localized).toBeVisible();
-    const localizedPicker = localized.getByRole("combobox", { name: "选择会话", exact: true });
+    const localizedPicker = localized.getByRole("button", { name: "会话历史", exact: true });
     await localizedPicker.click();
-    await localized.getByRole("option", { name: session.title, exact: true }).click();
+    await localized.getByRole("button", { name: session.title, exact: true }).click();
     const localizedComposer = localized.getByRole("textbox", { name: "消息", exact: true });
     await localizedComposer.fill("Unsent draft\nSecond line");
     await localized.locator('input[type="file"]').setInputFiles({
@@ -266,17 +266,17 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await expect(localized).toHaveCount(0);
     await expect(main).toBeFocused();
     await localizedTrigger.click();
-    await expect(localizedPicker).toHaveValue(session.title);
+    await expect(localized.locator(".vq-agent-thread-title")).toHaveText(session.title);
     await expect(localizedComposer).toHaveValue("Unsent draft\nSecond line");
     await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
     await localizedComposer.fill("");
     await main.getByRole("heading", { level: 1 }).click();
     await expect(localized).toHaveCount(0);
     await localizedTrigger.click();
-    await expect(localizedPicker).toHaveValue(session.title);
+    await expect(localized.locator(".vq-agent-thread-title")).toHaveText(session.title);
     await expect(localizedComposer).toHaveValue("");
     await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
     await localizedClose.click();
     await localizedTrigger.click();
-    await expect(localizedPicker).toHaveValue("选择会话");
+    await expect(localized.locator(".vq-agent-thread-title")).toHaveText("会话");
 });

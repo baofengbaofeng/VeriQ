@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Button, Field, Input, Select, SelectItem } from "../../../components";
 import { ErrorState } from "../../../components/ErrorState";
+import { Spinner } from "../../../components/Spinner";
 import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { request } from "../../../transport/api";
@@ -73,7 +74,7 @@ function LegacyEvidenceSourcesSettings({
         );
     };
     if (settings.error) return <ErrorState error={settings.error} retry={() => void settings.refetch()} />;
-    if (!data) return <p role="status">{tx("Loading VeriQ…")}</p>;
+    if (!data) return <Spinner label={tx("Loading VeriQ…")} />;
     return <EvidenceSourcesForm key={data.revision} data={data} archived={archived} busy={action.busy} onSave={save} />;
 }
 

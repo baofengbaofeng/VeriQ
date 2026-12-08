@@ -600,7 +600,7 @@ function UserMenu({
 }
 
 /*
- * The authenticated top bar groups workspace controls at the left and keeps the Test Agent at its right edge.
+ * The authenticated top bar groups workspace controls at the left and keeps the Agent at its right edge.
  */
 function Header({
     collapsed,

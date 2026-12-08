@@ -18,6 +18,17 @@ test("the installed Trace Viewer replays a real ZIP and synchronizes language an
     await page.route("**/trace-test-harness", (route) =>
         route.fulfill({ contentType: "text/html", body: "<body></body>" }),
     );
+    await page.addInitScript(() => {
+        if (location.pathname !== "/trace-viewer/index.html") return;
+        const fetch = window.fetch.bind(window);
+        const waitForTest = new Promise<void>((resolve) => {
+            window.addEventListener("veriq-test-resume-trace", () => resolve(), { once: true });
+        });
+        window.fetch = async (input, init) => {
+            if (typeof input === "string" && input.startsWith("contexts?")) await waitForTest;
+            return fetch(input, init);
+        };
+    });
     await page.goto("/trace-test-harness");
     await page.evaluate((buffer) => {
         const iframe = document.createElement("iframe");
@@ -50,6 +61,18 @@ test("the installed Trace Viewer replays a real ZIP and synchronizes language an
     }, trace.toString("base64"));
     const viewer = page.frameLocator('iframe[title="Playwright Trace"]');
     await expect(viewer.locator("html")).toHaveClass(/dark-mode/);
+    const loading = viewer.getByRole("status", { name: "正在加载 Playwright 录制…" });
+    const spinner = loading.locator("svg");
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS("animation-name", "vq-spin");
+    await expect(spinner).toHaveCSS("color", "rgb(156, 185, 255)");
+    await expect(viewer.getByText("Loading Playwright Trace...", { exact: true })).toBeHidden();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(spinner).toHaveCSS("animation-name", "none");
+    await viewer.locator("html").evaluate((html) => {
+        html.ownerDocument.defaultView?.dispatchEvent(new Event("veriq-test-resume-trace"));
+    });
+    await expect(loading).toBeHidden();
     await expect(viewer.getByText("操作", { exact: true }).first()).toBeVisible();
     await expect(viewer.getByText("操作", { exact: true }).first()).toHaveCSS("font-size", "12px");
     await expect(viewer.getByText("操作", { exact: true }).first()).toHaveCSS("font-family", /Outfit/);
@@ -98,6 +121,7 @@ test.describe("report Trace replay", () => {
                 gateNow: { passed: true },
             };
             let reads = 0;
+            const download = Promise.withResolvers<void>();
             await page.route("**/api/v1/workspaces/*/**", (route) => {
                 const path = new URL(route.request().url()).pathname;
                 const data = (value: unknown) => route.fulfill({ json: { data: value } });
@@ -139,7 +163,9 @@ test.describe("report Trace replay", () => {
                     );
                 if (path.endsWith("/artifacts/available")) {
                     reads++;
-                    return route.fulfill({ contentType: "application/octet-stream", body: archive });
+                    return download.promise.then(() =>
+                        route.fulfill({ contentType: "application/octet-stream", body: archive }),
+                    );
                 }
                 return route.fallback();
             });
@@ -160,6 +186,22 @@ test.describe("report Trace replay", () => {
             await trigger.click();
             const drawer = page.getByRole("dialog", { name: "Playwright Trace", exact: true });
             const viewer = drawer.frameLocator("iframe");
+            try {
+                const loading = drawer.getByRole("status", { name: "Loading Trace…" });
+                const spinner = loading.locator("svg");
+                await expect(spinner).toBeVisible();
+                await expect(drawer.getByText("Loading Trace…", { exact: true })).toHaveCount(0);
+                await expect(drawer.locator("iframe")).toBeHidden();
+                const [region, glyph] = await Promise.all([
+                    drawer.locator(".report-preview-body").boundingBox(),
+                    spinner.boundingBox(),
+                ]);
+                if (!region || !glyph) throw new Error("Trace loading region did not render");
+                expect(glyph.x + glyph.width / 2).toBeCloseTo(region.x + region.width / 2, 0);
+                expect(glyph.y + glyph.height / 2).toBeCloseTo(region.y + region.height / 2, 0);
+            } finally {
+                download.resolve();
+            }
             await expect(viewer.getByText("Record action", { exact: false }).first()).toBeVisible();
             const viewport = page.viewportSize()!;
             const box = (await drawer.boundingBox())!;

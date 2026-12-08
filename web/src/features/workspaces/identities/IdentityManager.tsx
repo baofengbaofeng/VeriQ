@@ -1,4 +1,5 @@
 import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { Spinner } from "../../../components/Spinner";
 import { TableActionCell, RowActions, TableActionHeader } from "../../../components/TableActions";
 import { StatusTag } from "../../../components/StatusTag";
 import { IconButton } from "../../../components/Button";
@@ -420,7 +421,7 @@ export function IdentityManager({
             />
         </div>
     ) : (
-        <p role="status">{tx("正在加载 / Loading…")}</p>
+        <Spinner label={tx("正在加载 / Loading…")} />
     );
 }
 

@@ -216,7 +216,6 @@
 .vq-workspace-overview-details dd {
     min-height: 26px;
     margin: 0;
-    font-weight: 500;
     line-height: 26px;
     overflow: hidden;
     text-overflow: ellipsis;

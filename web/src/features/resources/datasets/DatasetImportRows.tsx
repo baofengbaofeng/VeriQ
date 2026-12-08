@@ -1,4 +1,5 @@
 import { Tooltip } from "../../../components/Tooltip";
+import { Spinner } from "../../../components/Spinner";
 import { TableResetButton } from "../../../components/TableFilters";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
@@ -820,7 +821,7 @@ export function ImportRows({
                     </label>
                 )}
                 {pending === "preview" && (fileProgress === undefined || fileProgress === 100) && (
-                    <p role="status">{tx("Checking import…")}</p>
+                    <Spinner label={tx("Checking import…")} size="compact" />
                 )}
                 {error && <p role="alert">{error}</p>}
                 {result &&

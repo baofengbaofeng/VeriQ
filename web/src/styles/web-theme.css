@@ -275,7 +275,6 @@
 }
 .vq-profile-card dd {
     margin: 0;
-    font-weight: 500;
     overflow-wrap: anywhere;
 }
 .vq-profile-card > label {
@@ -383,7 +382,7 @@
 [data-theme="dark"] :is(.vq-content, .vq-sheet) .table-scroll thead th {
     background: var(--vq-rail);
 }
-[data-theme="dark"] :is(.vq-sheet, .vq-dialog, .vq-item .vq-item, .veriq-skip-link, .report-assertion) {
+[data-theme="dark"] :is(.vq-sheet, .vq-dialog, .vq-item .vq-item, .veriq-skip-link) {
     background: var(--vq-popup);
     color: var(--vq-brand-text);
 }
@@ -442,21 +441,10 @@
 [data-theme="dark"] .vq-nav-item[aria-current="page"] {
     background: var(--vq-brand-soft);
 }
-[data-theme="dark"] :is(.vq-ai pre, .report-steps > li, aside:not(.vq-sidebar)) {
+[data-theme="dark"] :is(.vq-ai pre, aside:not(.vq-sidebar)) {
     background: var(--vq-field);
 }
-[data-theme="dark"]
-    :is(
-        .report-case,
-        .report-assertion,
-        .report-assertion td,
-        .report-assertion th,
-        .vq-ai section,
-        .vq-nav-children,
-        .vq-value,
-        .vq-monaco,
-        .vq-sheet-header
-    ) {
+[data-theme="dark"] :is(.report-case, .vq-ai section, .vq-nav-children, .vq-value, .vq-monaco, .vq-sheet-header) {
     border-color: var(--vq-border);
 }
 /*

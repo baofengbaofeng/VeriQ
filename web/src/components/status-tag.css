@@ -1,8 +1,14 @@
+:root {
+    --vq-status-tag-padding-block: 2px;
+    --vq-status-tag-padding-inline: 7px;
+    --vq-status-tag-radius: 6px;
+}
+
 .vq-state {
     display: inline-flex;
     align-items: center;
-    padding: 2px 7px;
-    border-radius: 6px;
+    padding: var(--vq-status-tag-padding-block) var(--vq-status-tag-padding-inline);
+    border-radius: var(--vq-status-tag-radius);
     color: var(--vq-secondary);
     background: var(--vq-hover);
 }

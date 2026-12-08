@@ -1,4 +1,5 @@
 import { Tooltip } from "../../../components/Tooltip";
+import { Spinner } from "../../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DialogActions, Button } from "@veriq/ui";
@@ -657,13 +658,12 @@ function DatasetRows({
                                         className="vq-dataset-placeholder-cell"
                                         colSpan={visibleFields.length + (tree ? 4 : 2)}
                                     >
-                                        <span
+                                        <div
                                             className="vq-dataset-table-placeholder"
                                             style={{ width: viewportWidth || undefined }}
-                                            role="status"
                                         >
-                                            {tx("正在加载 / Loading…")}
-                                        </span>
+                                            <Spinner label={tx("正在加载 / Loading…")} size="compact" />
+                                        </div>
                                     </TableStateCell>
                                 </tr>
                             )}

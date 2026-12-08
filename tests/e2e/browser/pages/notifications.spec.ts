@@ -79,21 +79,25 @@ test("notification actions appear in Chinese and align to the right", async ({ p
             preview: "A synthetic reply",
         },
     ];
-    await page.route("**/api/v1/notifications?*", (route) =>
-        route.fulfill({
+    const releaseSearch = Promise.withResolvers<void>();
+    await page.route("**/api/v1/notifications?*", async (route) => {
+        const searching = new URL(route.request().url()).searchParams.get("q") === "not in inbox";
+        if (searching) await releaseSearch.promise;
+        const matches = searching ? [] : items;
+        return route.fulfill({
             json: {
                 data: {
-                    items,
+                    items: matches,
                     page: 1,
                     size: 25,
-                    total: items.length,
-                    totalPages: 1,
+                    total: matches.length,
+                    totalPages: matches.length ? 1 : 0,
                     unreadCount: items.length,
                     readThrough: "watermark",
                 },
             },
-        }),
-    );
+        });
+    });
     await page.goto("/account");
     await chooseLanguage(page, "zh");
     await openNotifications(page);
@@ -125,6 +129,20 @@ test("notification actions appear in Chinese and align to the right", async ({ p
         tableActions.map((button) => button.evaluate((node) => node.getBoundingClientRect().right)),
     );
     expect(inviteEdge).toBeCloseTo(replyEdge, 0);
+
+    const search = toolbar.getByRole("searchbox", { name: "消息" });
+    const loading = table.getByRole("status", { name: "正在加载 VeriQ…" });
+    try {
+        await search.fill("not in inbox");
+        await expect(loading.locator("svg")).toBeVisible({ timeout: 3000 });
+        await expect(loading).toHaveText("");
+        await expect(search).toBeFocused();
+        await expect(table.getByRole("columnheader", { name: "通知类型" })).toBeVisible();
+    } finally {
+        releaseSearch.resolve();
+    }
+    await expect(loading).toHaveCount(0);
+    await expect(table.getByRole("status")).toHaveText("没有匹配的通知");
 });
 
 /**
@@ -394,9 +412,11 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
             });
         },
     );
-    await page.route("**" + sessionPath + "/turns/" + earlier.id, (route) =>
-        route.fulfill({ json: { data: earlier } }),
-    );
+    const releaseReply = Promise.withResolvers<void>();
+    await page.route(`**${sessionPath}/turns/${earlier.id}`, async (route) => {
+        await releaseReply.promise;
+        return route.fulfill({ json: { data: earlier } });
+    });
     const seen: string[] = [];
     await page.route("**/api/v1/notifications/agent-seen", (route) => {
         seen.push(route.request().postDataJSON().turnId);
@@ -409,21 +429,26 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     await expect(
         table.getByText("[Target workspace] Private conversation: Earlier reply preview", { exact: true }),
     ).toBeVisible();
-    const selected = page.waitForRequest(
-        (request) =>
-            request.url().endsWith("/notifications/agent-seen") && request.postDataJSON()?.turnId === row.turnId,
-    );
     // Keep document and reply rendering real, simulating only that the host window is not yet focused;
     // verify intersection results cannot send a displayed receipt in that state either.
     await page.evaluate(() => Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false }));
-    await table
-        .getByRole("row")
-        .filter({ hasText: "Agent reply" })
-        .getByRole("button", { name: "View", exact: true })
-        .click();
-    const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const drawer = page.getByRole("dialog", { name: "Agent", exact: true });
+    const loading = drawer.getByRole("status", { name: "Loading requested reply…" });
+    try {
+        await table
+            .getByRole("row")
+            .filter({ hasText: "Agent reply" })
+            .getByRole("button", { name: "View", exact: true })
+            .click();
+        await expect(loading.locator("svg")).toBeVisible({ timeout: 3000 });
+        await expect(loading).toHaveText("");
+        expect(seen).toEqual([]);
+    } finally {
+        releaseReply.resolve();
+    }
     const target = drawer.locator("[tabindex='-1']").filter({ hasText: "Exact earlier reply" });
     await expect(target).toBeFocused();
+    await expect(loading).toHaveCount(0);
     expect(new Set(requestedPages)).toEqual(new Set(["1", "2"]));
     await target.evaluate(
         (node) =>
@@ -437,6 +462,10 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
             }),
     );
     expect(seen).not.toContain(row.turnId);
+    const selected = page.waitForRequest(
+        (request) =>
+            request.url().endsWith("/notifications/agent-seen") && request.postDataJSON()?.turnId === row.turnId,
+    );
     await page.evaluate(() => {
         Reflect.deleteProperty(document, "hasFocus");
         document.activeElement?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));

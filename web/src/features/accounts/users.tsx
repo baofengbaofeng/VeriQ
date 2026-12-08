@@ -613,7 +613,7 @@ function CreateUserForm({
                     {tx("Cancel")}
                 </Button>
                 <Button type="submit" size="regular" disabled={busy}>
-                    {busy ? tx("Working…") : tx("Create user")}
+                    {tx("Create user")}
                 </Button>
             </div>
         </form>

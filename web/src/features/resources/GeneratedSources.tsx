@@ -1,4 +1,5 @@
 import { Tooltip } from "../../components/Tooltip";
+import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { TableResetButton } from "../../components/TableFilters";
@@ -166,7 +167,7 @@ function GeneratedSource({
     });
     return (
         <div className="vq-generated-source-viewer">
-            {source.isFetching && <p role="status">{t("loading")}</p>}
+            {source.isFetching && <Spinner label={t("loading")} />}
             {source.error && <ErrorState error={source.error} retry={() => void source.refetch()} />}
             {source.data !== undefined && (
                 <SourceEditor

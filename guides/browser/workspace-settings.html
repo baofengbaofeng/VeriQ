@@ -120,6 +120,10 @@
                 only for a model that accepts images.
             </p>
             <p>
+                Maximum output defaults to 128,000 tokens. Set a lower limit when the selected model supports fewer
+                tokens or the request budget cannot cover a reservation at that limit.
+            </p>
+            <p>
                 For an example, name the configuration <code>Checkout QA Model</code>, choose the OpenAI-compatible
                 adapter, and replace <code>https://models.example.test/v1</code> and <code>checkout-model</code> with
                 your approved endpoint and model ID. Set a monthly budget of <code>10</code> USD, maximum request amount
@@ -277,6 +281,7 @@
                 <strong>Base URL</strong>、<strong>模型</strong>及<strong>只写 API Key</strong>。每百万输入和输出 Token
                 单价用于估算费用。每月预算、单次预算和最大输出 Token 限制用量。模型支持图片时才开启图片支持。
             </p>
+            <p>最大输出 Token 默认为 128,000。所选模型上限更低，或单次预算不足以覆盖该额度的预留费用时，可调低此值。</p>
             <p>
                 例如，创建 <code>结算测试模型</code>，选择 OpenAI 兼容适配器，将
                 <code>https://models.example.test/v1</code> 和 <code>checkout-model</code> 替换为获准的端点与模型

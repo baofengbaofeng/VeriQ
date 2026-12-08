@@ -357,7 +357,7 @@ function AgentFixture({ conversation = false, panel = false }: { conversation?: 
             <OperationFeedbackProvider>
                 {panel ? (
                     <div className="vq-header">
-                        <section className="vq-agent-panel" role="dialog" aria-label="Test Agent">
+                        <section className="vq-agent-panel" role="dialog" aria-label="Agent">
                             <div className="vq-agent-panel-body">{conversationView}</div>
                         </section>
                     </div>

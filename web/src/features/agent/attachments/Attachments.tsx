@@ -2,13 +2,13 @@
  * Files awaiting send exist only in the current session view, and their content is read into the submission body
  * within limits; saved turns render only the file metadata persisted by the server.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
 import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
-import type { DefectDraftAttachment } from "../defect-draft";
+import type { AgentDraftAttachment } from "../draft-attachment";
 import { fileBase64 } from "../../../lib/file-base64";
 
 type Upload = NonNullable<AgentSchemas["AgentTurnSubmit"]["attachments"]>[number];
@@ -23,6 +23,7 @@ const fileTypes: Partial<Record<string, Upload["mediaType"]>> = {
     jpeg: "image/jpeg",
 };
 const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const draftPreviewCount = 2;
 
 export function agentAttachmentMediaType(name: string) {
     const dot = name.lastIndexOf(".");
@@ -39,36 +40,24 @@ const agentAttachmentAccept = Object.keys(fileTypes)
     .join(",");
 
 const paperclipPath = "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-8.5 8.5a1 1 0 0 1-1.5-1.5L16 7";
-// Preserve the space previously reserved for inline guidance when the footer can fit it beside the send controls.
-const inlineGuidanceWidth = 220;
 
 export function AgentAttachmentPicker({
     disabled,
     reattach,
     onAdd,
+    labeled = false,
 }: {
     disabled: boolean;
     reattach: boolean;
-    onAdd: (files: File[]) => void;
+    onAdd?: (files: File[]) => void;
+    labeled?: boolean;
 }) {
     useAppLocale();
-    const row = useRef<HTMLDivElement>(null);
     const helpId = useId();
-    const [compact, setCompact] = useState(false);
-    useLayoutEffect(() => {
-        const element = row.current;
-        if (!element) return;
-        setCompact(element.getBoundingClientRect().width < inlineGuidanceWidth);
-        const observer = new ResizeObserver(([entry]) => {
-            if (entry) setCompact(entry.contentRect.width < inlineGuidanceWidth);
-        });
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, []);
 
     const picker = useDropzone({
         onDrop: (files) => {
-            onAdd(files);
+            onAdd?.(files);
             picker.clearFiles();
         },
         disabled,
@@ -76,9 +65,8 @@ export function AgentAttachmentPicker({
         useFsAccessApi: false,
     });
     const guidance = tx(reattach ? "Reattach the original files to reuse them." : "Attachment upload guidance");
-    const showTooltip = compact && !reattach;
     return (
-        <div ref={row} className="vq-agent-composer-attachments">
+        <div className="vq-agent-composer-attachments">
             <input
                 {...picker.getInputProps({
                     "aria-label": tx("Select attachments"),
@@ -88,10 +76,10 @@ export function AgentAttachmentPicker({
                     disabled,
                 })}
             />
-            <Tooltip content={showTooltip ? guidance : null} disableHoverableContent>
+            <Tooltip content={guidance} disableHoverableContent>
                 <button
                     type="button"
-                    className="vq-agent-attach"
+                    className={`vq-agent-attach${labeled ? " vq-agent-attach-labeled" : ""}`}
                     disabled={disabled}
                     aria-label={tx("Add attachments")}
                     aria-describedby={helpId}
@@ -99,18 +87,19 @@ export function AgentAttachmentPicker({
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
                         <path
-                            d={paperclipPath}
+                            d={labeled ? "M12 5v14M5 12h14" : paperclipPath}
                             stroke="currentColor"
                             strokeWidth="1.5"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         />
                     </svg>
+                    {labeled && tx("Attachments")}
                 </button>
             </Tooltip>
-            <p id={helpId} className={showTooltip ? "vq-visually-hidden" : "vq-agent-attachment-help"}>
+            <span id={helpId} className="vq-visually-hidden">
                 {guidance}
-            </p>
+            </span>
         </div>
     );
 }
@@ -175,17 +164,28 @@ function AttachmentThumbnail({ file, mediaType }: Pick<StagedAgentAttachment, "f
  */
 export function AgentAttachmentList({
     attachments,
+    compactDraft = false,
     remove,
     disabled,
 }: {
-    attachments: readonly (Metadata | StagedAgentAttachment | (DefectDraftAttachment & { unavailable: boolean }))[];
+    attachments: readonly (Metadata | StagedAgentAttachment | (AgentDraftAttachment & { unavailable: boolean }))[];
+    compactDraft?: boolean;
     remove?: (id: string) => void;
     disabled?: boolean;
 }) {
+    const listId = useId();
+    const [expanded, setExpanded] = useState(false);
     if (!attachments.length) return null;
-    return (
-        <ul className="vq-agent-attachments" aria-label={tx(remove ? "Selected attachments" : "Attachments")}>
-            {attachments.map((attachment, index) => {
+    const canExpand = compactDraft && attachments.length > draftPreviewCount;
+    const visible = canExpand && !expanded ? attachments.slice(0, draftPreviewCount) : attachments;
+    const list = (
+        <ul
+            id={compactDraft ? listId : undefined}
+            className="vq-agent-attachments"
+            aria-label={tx(remove ? "Selected attachments" : "Attachments")}
+            tabIndex={canExpand && expanded ? 0 : undefined}
+        >
+            {visible.map((attachment, index) => {
                 const local = "file" in attachment ? attachment : undefined;
                 const selectionId = "id" in attachment ? attachment.id : undefined;
                 const unavailable = "unavailable" in attachment && attachment.unavailable;
@@ -196,16 +196,21 @@ export function AgentAttachmentList({
                             <AttachmentThumbnail file={local.file} mediaType={local.mediaType} />
                         )}
                         <Tooltip content={attachment.name} disableHoverableContent>
-                            <span>{attachment.name}</span>
+                            <span className="vq-agent-attachment-name" tabIndex={compactDraft ? 0 : undefined}>
+                                {attachment.name}
+                            </span>
                         </Tooltip>
                         <small>{size >= 1024 ? `${sizes.format(size / 1024)} KiB` : `${sizes.format(size)} B`}</small>
-                        {unavailable && <small>{tx("Not supported by this Agent model")}</small>}
+                        {unavailable && <small>{tx("Unsupported attachment format")}</small>}
                         {selectionId && remove && (
                             <button
                                 type="button"
                                 disabled={disabled}
                                 aria-label={tx("Remove {{name}}", { name: attachment.name })}
-                                onClick={() => remove(selectionId)}
+                                onClick={() => {
+                                    if (compactDraft && attachments.length === draftPreviewCount + 1) setExpanded(false);
+                                    remove(selectionId);
+                                }}
                             >
                                 ×
                             </button>
@@ -215,4 +220,32 @@ export function AgentAttachmentList({
             })}
         </ul>
     );
+    return compactDraft ? (
+        <div className="vq-agent-draft-attachments">
+            <div className="vq-agent-draft-heading">
+                <span>{tx("Attachments")} · {sizes.format(attachments.length)}</span>
+                {canExpand && (
+                    <button
+                        type="button"
+                        className="vq-agent-show-toggle"
+                        aria-expanded={expanded}
+                        aria-controls={listId}
+                        onClick={() => setExpanded((open) => !open)}
+                    >
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none">
+                            <path
+                                d={expanded ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"}
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            />
+                        </svg>
+                        {expanded ? tx("Collapse attachments") : tx("Show all {{total}} attachments", { total: attachments.length })}
+                    </button>
+                )}
+            </div>
+            {list}
+        </div>
+    ) : list;
 }

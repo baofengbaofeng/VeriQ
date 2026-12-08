@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { DetailTable } from "../../../components/DetailTable";
+import { Spinner } from "../../../components/Spinner";
 import { ErrorState } from "../../../components/ErrorState";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { request } from "../../../transport/api";
@@ -56,7 +57,7 @@ export function RepairContext({
                     <span>Context</span>
                 </span>
                 {repair.error && <ErrorState error={repair.error} retry={() => void repair.refetch()} />}
-                {!data && !repair.error && <p role="status">{tx("Loading VeriQ…")}</p>}
+                {!data && !repair.error && <Spinner label={tx("Loading VeriQ…")} />}
                 {data && (
                     <>
                         <DetailTable

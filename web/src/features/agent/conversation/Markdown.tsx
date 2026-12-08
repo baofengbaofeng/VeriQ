@@ -127,12 +127,13 @@ function MarkdownTable({
             busy={state.busy}
             searchLabel={tx("Search message table {{number}}", { number: tableNumbers.get(table) })}
             exportAllowed={exportAllowed}
+            actionTone="ghost"
             exportColumns={names.map((name, position) => ({
                 label: name,
                 value: (row) => row.cells[position]?.text,
             }))}
         >
-            {state.error && <TemporaryTableStatus state={state} />}
+            {state.error && <TemporaryTableStatus state={state} retryTone="ghost" />}
             <TableViewport>
                 <Table aria-label={label}>
                     <thead>

@@ -46,7 +46,7 @@ const en = {
     keyHint: "Write-only. Leave blank when editing to keep the existing key.",
     newKeyHint: "Enter the API key issued by the provider. It is write-only.",
     enabledHint: "Make this provider available for AI requests.",
-    supportsImages: "Accept images in Test Agent",
+    supportsImages: "Accept images in Agent",
     supportsImagesHint: "Enable this only if the configured model and endpoint accept image input.",
     estimate:
         "Configured prices are estimates, not provider bills. Unknown or cancelled calls retain their reservation; c" +
@@ -112,7 +112,7 @@ const en = {
     held: "Held / unknown",
     used: "Estimated used",
     noWorkspace: "Create or join a Workspace first.",
-    pending: "Call in progress. Refresh history to inspect or cancel the durable reservation.",
+    pending: "Refresh history to inspect or cancel the durable reservation.",
     diagnostics: "Diagnostics",
     generationErrors: {
         AI_INCOMPLETE_OUTPUT:
@@ -203,7 +203,7 @@ const zh: typeof en = {
     keyHint: "密钥只写。编辑时留空会保留现有密钥。",
     newKeyHint: "填写提供方签发的 API 密钥。密钥只写。",
     enabledHint: "允许 AI 请求使用此提供方。",
-    supportsImages: "允许测试 Agent 提交图片",
+    supportsImages: "允许 Agent 提交图片",
     supportsImagesHint: "请确认当前模型和端点支持图片输入后再启用。",
     estimate: "配置价格仅为估算，不是供应商账单。未知或取消调用保留预算；取消不能保证上游停止执行或计费。",
     preview: "预览所选上下文与预算",
@@ -265,7 +265,7 @@ const zh: typeof en = {
     held: "保留 / 未知",
     used: "估算已用",
     noWorkspace: "请先创建或加入空间。",
-    pending: "调用中。刷新历史可查看或取消持久预算预留。",
+    pending: "刷新历史可查看或取消持久预算预留。",
     diagnostics: "诊断",
     generationErrors: {
         AI_INCOMPLETE_OUTPUT: "模型未返回完整结果，请缩小生成范围或检查 Provider 的输出 Token 上限",

@@ -33,6 +33,7 @@ from srv.migrations.quality_evidence import (
     WORKSPACE_EVIDENCE_SOURCES,
 )
 from srv.migrations.release_manifest import ADDITIONS, RELEASE_HISTORY
+from srv.migrations.provider_output_limit import PROVIDER_OUTPUT_HEAD
 from srv.migrations.defect_attachments import (
     DEFECT_ATTACHMENTS,
     DEFECT_ATTACHMENTS_HEAD,
@@ -60,6 +61,65 @@ from srv.persistence.schema_integrity import (
     packaged_heads,
     recorder_rows,
 )
+
+
+async def test_provider_output_upgrade_is_atomic_and_preserves_saved_settings(migration_settings, monkeypatch):
+    """Upgrade enabled and disabled providers while leaving deleted records and provider revisions intact."""
+    alias = orm_alias(migration_settings)
+
+    def saved_providers() -> None:
+        connection = connections[alias]
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            lock = _migration_lock_name(cursor.fetchone()[0])
+            cursor.execute("SELECT GET_LOCK(%s, 2)", (lock,))
+            assert cursor.fetchone() == (1,)
+            try:
+                _migrate_initial(connection)
+                for _ in RELEASE_HISTORY[1:-1]:
+                    assert _advance_addition(connection)
+                    assert _advance_addition(connection)
+                assert recorder_rows(cursor) == RELEASE_HISTORY[:-1]
+            finally:
+                cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
+                assert cursor.fetchone() == (1,)
+            cursor.execute("INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('example','example')")
+            cursor.executemany(
+                "INSERT INTO veriq_ai_providers (business_id,workspace_id,revision,config,enabled,deleted,ciphertext) "
+                "VALUES (%s,'example',7,JSON_OBJECT('maxOutputTokens',%s,'monthlyBudgetUsd',20),%s,%s,X'01')",
+                [("active", 1024, 1, 0), ("disabled", 8192, 0, 0), ("deleted", 512, 0, 1)],
+            )
+
+    def read_providers():
+        with connections[alias].cursor() as cursor:
+            cursor.execute(
+                "SELECT business_id, revision, config->>'$.maxOutputTokens', config->>'$.monthlyBudgetUsd', "
+                "enabled, deleted, ciphertext, updated_at FROM veriq_ai_providers ORDER BY business_id"
+            )
+            return cursor.fetchall()
+
+    await run_orm_connection(alias, saved_providers)
+    before = await run_orm_connection(alias, read_providers)
+    execute = CursorWrapper.execute
+
+    def interrupt_data_write(cursor, sql, params=None):
+        result = execute(cursor, sql, params)
+        if sql.startswith("UPDATE veriq_ai_providers SET config=JSON_SET"):
+            raise RuntimeError("simulated provider limit migration interruption")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CursorWrapper, "execute", interrupt_data_write)
+        with pytest.raises(RuntimeError, match="simulated provider limit migration interruption"):
+            await migrate(migration_settings)
+    assert await run_orm_connection(alias, read_providers) == before
+    await migrate(migration_settings)
+    await migrate(migration_settings)
+    assert await run_orm_connection(alias, read_providers) == tuple(
+        (name, rev, "128000" if not deleted else tokens, budget, enabled, deleted, key, updated)
+        for name, rev, tokens, budget, enabled, deleted, key, updated in before
+    )
+    assert await run_orm_connection(alias, lambda: installed_heads(connections[alias])) == (PROVIDER_OUTPUT_HEAD,)
 
 
 @pytest.mark.parametrize("checkpoint", ["table", "trigger", "seeds", "recorded"])

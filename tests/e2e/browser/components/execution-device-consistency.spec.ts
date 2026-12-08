@@ -267,7 +267,7 @@ test("registered device table keeps its columns and resets the backend query", a
     await isolatedApi(page, "VIEWER", "en", undefined, undefined, async (path, params) => {
         if (!path.endsWith("/runtimes")) return;
         requests.push(params);
-        await gate.promise;
+        if (params.has("q")) await gate.promise;
         const items = params.has("q") ? [] : [runtime];
         return { items, page: 1, size: 25, total: items.length, totalPages: Number(!!items.length) };
     });
@@ -278,22 +278,22 @@ test("registered device table keeps its columns and resets the backend query", a
             .locator("tbody tr")
             .first()
             .evaluate((row) => row.getBoundingClientRect().height);
-    let loadingHeight = 0;
+    await expect(table.getByText(runtime.name)).toBeVisible();
+    const loadedHeight = await rowHeight();
+    const search = page.getByRole("searchbox", { name: "Search devices" });
+    await search.fill("missing");
     try {
         await expect(table.getByRole("columnheader", { name: "Name" })).toBeVisible();
-        await expect(table.getByRole("status")).toHaveText("Loading devices…");
-        loadingHeight = await rowHeight();
+        const spinner = table.getByRole("status", { name: "Loading devices…" });
+        await expect(spinner.locator("svg")).toBeVisible();
+        await expect(spinner).toHaveText("");
+        expect(Math.abs((await rowHeight()) - loadedHeight)).toBeLessThanOrEqual(1);
     } finally {
         gate.resolve();
     }
-    await expect(table.getByText(runtime.name)).toBeVisible();
-    const loadedHeight = await rowHeight();
-    expect(Math.abs(loadingHeight - loadedHeight)).toBeLessThanOrEqual(1);
-    const search = page.getByRole("searchbox", { name: "Search devices" });
-    await search.fill("missing");
     await expect(table.getByText("No matching devices")).toBeVisible();
     expect(requests.at(-1)?.get("q")).toBe("missing");
-    expect(await rowHeight()).toBe(loadingHeight);
+    expect(await rowHeight()).toBe(loadedHeight);
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(table.getByText(runtime.name)).toBeVisible();

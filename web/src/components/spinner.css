@@ -6,8 +6,13 @@
 }
 
 .vq-spinner > svg {
-    inline-size: 36px;
-    block-size: 36px;
+    inline-size: var(--vq-spinner-icon-size, 36px);
+    block-size: var(--vq-spinner-icon-size, 36px);
+}
+
+.vq-spinner[data-size="compact"] {
+    --vq-spinner-height: 48px;
+    --vq-spinner-icon-size: 20px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { IconButton } from "../../components/Button";
@@ -276,7 +277,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 {runtimes.error && <Notice error={runtimes.error.message} />}
                 {form ? (
                     <>
-                        {runtimes.isPending && <p role="status">{tx("Loading devices…")}</p>}
+                        {runtimes.isPending && <Spinner label={tx("Loading devices…")} size="compact" />}
                         {runtimes.isSuccess && !runtimeRows.length && <p>{empty}</p>}
                         {runtimeRows}
                         <CollectionControls
@@ -388,7 +389,7 @@ function MemberShares({
                 )}
                 {tx("Members allowed to use this device")}
             </legend>
-            {members.isPending && <p role="status">{tx("Loading members…")}</p>}
+            {members.isPending && <Spinner label={tx("Loading members…")} size="compact" />}
             {members.error && <Notice error={members.error.message} />}
             {choices.map((m) => (
                 <label className="check" key={m.userId}>

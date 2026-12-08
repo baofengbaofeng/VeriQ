@@ -1,4 +1,5 @@
 import { PageLoading } from "../../../components/PageLoading";
+import { Spinner } from "../../../components/Spinner";
 import { useContext, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useSearchParams } from "react-router-dom";
@@ -250,7 +251,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                         onBusyChange={setBusy}
                     />
                 ) : (
-                    <p role="status">{tx("Loading VeriQ…")}</p>
+                    <Spinner label={tx("Loading VeriQ…")} />
                 )}
             </Sheet>
             {canAssign && assignment && (

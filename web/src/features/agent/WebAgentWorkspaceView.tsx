@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentProps } from "react";
+import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import { AgentWorkspaceView } from "./AgentWorkspaceView";
 
@@ -6,9 +7,9 @@ const AssistantUiPresentation = lazy(() => import("./conversation/AssistantUiPre
 
 export function WebAgentWorkspaceView(props: ComponentProps<typeof AgentWorkspaceView>) {
     return (
-        <Suspense fallback={<p role="status">{tx("Loading VeriQ…")}</p>}>
+        <Suspense fallback={<Spinner label={tx("Loading VeriQ…")} />}>
             <AssistantUiPresentation>
-                <AgentWorkspaceView {...props} archivedFilter />
+                <AgentWorkspaceView {...props} />
             </AssistantUiPresentation>
         </Suspense>
     );

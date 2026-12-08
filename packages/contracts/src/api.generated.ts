@@ -7406,12 +7406,17 @@ export interface components {
         ReportCaseDTO: {
             id: components["schemas"]["Id"];
             caseVersionId: components["schemas"]["Id"];
+            title?: string | null;
             state: string;
             outcome: string | null;
             provenance: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             attempts: components["schemas"]["ReportAttemptDTO"][];
+            diagnostics?: {
+                failureCodes: string[];
+                retryRecovered: boolean;
+            };
         };
         RunReportDTO: {
             run: components["schemas"]["RunDTO"];
@@ -28786,6 +28791,15 @@ export interface operations {
                 size?: number;
                 q?: string;
                 caseExecutionId?: components["schemas"]["Id"];
+                /**
+                 * @description Comma-separated AVAILABLE or EXPIRED values. Match any selected evidence state before
+                 * paging.
+                 */
+                states?: string;
+                /**
+                 * @description Comma-separated evidence kinds. Match any selected kind before paging.
+                 */
+                kinds?: string;
             };
             header?: never;
             path: {
@@ -28891,6 +28905,26 @@ export interface operations {
                  * both matching cases and the attempts returned for each case.
                  */
                 failureCode?: string;
+                /**
+                 * @description Return diagnostics for each authorized case on the current page. Incompatible with
+                 * failureCode when true.
+                 */
+                includeDiagnostics?: boolean;
+                /**
+                 * @description Return the retained or published case title for each result and include it in case
+                 * search when available.
+                 */
+                includeCaseTitles?: boolean;
+                /**
+                 * @description Comma-separated FAILURE or RETRY_RECOVERY. Match any selected category before paging and
+                 * retain all attempts for each case. Incompatible with failureCode.
+                 */
+                diagnosticKinds?: string;
+                /**
+                 * @description Comma-separated protected execution codes or FAILED/ERROR fallbacks. Match any selected
+                 * code before paging and retain all attempts. Incompatible with failureCode.
+                 */
+                failureCodes?: string;
                 /**
                  * @description Match the displayed case status, using the outcome when present and the execution state
                  * otherwise.

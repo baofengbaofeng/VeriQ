@@ -165,7 +165,7 @@ export function ConsoleApp() {
     if (!ready)
         return (
             <main id="main-content" className="vq-standalone vq-startup" tabIndex={-1}>
-                <PageLoading quiet={pathname === "/reports"} />
+                <PageLoading />
             </main>
         );
     const shell = (invitation?: React.ReactNode) => {

@@ -1,4 +1,5 @@
 import { Tooltip } from "../../components/Tooltip";
+import { Spinner } from "../../components/Spinner";
 /**
  * The top bar follows TailAdmin's searchable picker and only merges backend pages the user explicitly loaded;
  * search, authorization, and ordering are still performed by the workspace API.
@@ -175,13 +176,13 @@ export function WorkspaceCombobox() {
                             </Tooltip>
                         ))}
                     </div>
-                    <div className="vq-workspace-combobox-status" role="status" aria-live="polite">
-                        {busy
-                            ? tx("Loading Workspaces…")
-                            : !items.length && !failed
-                              ? tx(term ? "No matching Workspaces." : "No Workspaces yet.")
-                              : null}
-                    </div>
+                    {busy ? (
+                        <Spinner label={tx("Loading Workspaces…")} size="compact" />
+                    ) : (
+                        <div className="vq-workspace-combobox-status" role="status">
+                            {!items.length && !failed && tx(term ? "No matching Workspaces." : "No Workspaces yet.")}
+                        </div>
+                    )}
                     {failed && (
                         <button type="button" className="vq-workspace-combobox-action" disabled={busy} onClick={retry}>
                             {tx("Retry Workspaces")}

@@ -148,7 +148,7 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
                                 <th scope="col">{tx("System log message")}</th>
                             </tr>
                         </thead>
-                        <TableBody columns={5} loading={logs.isFetching && !rows.length} loadingLabel={null}>
+                        <TableBody columns={5} loading={logs.isFetching && !rows.length}>
                             {!rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={5}>

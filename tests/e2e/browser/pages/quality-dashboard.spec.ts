@@ -143,7 +143,7 @@ test("Chinese dashboard shows zero counts at the supported minimum width", async
 });
 
 for (const theme of ["light", "dark"]) {
-    test(`chart loading and empty messages use body text in ${theme} theme`, async ({ page }) => {
+    test(`the chart shows a spinner before the empty message in ${theme} theme`, async ({ page }) => {
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
         await dashboardFixture(page, { language: "zh", empty: true });
         let release = () => {};
@@ -151,17 +151,24 @@ for (const theme of ["light", "dark"]) {
             release = resolve;
         });
         await page.route(`**${endpoint}?*`, async (route) => {
-            await gate;
+            if (new URL(route.request().url()).searchParams.get("period") === "7D") await gate;
             await route.fallback();
         });
         await page.goto(dashboard);
         const chart = page.getByRole("region", { name: "自动化运行趋势" });
-        const status = chart.getByRole("status");
+        const loading = chart.getByRole("status", { name: "正在加载图表" });
+        const status = chart.getByRole("status").filter({ hasText: "所选周期内没有在线自动化运行" });
+        await expect(status).toBeVisible();
         const color = await chart.evaluate((element) => getComputedStyle(element).color);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(status).toHaveText("正在加载图表");
-        await expect(status).toHaveCSS("color", color);
-        release();
+        await chart.getByRole("button", { name: "7 天", exact: true }).click();
+        try {
+            await expect(loading.locator("svg")).toBeVisible();
+            await expect(loading).toHaveText("");
+        } finally {
+            release();
+        }
+        await expect(loading).toHaveCount(0);
         await expect(status).toHaveText("所选周期内没有在线自动化运行");
         await expect(status).toHaveCSS("color", color);
     });

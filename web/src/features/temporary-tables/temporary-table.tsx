@@ -9,6 +9,7 @@ import { latestTask } from "../../lib/latest-task";
 import type { CollectionQuery } from "../../lib/page-query";
 import type { DatasetV2, DataFieldV2, DataRowV2 } from "@veriq/contracts";
 import { Button } from "../../components/Button";
+import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 
@@ -443,17 +444,21 @@ export function useTemporaryTable<Row>(
  * Failures of the temporary working copy appear directly inside their owning table; a retry only rebuilds the query
  * session, without saving drafts or changing other business tables' conditions.
  */
-export function TemporaryTableStatus({ state }: { state: { error?: Error; busy: boolean; retry(): void } }) {
+export function TemporaryTableStatus({
+    state,
+    retryTone = "secondary",
+}: {
+    state: { error?: Error; busy: boolean; retry(): void };
+    retryTone?: "secondary" | "ghost";
+}) {
     return state.error ? (
         <div role="alert">
             <p>{state.error.message}</p>
-            <Button tone="secondary" disabled={state.busy} onClick={state.retry}>
+            <Button tone={retryTone} disabled={state.busy} onClick={state.retry}>
                 {tx("Retry")}
             </Button>
         </div>
     ) : state.busy ? (
-        <p className="vq-table-loading" role="status">
-            {tx("正在加载 / Loading…")}
-        </p>
+        <Spinner label={tx("正在加载 / Loading…")} size="compact" />
     ) : null;
 }

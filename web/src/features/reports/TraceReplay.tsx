@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { traceViewerPreferences } from "@veriq/ui/trace-viewer";
+import { Spinner } from "../../components/Spinner";
 import { tx, useAppLocale } from "../../i18n/locale";
 import type { ReportAdapter } from "./adapters";
 
@@ -98,12 +99,13 @@ export function TraceReplay({
     // The viewer's scoped worker replays sanitized snapshots. Popups and form submissions stay disabled.
     return (
         <>
-            {loading && <p role="status">{tx("Loading Trace…")}</p>}
+            {loading && <Spinner className="report-trace-spinner" label={tx("Loading Trace…")} />}
             <iframe
                 ref={frame}
                 className="report-trace-frame"
                 src="/trace-viewer/index.html"
                 title="Playwright Trace"
+                aria-hidden={loading || undefined}
                 sandbox="allow-scripts allow-same-origin allow-downloads"
             />
         </>

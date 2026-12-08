@@ -16,6 +16,8 @@ test("an authorized inline form preserves the exact chat draft and repeated clic
         const base = `/api/v1/workspaces/${workspaceId}`;
         const card = page.getByRole("button", { name: "Configure execution environments", exact: true });
         await expect(card).toBeVisible({ timeout: 15_000 });
+        await expect(card).toHaveClass(/vq-btn-ghost/);
+        await expect(card.locator("..")).toHaveCSS("justify-content", /^(flex-end|flow-end)$/);
         const url = page.url();
         const draft = page.getByRole("textbox", { name: "Message", exact: true });
         await draft.fill("Keep my pending message.");
@@ -97,7 +99,7 @@ test("the sheet keeps its draft while an inline dataset opens its actual detail 
             },
         });
         expect(seeded.status(), await seeded.text()).toBe(201);
-        const sheet = page.getByRole("dialog", { name: "Test Agent", exact: true });
+        const sheet = page.getByRole("dialog", { name: "Agent", exact: true });
         const draft = sheet.getByRole("textbox", { name: "Message", exact: true });
         await draft.fill("Draft in the active drawer");
         await sheet.getByRole("button", { name: "Configure HTTP datasets", exact: true }).click();

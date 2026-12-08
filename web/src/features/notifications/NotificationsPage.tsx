@@ -10,7 +10,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../transport/api";
 import { Button } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { TableViewport, Table, TableStateCell, DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableBody, TableStateCell, DataTable } from "../../components/table-view";
 import { TableFilters } from "../../components/TableFilters";
 import { Panel } from "../../components/ui";
 import { inboxKey, useInbox } from "./InboxProvider";
@@ -96,12 +96,13 @@ export function NotificationsPage() {
     const id = params.get("notificationId");
     const unavailable = list.isError || (!signal && error);
     const current = signal && !signal.aborted && !unavailable && list.isFetchedAfterMount ? list.data : undefined;
+    const loading = !current && !unavailable;
     const rows = current?.items ?? [];
     const label = tx("Notifications");
 
     return (
         <Panel title="Notifications" hideTitle>
-            <PageLoading pending={!current && !unavailable} initialOnly />
+            <PageLoading pending={loading} initialOnly />
             {id && <NotificationDetail key={id} id={id} />}
             <DataTable
                 label={label}
@@ -169,7 +170,7 @@ export function NotificationsPage() {
                                 <TableActionHeader scope="col" />
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={5} loading={loading} loadingLabel={tx("Loading VeriQ…")}>
                             {rows.map((row) => (
                                 <tr key={row.id}>
                                     <td>{noticeTitle(row)}</td>
@@ -189,16 +190,14 @@ export function NotificationsPage() {
                                 <tr>
                                     <TableStateCell colSpan={5} className="vq-notification-empty" role="status">
                                         {tx(
-                                            list.isPending
-                                                ? "Loading VeriQ…"
-                                                : search || filter !== "all"
-                                                  ? "No matching notifications."
-                                                  : "No notifications yet.",
+                                            search || filter !== "all"
+                                                ? "No matching notifications."
+                                                : "No notifications yet.",
                                         )}
                                     </TableStateCell>
                                 </tr>
                             )}
-                        </tbody>
+                        </TableBody>
                     </Table>
                 </TableViewport>
             </DataTable>

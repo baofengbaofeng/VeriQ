@@ -102,6 +102,8 @@ type PagedComboboxProps<Row> = ComboboxPresentation &
     OptionsSource<Row> & {
         rowLabel: (row: Row) => string;
         rowColumns?: (row: Row) => readonly string[];
+        rowPrefix?: (row: Row) => string;
+        rowTooltip?: (row: Row) => string;
         onChange: (id: string, row?: Row) => void;
         readSelected?: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
         isOptionDisabled?: (row: Row) => boolean;
@@ -124,6 +126,8 @@ export function PagedSearchCombobox<Row>({
     rowId,
     rowLabel,
     rowColumns,
+    rowPrefix,
+    rowTooltip,
     readSelected,
     isOptionDisabled,
     signal,
@@ -164,21 +168,25 @@ export function PagedSearchCombobox<Row>({
             readSelected?.(id, signal ? AbortSignal.any([signal, request]) : request) ?? Promise.resolve(undefined),
     );
     const selected = available.find((row) => rowId(row) === presentation.value);
-    const options =
+    const busy = sourceLoading || page.busy;
+    const options: ComponentProps<typeof SearchCombobox>["options"] =
         !enabled || page.searching
             ? []
             : page.rows.map((row) => ({
                   id: rowId(row),
                   label: rowLabel(row),
                   columns: rowColumns?.(row),
+                  prefix: rowPrefix?.(row),
+                  tooltip: rowTooltip?.(row),
                   disabled: isOptionDisabled?.(row),
               }));
     if (
         emptyOption &&
+        (!busy || options.length > 0) &&
         (emptyOption.when === "always" ||
             (enabled && !page.term && !page.searching && (emptyOption.when === "unfiltered" || options.length > 0)))
     )
-        options.unshift({ id: "", label: emptyOption.label, columns: undefined, disabled: false });
+        options.unshift({ id: "", label: emptyOption.label });
     const error = sourceError ?? page.error;
     const retry = sourceError ? retrySource : page.retry;
     return (
@@ -200,6 +208,7 @@ export function PagedSearchCombobox<Row>({
                 )
             }
             label={selected ? rowLabel(selected) : fallbackLabel}
+            labelTooltip={selected ? rowTooltip?.(selected) : undefined}
             options={options}
             search={page.search}
             onSearch={page.setSearch}
@@ -209,7 +218,7 @@ export function PagedSearchCombobox<Row>({
             less={page.less}
             onMore={page.loadMore}
             onLess={page.loadLess}
-            busy={sourceLoading || page.busy}
+            busy={busy}
             error={error}
             errorContent={
                 error && (renderError && retry ? renderError(error, retry) : <ErrorState error={error} retry={retry} />)

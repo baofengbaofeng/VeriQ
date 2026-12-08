@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { VersionSelectionScope } from "./version-selection";
@@ -75,7 +76,7 @@ export function DraftLoader(props: DraftLoaderProps) {
     return (
         <ResourceLifetime
             parent={props.signal}
-            fallback={props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}
+            fallback={props.standalone ? <PageLoading /> : <Spinner label={tx("正在加载草稿 / Loading draft…")} />}
         >
             {(signal) => <DraftQuery {...props} signal={signal} />}
         </ResourceLifetime>
@@ -93,8 +94,7 @@ function DraftQuery(props: DraftLoaderProps) {
     const feedback = draft.error && <ErrorState error={draft.error} retry={() => void draft.refetch()} />;
     if (!draft.data || denied)
         return (
-            feedback ??
-            (props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>)
+            feedback ?? (props.standalone ? <PageLoading /> : <Spinner label={tx("正在加载草稿 / Loading draft…")} />)
         );
     // When a background re-read fails temporarily, keep the existing editor and just-entered content; place the
     // retry area after the editor, and a recovered re-read does not reset the draft.
@@ -128,7 +128,7 @@ export function ResourceEditorView(props: ResourceEditorViewProps) {
     return (
         <ResourceLifetime
             parent={props.signal}
-            fallback={props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}
+            fallback={props.standalone ? <PageLoading /> : <Spinner label={tx("正在加载草稿 / Loading draft…")} />}
         >
             {(signal) => (
                 <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
@@ -879,7 +879,7 @@ function ScopedResourceEditor({
                 )}
             {!standaloneSourceEditor && (
                 <>
-                    {candidateIsCurrent && !finishedJob && jobPending && <p role="status">{t("queued")}</p>}
+                    {candidateIsCurrent && !finishedJob && jobPending && <Spinner label={t("queued")} />}
                     {candidateIsCurrent && finishedJob && (
                         <ValidationState job={finishedJob} receipt={currentReceipt} />
                     )}

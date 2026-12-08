@@ -171,7 +171,7 @@ export function DiagnosticAttemptEvents({
                         </th>
                     </tr>
                 </thead>
-                <TableBody columns={columnCount} loading={busy && !events.length} loadingLabel={null}>
+                <TableBody columns={columnCount} loading={busy && !events.length}>
                     {events.map((event) => {
                         const payload = eventObject(event.payload);
                         const step = event.stepId ? steps.get(event.stepId) : undefined;

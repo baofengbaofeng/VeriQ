@@ -224,9 +224,11 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 });
             }
         });
-        await page.route(path + "/report/cases?*", (route) =>
-            route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
-        );
+        await page
+            .context()
+            .route(path + "/report/cases?*", (route) =>
+                route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
+            );
         let streamRequests = 0;
         let revoked = false;
         await page.route(`${path}/events/stream`, (route) => {
@@ -244,13 +246,17 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 streamRequests === 1 ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
             return route.fulfill({ contentType: "text/event-stream", body });
         });
-        await page.route(`${path}/attempts/${attemptId}/display`, (route) =>
-            route.fulfill(envelope({ display: null, metadataStatus: "ABSENT", environment: {} })),
-        );
-        await page.route(`${root}/attempts/${attemptId}/history*`, (route) =>
-            route.fulfill(envelope({ items: [], nextSequence: 0, hasMore: false })),
-        );
-        await page.route(`${root}/attempts/${attemptId}/artifacts?*`, (route) =>
+        await page
+            .context()
+            .route(`${path}/attempts/${attemptId}/display`, (route) =>
+                route.fulfill(envelope({ display: null, metadataStatus: "ABSENT", environment: {} })),
+            );
+        await page
+            .context()
+            .route(`${root}/attempts/${attemptId}/history*`, (route) =>
+                route.fulfill(envelope({ items: [], nextSequence: 0, hasMore: false })),
+            );
+        await page.context().route(`${root}/attempts/${attemptId}/artifacts?*`, (route) =>
             route.fulfill(
                 envelope({
                     page: 1,
@@ -279,9 +285,11 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         }
         await page.goto(`/reports?workspaceId=${ws}&runId=${runId}`);
         await chooseLanguage(page, "en");
-        const terminal = page.getByRole("button", { name: "Attempt 1 · Passed", exact: true });
-        await terminal.click();
-        const evidence = page.getByRole("button", { name: "Download Trace", exact: true });
+        await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
+        const terminal = page.getByRole("link", { name: "Attempt 1 Passed", exact: true });
+        const [detail] = await Promise.all([page.waitForEvent("popup"), terminal.click()]);
+        await detail.getByRole("button", { name: "Evidence", exact: true }).click();
+        const evidence = detail.getByRole("button", { name: "Download Trace", exact: true });
         await expect(evidence).toBeVisible();
         // Wait for the GET JSON body to reach React and for post-submit rendering to finish, then check that the
         // single terminal frame still takes effect.
@@ -290,13 +298,13 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await page.evaluate(
             () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
         );
-        await expect(page.getByRole("heading", { name: "Passed · Connected local", exact: true })).toBeVisible();
+        await expect(page.locator(".report-summary-status")).toContainText("Passed");
         await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(3);
         await expect(terminal).toBeVisible();
         await expect(evidence).toBeVisible();
+        await detail.close();
         revoked = true;
         await expect(terminal).toBeHidden();
-        await expect(evidence).toBeHidden();
     });
 }
 

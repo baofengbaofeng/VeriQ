@@ -6,9 +6,9 @@ gates.
 
 from typing import Any
 
-from django.db.models import CharField, Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import CharField, Count, Exists, OuterRef, Q, QuerySet, Subquery, Value
 from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Cast, Collate, Lower
+from django.db.models.functions import Cast, Coalesce, Collate, Lower, NullIf
 
 from srv.core.problem import Problem
 from srv.devices.models import RuntimeBindingRow
@@ -29,7 +29,13 @@ from srv.reports.services.report import (
     offline_attempt_report_entry,
     online_attempt_report_entry,
 )
-from srv.reports.services.run_diagnostics import diagnostic_attempts, failure_attempts
+from srv.reports.services.run_diagnostics import (
+    CaseDiagnosticFilters,
+    diagnostic_attempts,
+    failure_attempts,
+    retry_recoveries,
+)
+from srv.resources.models import ResourceVersionRow
 from srv.transport.pagination import Page
 from srv.workspaces.models import WorkspaceRow
 
@@ -402,6 +408,8 @@ class RunReport:
         case_execution_id: str | None = None,
         failure_code: str | None = None,
         status: str | None = None,
+        diagnostics: CaseDiagnosticFilters | None = None,
+        include_case_titles: bool = False,
     ) -> dict[str, Any]:
         """First check retention and size within the bounded run, then filter and page stably.
 
@@ -411,42 +419,96 @@ class RunReport:
         query = self.cases
         if case_execution_id is not None:
             query = query.filter(business_id=case_execution_id)
-        if failure_code is not None:
+        if failure_code is not None or diagnostics is not None:
             attempts, attempt_outcome, reference = diagnostic_attempts(self)
-            failures = failure_attempts(attempts, attempt_outcome).filter(code=failure_code)
-            query = query.filter(Exists(failures.filter(**{reference: OuterRef("business_id")})))
+            failures = failure_attempts(attempts, attempt_outcome)
+            case_failures = failures.filter(**{reference: OuterRef("business_id")})
+        if failure_code is not None:
+            query = query.filter(Exists(case_failures.filter(code=failure_code)))
+        if diagnostics is not None:
+            recoveries = retry_recoveries(self.cases, attempts, reference, attempt_outcome)
+            if diagnostics.kinds:
+                matching_kind = Q()
+                if "FAILURE" in diagnostics.kinds:
+                    matching_kind |= Q(Exists(case_failures))
+                if "RETRY_RECOVERY" in diagnostics.kinds:
+                    matching_kind |= Q(
+                        business_id__in=Subquery(recoveries.order_by().values("business_id"))
+                    )
+                query = query.filter(matching_kind)
+            if diagnostics.failure_codes:
+                query = query.filter(
+                    Exists(case_failures.filter(code__in=diagnostics.failure_codes))
+                )
         if outcome is not None:
             query = query.filter(has_outcome=True, outcome_value=outcome)
         if status is not None:
             query = query.filter(
                 Q(has_outcome=True, outcome_value=status) | Q(has_outcome=False, state=status)
             )
+        if include_case_titles:
+            published_titles = (
+                ResourceVersionRow.objects.using(self.alias)
+                .filter(
+                    workspace_id=self.workspace.business_id,
+                    business_id=OuterRef("published_case_version_id"),
+                    kind="CASE",
+                )
+                .annotate(
+                    title_value=KeyTextTransform.from_lookup("document_json__document__title")
+                )
+            )
+            query = query.annotate(
+                evidence_case_title=Coalesce(
+                    NullIf(
+                        KeyTextTransform("title", "provenance"), Value(""), output_field=CharField()
+                    ),
+                    Subquery(published_titles.values("title_value")[:1]),
+                    output_field=CharField(),
+                )
+            )
         if page.q:
             term = page.q.lower()
-            query = query.alias(
-                folded_id=Lower("business_id"),
-                folded_case_version=Lower("case_version_id"),
-                folded_state=Lower("state"),
-                folded_outcome=Lower("outcome_value"),
-            ).filter(
+            matches_search = (
                 Q(folded_id__contains=term)
                 | Q(folded_case_version__contains=term)
                 | Q(folded_state__contains=term)
                 | Q(folded_outcome__contains=term)
             )
+            if diagnostics is not None:
+                matches_search |= Q(
+                    Exists(
+                        case_failures.alias(folded_code=Lower("code")).filter(
+                            folded_code__contains=term
+                        )
+                    )
+                )
+            if include_case_titles:
+                query = query.alias(folded_title=Lower("evidence_case_title"))
+                matches_search |= Q(folded_title__contains=term)
+            query = query.alias(
+                folded_id=Lower("business_id"),
+                folded_case_version=Lower("case_version_id"),
+                folded_state=Lower("state"),
+                folded_outcome=Lower("outcome_value"),
+            ).filter(matches_search)
         total = query.count()
         offset = (page.page - 1) * page.size
         if offset >= total:
             return page.result([], total)
-        case_ids = list(
-            query.order_by("business_id").values_list("business_id", flat=True)[
-                offset : offset + page.size
-            ]
-        )
+        page_rows = query.order_by("business_id")[offset : offset + page.size]
+        if include_case_titles:
+            titles = dict(page_rows.values_list("business_id", "evidence_case_title"))
+            case_ids = list(titles)
+        else:
+            case_ids = list(page_rows.values_list("business_id", flat=True))
         items = self.full(case_ids)["cases"]
+        if include_case_titles:
+            for item in items:
+                item["title"] = titles[item["id"]]
         if failure_code is not None:
             matching_ids = set(
-                failures.filter(**{f"{reference}__in": case_ids}).values_list(
+                failures.filter(code=failure_code, **{f"{reference}__in": case_ids}).values_list(
                     "business_id", flat=True
                 )
             )
@@ -454,6 +516,23 @@ class RunReport:
                 item["attempts"] = [
                     attempt for attempt in item["attempts"] if attempt["id"] in matching_ids
                 ]
+        if diagnostics is not None:
+            codes_by_case: dict[str, list[str]] = {}
+            for case_id, code in (
+                failures.filter(**{f"{reference}__in": case_ids})
+                .values_list(reference, "code")
+                .order_by(reference, "code")
+                .distinct()
+            ):
+                codes_by_case.setdefault(case_id, []).append(code)
+            recovered = set(
+                recoveries.filter(business_id__in=case_ids).values_list("business_id", flat=True)
+            )
+            for item in items:
+                item["diagnostics"] = {
+                    "failureCodes": codes_by_case.get(item["id"], []),
+                    "retryRecovered": item["id"] in recovered,
+                }
         return page.result(items, total)
 
 

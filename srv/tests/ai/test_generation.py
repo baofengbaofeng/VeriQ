@@ -57,7 +57,7 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
         "monthlyBudgetUsd": 1,
         "inputUsdPerMillion": 1,
         "outputUsdPerMillion": 2,
-        "maxOutputTokens": 1024,
+        "maxOutputTokens": 128000,
         "maxRequestUsd": 1,
     }
     for field in ("name", "model", "apiKey"):
@@ -68,6 +68,7 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
     assert response.status_code == 201, response.text
     provider = response.json()["data"]
     assert provider["keyConfigured"] is True
+    assert provider["maxOutputTokens"] == 128000
     assert "synthetic-provider-key" not in response.text
     path = base + "/providers/" + provider["id"]
     details = await c.get(path)
@@ -79,6 +80,9 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
     assert listing.status_code == 200 and listing.json()["data"]["items"] == [provider]
     update = dict(config, name="Renamed Provider")
     del update["apiKey"]
+    over_limit = await c.put(path, json={**update, "maxOutputTokens": 128001})
+    assert over_limit.status_code == 400, over_limit.text
+    assert (await c.get(path)).json()["data"] == provider
     renamed = await c.put(path, json=update)
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["data"]["revision"] == 2
@@ -186,7 +190,8 @@ async def test_sdk_real_http_usage_context_and_idempotency(site, adapter):
     c, db = site
     async with emulator() as model:
         model.output = {"suggestions": ["Empty password is rejected"], "basis": "REQ-1"}
-        _, base, p = await ai_setup(c, model.base_url, adapter=adapter)
+        model.output_tokens = 10000
+        _, base, p = await ai_setup(c, model.base_url, adapter=adapter, maxOutputTokens=128000)
         req = request(p["id"], data={"password": "do-not-send", "safe": 42})
         preview = await c.post(base + "/context", json=req)
         assert preview.status_code == 200, preview.text
@@ -198,10 +203,11 @@ async def test_sdk_real_http_usage_context_and_idempotency(site, adapter):
         assert result.status_code == 201, result.text
         g = result.json()["data"]
         assert g["status"] == "SUCCEEDED", g
-        assert (g["inputTokens"], g["outputTokens"]) == (80, 40)
-        assert g["costUsd"] == 0.00016 and g["costState"] == "ESTIMATED"
+        assert (g["inputTokens"], g["outputTokens"]) == (80, 10000)
+        assert g["costUsd"] == 0.02008 and g["costState"] == "ESTIMATED"
         assert g["output"] == model.output
         assert len(model.calls) == 1
+        assert model.calls[0]["body"]["max_tokens"] == 128000
         assert "do-not-send" not in str(model.calls[0]["body"])
         again = await c.post(base + "/generations", json=req)
         assert again.json()["data"]["id"] == g["id"]

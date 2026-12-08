@@ -6,12 +6,19 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.core.contracts import _schema
+from srv.core.problem import Problem
 from srv.execution.native_run_access import authorized_run
 from srv.execution.services.runs import OUTCOMES
-from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, FAILURE_CODES, diagnostics_page
+from srv.reports.services.run_diagnostics import (
+    DIAGNOSTIC_ITEM_KINDS,
+    DIAGNOSTIC_KINDS,
+    FAILURE_CODES,
+    CaseDiagnosticFilters,
+    diagnostics_page,
+)
 from srv.reports.services.run_report_orm import RunReport
 from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, native_state
-from srv.transport.pagination import Page, enums, identifier_filter
+from srv.transport.pagination import Page, boolean_filter, enums, identifier_filter
 
 _REPORT_CASE_STATUSES = set(_schema()["$defs"]["ReportCaseStatus"]["enum"])
 
@@ -49,6 +56,18 @@ class _ReportCases(NativeAPIView):
         case_execution_id = identifier_filter(args, "caseExecutionId")
         failure_code = next(iter(enums(args, "failureCode", FAILURE_CODES)), None)
         status = next(iter(enums(args, "status", _REPORT_CASE_STATUSES)), None)
+        include_diagnostics = boolean_filter(args, "includeDiagnostics")
+        kinds = enums(args, "diagnosticKinds", DIAGNOSTIC_ITEM_KINDS, multiple=True)
+        codes = enums(args, "failureCodes", FAILURE_CODES, multiple=True)
+        filters = None
+        if include_diagnostics or kinds or codes:
+            if (
+                failure_code is not None
+                or len(kinds) > len(DIAGNOSTIC_ITEM_KINDS)
+                or len(codes) > len(FAILURE_CODES)
+            ):
+                raise Problem(400, "INVALID_FILTER", "Invalid combined report diagnostic filters")
+            filters = CaseDiagnosticFilters(tuple(kinds), tuple(codes))
         return Response(
             RunReport(native_state(request).alias, workspace, run).case_page(
                 page,
@@ -56,6 +75,8 @@ class _ReportCases(NativeAPIView):
                 case_execution_id=case_execution_id,
                 failure_code=failure_code,
                 status=status,
+                diagnostics=filters,
+                include_case_titles=bool(boolean_filter(args, "includeCaseTitles")),
             )
         )
 

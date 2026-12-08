@@ -7,11 +7,11 @@ import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCallback, useId, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { FormDialog } from "../../components/FormDialog";
+import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import type { Workspace } from "../workspaces/adapters";
 import { Button, Field } from "../../components";
-import { IconButton } from "../../components/Button";
 import { ProviderCombobox } from "./ProviderCombobox";
 import type { AiAdapter } from "../ai/adapters";
 import { agentErrorCode, agentWorkspaceReadDenied, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
@@ -156,6 +156,7 @@ function ModelSettingsForm({
     return (
         <div className="vq-agent-dialog-body">
             <AgentError error={settings.error} retry={() => void settings.refetch()} />
+            {current && <p>{tx(current.agentProviderId ? "Uses conversation provider" : "Inherits workspace default")}</p>}
             {current?.errorCode && <p role="status">{agentProblem(current.errorCode)}</p>}
             {!manage && (
                 <dl>
@@ -287,15 +288,7 @@ function AgentModelControlsView({
     }, [readDenied]);
     return (
         <>
-            <ModelSettingsTrigger disabled={readDenied} onClick={() => setOpen(true)} />
-            {current && (
-                <span className="vq-agent-model-state">
-                    <strong className="vq-agent-status" data-status={current.providerStatus}>
-                        {tx(labels[current.providerStatus])}
-                    </strong>
-                    {current.agentProviderId ? tx("Uses conversation provider") : tx("Inherits workspace default")}
-                </span>
-            )}
+            <ModelSettingsTrigger disabled={readDenied} status={current?.providerStatus} onClick={() => setOpen(true)} />
             <FormDialog open={open && !readDenied} onOpenChange={setOpen} title={tx("Model settings")}>
                 {open &&
                     !readDenied &&
@@ -313,7 +306,7 @@ function AgentModelControlsView({
                     ) : (
                         <div className="vq-agent-dialog-body">
                             <AgentError error={settings.error} retry={() => void settings.refetch()} />
-                            {settings.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
+                            {settings.isPending && <Spinner label={tx("Loading VeriQ…")} />}
                         </div>
                     ))}
             </FormDialog>
@@ -325,9 +318,14 @@ function AgentModelControlsView({
  * When the read is denied, keep the same top-bar settings button and disable interaction; the caller simultaneously
  * unmounts the workspace's model status and settings form.
  */
-function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClick?: () => void }) {
+function ModelSettingsTrigger({ disabled, status, onClick }: {
+    disabled: boolean;
+    status?: SettingsDTO["providerStatus"];
+    onClick?: () => void;
+}) {
     return (
-        <IconButton
+        <Button
+            className="vq-agent-model-trigger"
             tone="ghost"
             aria-label={tx("Model settings")}
             tooltip={tx("Model settings")}
@@ -337,6 +335,7 @@ function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClic
             <svg aria-hidden="true" width="16" height="16">
                 <use href={`${icons}#settings`} />
             </svg>
-        </IconButton>
+            {status && <span className="vq-agent-status" data-status={status}>{tx(labels[status])}</span>}
+        </Button>
     );
 }

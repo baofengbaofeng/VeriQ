@@ -191,7 +191,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(savedSettings.request().postDataJSON()).toEqual({ defaultProviderId: providerId, agentProviderId: null });
     expect(savedSettings.status(), await savedSettings.text()).toBe(200);
     await acknowledgeOperation(page, "Model settings saved");
-    await expect(page.getByText("Inherits workspace default")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Model settings", exact: true })).toHaveText("Ready");
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
     const { environmentVersionId, suiteVersionId, runtimeId } = await agentAssets(scope.workspaceId);
     const plan = {
@@ -275,8 +275,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    await expect(page.getByText("No model configured yet", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toHaveCount(0);
+    await expect(page.locator(".vq-agent-panel-header").getByText("Unconfigured", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toBeDisabled();
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.")).toBeVisible();
@@ -297,6 +297,9 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(modelCalls).toBe(previousCalls);
     const report = run.getByRole("link", { name: "Open full report" });
     await expect(report).toBeVisible();
+    await expect(report).toHaveClass(/vq-btn-ghost/);
+    await expect(report).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(report.locator("..")).toHaveCSS("justify-content", /^(flex-end|flow-end)$/);
     const link = await report.getAttribute("href");
     const reportHref = new URL(link!, testOrigin);
     const runId = reportHref.searchParams.get("runId");
@@ -319,12 +322,13 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Run status" })).toContainText("CANCELLED");
-    await page.getByRole("button", { name: "Archive conversation", exact: true }).click();
+    await agentConversationAction(page, "Archive conversation");
     await page
         .getByRole("dialog", { name: "Archive conversation", exact: true })
         .getByRole("button", { name: "Archive conversation", exact: true })
         .click();
     await showAgentSessions(page);
+    await page.getByRole("button", { name: "Recent", exact: true }).click();
     await expect(sessionEntry(page, "Smoke history")).toHaveCount(0);
     await page.getByRole("button", { name: "Archived conversations", exact: true }).click();
     await selectAgentSession(page, "Smoke history");
@@ -342,7 +346,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const planRow = page
         .getByRole("row")
         .filter({ has: page.getByRole("rowheader", { name: plan.name, exact: true }) });
-    const entry = planRow.getByRole("button", { name: "Discuss with Test Agent", exact: true });
+    const entry = planRow.getByRole("button", { name: "Discuss with Agent", exact: true });
     await entry.click();
     await expect(page).toHaveURL(/\/execution-plans/);
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
@@ -392,11 +396,11 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
         await expect
             .poll(async () => (await (await page.request.get(history)).json()).data.items[0]?.reply)
             .toBe("Private delayed reply.");
-        const directory = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+        await showAgentSessions(page);
+        const directory = page.getByRole("searchbox", { name: "Search conversations", exact: true });
         await directory.fill("Private conversation");
-        const options = page.getByRole("listbox");
-        await expect(options).toHaveAttribute("aria-busy", "false");
-        await expect(options.getByRole("option", { name: "Private conversation", exact: true })).toHaveCount(0);
+        await expect(page.getByText("No conversations found", { exact: true })).toBeVisible();
+        await expect(sessionEntry(page, "Private conversation")).toHaveCount(0);
         await directory.press("Escape");
         await expect(page.getByText("Private delayed reply.")).toHaveCount(0);
         await chooseWorkspace(page, first.workspaceId);
@@ -565,6 +569,11 @@ function agentSessionPicker(page: Page) {
 }
 
 async function showAgentSessions(page: Page) {
+    if (await page.getByRole("dialog", { name: "Agent", exact: true }).isVisible()) {
+        const history = page.getByRole("region", { name: "Session history", exact: true });
+        if (!(await history.isVisible())) await page.getByRole("button", { name: "Session history", exact: true }).click();
+        return;
+    }
     const picker = agentSessionPicker(page);
     if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
 }
@@ -573,18 +582,37 @@ function sessionEntry(page: Page, title: string, pressed?: boolean) {
     const selected = agentSessionPicker(page).and(
         page.locator(`input[value=${JSON.stringify(title)}][aria-expanded="false"]`),
     );
-    if (pressed) return selected;
-    return page.getByRole("option", { name: title, exact: true }).or(selected);
+    const selectedTitle = page.locator(".vq-agent-thread-title").and(page.getByText(title, { exact: true }));
+    if (pressed) return selected.or(selectedTitle);
+    const historyEntry = page.getByRole("region", { name: "Session history", exact: true }).getByRole("button", { name: title, exact: true });
+    return page.getByRole("option", { name: title, exact: true }).or(selected).or(selectedTitle).or(historyEntry);
 }
 
 async function selectAgentSession(page: Page, title: string) {
-    await agentSessionPicker(page).fill(title);
-    await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
+    if (await page.getByRole("dialog", { name: "Agent", exact: true }).isVisible()) {
+        await showAgentSessions(page);
+        const history = page.getByRole("region", { name: "Session history", exact: true });
+        await history.getByRole("searchbox", { name: "Search conversations", exact: true }).fill(title);
+        await history.getByRole("button", { name: title, exact: true }).click();
+    } else {
+        await agentSessionPicker(page).fill(title);
+        await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
+    }
     await expectSelectedSession(page, title);
 }
 
 async function expectSelectedSession(page: Page, title: string) {
-    await expect(agentSessionPicker(page)).toHaveValue(title);
+    await expect(sessionEntry(page, title, true)).toBeVisible();
+}
+
+async function agentConversationAction(page: Page, name: string) {
+    const menu = page.getByRole("button", { name: "More conversation actions", exact: true });
+    if (await menu.isVisible()) {
+        await menu.click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+    } else {
+        await page.getByRole("button", { name, exact: true }).click();
+    }
 }
 
 /**
@@ -600,7 +628,7 @@ async function newAgentSession(page: Page, title: string) {
     expect(created.status(), await created.text()).toBe(201);
     const session = (await created.json()).data as S["AgentSessionDTO"];
     await expectSelectedSession(page, session.title);
-    await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
+    await agentConversationAction(page, "Rename conversation");
     const dialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
     await dialog.getByLabel("Conversation title").fill(title);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -1602,11 +1630,11 @@ for (const read of ["settings", "sessions"] as const) {
             await view.getByRole("textbox", { name: "Message", exact: true }).fill("Read before changing the model");
             await view.getByRole("button", { name: "Send", exact: true }).click();
             await expect(view.getByText(reply, { exact: true })).toBeVisible();
-            const modelState = view.locator(".vq-agent-model-state");
-            await expect(modelState.getByText("Ready", { exact: true })).toBeVisible();
-            await expect(modelState).toHaveText(/^Ready\s*Inherits workspace default$/);
+            const modelState = view.locator(".vq-agent-model-trigger .vq-agent-status");
+            await expect(modelState).toHaveText("Ready");
             await view.getByRole("button", { name: "Model settings", exact: true }).click();
             const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
+            await expect(settings.getByText("Inherits workspace default", { exact: true })).toBeVisible();
             const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
             await provider.click();
             await view.getByRole("option", { name: "No default provider", exact: true }).click();
@@ -1702,7 +1730,7 @@ for (const read of ["settings", "sessions"] as const) {
             expect((await freshSettings.json()).data.providerStatus).toBe("UNCONFIGURED");
             const modelControl = view.getByRole("button", { name: "Model settings", exact: true });
             await expect(modelControl).toBeEnabled();
-            await expect(modelState.getByText("Unconfigured", { exact: true })).toBeVisible();
+            await expect(modelState).toHaveText("Unconfigured");
             await selectAgentSession(view, title);
             await expect(view.getByText(reply, { exact: true })).toBeVisible();
             await modelControl.click();

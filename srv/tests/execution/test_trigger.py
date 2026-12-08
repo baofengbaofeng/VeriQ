@@ -549,6 +549,11 @@ async def test_native_employee_run_report_header_and_cases(site):
     page = await c.get(path + "/cases", params={"q": "queued", "size": 1})
     assert page.status_code == 200, page.text
     assert page.json()["data"]["items"] == full["cases"]
+    choices = await c.get(
+        path + "/cases", params={"includeCaseTitles": "true", "q": "trigger case"}
+    )
+    assert choices.status_code == 200, choices.text
+    assert choices.json()["data"]["items"] == [{**full["cases"][0], "title": "Trigger case"}]
     empty = await c.get(path + "/cases", params={"page": 2, "size": 1})
     assert empty.status_code == 200 and empty.json()["data"]["items"] == []
     assert empty.json()["data"]["total"] == 1
@@ -861,7 +866,7 @@ async def test_native_historical_offline_report(site):
             outcome="ERROR",
             updated_by="SYSTEM:fixture",
             facts={"errorCode": "UNRECOGNIZED_PRIVATE_VALUE"},
-            document={},
+            document={"lastSequence": 0, "events": [], "artifacts": []},
         )
         CaseExecutionRow.objects.using(alias).filter(
             workspace_id=workspace_id, business_id=case_id
@@ -889,6 +894,15 @@ async def test_native_historical_offline_report(site):
     assert combined.json()["data"]["items"] == (
         cluster.json()["data"]["items"] + recovered.json()["data"]["items"]
     )
+    unified = await client.get(
+        route + "/report/cases",
+        params={"includeDiagnostics": "true", "diagnosticKinds": "RETRY_RECOVERY", "q": "err"},
+    )
+    assert unified.status_code == 200, unified.text
+    [case] = unified.json()["data"]["items"]
+    assert case["id"] == case_id
+    assert case["diagnostics"] == {"failureCodes": ["ERROR"], "retryRecovered": True}
+    assert [attempt["outcome"] for attempt in case["attempts"]] == ["ERROR", "PASSED"]
 
 
 async def test_native_cancel_service_scope_rolls_back_with_notification(site, monkeypatch):

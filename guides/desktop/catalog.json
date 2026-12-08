@@ -8,7 +8,7 @@
             { "id": "reports-local", "title": { "en": "Local reports", "zh": "本机报告" } },
             { "id": "reports-cloud", "title": { "en": "Cloud reports", "zh": "云端报告" } },
             { "id": "ai-assistance", "title": { "en": "AI assistance", "zh": "AI 辅助" } },
-            { "id": "test-agent", "title": { "en": "Test Agent", "zh": "测试 Agent" } },
+            { "id": "test-agent", "title": { "en": "Agent", "zh": "Agent" } },
             { "id": "settings-diagnostics", "title": { "en": "Settings & diagnostics", "zh": "设置与诊断" } }
         ]
     }

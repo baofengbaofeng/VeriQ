@@ -3,7 +3,7 @@ import { Tooltip } from "./Tooltip";
  * Tables group filters into one keyboard menu, while the caller owns the
  * selected conditions, query scope, and page-reset behavior.
  */
-import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { Button } from "./Button";
@@ -20,6 +20,9 @@ type TableFilter = {
     | { multiple: true; value: readonly string[]; onChange: (values: string[]) => void }
     | { multiple?: false; value: string; onChange: (value: string) => void }
 );
+
+const menuGap = 4;
+const viewportPadding = 8;
 
 /**
  * One table shows only one filter group and one see-all entry; downloads are still controlled by the shared table
@@ -40,7 +43,7 @@ export function TableFilters({
     const trigger = useRef<HTMLButtonElement>(null);
     const content = useRef<HTMLDivElement>(null);
     const sectionTrigger = useRef<HTMLDivElement>(null);
-    const sectionContent = useRef<HTMLDivElement>(null);
+    const sectionContent = useRef<HTMLDivElement | null>(null);
     const actionSelected = useRef(false);
     const updateOpen = (next: boolean) => {
         setOpen(next);
@@ -93,8 +96,8 @@ export function TableFilters({
                     <DropdownMenu.Content
                         ref={content}
                         align="end"
-                        sideOffset={4}
-                        collisionPadding={8}
+                        sideOffset={menuGap}
+                        collisionPadding={viewportPadding}
                         className="vq-dropdown vq-table-filter-menu"
                         onCloseAutoFocus={(event) => {
                             if (!actionSelected.current) return;
@@ -170,10 +173,42 @@ function FilterSection({
     filter: TableFilter;
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    triggerRef?: Ref<HTMLDivElement>;
-    contentRef?: Ref<HTMLDivElement>;
+    triggerRef?: RefObject<HTMLDivElement>;
+    contentRef?: MutableRefObject<HTMLDivElement | null>;
 }) {
     const summaryId = useId();
+    const [submenu, setSubmenu] = useState<HTMLDivElement | null>(null);
+    const [sideOffset, setSideOffset] = useState(menuGap);
+    const bindContent = useCallback(
+        (element: HTMLDivElement | null) => {
+            setSubmenu(element);
+            if (contentRef) contentRef.current = element;
+        },
+        [contentRef],
+    );
+    useLayoutEffect(() => {
+        const trigger = triggerRef?.current;
+        const view = trigger?.ownerDocument.defaultView;
+        if (!open || !trigger || !submenu || !view) return;
+        // Keep the intrinsic width. Overlap the parent when even the roomier side is too narrow.
+        const measure = () => {
+            const { left, right } = trigger.getBoundingClientRect();
+            const width = trigger.ownerDocument.documentElement.clientWidth;
+            const available = Math.max(left, width - right) - viewportPadding;
+            setSideOffset(Math.min(menuGap, Math.floor(available - submenu.getBoundingClientRect().width)));
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(trigger);
+        observer.observe(submenu);
+        view.addEventListener("resize", measure);
+        view.addEventListener("scroll", measure, true);
+        return () => {
+            observer.disconnect();
+            view.removeEventListener("resize", measure);
+            view.removeEventListener("scroll", measure, true);
+        };
+    }, [open, submenu, triggerRef]);
     const selected = filter.choices
         .filter(([value]) => value && (filter.multiple ? filter.value.includes(value) : filter.value === value))
         .map(([, label]) => label)
@@ -213,10 +248,10 @@ function FilterSection({
             </DropdownMenu.SubTrigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.SubContent
-                    className="vq-dropdown vq-table-filter-menu"
-                    ref={contentRef}
-                    sideOffset={4}
-                    collisionPadding={8}
+                    className="vq-dropdown vq-table-filter-menu vq-table-filter-submenu"
+                    ref={bindContent}
+                    sideOffset={sideOffset}
+                    collisionPadding={viewportPadding}
                     onFocusOutside={(event) => {
                         // Radix can briefly focus the parent menu surface while the pointer crosses the submenu gap.
                         if (filter.multiple && event.target instanceof HTMLElement && event.target.role === "menu") {

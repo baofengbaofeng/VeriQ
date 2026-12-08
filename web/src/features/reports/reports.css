@@ -52,14 +52,6 @@
     padding-inline: 12px;
 }
 
-.report-diagnostics {
-    margin-block: 1.5rem;
-}
-
-.report-diagnostics-table :is(th, td) {
-    white-space: nowrap;
-}
-
 .vq-system-log-message {
     display: block;
     white-space: nowrap;
@@ -84,40 +76,104 @@
     min-inline-size: 0;
 }
 
-.report-attempt-buttons {
+.report-attempt-capsules,
+.report-attempt-diagnostics {
     display: flex;
-    flex-wrap: wrap;
     gap: 6px;
 }
 
-.report-case-evidence {
+.report-attempt-capsules .report-attempt-capsule {
+    --vq-control-height: max-content;
+    --vq-current-control-inline-padding: 0px;
+    display: inline-flex;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--vq-status-tag-radius);
+    overflow: hidden;
+    background: transparent;
+    color: var(--vq-brand-text);
+    font: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.report-attempt-capsule > span {
     display: grid;
+    align-items: center;
+    padding: var(--vq-status-tag-padding-block) var(--vq-status-tag-padding-inline);
+    background: var(--vq-brand-soft);
+}
+
+.report-attempt-capsule > span:last-child {
+    background: var(--report-attempt-tone, #344054);
+    color: #fff;
+}
+
+.report-attempt-capsule[data-tone="success"] {
+    --report-attempt-tone: #05603a;
+}
+
+.report-attempt-capsule[data-tone="danger"] {
+    --report-attempt-tone: #912018;
+}
+
+.report-attempt-capsule[data-tone="warning"] {
+    --report-attempt-tone: #7a2e0e;
+}
+
+:root .report-attempts table[data-vq-table] .report-attempt-capsule:hover {
+    background-color: transparent;
+    text-decoration: none;
+}
+
+.report-attempts .table-scroll > table > tbody > tr:has(.report-attempt-capsule:hover) {
+    --vq-pinned-cell-background: var(--vq-surface, var(--vq-text-input-background));
+}
+
+.report-attempts tbody tr:has(.report-attempt-capsule:hover) > td {
+    background-color: transparent;
+}
+
+.report-attempts tbody tr:has(.report-attempt-capsule:hover) > :is(.vq-table-row-number, .vq-table-action-column) {
+    background-color: var(--vq-pinned-cell-background);
+}
+
+.report-attempt-drawer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+}
+
+.report-evidence-tools {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: 8px;
+}
+
+.report-evidence-case-filter {
+    inline-size: 280px;
+    min-inline-size: 0;
+}
+
+.report-evidence-case-filter input[role="combobox"] {
+    font-weight: 400;
+}
+
+.report-inline-evidence > h3,
+.report-inline-technical > h3 {
+    margin: 0 0 8px;
+}
+
+.report-inline-technical .vq-monaco {
+    margin: 0;
+    border: 0;
 }
 
 .report-case-title {
     font-weight: 400;
-}
-.report-steps {
-    padding-left: 1.5rem;
-}
-.report-steps > li {
-    margin: 1rem 0;
-    padding: 0.75rem;
-    background: var(--vq-field);
-    border-radius: 0.5rem;
-}
-.report-assertion {
-    padding: 0.75rem;
-    margin-top: 0.75rem;
-    background: var(--vq-surface);
-    border: 1px solid var(--vq-border);
-}
-.report-assertion h5 {
-    margin: 0;
-}
-.report-assertion pre {
-    margin: 0;
 }
 .veriq-reports details {
     margin: 0.75rem 0;

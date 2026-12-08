@@ -1,4 +1,5 @@
 import { Tooltip } from "../../../components/Tooltip";
+import { Spinner } from "../../../components/Spinner";
 import { Button } from "../../../components";
 import { ActionDialog } from "../../../components/ActionDialog";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
@@ -8,7 +9,7 @@ import { createPortal } from "react-dom";
  * A single conversation has its own read/write and report cancellation boundary. It shows the server-recorded turn
  * order first, then fills in in-progress attempts from authoritative state after a re-read.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -24,8 +25,8 @@ import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAda
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
 import { agentSubmission, clearAgentSubmission, pendingAgentConfirmationTarget } from "./retry";
-import { originalAgentContext, type AgentContext } from "../domain-shortcut";
-import type { DefectDraftAttachment } from "../defect-draft";
+import { originalAgentContext, type AgentContext, type AgentContextSummary } from "../domain-shortcut";
+import type { AgentDraftAttachment } from "../draft-attachment";
 import { AgentError, agentOperationError, agentProblem } from "../feedback";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 import { copyForAudit, useUiAudit } from "../../audit/audit-context";
@@ -38,6 +39,7 @@ import { Markdown } from "./Markdown";
 import { agentConfirmation, canConfirmAgentAction } from "./confirmations";
 import { useAgentReplyVisibility } from "./reply-visibility";
 import { AgentConversationPresentation, KeepElement } from "./presentation";
+import { AgentConversationMenu } from "./AgentConversationMenu";
 import type { AgentNotificationTarget } from "../../notifications/model";
 import {
     AgentAttachmentList,
@@ -100,7 +102,7 @@ function runReferences(turns: Turn[]): RunReference[] {
  */
 export function Conversation({ parentSignal, ...props }: ConversationProps) {
     const signal = useRequestLifetime(parentSignal)?.signal;
-    return signal ? <Thread {...props} signal={signal} /> : <p role="status">{tx("Loading VeriQ…")}</p>;
+    return signal ? <Thread {...props} signal={signal} /> : <Spinner label={tx("Loading VeriQ…")} />;
 }
 
 export interface ConversationDraft {
@@ -108,7 +110,7 @@ export interface ConversationDraft {
     editedContext?: AgentContext | null;
     delegationMode: AgentSchemas["AgentDelegationMode"];
     attachments: StagedAgentAttachment[];
-    defectAttachments?: DefectDraftAttachment[];
+    sourceAttachments?: AgentDraftAttachment[];
     reattach: boolean;
 }
 
@@ -122,8 +124,9 @@ interface ConversationProps {
     sessionId: string;
     initialMessage: string;
     draftState?: { draft?: ConversationDraft };
-    initialDefectAttachments?: DefectDraftAttachment[];
+    initialSourceAttachments?: AgentDraftAttachment[];
     context?: AgentContext;
+    contextSummary?: AgentContextSummary;
     focusTurnId?: string;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
     adapter: CloudAgentAdapter;
@@ -135,9 +138,10 @@ interface ConversationProps {
     onWorkspaceReadDenied: (error: unknown) => void;
     onArchived: () => void;
     modelConfigured: boolean;
-    supportsImages: boolean;
+    supportsImages: boolean | undefined;
     ownerName?: string;
     actionsHost?: HTMLElement | null;
+    onRename?: () => void;
 }
 
 // This component receives only the valid signal owned by the current mount; roles and archive state control entries,
@@ -148,8 +152,9 @@ function Thread({
     sessionId: id,
     initialMessage,
     draftState,
-    initialDefectAttachments,
+    initialSourceAttachments,
     context,
+    contextSummary,
     focusTurnId,
     onReplyVisible,
     adapter,
@@ -164,6 +169,7 @@ function Thread({
     supportsImages,
     ownerName = "",
     actionsHost,
+    onRename,
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
     const recordAudit = useUiAudit();
     const presentation = useContext(AgentConversationPresentation);
@@ -181,23 +187,28 @@ function Thread({
     );
     const { showFailure } = useOperationFeedback();
     const [attachments, setAttachments] = useState<StagedAgentAttachment[]>(() => draftState?.draft?.attachments ?? []);
-    const [defectAttachments, setDefectAttachments] = useState(
-        () => draftState?.draft?.defectAttachments ?? initialDefectAttachments ?? [],
+    const [sourceAttachments, setSourceAttachments] = useState(
+        () => draftState?.draft?.sourceAttachments ?? initialSourceAttachments ?? [],
     );
-    const defectSelections = defectAttachments.map((attachment) => {
-        const mime = agentAttachmentMediaType(attachment.name);
-        return { ...attachment, unavailable: !mime || (!supportsImages && mime.startsWith("image/")) };
+    const sourceSelections = sourceAttachments.map((attachment) => {
+        const mediaType = agentAttachmentMediaType(attachment.name);
+        return { ...attachment, mediaType, unavailable: !mediaType };
     });
-    const sendableDefectFiles = defectSelections.filter((attachment) => !attachment.unavailable);
-    const attachmentCount = attachments.length + defectAttachments.length;
+    const sendableSourceFiles = sourceSelections.filter((attachment) => !attachment.unavailable);
+    const hasImageAttachments =
+        attachments.some(({ mediaType }) => mediaType.startsWith("image/")) ||
+        sendableSourceFiles.some(({ mediaType }) => mediaType?.startsWith("image/"));
+    const attachmentCount = attachments.length + sourceAttachments.length;
     const [reattach, setReattach] = useState(() => draftState?.draft?.reattach ?? false);
     useLayoutEffect(() => {
         if (draftState && !signal.aborted) {
-            draftState.draft = { text, editedContext, delegationMode, attachments, defectAttachments, reattach };
+            draftState.draft = { text, editedContext, delegationMode, attachments, sourceAttachments, reattach };
         }
-    }, [draftState, signal, text, editedContext, delegationMode, attachments, defectAttachments, reattach]);
+    }, [draftState, signal, text, editedContext, delegationMode, attachments, sourceAttachments, reattach]);
     const [operation, setOperation] = useState<"send" | "confirm" | "archive">();
     const [archiveOpen, setArchiveOpen] = useState(false);
+    const [contextOpen, setContextOpen] = useState(false);
+    const contextDetailsId = useId();
     const [copiedKey, setCopiedKey] = useState("");
     const mutation = useRef(false);
     const recovering = useRef<{ id: string; requestId: string }>();
@@ -256,6 +267,7 @@ function Thread({
     const editor = hasWorkspacePermission(workspace, "edit");
     const plan = editable && editor && modelConfigured;
     const execute = editable && hasWorkspacePermission(workspace, "execute");
+    const canStageDraft = !modelConfigured && editor;
     const focusedTurn = useQuery({
         queryKey: [...key, "focused-turn", focusTurnId],
         queryFn: ({ signal: qs }) =>
@@ -397,9 +409,12 @@ function Thread({
     const pendingTarget = pendingAgentConfirmationTarget(retryKey);
     const pendingType = pendingTarget ? turns.find((turn) => turn.id === pendingTarget)?.proposal?.type : undefined;
     const canRetryConfirmation = allowed(pendingType);
+    const canReviewProposal = canRetryConfirmation || allowed(proposalType);
     const canSend = isConfirmation
         ? !attachmentCount && (mayConfirmText || (pendingType && canRetryConfirmation && phrase(pendingType)))
-        : plan && (!!text.trim() || !!attachments.length || !!sendableDefectFiles.length);
+        : plan &&
+          (!hasImageAttachments || supportsImages !== undefined) &&
+          (!!text.trim() || !!attachments.length || !!sendableSourceFiles.length);
     const busy = !!operation || running;
 
     // After learning the run's terminal state from the snapshot, reallocate the live subscription slot; do not mistake
@@ -457,18 +472,18 @@ function Thread({
         opts: { confirmation: boolean; expectedProposalId?: string },
         files: StagedAgentAttachment[] = [],
         messageContext = draftContext,
-        defectFiles: DefectDraftAttachment[] = [],
+        sourceFiles: AgentDraftAttachment[] = [],
     ) {
         if (
             (!opts.confirmation && !modelConfigured) ||
-            (!messageText.trim() && !files.length && !defectFiles.length) ||
+            (!messageText.trim() && !files.length && !sourceFiles.length) ||
             busy
         )
             return;
         void act("send", async () => {
             const downloads: File[] = [];
-            for (const file of defectFiles) downloads.push(await file.download(signal));
-            const allFiles = downloads.length ? stageAgentAttachments(files, downloads, supportsImages) : files;
+            for (const file of sourceFiles) downloads.push(await file.download(signal));
+            const allFiles = downloads.length ? stageAgentAttachments(files, downloads, supportsImages === true) : files;
             const attachments = await encodeAgentAttachments(allFiles, signal);
             const data = await agentSubmission(
                 retryKey,
@@ -536,7 +551,7 @@ function Thread({
                     setText("");
                     setEditedContext(undefined);
                     setAttachments([]);
-                    setDefectAttachments([]);
+                    setSourceAttachments([]);
                     setReattach(false);
                     recovering.current = { id: turn.id, requestId: data.requestId };
                     receive(turn);
@@ -574,7 +589,7 @@ function Thread({
                     setText("");
                     setEditedContext(undefined);
                     setAttachments([]);
-                    setDefectAttachments([]);
+                    setSourceAttachments([]);
                     setReattach(false);
                     setStreamText((previous) => {
                         const next = new Map(previous);
@@ -607,6 +622,10 @@ function Thread({
 
     function send() {
         if (!canSend || busy) return;
+        if (hasImageAttachments && supportsImages === false) {
+            showFailure(agentOperationError(new Error("AGENT_IMAGE_UNSUPPORTED")), inputRef.current);
+            return;
+        }
         if (presentation && messagesRef.current) {
             historyGesture.current = false;
             messagesRef.current.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "instant" });
@@ -617,7 +636,7 @@ function Thread({
             { confirmation: isConfirmation, expectedProposalId },
             attachments,
             draftContext,
-            sendableDefectFiles,
+            sendableSourceFiles,
         );
     }
 
@@ -627,7 +646,7 @@ function Thread({
         setText(turn.attachmentOnly ? "" : turn.text);
         setEditedContext(originalAgentContext(turn.routing));
         setAttachments([]);
-        setDefectAttachments([]);
+        setSourceAttachments([]);
         setReattach(!!(turn.attachmentDetails ?? turn.attachments)?.length);
         inputRef.current?.focus({ preventScroll: true });
     }
@@ -652,7 +671,7 @@ function Thread({
         if (!files.length || signal.aborted || busy) return;
         try {
             if (attachmentCount + files.length > attachmentBatchCount) throw new Error("AGENT_ATTACHMENT_LIMIT");
-            setAttachments(stageAgentAttachments(attachments, files, supportsImages));
+            setAttachments(stageAgentAttachments(attachments, files, supportsImages !== false));
             setReattach(false);
         } catch (failure) {
             showFailure(agentOperationError(failure), inputRef.current);
@@ -676,7 +695,9 @@ function Thread({
         return (
             <article className="vq-agent-thread">
                 <AgentError error={history.error ?? current.error} retry={() => void refresh()} />
-                {(current.isFetching || history.isFetching) && <p role="status">{tx("Loading VeriQ…")}</p>}
+                {(current.isFetching || history.isFetching) && (
+                    <Spinner label={tx("Loading VeriQ…")} className="vq-agent-thread-loading" />
+                )}
             </article>
         );
     }
@@ -685,16 +706,15 @@ function Thread({
     const messages = (
         <>
             <AgentError error={history.error ?? current.error} retry={() => void refresh()} />
-            {history.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
             {focusTurnId &&
                 !focusedReply &&
                 targetReady &&
                 (focusedTurn.isFetching ? (
-                    <p role="status">{tx("Loading requested reply…")}</p>
+                    <Spinner label={tx("Loading requested reply…")} size="compact" />
                 ) : (
                     <p role="alert">{tx("The requested Agent reply is no longer available.")}</p>
                 ))}
-            {history.isSuccess && turns.length === 0 && <p className="vq-agent-centered">{tx("No messages yet.")}</p>}
+            {history.isSuccess && turns.length === 0 && !(presentation && contextId) && <p className="vq-agent-centered">{tx("No messages yet.")}</p>}
             <ol
                 ref={historyRef}
                 className="vq-agent-history"
@@ -806,7 +826,7 @@ function Thread({
                                             </svg>
                                         </span>
                                         <div className="vq-agent-reply-content">
-                                            <span className="vq-agent-reply-name">{tx("Test Agent")}</span>
+                                            <span className="vq-agent-reply-name">{tx("Agent")}</span>
                                             {thinking && (
                                                 <div className="vq-agent-thinking">
                                                     <button
@@ -907,10 +927,7 @@ function Thread({
                                                 </p>
                                             )}
                                             {turn.status === "RUNNING" && !partial && (
-                                                <p className="vq-agent-reply-thinking" role="status">
-                                                    <span className="vq-agent-spinner" aria-hidden="true" />
-                                                    {tx("Thinking…")}
-                                                </p>
+                                                <Spinner label={tx("Thinking…")} size="compact" />
                                             )}
                                             {turn.errorCode && (
                                                 <p className="vq-agent-reply-body" role="alert">
@@ -1097,7 +1114,18 @@ function Thread({
             ))}
         </>
     );
-    const toolbar = (
+    const toolbar = presentation ? (
+        <AgentConversationMenu
+            onRename={onRename}
+            onRefresh={() => void refresh()}
+            onArchive={() => setArchiveOpen(true)}
+            refreshing={current.isFetching || history.isFetching}
+            busy={busy}
+            tasks={tasks}
+            editable={editable}
+            canReadAnalysis={editor}
+        />
+    ) : (
         <>
             {editable && (
                 <Tooltip content={tx("Archive conversation")}>
@@ -1139,6 +1167,17 @@ function Thread({
     const followLatest =
         history.atLatest &&
         (!focusTurnId || (revealed.current?.id === focusTurnId && revealed.current.latest !== lastTurnKey));
+    const draftAttachments = attachmentCount > 0 && (
+        <AgentAttachmentList
+            attachments={[...attachments, ...sourceSelections]}
+            compactDraft={!!presentation}
+            remove={(id) => {
+                setAttachments((files) => files.filter((file) => file.id !== id));
+                setSourceAttachments((files) => files.filter((file) => file.id !== id));
+            }}
+            disabled={busy}
+        />
+    );
     return (
         <Frame turns={turns} running={busy} canSend={Boolean(canSend) && !busy} send={send}>
             <article className="vq-agent-thread">
@@ -1146,6 +1185,52 @@ function Thread({
                     createPortal(toolbar, actionsHost)
                 ) : (
                     <div className="vq-agent-conversation-actions">{toolbar}</div>
+                )}
+                {presentation && !isConfirmation && contextLabel && contextId && (
+                    <div className="vq-agent-context-card">
+                        <div className="vq-agent-context-heading">
+                            <span className="vq-agent-context-icon">
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                    <path
+                                        d="M8 5h11v15H5V5h3m0 0V3h8v4H8V5m0 6h8m-8 4h8"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                </svg>
+                            </span>
+                            <div>
+                                <strong>
+                                    {editedContext === undefined && contextSummary
+                                        ? contextSummary.title
+                                        : tx(contextLabel)}
+                                </strong>
+                                {editedContext === undefined && contextSummary && (
+                                    <small>{contextSummary.subtitle}</small>
+                                )}
+                            </div>
+                            <Button
+                                tone="ghost"
+                                aria-controls={contextDetailsId}
+                                aria-expanded={contextOpen}
+                                onClick={() => setContextOpen((open) => !open)}
+                            >
+                                {tx(contextOpen ? "Hide context" : "View context")}
+                            </Button>
+                        </div>
+                        <dl id={contextDetailsId} hidden={!contextOpen}>
+                            {(editedContext === undefined && contextSummary
+                                ? contextSummary.details
+                                : [[tx(contextLabel), contextId]]
+                            ).map(([name, value]) => (
+                                <div key={name}>
+                                    <dt>{name}</dt>
+                                    <dd>{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </div>
                 )}
                 <Viewport follow={followLatest}>
                     <section
@@ -1171,28 +1256,26 @@ function Thread({
                             historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
                         }}
                     >
-                        {history.loadingEarlier && <p role="status">{tx("Loading VeriQ…")}</p>}
+                        {history.loadingEarlier && <Spinner label={tx("Loading VeriQ…")} size="compact" />}
                         {messages}
                     </section>
                 </Viewport>
-                {execute &&
-                    (plan ||
-                        initialDefectAttachments !== undefined ||
-                        canRetryConfirmation ||
-                        allowed(proposalType)) && (
-                        <Composer>
-                            <form
-                                className="vq-agent-composer"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    send();
-                                }}
-                            >
-                                {!isConfirmation && contextLabel && contextId && (
+                {execute && (plan || canStageDraft || initialSourceAttachments !== undefined || canReviewProposal) && (
+                    <Composer>
+                        <form
+                            className="vq-agent-composer"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                send();
+                            }}
+                        >
+                            <div className="vq-agent-composer-fields">
+                                {!presentation && !isConfirmation && contextLabel && contextId && (
                                     <p className="vq-agent-shortcut-context">
                                         {tx(contextLabel)} · <code>{contextId}</code>
                                     </p>
                                 )}
+                                {presentation && draftAttachments}
                                 <Input
                                     ref={inputRef}
                                     className="vq-agent-composer-input"
@@ -1204,14 +1287,7 @@ function Thread({
                                     onChange={(event) => setText(event.target.value)}
                                     disabled={!!operation}
                                 />
-                                <AgentAttachmentList
-                                    attachments={[...attachments, ...defectSelections]}
-                                    remove={(id) => {
-                                        setAttachments((files) => files.filter((file) => file.id !== id));
-                                        setDefectAttachments((files) => files.filter((file) => file.id !== id));
-                                    }}
-                                    disabled={busy}
-                                />
+                                {!presentation && draftAttachments}
                                 {isConfirmation && !canSend && (
                                     <p>
                                         {tx(
@@ -1221,55 +1297,56 @@ function Thread({
                                         )}
                                     </p>
                                 )}
-                                {!plan && <p>{tx("You can confirm a run proposal here.")}</p>}
-                                <div className="vq-agent-composer-footer">
-                                    {plan && (
-                                        <AgentAttachmentPicker disabled={busy} reattach={reattach} onAdd={addFiles} />
-                                    )}
-                                    <div className="vq-agent-composer-actions">
-                                        <Select
-                                            aria-label={tx("Run follow-up")}
-                                            appearance="default-dropdown"
-                                            contentClassName="vq-agent-followup-menu"
-                                            escapeClosesSelectOnly
-                                            value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
-                                            disabled={busy || isConfirmation || !modelConfigured}
-                                            onValueChange={(mode) => {
-                                                if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
-                                                    setDelegationMode(mode);
-                                            }}
-                                        >
-                                            <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
-                                            <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
-                                            <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
-                                        </Select>
-                                        <button
-                                            type="submit"
-                                            className="vq-agent-send"
-                                            disabled={busy || !canSend}
-                                            aria-label={tx("Send")}
-                                        >
-                                            <svg
-                                                aria-hidden="true"
-                                                width="16"
-                                                height="16"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                            >
-                                                <path
-                                                    d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
-                                                    stroke="currentColor"
-                                                    strokeWidth="1.5"
-                                                    strokeLinecap="round"
-                                                    strokeLinejoin="round"
-                                                />
-                                            </svg>
-                                        </button>
-                                    </div>
+                                {!plan && canReviewProposal && <p>{tx("You can confirm a run proposal here.")}</p>}
+                            </div>
+                            <div className="vq-agent-composer-footer">
+                                {(plan || canStageDraft) && (
+                                    <AgentAttachmentPicker
+                                        disabled={busy || !modelConfigured}
+                                        reattach={reattach}
+                                        onAdd={addFiles}
+                                        labeled={!!presentation}
+                                    />
+                                )}
+                                <div className="vq-agent-composer-actions">
+                                    <Select
+                                        aria-label={tx("Run follow-up")}
+                                        appearance="default-dropdown"
+                                        contentClassName="vq-agent-followup-menu"
+                                        escapeClosesSelectOnly
+                                        value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
+                                        disabled={busy || isConfirmation || !modelConfigured}
+                                        onValueChange={(mode) => {
+                                            if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
+                                                setDelegationMode(mode);
+                                        }}
+                                    >
+                                        <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
+                                        <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
+                                        <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
+                                    </Select>
+                                    <button
+                                        type="submit"
+                                        className="vq-agent-send"
+                                        disabled={busy || !canSend}
+                                        aria-label={tx("Send")}
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                            <path
+                                                d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
+                                                stroke="currentColor"
+                                                strokeWidth="1.5"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            />
+                                        </svg>
+                                        {presentation && tx("Send")}
+                                    </button>
                                 </div>
-                            </form>
-                        </Composer>
-                    )}
+                            </div>
+                        </form>
+                    </Composer>
+                )}
                 <ActionDialog
                     open={archiveOpen}
                     onOpenChange={setArchiveOpen}

@@ -60,12 +60,12 @@ table td.vq-table-empty {
     vertical-align: middle;
 }
 
-/*
- * Loading can have role=status on the cell itself or an inner live region.
- */
+.vq-table-spinner-cell > .vq-spinner {
+    --vq-spinner-height: 0px;
+}
+
 :root table td.vq-table-empty,
-:root .vq-table-empty [role="status"],
-:root .vq-table-loading[role="status"] {
+:root .vq-table-empty [role="status"]:not(.vq-spinner) {
     color: var(--vq-muted, var(--vq-brand-text));
 }
 
@@ -148,13 +148,16 @@ table td.vq-table-empty {
     justify-content: center;
     flex: none;
     gap: 6px;
-    border-color: var(--vq-border);
-    background-color: var(--vq-surface, var(--vq-text-input-background));
-    color: var(--vq-secondary, var(--vq-brand-text));
     white-space: nowrap;
 }
 
-.vq-data-table .vq-data-table-download:hover:where(:not(:disabled)) {
+.vq-data-table .vq-data-table-download:where(:not(.vq-btn-ghost)) {
+    border-color: var(--vq-border);
+    background-color: var(--vq-surface, var(--vq-text-input-background));
+    color: var(--vq-secondary, var(--vq-brand-text));
+}
+
+.vq-data-table .vq-data-table-download:hover:where(:not(:disabled, .vq-btn-ghost)) {
     background-color: var(--vq-hover, var(--vq-brand-soft));
 }
 
@@ -327,7 +330,6 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 }
 
 .vq-table-empty,
-.vq-table-loading,
 .vq-data-table [role="status"] {
     text-align: center;
 }
@@ -349,18 +351,24 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     background: var(--vq-hover);
 }
 
-.vq-table-filter-menu {
+.vq-dropdown.vq-table-filter-menu {
+    box-sizing: border-box;
     inline-size: max-content;
+    min-inline-size: 0;
     max-inline-size: calc(100vw - 16px);
+    max-block-size: min(320px, var(--radix-dropdown-menu-content-available-height, 320px));
+    overflow-x: hidden;
 }
 
 .vq-table-filter-menu .vq-dropdown-item {
-    white-space: nowrap;
+    inline-size: 100%;
+    min-inline-size: 0;
 }
 
-.vq-table-filter-menu .vq-dropdown-item > span:not(.vq-dropdown-check, .vq-visually-hidden) {
+.vq-table-filter-menu .vq-dropdown-item > span:not(.vq-dropdown-check, .vq-visually-hidden, .vq-table-filter-count) {
     display: block;
-    flex-shrink: 0;
+    min-inline-size: 0;
+    overflow: visible;
 }
 
 .vq-table-filter-category > svg {
@@ -374,7 +382,8 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 }
 
 .vq-table-filter-count {
-    flex: 0 0 2ch;
+    flex: none;
+    min-inline-size: 2ch;
     margin-inline-start: auto;
     text-align: end;
 }

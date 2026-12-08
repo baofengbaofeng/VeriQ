@@ -176,11 +176,6 @@ export function AriaRoleCombobox({
                     {!table.busy && !table.error && options.length === 0 && (
                         <div className="vq-workspace-combobox-status">{tx("No matching ARIA roles.")}</div>
                     )}
-                    {table.busy && (
-                        <div className="vq-workspace-combobox-status" role="status">
-                            {tx("Loading…")}
-                        </div>
-                    )}
                     <TemporaryTableStatus state={table} />
                 </Popover>
             </ComboBox>

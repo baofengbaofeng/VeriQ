@@ -203,6 +203,10 @@
     scrollbar-width: thin;
 }
 
+.vq-workspace-combobox-popup:has(> [role="listbox"]:empty) {
+    row-gap: 0;
+}
+
 .vq-workspace-menu.vq-aria-role-popup {
     z-index: 3000;
     width: var(--trigger-width);
@@ -243,6 +247,20 @@
 
 .vq-workspace-combobox-option > span {
     min-width: 0;
+}
+
+.vq-workspace-combobox-option:has(> .vq-combobox-option-prefix) {
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+.vq-combobox-option-prefix {
+    flex: none;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.vq-workspace-combobox-option:has(> .vq-combobox-option-prefix) > svg {
+    margin-inline-start: auto;
 }
 
 .vq-workspace-combobox-option > svg {
@@ -349,8 +367,7 @@
     height: 34px;
 }
 
-.vq-agent-toolbar,
-.vq-agent-model-state {
+.vq-agent-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -408,6 +425,9 @@
 .vq-combobox-portal {
     z-index: 4000;
     margin: 0;
+}
+.vq-tooltip.vq-combobox-tooltip {
+    z-index: 4100;
 }
 .vq-combobox-portal .vq-workspace-combobox-popup {
     position: static;

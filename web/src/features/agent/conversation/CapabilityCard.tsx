@@ -43,7 +43,7 @@ export function CapabilityCard({
     const label = formLabel(card.capability, language);
     if (!launcher.supports(card)) {
         const hint =
-            language === "zh" ? "请在桌面端的 Test Agent 中打开。" : "Open this form in the desktop Test Agent.";
+            language === "zh" ? "请在桌面端的 Agent 中打开。" : "Open this form in the desktop Agent.";
         return (
             <p>
                 <strong>{label}</strong> {hint}
@@ -77,10 +77,12 @@ export function CapabilityCard({
         }
     }
     return (
-        <div className="vq-agent-form-action">
-            <Button tone="secondary" size="regular" disabled={busy} onClick={(event) => void open(event.currentTarget)}>
-                {label}
-            </Button>
+        <>
+            <div className="vq-agent-message-actions">
+                <Button tone="ghost" disabled={busy} onClick={(event) => void open(event.currentTarget)}>
+                    {label}
+                </Button>
+            </div>
             {failed && (
                 <p role="alert">
                     {language === "zh"
@@ -88,6 +90,6 @@ export function CapabilityCard({
                         : "Unable to open the form. Check your access and try again."}
                 </p>
             )}
-        </div>
+        </>
     );
 }

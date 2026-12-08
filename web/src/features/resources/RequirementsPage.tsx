@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { useContext, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -177,7 +178,7 @@ function RequirementDocuments({
                 ) : detail.data?.source ? (
                     <pre className="vq-requirement-source">{sourceText(detail.data.source)}</pre>
                 ) : (
-                    <p role="status">{tx("Loading VeriQ…")}</p>
+                    <Spinner label={tx("Loading VeriQ…")} />
                 )}
                 {writable && detail.data && (
                     <div className="vq-actions">

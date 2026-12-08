@@ -11,7 +11,7 @@
 .vq-detail-table table :is(th, td) {
     padding: 6px 0;
     border: 0;
-    font-weight: inherit;
+    font-weight: 400;
 }
 .vq-detail-table table th {
     width: 1%;

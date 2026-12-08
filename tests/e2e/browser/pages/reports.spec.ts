@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 
 const runId = "44444444-4444-4444-8444-444444444444";
@@ -26,6 +27,9 @@ const retryRecovery = [{ kind: "RETRY_RECOVERY", caseExecutionId, firstOutcome: 
 async function reportFixture(page: Page, language = "en", reportAllowed = true, role = "VIEWER") {
     const context = page.context();
     await consoleFixture(context, language, role);
+    await context.route("**/attempts/*/history?*", (route) =>
+        route.fulfill({ json: { data: { items: [], hasMore: false, nextSequence: 0 } } }),
+    );
     let diagnosticReads = 0;
     await context.route(`**${runPath}/**`, (route) => {
         const { pathname, searchParams } = new URL(route.request().url());
@@ -91,120 +95,94 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
     return () => diagnosticReads;
 }
 
-test("one diagnostics table pages and searches across failures and retry recoveries", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+test("the first report tab combines diagnosis filters with the complete retry chain", async ({ page }) => {
     await reportFixture(page);
-    await page.goto(reportPath);
-    const diagnostics = page.getByRole("region", { name: "Execution diagnostics" });
-    const firstCount = diagnostics
-        .getByRole("cell", { name: "10", exact: true })
-        .and(diagnostics.locator("td:not(.vq-table-row-number)"));
-    await expect(firstCount).toBeVisible();
-    const requestFor = (pageNumber: string, q: string | null = null) =>
-        page.waitForRequest((request) => {
-            const { pathname, searchParams } = new URL(request.url());
-            return (
-                pathname === `${runPath}/diagnostics` &&
-                searchParams.get("kind") === "ALL" &&
-                searchParams.get("page") === pageNumber &&
-                searchParams.get("size") === "10" &&
-                searchParams.get("q") === q
-            );
-        });
-    const nextPage = requestFor("2");
-    await diagnostics.getByRole("button", { name: "Next", exact: true }).click();
-    await nextPage;
-    await expect(diagnostics.getByRole("cell", { name: "20", exact: true })).toBeVisible();
-    await expect(firstCount).toHaveCount(0);
-
-    await expect(diagnostics.getByRole("row").filter({ hasText: "Retry recovery" })).toContainText(caseExecutionId);
-    await expect(diagnostics.getByRole("tablist")).toHaveCount(0);
-    const search = diagnostics.getByRole("searchbox", { name: "Search failure codes or case execution IDs" });
-    const searchRequest = requestFor("1", "ERROR");
-    await search.fill("ERROR");
-    await searchRequest;
-    await expect(diagnostics.getByRole("cell", { name: "20", exact: true })).toBeVisible();
-    await expect(diagnostics.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
-    const reset = requestFor("1");
-    await diagnostics.getByRole("button", { name: "All", exact: true }).click();
-    await reset;
-    await expect(search).toHaveValue("");
-    await expect(firstCount).toBeVisible();
-
-    const recoveryRequest = requestFor("1", caseExecutionId);
-    await search.fill(caseExecutionId);
-    await recoveryRequest;
-    const recoveryRow = diagnostics.getByRole("row").filter({ hasText: "Retry recovery" });
-    await expect(recoveryRow.getByRole("cell", { name: "Failed", exact: true })).toBeVisible();
-    await expect(recoveryRow.getByRole("cell", { name: "2", exact: true })).toBeVisible();
-    await expect(recoveryRow.getByRole("cell", { name: caseExecutionId, exact: true })).toBeVisible();
-    await expect(recoveryRow.getByRole("button")).toHaveCount(0);
-    await expect(recoveryRow.getByRole("link")).toHaveCount(1);
-    await expect(recoveryRow.getByRole("cell", { name: "Failed" }).locator(".vq-state")).toBeVisible();
-    for (const name of ["Occurrences", "Attempts"]) {
-        await expect(diagnostics.getByRole("columnheader", { name, exact: true })).toHaveCSS("text-align", "center");
-    }
-    await expect(recoveryRow.getByRole("cell", { name: "2", exact: true })).toHaveCSS("text-align", "center");
-    const viewRecovery = recoveryRow.getByRole("link", { name: `View execution attempts for ${caseExecutionId}` });
-    const [recoveryPage] = await Promise.all([page.waitForEvent("popup"), viewRecovery.click()]);
-    await expect(recoveryPage).toHaveURL(reportPath + `&caseExecutionId=${caseExecutionId}`);
-    const detail = recoveryPage.getByRole("region", { name: "Diagnostic execution attempts" });
-    await expect(recoveryPage.getByRole("region", { name: "Run summary" })).toHaveCount(0);
-    await expect(
-        detail.locator(".report-attempt-badges .vq-state").filter({ hasText: /Recovered case/ }),
-    ).toBeVisible();
-    const firstAttempt = detail.getByRole("tab", { name: "Attempt 1 · Failed" });
-    const retryAttempt = detail.getByRole("tab", { name: "Attempt 2 · Passed" });
-    await expect(firstAttempt).toHaveAttribute("aria-selected", "true");
-    await firstAttempt.press("ArrowDown");
-    await expect(retryAttempt).toBeFocused();
-    await expect(firstAttempt).toHaveAttribute("aria-selected", "true");
-    await retryAttempt.press("Enter");
-    await expect(retryAttempt).toHaveAttribute("aria-selected", "true");
-    await recoveryPage.close();
-    await expect(viewRecovery).toBeVisible();
-    await expect(search).toHaveValue(caseExecutionId);
-
-    await search.fill("");
-    const filterButton = diagnostics.getByRole("button", { name: "Filter", exact: true });
-    const openTypes = async () => {
-        await filterButton.click();
-        await page.getByRole("menuitem", { name: "Diagnostic type", exact: true }).press("ArrowRight");
+    const recovery = {
+        id: caseExecutionId,
+        state: "FINISHED",
+        outcome: "UNSTABLE",
+        diagnostics: { failureCodes: ["FAILED"], retryRecovered: true },
+        attempts: [
+            { id: attemptId, attemptNo: 1, phase: "FINISHED", outcome: "FAILED", facts: {}, compensations: [] },
+            { id: retryId, attemptNo: 2, phase: "FINISHED", outcome: "PASSED", facts: {}, compensations: [] },
+        ],
     };
-    await openTypes();
-    const recoveryOption = page.getByRole("menuitemcheckbox", { name: "Retry recovery" });
-    await recoveryOption.click();
-    await expect(recoveryOption).toHaveAttribute("aria-checked", "true");
+    const queued = Array.from({ length: 10 }, (_, index) => ({
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        state: "QUEUED",
+        attempts: [],
+        diagnostics: { failureCodes: [], retryRecovered: false },
+    }));
+    await page.context().route(`**${runPath}/report/cases?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const exact = params.get("caseExecutionId");
+        const diagnostics = params.has("diagnosticKinds") || params.has("failureCodes");
+        const matching = exact || diagnostics ? [recovery] : [...queued, recovery];
+        const position = Number(params.get("page"));
+        const size = Number(params.get("size"));
+        return route.fulfill({
+            json: {
+                data: {
+                    items: matching.slice((position - 1) * size, position * size),
+                    total: matching.length,
+                    totalPages: Math.ceil(matching.length / size),
+                    page: position,
+                    size,
+                },
+            },
+        });
+    });
+    await page.goto(reportPath);
+    const tabs = page.getByRole("tablist", { name: "Diagnostics and logs" });
+    await expect(tabs.getByRole("tab").first()).toHaveText("Execution attempts");
+    await expect(tabs.getByRole("tab", { name: "Execution diagnostics", exact: true })).toHaveCount(0);
+    const attempts = page.getByRole("region", { name: "Execution attempts", exact: true });
+    await expect(attempts.getByRole("columnheader", { name: "Diagnostics", exact: true })).toBeVisible();
+    await attempts.getByRole("button", { name: "Next", exact: true }).click();
+    const recoveredRow = attempts.getByRole("row").filter({ hasText: "Retry recovery" });
+    await expect(recoveredRow).toContainText("FAILED");
+    const filter = attempts.getByRole("button", { name: "Filter", exact: true });
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Diagnostic type", exact: true }).press("ArrowRight");
+    const typeMatch = page.waitForRequest((request) => {
+        const params = new URL(request.url()).searchParams;
+        return params.get("diagnosticKinds") === "RETRY_RECOVERY" && params.get("page") === "1";
+    });
+    await page.getByRole("menuitemcheckbox", { name: "Retry recovery", exact: true }).click();
+    await typeMatch;
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(recoveryRow).toBeVisible();
-    await expect(diagnostics.getByRole("cell", { name: "Failure groups", exact: true })).toHaveCount(0);
-    await openTypes();
-    await expect(recoveryOption).toHaveAttribute("aria-checked", "true");
-    const failureOption = page.getByRole("menuitemcheckbox", { name: "Failure groups" });
-    await failureOption.click();
-    await expect(failureOption).toHaveAttribute("aria-checked", "true");
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Failure code", exact: true }).press("ArrowRight");
+    const codeMatch = page.waitForRequest((request) => {
+        const params = new URL(request.url()).searchParams;
+        return params.get("includeDiagnostics") === "true" && params.get("failureCodes") === "FAILED";
+    });
+    await page.getByRole("menuitemcheckbox", { name: "FAILED (10)", exact: true }).click();
+    await codeMatch;
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await diagnostics.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(recoveryRow).toBeVisible();
-    const failureLink = diagnostics.getByRole("link", { name: "View execution attempts for ERROR", exact: true });
-    const [failurePage] = await Promise.all([page.waitForEvent("popup"), failureLink.click()]);
-    const failureAttempt = failurePage.getByRole("tab", { name: /Attempt 1 · Error/ });
-    await expect(failureAttempt).toHaveAttribute("aria-selected", "true");
-    await expect(failureAttempt.locator("code")).toHaveText(caseExecutionId.slice(0, 8));
-    await expect(failureAttempt.locator("code")).toHaveCSS("font-family", /monospace/u);
-    const failureCode = failurePage.locator(".vq-state.report-diagnostic-code");
-    await expect(failureCode).toHaveCount(0);
-    const diagnosticPage = failurePage.getByRole("region", { name: "Diagnostic execution attempts" });
-    await expect(diagnosticPage).toHaveCSS("border-top-width", "0px");
-    await failurePage.reload();
-    await expect(failureAttempt).toHaveAttribute("aria-selected", "true");
-    await failurePage.close();
-    await expect(failureLink).toBeVisible();
+    const retry = recoveredRow.getByRole("link", { name: "Attempt 2 Passed", exact: true });
+    await expect(recoveredRow.getByRole("link", { name: "Attempt 1 Failed", exact: true })).toBeVisible();
+    const [detail] = await Promise.all([page.waitForEvent("popup"), retry.click()]);
+    await expect(detail).toHaveURL(reportPath + `&caseExecutionId=${caseExecutionId}&attemptId=${retryId}`);
+    const retryTab = detail.getByRole("tab", { name: "Attempt 2 · Passed", exact: true });
+    await expect(retryTab).toHaveAttribute("aria-selected", "true");
+    await detail.reload();
+    await expect(retryTab).toHaveAttribute("aria-selected", "true");
+    await detail.close();
+
+    const view = recoveredRow.getByRole("link", { name: `View execution attempts for ${caseExecutionId}` });
+    const [casePage] = await Promise.all([page.waitForEvent("popup"), view.click()]);
+    await expect(casePage.getByRole("tab", { name: "Attempt 1 · Failed", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await casePage.close();
     await expect(page).toHaveURL(reportPath);
-    await diagnostics.getByRole("button", { name: "All", exact: true }).click();
-    await expect(firstCount).toBeVisible();
+    await expect(retry).toBeVisible();
+    await attempts.getByRole("button", { name: "All", exact: true }).click();
+    await expect(attempts.getByRole("rowheader")).toHaveCount(10);
 });
 
 test("eight diagnostic pages load while just one owns the live report stream", async ({ page, context }) => {
@@ -353,11 +331,9 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         const first = detail.getByRole("tab", { name: "Attempt 1 · Failed" });
         const retry = detail.getByRole("tab", { name: "Attempt 2 · Passed" });
         const badges = detail.locator(".report-attempt-badges").locator(".vq-state");
-        await expect(badges).toHaveText([
-            `Case execution ${caseExecutionId}`,
-            "First attempt (demo)",
-            "Chromium version at Runtime startup · 158.0.8127.18",
-        ]);
+        await expect(badges.nth(0)).toHaveText(`Case execution ${caseExecutionId}`);
+        await expect(badges.nth(1)).toHaveText("First attempt (demo)");
+        await expect(badges.nth(2)).toHaveText("Chromium version at Runtime startup · 158.0.8127.18");
         await expect(badges.first().locator("code")).toHaveText(caseExecutionId);
         await expect(badges.first().locator("code")).toHaveCSS("font-family", /monospace/u);
         await expect(detail.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
@@ -702,7 +678,30 @@ test("evidence previews render HTML safely and preserve read-only source and log
     expect(await lines.textContent()).toBe(files[3].text);
 });
 
-test("execution attempts filter status before paging and open case evidence without leaving the table", async ({
+async function expectAttemptBadgeStyle(capsule: Locator) {
+    const row = capsule.locator("xpath=ancestor::tr");
+    const badge = row.locator(".vq-state");
+    const reference = await badge.evaluate((element) => ({
+        height: element.getBoundingClientRect().height,
+        radius: getComputedStyle(element).borderRadius,
+    }));
+    await expect(capsule).toHaveCSS("height", `${reference.height}px`);
+    await expect(capsule).toHaveCSS("border-radius", reference.radius);
+    await capsule.page().mouse.move(0, 0);
+    const surfaces = row.locator("td");
+    const resting = await surfaces.evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor));
+    const label = capsule.locator(":scope > span").first();
+    const labelBackground = await label.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await expect(capsule.locator(":scope > span").last()).not.toHaveCSS("background-color", labelBackground);
+    await capsule.hover();
+    await expect(capsule).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(label).toHaveCSS("background-color", labelBackground);
+    expect(await surfaces.evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor))).toEqual(
+        resting,
+    );
+}
+
+test("execution attempts filter status before paging and open a specific attempt from its capsule", async ({
     page,
 }) => {
     await reportFixture(page);
@@ -716,9 +715,33 @@ test("execution attempts filter status before paging and open case evidence with
         id: caseExecutionId,
         state: "FINISHED",
         outcome: "FAILED",
-        attempts: [{ id: attemptId, attemptNo: 1, phase: "FINISHED", outcome: "FAILED", facts: {}, compensations: [] }],
+        attempts: [
+            {
+                id: attemptId,
+                attemptNo: 1,
+                phase: "FINISHED",
+                outcome: "FAILED",
+                activatedAt: "2026-12-08T00:00:00Z",
+                finishedAt: "2026-12-08T00:00:17Z",
+                facts: { business: "FAILED", cleanup: "NOT_REQUIRED", evidence: "COMPLETE" },
+                compensations: [],
+            },
+        ],
     };
-    await page.route(`**${runPath}/report/cases?*`, (route) => {
+    await page.context().route(`**/attempts/${attemptId}/history?*`, (route) => {
+        const after = new URL(route.request().url()).searchParams.get("after");
+        const first = after === "0";
+        const event = {
+            attemptId,
+            sequence: first ? 1 : 2,
+            timestamp: "2026-12-08T00:00:17Z",
+            type: first ? "ATTEMPT_STARTED" : "STEP_FINISHED",
+            payload: first ? { browserVersion: "158.0.8127.18" } : { status: "FAILED" },
+            valuesAvailable: true,
+        };
+        return route.fulfill({ json: { data: { items: [event], hasMore: first, nextSequence: event.sequence } } });
+    });
+    await page.context().route(`**${runPath}/report/cases?*`, (route) => {
         const { searchParams } = new URL(route.request().url());
         const status = searchParams.get("status");
         const exact = searchParams.get("caseExecutionId");
@@ -743,13 +766,33 @@ test("execution attempts filter status before paging and open case evidence with
     const attemptsTab = page.getByRole("tab", { name: "Execution attempts", exact: true });
     await attemptsTab.click();
     const attempts = page.getByRole("region", { name: "Execution attempts", exact: true });
+    await expect(attempts.getByRole("columnheader", { name: "Evidence", exact: true })).toHaveCount(0);
     await expect(attempts.getByRole("rowheader").first()).toHaveCSS("font-weight", "400");
     await attempts.getByRole("button", { name: "Next", exact: true }).click();
-    await attempts.getByRole("button", { name: "Attempt 1 · Failed", exact: true }).click();
-    const drawer = page.getByRole("dialog", { name: "Case execution evidence" });
-    const details = drawer.getByRole("region", { name: "Attempt details", exact: true });
-    await expect(details.getByRole("heading", { name: /Recovered case/ })).toBeVisible();
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    const failed = attempts.getByRole("link", { name: "Attempt 1 Failed", exact: true });
+    await expect(failed.locator(":scope > span")).toHaveText(["Attempt 1", "Failed"]);
+    await expectAttemptBadgeStyle(failed);
+    const [detail] = await Promise.all([page.waitForEvent("popup"), failed.press("Enter")]);
+    const details = detail.getByRole("region", { name: "Attempt details", exact: true });
+    await expect(details.locator(".report-attempt-badges .vq-state")).toHaveText([
+        `Case execution ${caseExecutionId}`,
+        "Recovered case (example)",
+        "Chromium version at Runtime startup · 158.0.8127.18",
+        "Business: Failed",
+        "Cleanup: Not required",
+        "Evidence: Complete",
+        "Duration: 17000 ms",
+    ]);
+    const timeline = details.getByRole("table", { name: "Steps and assertions" });
+    await expect(timeline.locator("tbody tr")).toHaveCount(2);
+    await detail.getByRole("button", { name: "Technical details", exact: true }).click();
+    const technical = detail.getByRole("dialog", { name: "Technical details" });
+    const lines = technical.locator(".view-lines");
+    await expect(lines).toContainText("NOT_REQUIRED");
+    const original = await lines.textContent();
+    await technical.getByRole("textbox").press("x");
+    expect(await lines.textContent()).toBe(original);
+    await detail.close();
     await expect(attemptsTab).toHaveAttribute("aria-selected", "true");
     await expect(attempts.getByRole("rowheader")).toHaveCount(1);
     await attempts.getByRole("button", { name: "Previous", exact: true }).click();
@@ -760,13 +803,15 @@ test("execution attempts filter status before paging and open case evidence with
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(attempts.getByRole("rowheader")).toHaveCount(1);
-    await expect(attempts.getByRole("button", { name: "Attempt 1 · Failed", exact: true })).toBeVisible();
+    await expect(failed).toBeVisible();
     await attempts.getByRole("button", { name: "All", exact: true }).click();
     await expect(attempts.getByRole("rowheader")).toHaveCount(10);
 });
 
-test("run evidence pages across cases and the evidence column shows only the selected case", async ({ page }) => {
-    await reportFixture(page);
+test("run evidence previews and downloads on the current page while attempt evidence remains scoped", async ({
+    page,
+}) => {
+    await reportFixture(page, "en", true, "OWNER");
     const otherCase = "99999999-9999-4999-8999-999999999999";
     const otherAttempt = "88888888-8888-4888-8888-888888888888";
     const cases = [
@@ -793,16 +838,29 @@ test("run evidence pages across cases and the evidence column shows only the sel
         attemptId: [otherAttempt, retryId][index - 10] ?? attemptId,
         caseExecutionId: index >= 10 ? otherCase : caseExecutionId,
         attemptNo: index === 11 ? 2 : 1,
-        kind: "TRACE",
-        state: "AVAILABLE",
+        kind: index === 10 ? "LOG" : "TRACE",
+        state: index === 0 ? "EXPIRED" : "AVAILABLE",
         sizeBytes: 128,
     }));
     const evidenceQueries: URLSearchParams[] = [];
-    await page.route(`**${runPath}/report/cases?*`, (route) => {
+    const attemptEvidenceReads: string[] = [];
+    const rawReads: string[] = [];
+    await page.route("**/attempts/*/artifacts/evidence-11", (route) => {
+        rawReads.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ contentType: "text/plain", body: "Retained log for the first attempt" });
+    });
+    await page.context().route("**/attempts/*/artifacts?*", (route) => {
+        const selected = new URL(route.request().url()).pathname.split("/").at(-2)!;
+        attemptEvidenceReads.push(selected);
+        return route.fulfill({
+            json: { data: pageData(artifacts.filter((artifact) => artifact.attemptId === selected)) },
+        });
+    });
+    await page.context().route(`**${runPath}/report/cases?*`, (route) => {
         const scope = new URL(route.request().url()).searchParams.get("caseExecutionId");
         return route.fulfill({ json: { data: pageData(cases.filter((row) => !scope || row.id === scope)) } });
     });
-    await page.route(`**${runPath}/report/artifacts?*`, (route) => {
+    await page.context().route(`**${runPath}/report/artifacts?*`, (route) => {
         const params = new URL(route.request().url()).searchParams;
         evidenceQueries.push(params);
         const scope = params.get("caseExecutionId");
@@ -822,11 +880,13 @@ test("run evidence pages across cases and the evidence column shows only the sel
         });
     });
     await page.goto(reportPath);
-    const evidenceTab = page.getByRole("tab", { name: "Evidence", exact: true });
+    const evidenceTab = page.getByRole("tab", { name: "All evidence", exact: true });
     await evidenceTab.click();
-    const evidencePanel = page.getByRole("tabpanel", { name: "Evidence", exact: true });
+    const evidencePanel = page.getByRole("tabpanel", { name: "All evidence", exact: true });
     const table = evidencePanel.getByRole("table", { name: "Run evidence" });
     await expect(table.getByRole("cell", { name: "evidence-1", exact: true })).toBeVisible();
+    const expired = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "evidence-1", exact: true }) });
+    await expect(expired.getByRole("button")).toHaveCount(0);
     await expect(table.getByRole("cell", { name: otherCase })).toHaveCount(0);
     await evidencePanel.getByRole("button", { name: "Next", exact: true }).click();
     await expect(table.getByRole("cell", { name: "evidence-11", exact: true })).toBeVisible();
@@ -837,41 +897,287 @@ test("run evidence pages across cases and the evidence column shows only the sel
     const attemptsTab = page.getByRole("tab", { name: "Execution attempts", exact: true });
     await attemptsTab.click();
     const attempts = page.getByRole("table", { name: "Execution attempts", exact: true });
-    await expect(attempts.getByRole("columnheader", { name: "Evidence" })).toBeVisible();
-    await attempts.getByRole("row").last().getByRole("button", { name: "View case execution evidence" }).click();
-    const drawer = page.getByRole("dialog", { name: "Case execution evidence" });
-    const caseEvidence = drawer.getByRole("table", { name: "Case execution evidence" });
-    await expect(caseEvidence.locator("tbody tr")).toHaveCount(2);
+    const retry = attempts.getByRole("link", { name: "Attempt 2 Passed", exact: true });
+    const failed = attempts.getByRole("link", { name: "Attempt 1 Failed", exact: true });
+    await expect(retry.locator(":scope > span")).toHaveText(["Attempt 2", "Passed"]);
+    const failTone = await failed
+        .locator("span")
+        .last()
+        .evaluate((part) => getComputedStyle(part).backgroundColor);
+    await expect(retry.locator("span").last()).not.toHaveCSS("background-color", failTone);
+    const [detail] = await Promise.all([page.waitForEvent("popup"), retry.click()]);
+    await detail.getByRole("button", { name: "Evidence", exact: true }).click();
+    const evidenceDrawer = detail.getByRole("dialog", { name: "Evidence", exact: true });
+    const caseEvidence = evidenceDrawer.getByRole("table", { name: "Evidence", exact: true });
+    await expect(caseEvidence.locator("tbody tr")).toHaveCount(1);
     await expect(caseEvidence.getByRole("columnheader", { name: "Evidence ID" })).toHaveCount(0);
-    await caseEvidence.locator("tbody tr").last().getByRole("cell").first().locator("span").hover();
-    await expect(page.getByRole("tooltip")).toHaveText("evidence-12");
-    expect(evidenceQueries.at(-1)?.get("caseExecutionId")).toBe(otherCase);
-    await drawer.getByRole("combobox", { name: "Attempt" }).click();
-    await page.getByRole("option", { name: /Attempt 2/ }).click();
-    await expect(drawer.getByRole("region", { name: "Attempt details" })).toBeVisible();
-    await expect(drawer.getByRole("combobox", { name: "Attempt" })).toContainText("Attempt 2");
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await caseEvidence.locator("tbody tr .vq-table-sequence span").hover();
+    await expect(detail.getByRole("tooltip")).toHaveText("evidence-12");
+    expect([...new Set(attemptEvidenceReads)]).toEqual([retryId]);
+    expect(evidenceQueries.every((query) => !query.has("caseExecutionId"))).toBe(true);
+    await detail.close();
     await expect(attemptsTab).toHaveAttribute("aria-selected", "true");
     await evidenceTab.click();
     await expect(table.getByRole("cell", { name: "evidence-11", exact: true })).toBeVisible();
+    const evidenceRow = table
+        .getByRole("row")
+        .filter({ has: page.getByRole("cell", { name: "evidence-11", exact: true }) });
+    await expect(evidenceRow.getByRole("link")).toHaveCount(0);
+    const previewButton = evidenceRow.getByRole("button", { name: "Preview Log", exact: true });
+    await previewButton.click();
+    const preview = page.getByRole("dialog", { name: "Preview Log", exact: true });
+    await expect(preview.getByText("Retained log for the first attempt")).toBeVisible();
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(previewButton).toBeFocused();
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        evidenceRow.getByRole("button", { name: "Download Log", exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("evidence-evidence-11.log");
+    await page
+        .getByRole("dialog", { name: "Operation succeeded", exact: true })
+        .getByRole("button", { name: "OK", exact: true })
+        .click();
+    expect(page.context().pages()).toEqual([page]);
+    await expect(page).toHaveURL(reportPath);
+    expect([...new Set(attemptEvidenceReads)]).toEqual([retryId]);
+    expect(rawReads).toEqual(
+        Array(2).fill(`/api/v1/workspaces/${workspace.id}/attempts/${otherAttempt}/artifacts/evidence-11`),
+    );
+    await setConsoleTheme(page, true);
+    await chooseLanguage(page, "zh");
+    await expect(page.getByRole("tab", { name: "全部证据", exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "执行尝试", exact: true }).click();
+    const localized = page.getByRole("link", { name: "尝试 2 通过", exact: true });
+    await expect(localized.locator(":scope > span")).toHaveText(["尝试 2", "通过"]);
+    await expectAttemptBadgeStyle(localized);
+    await expect(localized.locator("span").last()).toHaveCSS("color", "rgb(255, 255, 255)");
 });
 
-test("Chinese diagnostics stops showing rows when the current query is denied", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await reportFixture(page, "zh");
+test("read-only report viewers see evidence metadata without raw file actions", async ({ page }) => {
+    await reportFixture(page);
+    await page.route(`**${runPath}/report/artifacts?*`, (route) =>
+        route.fulfill({
+            json: {
+                data: pageData([
+                    {
+                        id: "restricted-log",
+                        attemptId,
+                        caseExecutionId,
+                        attemptNo: 1,
+                        kind: "LOG",
+                        state: "AVAILABLE",
+                        sizeBytes: 128,
+                    },
+                ]),
+            },
+        }),
+    );
     await page.goto(reportPath);
-    const diagnostics = page.getByRole("region", { name: "执行诊断" });
-    const firstCount = diagnostics
-        .getByRole("cell", { name: "10", exact: true })
-        .and(diagnostics.locator("td:not(.vq-table-row-number)"));
-    await expect(diagnostics.getByRole("columnheader", { name: "失败代码 / 用例执行 ID" })).toBeVisible();
-    await expect(firstCount).toBeVisible();
-    const search = diagnostics.getByRole("searchbox", { name: "搜索失败代码或用例执行 ID" });
-    await search.fill("revoked");
-    await expect(diagnostics.getByRole("alert")).toHaveText("无法查看执行诊断");
-    await expect(firstCount).toHaveCount(0);
-    await diagnostics.getByRole("button", { name: "查看全部", exact: true }).click();
-    await expect(firstCount).toBeVisible();
+    await page.getByRole("tab", { name: "All evidence", exact: true }).click();
+    const row = page.getByRole("table", { name: "Run evidence" }).locator("tbody tr");
+    await expect(row).toContainText("restricted-log");
+    await expect(row.getByRole("button")).toHaveCount(0);
+    await expect(row.getByRole("link")).toHaveCount(0);
+});
+
+test("all evidence filters by a searchable run case and multiple states and types", async ({ page }) => {
+    await reportFixture(page);
+    const secondCase = "99999999-9999-4999-8999-999999999999";
+    const cases = [
+        { id: caseExecutionId, title: "Checkout basket", state: "FINISHED", attempts: [] },
+        { id: secondCase, title: "Payment declined", state: "FINISHED", attempts: [] },
+        { id: "88888888-8888-4888-8888-888888888888", title: null, state: "FINISHED", attempts: [] },
+        ...Array.from({ length: 99 }, (_, index) => ({
+            id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`,
+            title: `Another case ${index + 1}`,
+            state: "FINISHED",
+            attempts: [],
+        })),
+    ];
+    const files = Array.from({ length: 12 }, (_, index) => ({
+        id: `filter-file-${index + 1}`,
+        caseExecutionId: index % 2 ? secondCase : caseExecutionId,
+        attemptId,
+        attemptNo: 1,
+        state: index < 6 ? "AVAILABLE" : "EXPIRED",
+        kind: index < 8 ? "LOG" : "TRACE",
+        sizeBytes: 50,
+    }));
+    await page.route(`**${runPath}/report/cases?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const exact = params.get("caseExecutionId");
+        const term = params.get("q")?.toLowerCase() ?? "";
+        const rows = cases.filter(
+            (row) => (!exact || row.id === exact) && `${row.title} ${row.id}`.toLowerCase().includes(term),
+        );
+        if (params.get("includeCaseTitles") !== "true") return route.fulfill({ json: { data: pageData() } });
+        const page = Number(params.get("page") ?? 1);
+        const size = Number(params.get("size"));
+        return route.fulfill({
+            json: { data: { items: rows.slice((page - 1) * size, page * size), page, size, total: rows.length, totalPages: Math.ceil(rows.length / size) } },
+        });
+    });
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const selected = params.get("caseExecutionId");
+        const states = params.get("states")?.split(",");
+        const kinds = params.get("kinds")?.split(",");
+        const page = Number(params.get("page"));
+        const size = Number(params.get("size"));
+        const rows = files.filter(
+            (file) =>
+                (!selected || selected === file.caseExecutionId) &&
+                (!states || states.includes(file.state)) &&
+                (!kinds || kinds.includes(file.kind)),
+        );
+        return route.fulfill({
+            json: {
+                data: {
+                    items: rows.slice((page - 1) * size, page * size),
+                    page,
+                    size,
+                    total: rows.length,
+                    totalPages: Math.ceil(rows.length / size),
+                },
+            },
+        });
+    });
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "All evidence", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "All evidence" });
+    const table = panel.getByRole("table", { name: "Run evidence" });
+    await panel.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(table.locator("tbody tr")).toHaveCount(2);
+    const search = panel.getByRole("combobox", { name: "Search cases", exact: true });
+    const filter = panel.getByRole("button", { name: "Filter", exact: true });
+    const reset = panel.getByRole("button", { name: "All", exact: true });
+    await expect(search).toHaveCSS("font-weight", "400");
+    await search.hover();
+    await expect(search).toHaveCSS("font-weight", "400");
+    const controls = panel.locator(".vq-data-table-controls");
+    await controls.evaluate((row) => {
+        row.style.inlineSize = "320px";
+    });
+    const [searchBox, filterBox, resetBox] = await Promise.all([
+        search.boundingBox(),
+        filter.boundingBox(),
+        reset.boundingBox(),
+    ]);
+    const centerY = (box: NonNullable<typeof searchBox>) => box.y + box.height / 2;
+    expect(centerY(searchBox!)).toBeCloseTo(centerY(filterBox!), 0);
+    expect(centerY(filterBox!)).toBeCloseTo(centerY(resetBox!), 0);
+    expect(searchBox!.x + searchBox!.width).toBeLessThan(filterBox!.x);
+    expect(filterBox!.x + filterBox!.width).toBeLessThan(resetBox!.x);
+    await controls.evaluate((row) => {
+        row.style.removeProperty("inline-size");
+    });
+    await search.click();
+    const popup = page.locator(".vq-workspace-combobox-popup");
+    const more = popup.getByRole("button", { name: "Load more", exact: true });
+    const less = popup.getByRole("button", { name: "Load less", exact: true });
+    await expect(popup.getByRole("option")).toHaveCount(101);
+    await expect(less).toHaveCount(0);
+    await more.click();
+    await expect(popup.getByRole("option")).toHaveCount(103);
+    await expect(more).toHaveCount(0);
+    await less.click();
+    await expect(popup.getByRole("option")).toHaveCount(101);
+    const checkout = page.getByRole("option", { name: /Checkout basket/ });
+    await expect(checkout).toBeVisible();
+    const uuidTail = checkout.locator(".vq-combobox-option-prefix");
+    await expect(uuidTail).toHaveText(caseExecutionId.split("-").at(-1)!);
+    await expect(uuidTail).toHaveCSS("font-family", /monospace/);
+    await expect(checkout).toHaveText(`${caseExecutionId.split("-").at(-1)} · Checkout basket`);
+    await expect(checkout).not.toContainText(caseExecutionId);
+    await checkout.hover();
+    const tip = page.locator(".vq-tooltip").filter({ hasText: "Checkout basket" });
+    await expect(tip).toBeVisible();
+    await expect.poll(() => tip.evaluate((bubble) => {
+        const { x, y, width, height } = bubble.getBoundingClientRect();
+        return bubble.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+    await expect(page.getByRole("tooltip")).toHaveText(`${caseExecutionId} · Checkout basket`);
+    await expect(page.getByRole("option", { name: /Payment declined$/ })).toBeVisible();
+    await expect(page.getByRole("option", { name: /Unnamed case$/ })).toBeVisible();
+    await search.fill(secondCase);
+    await expect(page.getByRole("option", { name: /Payment declined$/ })).toBeVisible();
+    await expect(checkout).toHaveCount(0);
+    await expect(more).toHaveCount(0);
+    await expect(less).toHaveCount(0);
+    const searchRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.get("q") === "payment");
+    await search.fill("payment");
+    await searchRequest;
+    await expect(page.getByRole("option", { name: /Checkout basket/ })).toHaveCount(0);
+    await page.getByRole("option", { name: /Payment declined/ }).click();
+    await expect(search).toHaveValue("Payment declined");
+    await expect(search).toHaveCSS("font-weight", "400");
+    await expect(table.locator("tbody tr")).toHaveCount(6);
+    await filter.click();
+    const status = page.getByRole("menuitem", { name: "Status", exact: true });
+    await status.locator(":scope > span").first().evaluate((label) => {
+        label.textContent = "Long status category label ".repeat(20);
+    });
+    const arrows = page.locator(".vq-table-filter-category > svg");
+    await expect(arrows).toHaveCount(2);
+    const [statusArrow, kindArrow] = await arrows.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().right),
+    );
+    expect(statusArrow).toBeCloseTo(kindArrow, 0);
+    await status.press("ArrowRight");
+    await page.getByRole("menuitemcheckbox", { name: "Expired", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(table.locator("tbody tr")).toHaveCount(3);
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemcheckbox", { name: "Available", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Type", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemcheckbox", { name: "Trace", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(table.locator("tbody tr")).toHaveCount(2);
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Type", exact: true }).press("ArrowRight");
+    const combinedRequest = page.waitForRequest((request) => {
+        const params = new URL(request.url()).searchParams;
+        return (
+            params.get("caseExecutionId") === secondCase &&
+            params.get("states") === "EXPIRED,AVAILABLE" &&
+            params.get("kinds") === "TRACE,LOG" &&
+            params.get("page") === "1"
+        );
+    });
+    await page.getByRole("menuitemcheckbox", { name: "Log", exact: true }).click();
+    await combinedRequest;
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(table.locator("tbody tr")).toHaveCount(6);
+    await reset.click();
+    await expect(table.locator("tbody tr")).toHaveCount(10);
+    await expect(search).toHaveValue("All cases");
+});
+
+test("a denied query clears the combined attempt rows", async ({ page }) => {
+    await reportFixture(page, "zh");
+    await page.route(`**${runPath}/report/cases?*`, (route) => {
+        const { searchParams } = new URL(route.request().url());
+        return searchParams.get("q") === "revoked"
+            ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "无权查看" } })
+            : route.fulfill({ json: { data: pageData([{ id: caseExecutionId, state: "QUEUED", attempts: [] }]) } });
+    });
+    await page.goto(reportPath);
+    const attempts = page.getByRole("region", { name: "执行尝试", exact: true });
+    const row = attempts.getByRole("rowheader");
+    await expect(row).toHaveCount(1);
+    await attempts.getByRole("searchbox", { name: "搜索用例执行或失败代码" }).fill("revoked");
+    await expect(attempts.getByRole("alert")).toHaveText("无权查看");
+    await expect(row).toHaveCount(0);
+    await attempts.getByRole("button", { name: "查看全部", exact: true }).click();
+    await expect(row).toHaveCount(1);
 });
 
 test("workspace log configuration controls visibility independently of retained rows", async ({ page }) => {
@@ -906,22 +1212,20 @@ test("workspace log configuration controls visibility independently of retained 
         ]);
     const logs = page.getByRole("table", { name: "System logs", exact: true });
     await load();
-    await expect(page.getByRole("table", { name: "Execution diagnostics", exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Execution attempts", exact: true })).toBeVisible();
     await expect(logs).toHaveCount(0);
     await expect(page.getByText("Previously retained", { exact: true })).toHaveCount(0);
     const systemLogsTab = page.getByRole("tab", { name: "System logs" });
     await expect(systemLogsTab).toHaveCount(0);
     configured = true;
     await load();
-    await page.getByRole("searchbox", { name: "Search failure codes or case execution IDs" }).fill("ERROR");
+    await page.getByRole("searchbox", { name: "Search case executions or failure codes" }).fill("ERROR");
     await systemLogsTab.click();
-    await expect(page.getByRole("table", { name: "Execution diagnostics", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("table", { name: "Execution attempts", exact: true })).toHaveCount(0);
     await expect(logs).toBeVisible();
     await expect(logs.getByRole("cell", { name: "No system logs", exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "Execution diagnostics" }).click();
-    await expect(page.getByRole("searchbox", { name: "Search failure codes or case execution IDs" })).toHaveValue(
-        "ERROR",
-    );
+    await page.getByRole("tab", { name: "Execution attempts" }).click();
+    await expect(page.getByRole("searchbox", { name: "Search case executions or failure codes" })).toHaveValue("ERROR");
     await page.goto(reportPath + "#system-logs");
     await expect(systemLogsTab).toHaveAttribute("aria-selected", "true");
 });
@@ -930,7 +1234,7 @@ test("a rejected report does not request diagnostics", async ({ page }) => {
     const diagnosticReads = await reportFixture(page, "en", false);
     await page.goto(reportPath);
     await expect(page.getByRole("button", { name: "Reload report and history" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Execution diagnostics" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Execution attempts" })).toHaveCount(0);
     expect(diagnosticReads()).toBe(0);
 });
 
@@ -1039,11 +1343,12 @@ for (const [language, theme] of [
     ["en", "light"],
     ["zh", "dark"],
 ] as const) {
-    test(`report and case loading stay silent in ${language} ${theme}`, async ({ page }) => {
+    test(`report and case reads show centered spinners in ${language} ${theme}`, async ({ page }) => {
         await reportFixture(page, language);
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
         const loadReport = Promise.withResolvers<void>();
         const loadCases = Promise.withResolvers<void>();
+        const loadPicker = Promise.withResolvers<void>();
         const loadDrawer = Promise.withResolvers<void>();
         const row = {
             id: caseExecutionId,
@@ -1055,11 +1360,19 @@ for (const [language, theme] of [
             await loadReport.promise;
             await route.fulfill({ json: { data: header } });
         });
-        await page.route(`**${runPath}/events/stream`, (route) =>
-            route.fulfill({ contentType: "text/event-stream", body: "" }),
-        );
-        await page.route(`**${runPath}/report/cases?*`, async (route) => {
-            const exact = new URL(route.request().url()).searchParams.has("caseExecutionId");
+        await page
+            .context()
+            .route(`**${runPath}/events/stream`, (route) =>
+                route.fulfill({ contentType: "text/event-stream", body: "" }),
+            );
+        await page.context().route(`**${runPath}/report/cases?*`, async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            if (params.get("includeCaseTitles") === "true") {
+                await loadPicker.promise;
+                await route.fulfill({ json: { data: pageData([{ ...row, title: "Recovered case" }]) } });
+                return;
+            }
+            const exact = params.has("caseExecutionId");
             await (exact ? loadDrawer.promise : loadCases.promise);
             await route.fulfill({ json: { data: pageData([row]) } });
         });
@@ -1069,28 +1382,48 @@ for (const [language, theme] of [
             await page.goto(reportPath);
             const loading = page.locator("main .vq-page-loading");
             await expect(loading).toBeVisible();
-            const accessibleText = loading.locator(".vq-visually-hidden");
-            await expect(accessibleText).toHaveText(zh ? "正在加载" : "Loading");
-            await expect(accessibleText).toHaveCSS("position", "absolute");
-            await expect(loading.locator("span:not(.vq-visually-hidden)")).toHaveText("");
+            await expect(loading).toHaveAccessibleName(zh ? "正在加载" : "Loading");
+            await expect(loading).toHaveText("");
+            await expect(loading.locator("svg")).toBeVisible();
             loadReport.resolve();
+            await page.getByRole("tab", { name: zh ? "全部证据" : "All evidence", exact: true }).click();
+            const picker = page.getByRole("combobox", { name: zh ? "搜索用例" : "Search cases", exact: true });
+            await picker.click();
+            const popup = page.locator(".vq-workspace-combobox-popup");
+            const pickerSpinner = popup.getByRole("status");
+            await expect(pickerSpinner).toHaveText("");
+            await expect(pickerSpinner.locator("svg")).toBeVisible();
+            const [glyph, bounds] = await Promise.all([pickerSpinner.locator("svg").boundingBox(), popup.boundingBox()]);
+            expect(glyph!.x + glyph!.width / 2).toBeCloseTo(bounds!.x + bounds!.width / 2, 0);
+            expect(glyph!.y + glyph!.height / 2).toBeCloseTo(bounds!.y + bounds!.height / 2, 0);
+            loadPicker.resolve();
+            await expect(popup.getByRole("option", { name: /Recovered case$/ })).toBeVisible();
+            await expect(pickerSpinner).toHaveCount(0);
+            await picker.press("Escape");
             const attempts = zh ? "执行尝试" : "Execution attempts";
             await page.getByRole("tab", { name: attempts, exact: true }).click();
             const table = page.getByRole("table", { name: attempts, exact: true });
-            await expect(table.locator('tbody[aria-busy="true"]')).toBeAttached();
+            await expect(table.getByRole("status").locator("svg")).toBeVisible();
+            await expect(table.getByRole("status")).toHaveText("");
             await expect(table.getByText(message)).toHaveCount(0);
             loadCases.resolve();
-            await table.getByRole("button", { name: /^(Attempt|尝试) 1/ }).click();
-            const drawer = page.getByRole("dialog", { name: zh ? "用例执行证据" : "Case execution evidence" });
-            await expect(drawer.locator('[aria-busy="true"]')).toBeAttached();
-            await expect(drawer.getByText(message)).toHaveCount(0);
+            const [details] = await Promise.all([
+                page.waitForEvent("popup"),
+                table.getByRole("link", { name: /^(Attempt|尝试) 1/ }).click(),
+            ]);
+            const view = details.locator(".report-diagnostic-page");
+            await expect(view).toBeAttached();
+            await expect(details.locator("main .vq-page-loading")).toBeVisible();
+            await expect(view.getByText(message)).toHaveCount(0);
             loadDrawer.resolve();
-            await expect(drawer.getByRole("heading", { name: /Recovered case/ })).toBeVisible();
-            await expect(drawer.getByText(message)).toHaveCount(0);
+            await expect(view.locator(".report-attempt-badges")).toContainText("Recovered case");
+            await expect(view.getByText(message)).toHaveCount(0);
+            await details.close();
         } finally {
             loadReport.resolve();
             loadCases.resolve();
             loadDrawer.resolve();
+            loadPicker.resolve();
         }
     });
 
@@ -1100,6 +1433,16 @@ for (const [language, theme] of [
         await page.goto(reportPath);
         const zh = language === "zh";
         const summary = page.getByRole("region", { name: zh ? "运行摘要" : "Run summary" });
+        await expect(summary).toHaveCSS("border-width", "0px");
+        await expect(summary).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(summary).toHaveCSS("padding", "0px");
+        const metrics = summary.locator(".report-summary-metric");
+        await expect(metrics).toHaveCount(6);
+        const metricBackground = theme === "dark" ? "rgb(29, 41, 57)" : "rgb(255, 255, 255)";
+        for (const metric of await metrics.all()) {
+            await expect(metric).toHaveCSS("border-width", "1px");
+            await expect(metric).toHaveCSS("background-color", metricBackground);
+        }
         const badges = summary.locator("header .vq-state");
         await expect(badges).toHaveText(
             zh ? ["不稳定", "联网本地", "已结束"] : ["Unstable", "Connected local", "Finished"],
@@ -1134,8 +1477,14 @@ for (const [language, theme] of [
         await expect(gates.nth(3)).toHaveText("0");
         const tables = page.getByRole("region", { name: zh ? "诊断与日志" : "Diagnostics and logs" });
         await expect(tables).toHaveCSS("border-top-width", "0px");
-        const framedTables = tables.locator(".report-diagnostics .vq-data-table, #system-logs .vq-data-table");
+        const framedTables = tables.locator(".report-attempts .vq-data-table, #system-logs .vq-data-table");
         await expect(framedTables).toHaveCount(2);
+        const [headingBox, tableBox] = await Promise.all([
+            summary.locator("header").boundingBox(),
+            framedTables.first().boundingBox(),
+        ]);
+        expect(headingBox!.x).toBeCloseTo(tableBox!.x, 0);
+        expect(headingBox!.width).toBeCloseTo(tableBox!.width, 0);
         for (const table of await framedTables.all()) {
             await expect(table).toHaveCSS("border-top-width", "1px");
         }
@@ -1145,7 +1494,7 @@ for (const [language, theme] of [
         await reportFixture(page, language);
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
         const historical = "99999999-9999-4999-8999-999999999999";
-        await page.route(`**${runPath}/report/cases?*`, (route) =>
+        await page.context().route(`**${runPath}/report/cases?*`, (route) =>
             route.fulfill({
                 json: {
                     data: pageData([
@@ -1164,7 +1513,7 @@ for (const [language, theme] of [
         );
         let resume = () => {};
         const blocked = new Promise<void>((resolve) => (resume = resolve));
-        await page.route(`**${runPath}/attempts/${attemptId}/display`, async (route) => {
+        await page.context().route(`**${runPath}/attempts/${attemptId}/display`, async (route) => {
             await blocked;
             await route.fulfill({ json: { data: { environment: {}, display: null, metadataStatus: "ABSENT" } } });
         });
@@ -1189,12 +1538,14 @@ for (const [language, theme] of [
         }
         const waiting = zh ? "正在等待执行设备领取任务。" : "Waiting for an execution device to claim this case.";
         await expect(page.getByText(waiting)).toBeVisible();
-        await page.getByRole("button", { name: /(?:Attempt|尝试) 1/ }).click();
-        const drawer = page.getByRole("dialog", { name: zh ? "用例执行证据" : "Case execution evidence" });
+        const [detail] = await Promise.all([
+            page.waitForEvent("popup"),
+            page.getByRole("link", { name: /(?:Attempt|尝试) 1/ }).click(),
+        ]);
         await expect(
-            drawer.getByText(zh ? "此报告没有记录步骤名称。" : "This report has no recorded step names."),
+            detail.getByText(zh ? "此报告没有记录步骤名称。" : "This report has no recorded step names."),
         ).toBeVisible();
-        await drawer.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+        await detail.close();
         await expect(page.getByRole("tab", { name: attemptsTab, exact: true })).toHaveAttribute(
             "aria-selected",
             "true",

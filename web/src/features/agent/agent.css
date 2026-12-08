@@ -9,6 +9,189 @@
     margin-block-start: 1rem;
 }
 
+.vq-agent-workspace-chat,
+.vq-agent-web-chat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-inline-size: 0;
+}
+
+.vq-agent-web-toolbar,
+.vq-agent-web-toolbar-actions,
+.vq-agent-context-heading,
+.vq-agent-history-heading,
+.vq-agent-history-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.vq-agent-web-chat[hidden] {
+    display: none;
+}
+
+.vq-agent-web-toolbar {
+    flex: none;
+    justify-content: space-between;
+    min-inline-size: 0;
+}
+
+.vq-agent-thread-title {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vq-agent-web-toolbar-actions {
+    flex: none;
+    gap: 2px;
+}
+
+.vq-agent-web-toolbar-actions > button {
+    gap: 5px;
+    padding-inline: 6px;
+}
+
+.vq-agent-more {
+    position: relative;
+}
+
+.vq-agent-more-menu {
+    min-inline-size: max-content;
+}
+
+.vq-agent-task-picker.vq-agent-task-menu-anchor {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.vq-agent-task-menu-anchor .vq-agent-task-search,
+.vq-agent-task-menu-anchor .vq-workspace-combobox-popup {
+    pointer-events: auto;
+}
+
+.vq-agent-context-card {
+    flex: none;
+    border: 1px solid var(--agent-border);
+    border-radius: 8px;
+    background: var(--agent-soft);
+    margin-block-end: 6px;
+    padding: 6px 9px;
+}
+
+.vq-agent-context-heading,
+.vq-agent-history-heading {
+    justify-content: space-between;
+}
+
+.vq-agent-context-heading > div { flex: 1; min-inline-size: 0; }
+.vq-agent-context-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 6px;
+    background: var(--vq-surface);
+    color: var(--vq-brand);
+}
+
+.vq-agent-context-heading small {
+    display: block;
+    color: var(--vq-muted);
+}
+
+.vq-agent-context-heading button,
+.vq-agent-history-heading button {
+    flex: none;
+    color: var(--vq-brand);
+}
+
+.vq-agent-context-card dl {
+    margin: 6px 0 2px;
+    border-top: 1px solid var(--agent-border);
+    max-block-size: 96px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: 6px;
+}
+
+.vq-agent-context-card dl div {
+    display: grid;
+    grid-template-columns: minmax(68px, 25%) minmax(0, 1fr);
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.vq-agent-context-card dt { color: var(--vq-muted); }
+.vq-agent-context-card dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.vq-agent-session-history {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-block-size: 0;
+}
+
+.vq-agent-history-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--agent-border);
+    border-radius: 8px;
+    padding-inline: 8px;
+    color: var(--vq-muted);
+}
+
+.vq-agent-history-search input {
+    flex: 1;
+    min-inline-size: 0;
+    block-size: 34px;
+    border: 0;
+    background: transparent;
+    color: var(--vq-secondary);
+    font: inherit;
+}
+
+.vq-agent-history-filters button[aria-pressed="true"],
+.vq-agent-history-results button[aria-current="true"] {
+    background: var(--agent-selected);
+    color: var(--vq-brand);
+}
+
+.vq-agent-history-results {
+    position: relative;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.vq-agent-history-results ul {
+    display: grid;
+    gap: 4px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+}
+
+.vq-agent-history-results li button {
+    inline-size: 100%;
+    justify-content: flex-start;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.vq-agent-history-results time {
+    margin-inline-start: auto;
+    color: var(--vq-muted);
+    white-space: nowrap;
+}
+
 .vq-agent-conversation-actions {
     --vq-banner-control-size: 32px;
     display: flex;
@@ -86,10 +269,16 @@
  * Only the message area scrolls, so the last message and its actions need no extra clearance for overlays.
  */
 .vq-agent-thread {
+    --agent-avatar-size: 32px;
+    --agent-avatar-gap: 0.6rem;
+    --agent-avatar-inset: calc(var(--agent-avatar-size) + var(--agent-avatar-gap));
     display: flex;
     flex-direction: column;
     block-size: max(20rem, calc(100dvh - 12rem));
     min-block-size: 0;
+}
+.vq-agent-thread-loading {
+    flex: 1;
 }
 .vq-agent-message-scroll {
     flex: 1;
@@ -163,12 +352,9 @@
     box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
     overflow: hidden;
 }
-.vq-agent-composer > :is(p, .vq-agent-attachments) {
+.vq-agent-composer-fields > :is(p, .vq-agent-attachments) {
     margin-inline: 16px;
 }
-/*
- * The attachment group reserves the button's width. Inline guidance uses the space left beside the send controls.
- */
 .vq-agent-composer-footer {
     display: flex;
     flex-wrap: wrap;
@@ -209,11 +395,11 @@
 }
 .vq-agent-msg-actions-user {
     justify-self: end;
-    margin-inline-end: 2.6rem;
+    margin-inline-end: var(--agent-avatar-inset);
 }
 .vq-agent-msg-actions-agent {
     justify-self: start;
-    margin-inline-start: 2.6rem;
+    margin-inline-start: var(--agent-avatar-inset);
 }
 .vq-agent-msg-actions button {
     display: inline-flex;
@@ -231,7 +417,7 @@
 .vq-agent-msg-actions button:hover {
     color: var(--vq-brand);
 }
-.vq-agent .vq-agent-composer > .vq-agent-composer-input {
+.vq-agent .vq-agent-composer .vq-agent-composer-input {
     min-height: 80px;
     margin: 0;
     padding: 10px 16px;
@@ -266,14 +452,6 @@
     background: var(--agent-soft);
     color: var(--vq-brand);
 }
-.vq-agent-composer .vq-agent-attachment-help {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    color: var(--vq-muted);
-}
 .vq-agent-attachments {
     display: flex;
     flex-wrap: wrap;
@@ -297,9 +475,52 @@
 .vq-agent-user-text .vq-agent-attachments:not(:first-child) {
     margin-block-start: 0.4rem;
 }
-.vq-agent-attachment > span {
+.vq-agent-attachment-name {
     min-width: 0;
     overflow-wrap: anywhere;
+}
+.vq-agent-draft-attachments {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 16px 10px;
+    min-block-size: 0;
+}
+.vq-agent-draft-attachments .vq-agent-show-toggle {
+    flex: none;
+    align-self: flex-start;
+    min-block-size: 24px;
+}
+.vq-agent-draft-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-block-size: 24px;
+    gap: 8px;
+    color: var(--vq-muted);
+}
+.vq-agent-draft-attachments .vq-agent-attachments {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+}
+.vq-agent-draft-attachments .vq-agent-attachments[tabindex] {
+    min-block-size: 0;
+    max-block-size: 96px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.vq-agent-draft-attachments .vq-agent-attachment {
+    background: var(--agent-soft);
+}
+.vq-agent-draft-attachments .vq-agent-attachment-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-agent-draft-attachments .vq-agent-attachment img {
+    flex: none;
 }
 .vq-agent-attachment img {
     width: 24px;
@@ -415,8 +636,8 @@
     display: flex;
     justify-self: end;
     align-items: flex-start;
-    gap: 0.6rem;
-    max-width: min(100%, 44rem);
+    gap: var(--agent-avatar-gap);
+    max-inline-size: min(calc(100% - var(--agent-avatar-inset)), 44rem);
 }
 .vq-agent-user-content {
     display: grid;
@@ -444,16 +665,16 @@
 .vq-agent-reply {
     display: flex;
     align-items: flex-start;
-    gap: 0.6rem;
-    max-width: min(100%, 54rem);
+    gap: var(--agent-avatar-gap);
+    max-inline-size: min(calc(100% - var(--agent-avatar-inset)), 54rem);
 }
 
 .vq-agent-avatar {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: var(--agent-avatar-size);
+    height: var(--agent-avatar-size);
     flex: 0 0 auto;
     border-radius: 50%;
     background: var(--vq-brand-soft);
@@ -466,15 +687,25 @@
     min-width: 0;
 }
 
-.vq-agent-form-action {
-    padding-block-start: 4px;
+.vq-agent-message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
 }
-.vq-agent-form-action .vq-btn {
+.vq-agent-message-actions .vq-btn {
     max-inline-size: 100%;
-    height: auto;
-    min-block-size: 34px;
+    padding-block: 3px;
+    line-height: 1.25;
     white-space: normal;
     text-align: start;
+}
+.vq-agent-message-actions a.vq-btn {
+    text-decoration: none;
+}
+.vq-agent-md [role="alert"] > .vq-btn-ghost {
+    display: flex;
+    margin-inline-start: auto;
 }
 
 .vq-agent-reply-name {
@@ -578,21 +809,6 @@
     border-top-color: rgba(255, 255, 255, 0.3);
 }
 
-.vq-agent-reply-thinking {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin: 0;
-    padding: 0.6rem 0.85rem;
-    border-radius: 0.65rem;
-    background: var(--agent-soft);
-    color: var(--vq-muted);
-}
-.vq-agent-reply-thinking .vq-agent-spinner {
-    width: 12px;
-    height: 12px;
-    border-width: 1.5px;
-}
 .vq-agent-thinking {
     display: grid;
     gap: 0.35rem;
@@ -746,13 +962,20 @@
     color: #176644;
 }
 
-.vq-agent-run {
+.vq-agent-system-message {
     margin-block-start: 0.65rem;
 }
 
-.vq-agent-run a {
-    display: inline-block;
-    margin-inline-end: 0.75rem;
+.vq-agent-run {
+    background: var(--vq-brand-soft);
+}
+
+.vq-agent-run h4 {
+    margin: 0;
+}
+
+.vq-agent-run p {
+    margin-block: 0.45rem;
 }
 
 .vq-agent-composer > button {

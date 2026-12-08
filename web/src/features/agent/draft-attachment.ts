@@ -1,5 +1,5 @@
 /** A private source reference staged in the composer until the employee sends it. */
-export type DefectDraftAttachment = {
+export type AgentDraftAttachment = {
     id: string;
     name: string;
     sizeBytes: number;

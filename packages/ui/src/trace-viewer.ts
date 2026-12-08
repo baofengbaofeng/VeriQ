@@ -16,11 +16,35 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
     const root = container;
     const documentRoot = document.documentElement;
     documentRoot.setAttribute("data-veriq-trace-viewer", "");
-    if (typography) {
-        const style = document.createElement("style");
-        style.textContent = typography;
-        document.head.append(style);
-    }
+    const style = document.createElement("style");
+    style.textContent = `${typography}
+        .progress-content[role="status"] {
+            display: grid;
+            min-block-size: 112px;
+            padding: 0;
+            place-items: center;
+            color: #465fff;
+        }
+        .dark-mode .progress-content[role="status"] {
+            color: #9cb9ff;
+        }
+        .progress-content[role="status"] > :is(.title, .progress-wrapper) {
+            display: none;
+        }
+        .progress-content > .vq-spinner {
+            inline-size: 36px;
+            block-size: 36px;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .progress-content > .vq-spinner {
+                animation: vq-spin 1s linear infinite;
+            }
+        }
+        @keyframes vq-spin {
+            to { transform: rotate(1turn); }
+        }
+    `;
+    document.head.append(style);
 
     const labels: Record<string, string> = {
         Actions: "操作",
@@ -45,7 +69,6 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
         "Filter actions": "筛选操作",
         "Select file": "选择文件",
         "Drop Playwright Trace to load": "将 Playwright 录制文件拖到这里",
-        "Loading Playwright Trace...": "正在加载 Playwright 录制…",
         "Show all": "显示全部",
         "Clear filter": "清除筛选",
         "Previous action": "上一步",
@@ -85,7 +108,6 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
         ".settings-view option",
         ".workbench-loader button",
         ".workbench-loader .title",
-        ".progress-content .title",
         ".network-filters button",
         ".network-grid-view [role=columnheader]",
         ".network-grid-view th",
@@ -156,10 +178,29 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
         if (product && product.textContent !== "Playwright Trace") product.textContent = "Playwright Trace";
     }
 
+    function updateLoadProgress() {
+        const progress = root.querySelector(".progress-dialog > .progress-content");
+        if (!progress) return;
+        // Match the shared Spinner in the viewer's separate document without loading resources into it.
+        if (!progress.querySelector(".vq-spinner")) {
+            progress.insertAdjacentHTML(
+                "beforeend",
+                `<svg class="vq-spinner" aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                    <path d="M21 12a9 9 0 11-6.219-8.56" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>`,
+            );
+            progress.setAttribute("role", "status");
+        }
+        const label = language === "zh" ? "正在加载 Playwright 录制…" : "Loading Playwright Trace...";
+        if (progress.getAttribute("aria-label") !== label) progress.setAttribute("aria-label", label);
+    }
+
     function setLanguage(value: TraceViewerPreferences["language"]) {
         language = value;
         documentRoot.lang = value === "zh" ? "zh-CN" : "en";
         translateSubtree(root);
+        updateLoadProgress();
     }
 
     let theme = initial.theme;
@@ -192,7 +233,10 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
 
     new MutationObserver(applyTheme).observe(documentRoot, { attributes: true, attributeFilter: ["class"] });
     new MutationObserver((records) => {
-        if (records.some((record) => record.type === "childList")) updateProductName();
+        if (records.some((record) => record.type === "childList")) {
+            updateProductName();
+            updateLoadProgress();
+        }
         if (language === "en") return;
         for (const record of records) {
             if (record.target instanceof Text) translateText(record.target);

@@ -225,9 +225,9 @@ async function expectAgentPanelComposer(page: Page) {
         createdAt: "2026-01-01T00:00:00Z",
         archived: false,
     };
-    const text = "A previously saved synthetic message";
+    const text = "A previously saved synthetic message that wraps in the Agent window and remains inside the opposite avatar.";
     const reply = [
-        "Read this first.",
+        "Read the complete details before continuing. This reply wraps in the Agent window, leaving room for the opposite avatar.",
         "",
         "- [Unordered entry](https://example.test/unordered)",
         "",
@@ -299,13 +299,12 @@ async function expectAgentPanelComposer(page: Page) {
         return route.abort();
     });
     await page.goto("/tests/interaction-fixture.html?agent-appearance=panel");
-    const drawer = page.getByRole("dialog", { name: "Test Agent" });
+    const drawer = page.getByRole("dialog", { name: "Agent" });
     await expect(drawer).toHaveCSS("width", "450px");
     const history = drawer.getByRole("list", { name: "Conversation history" });
     const turns = history.locator(":scope > li");
     const composer = drawer.locator("form.vq-agent-composer");
     const attachment = composer.getByRole("button", { name: "Add attachments", exact: true });
-    const attachmentHelp = composer.locator(".vq-agent-attachment-help");
     const send = composer.getByRole("button", { name: "Send", exact: true });
     const expectComposerInset = async () => {
         const [drawerBox, composerBox] = await Promise.all([drawer.boundingBox(), composer.boundingBox()]);
@@ -313,30 +312,33 @@ async function expectAgentPanelComposer(page: Page) {
         const [attachBox, sendBox] = await Promise.all([attachment.boundingBox(), send.boundingBox()]);
         if (!attachBox || !sendBox) throw new Error("Attachment and send buttons must be visible");
         expect(attachBox.y).toBeCloseTo(sendBox.y, 0);
-        const helpBox = (await attachmentHelp.isVisible()) ? await attachmentHelp.boundingBox() : null;
-        if (helpBox) {
-            expect(helpBox.x).toBeGreaterThanOrEqual(attachBox.x + attachBox.width);
-            expect(helpBox.y).toBeLessThan(attachBox.y + attachBox.height);
-        }
         const inset = drawerBox.y + drawerBox.height - composerBox.y - composerBox.height;
         expect(inset).toBeGreaterThanOrEqual(12);
         expect(inset).toBeLessThanOrEqual(36);
         return composerBox;
     };
-    const picker = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
-    const create = page.getByRole("button", { name: "New conversation", exact: true });
+    const picker = drawer.getByRole("button", { name: "Session history", exact: true });
+    const create = drawer.getByRole("button", { name: "New conversation", exact: true });
     for (const theme of ["light", "dark"] as const) {
         await page.evaluate((mode) => (document.documentElement.dataset.theme = mode), theme);
-        await expect(create).toHaveCSS("width", "32px");
-        await expect(create).toHaveCSS("height", "32px");
+        await expect(create).toBeVisible();
+        await expect(create.locator("svg")).toHaveCSS("width", "16px");
     }
-    await expect(picker.locator("..")).toHaveCSS("height", "36px");
     await picker.press("Enter");
-    const option = page.getByRole("option", { name: session.title, exact: true });
-    await expect(option).toHaveCSS("height", "36px");
+    await expect(drawer.getByRole("region", { name: "Session history" })).toBeFocused();
+    const option = drawer.getByRole("button", { name: session.title, exact: true });
     await option.press("Enter");
 
     await expect(turns).toHaveCount(1);
+    const [userBubble, agentBubble, userAvatar, agentAvatar] = await Promise.all([
+        turns.first().locator(".vq-agent-user-text").boundingBox(),
+        turns.first().locator(".vq-agent-reply-body").boundingBox(),
+        turns.first().locator(".vq-agent-user .vq-avatar").boundingBox(),
+        turns.first().locator(".vq-agent-reply .vq-agent-avatar").boundingBox(),
+    ]);
+    if (!userBubble || !agentBubble || !userAvatar || !agentAvatar) throw new Error("Both messages need avatars");
+    expect(userBubble.x).toBeGreaterThanOrEqual(agentAvatar.x + agentAvatar.width);
+    expect(agentBubble.x + agentBubble.width).toBeLessThanOrEqual(userAvatar.x);
     for (const name of ["Unordered entry", "Ordered entry"]) {
         const link = history.getByRole("link", { name, exact: true });
         const item = link.locator("..");
@@ -349,25 +351,21 @@ async function expectAgentPanelComposer(page: Page) {
     const guidance =
         "Up to 10 TXT, Markdown, CSV, PNG or JPEG files at 10 MiB each. The model gets images and excerpts.";
     await expect(attachment).toHaveAccessibleDescription(guidance);
-    // Give the controls room to exercise inline guidance independently of native action text widths.
-    const roomyComposer = await page.addStyleTag({ content: ".vq-agent-panel { padding-inline: 0; }" });
-    await expect(attachmentHelp).toBeVisible();
-    await expect(attachmentHelp).toHaveText(guidance);
+    const description = composer.getByText(guidance, { exact: true });
+    await expect(description).toHaveCSS("position", "absolute");
+    await expect(description).toHaveCSS("width", "1px");
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toHaveCount(0);
+    await attachment.hover();
+    await expect(tooltip).toHaveText(guidance);
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+    await attachment.focus();
+    await expect(tooltip).toHaveText(guidance);
+    await attachment.blur();
+    await expect(tooltip).toHaveCount(0);
     await expectComposerInset();
     if (page.viewportSize()?.width === 1280) {
-        const crowdedComposer = await page.addStyleTag({ content: ".vq-agent-panel-body { padding-inline: 52px; }" });
-        const tooltip = page.getByRole("tooltip");
-        await expect(attachmentHelp).toHaveCount(0);
-        await expect(attachment).toHaveAccessibleDescription(guidance);
-        await expectComposerInset();
-        await attachment.hover();
-        await expect(tooltip).toHaveText(guidance);
-        await page.mouse.move(0, 0);
-        await expect(tooltip).toHaveCount(0);
-        await attachment.focus();
-        await expect(tooltip).toHaveText(guidance);
-        await attachment.blur();
-        await expect(tooltip).toHaveCount(0);
         const [chooser] = await Promise.all([page.waitForEvent("filechooser"), attachment.click()]);
         await chooser.setFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("sample") });
         const files = composer.getByRole("list", { name: "Selected attachments", exact: true });
@@ -388,27 +386,18 @@ async function expectAgentPanelComposer(page: Page) {
         );
         await page.mouse.move(0, 0);
         await setLanguage("en");
-        await crowdedComposer.evaluate((style) => style.remove());
-        await expect(attachmentHelp).toHaveText(guidance);
     }
-    await roomyComposer.evaluate((style) => style.remove());
 
     const bubble = page.locator(".vq-agent-user-text").filter({ hasText: text });
     await expect(bubble).toHaveCSS("background-color", "rgb(70, 95, 255)");
     await expect(bubble.getByText(text, { exact: true })).toHaveCSS("color", "rgb(255, 255, 255)");
-    const archive = page.getByRole("button", { name: "Archive conversation", exact: true });
-    const refresh = page.getByRole("button", { name: "Refresh conversation", exact: true });
-    const background = page.getByRole("button", { name: "Background tasks", exact: true });
-    const createBox = await create.boundingBox();
-    if (!createBox) throw new Error("New conversation must be visible");
-    for (const action of [archive, refresh, background]) {
-        await expect(action).toHaveCSS("width", "32px");
-        await expect(action).toHaveCSS("height", "32px");
-        const box = await action.boundingBox();
-        if (!box) throw new Error("Conversation toolbar action must be visible");
-        expect(box.x).toBeGreaterThan(createBox.x);
-        expect(box.y).toBeCloseTo(createBox.y, 1);
-    }
+    const more = drawer.getByRole("button", { name: "More conversation actions", exact: true });
+    await more.click();
+    await expect(drawer.getByRole("menuitem")).toHaveText([
+        "Rename conversation", "Refresh conversation", "Background tasks", "Archive conversation",
+    ]);
+    await drawer.getByRole("menuitem", { name: "Rename conversation", exact: true }).press("Escape");
+    await expect(more).toBeFocused();
     await expect(composer.getByRole("button", { name: "Archive conversation" })).toHaveCount(0);
     await expect(drawer.getByRole("searchbox")).toHaveCount(0);
     await expect(drawer.getByRole("navigation", { name: "Conversation history" })).toHaveCount(0);
@@ -418,8 +407,11 @@ async function expectAgentPanelComposer(page: Page) {
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     await message.fill("Unsaved draft");
     await expect(send).toBeEnabled();
-    await archive.press("Tab");
+    await more.press("Enter");
+    await drawer.getByRole("menuitem", { name: "Rename conversation", exact: true }).press("ArrowDown");
+    const refresh = drawer.getByRole("menuitem", { name: "Refresh conversation", exact: true });
     await expect(refresh).toBeFocused();
+    await refresh.press("Escape");
     await expect(message).toHaveValue("Unsaved draft");
 
     turnCount = 18;
@@ -620,7 +612,7 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     });
     await page.goto("/notifications");
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const sheet = page.getByRole("dialog", { name: "Agent", exact: true });
     const opener = sheet.getByRole("button", { name: "Model settings", exact: true });
     await opener.click();
     const dialog = page.getByRole("dialog", { name: "Model settings", exact: true });
@@ -715,7 +707,7 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
  * Conversation selection reads the simulated API through the real page; additions and removals change only
  * the loaded page, and search is always answered by the server.
  */
-test("Conversation combobox loads batches of 100 and searches on the server", async ({ page }) => {
+test("Conversation history loads batches of 100 and searches on the server", async ({ page }) => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
     const base = `/api/v1/workspaces/${workspaceId}`;
     const createdAt = "2026-01-01T00:00:00Z";
@@ -794,64 +786,40 @@ test("Conversation combobox loads batches of 100 and searches on the server", as
     });
     await page.goto("/notifications");
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Test Agent", exact: true });
-    const field = sheet.getByRole("combobox", { name: "Choose a conversation", exact: true });
-    const addConversation = sheet.getByRole("button", { name: "New conversation", exact: true });
-    const addWorkspace = page.getByRole("button", { name: "Add workspace", exact: true, includeHidden: true });
-    for (const theme of ["light", "dark"]) {
-        await page.evaluate((value) => {
-            document.documentElement.dataset.theme = value;
-        }, theme);
-        const appearance = (element: HTMLElement | SVGElement) => {
-            const style = getComputedStyle(element);
-            return {
-                width: style.width,
-                height: style.height,
-                border: style.border,
-                radius: style.borderRadius,
-                color: style.color,
-                background: style.backgroundColor,
-            };
-        };
-        await expect(addConversation).toHaveCSS("width", "32px");
-        await expect(addConversation).toHaveCSS("height", "32px");
-        expect(await addConversation.evaluate(appearance)).toEqual(await addWorkspace.evaluate(appearance));
-        await expect(addConversation.locator("svg")).toHaveCSS("width", "16px");
-    }
-    await page.evaluate(() => {
-        document.documentElement.dataset.theme = "light";
-    });
-    await expect(field).toHaveValue("Choose a conversation");
-    await field.click();
-    const options = sheet.getByRole("listbox");
-    await expect(options.getByRole("option")).toHaveCount(100);
+    const sheet = page.getByRole("dialog", { name: "Agent", exact: true });
+    const history = sheet.getByRole("button", { name: "Session history", exact: true });
+    const field = sheet.getByRole("searchbox", { name: "Search conversations", exact: true });
+    await history.click();
+    const options = sheet.getByRole("list", { name: "Conversations", exact: true });
+    await expect(options.getByRole("button")).toHaveCount(100);
     await expect(sheet.getByRole("navigation")).toHaveCount(0);
     await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     expect(requested.some((request) => request.page === 2)).toBe(false);
     await sheet.getByRole("button", { name: "Load more", exact: true }).click();
-    await expect(options.getByRole("option")).toHaveCount(101);
+    await expect(options.getByRole("button")).toHaveCount(101);
     await sheet.getByRole("button", { name: "Load less", exact: true }).click();
-    await expect(options.getByRole("option")).toHaveCount(100);
-    await expect(options.getByRole("option", { name: last.title, exact: true })).toHaveCount(0);
+    await expect(options.getByRole("button")).toHaveCount(100);
+    await expect(options.getByRole("button", { name: last.title, exact: true })).toHaveCount(0);
     await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     await field.fill("Remote query");
-    await expect(options.getByRole("option", { name: "Server matched title", exact: true })).toBeVisible();
-    await expect(options.getByRole("option")).toHaveCount(1);
+    await expect(options.getByRole("button", { name: "Server matched title", exact: true })).toBeVisible();
+    await expect(options.getByRole("button")).toHaveCount(1);
     await expect(sheet.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
     expect(requested).toContainEqual({ page: 1, q: "Remote query" });
     await field.press("Escape");
     await expect(options).toHaveCount(0);
     await expect(sheet).toBeVisible();
-    await expect(field).toHaveValue("Choose a conversation");
-    await field.press("Enter");
+    await expect(history).toBeFocused();
+    await history.press("Enter");
+    await field.fill("");
     await sheet.getByRole("button", { name: "Load more", exact: true }).click();
-    await options.getByRole("option", { name: last.title, exact: true }).click();
-    await expect(field).toHaveValue(last.title);
-    await expect(sheet.getByRole("button", { name: "Rename conversation", exact: true })).toBeVisible();
+    await options.getByRole("button", { name: last.title, exact: true }).click();
+    await expect(sheet.locator(".vq-agent-thread-title")).toHaveText(last.title);
+    await expect(sheet.getByRole("button", { name: "More conversation actions", exact: true })).toBeVisible();
     total = 100;
     await page.reload();
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    await field.click();
+    await history.click();
     await expect(sheet.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
     await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
 });
@@ -907,15 +875,17 @@ test("Agent picker can browse archived sessions and still rename and archive an 
         });
     });
     await page.goto("/tests/interaction-fixture.html?agent-appearance=page");
-    const picker = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+    const picker = page.getByRole("searchbox", { name: "Search conversations", exact: true });
+    const history = page.getByRole("button", { name: "Session history", exact: true });
+    const more = page.getByRole("button", { name: "More conversation actions", exact: true });
     const archiveFilter = page.getByRole("button", { name: "Archived conversations", exact: true });
-    const options = page.getByRole("listbox").getByRole("option");
-    await picker.click();
+    const options = page.getByRole("list", { name: "Conversations", exact: true }).getByRole("button");
+    await history.click();
     await expect(options).toHaveCount(100);
-    await expect(options.first()).toHaveText("Active conversation 1");
-    await page.getByRole("option", { name: "Active conversation 1", exact: true }).click();
-    const renameButton = page.getByRole("button", { name: "Rename conversation", exact: true });
-    await renameButton.click();
+    await expect(options.first()).toHaveAccessibleName("Active conversation 1");
+    await page.getByRole("button", { name: "Active conversation 1", exact: true }).click();
+    await more.click();
+    await page.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
     const rename = page.getByRole("dialog", { name: "Rename conversation", exact: true });
     await expect(rename).toBeFocused();
     await page.keyboard.press("Tab");
@@ -924,13 +894,15 @@ test("Agent picker can browse archived sessions and still rename and archive an 
     await expect(rename.getByRole("textbox", { name: "Conversation title", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(rename).toBeHidden();
-    await expect(renameButton).toBeFocused();
-    const archiveButton = page.getByRole("button", { name: "Archive conversation", exact: true });
+    await expect(more).toBeFocused();
+    const archiveButton = page.getByRole("menuitem", { name: "Archive conversation", exact: true });
+    await more.click();
     await archiveButton.click();
     const archive = page.getByRole("dialog", { name: "Archive conversation", exact: true });
     await expect(archive).toBeVisible();
     await archive.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(archives).toEqual([]);
+    await more.click();
     await archiveButton.click();
     await archive.getByRole("button", { name: "Archive conversation", exact: true }).click();
     await expect(archive).toHaveCount(0);
@@ -938,8 +910,7 @@ test("Agent picker can browse archived sessions and still rename and archive an 
 
     await archiveFilter.click();
     await expect(archiveFilter).toHaveAttribute("aria-pressed", "true");
-    await picker.click();
-    await expect(options.first()).toHaveText("Archived conversation 1");
+    await expect(options.first()).toHaveAccessibleName("Archived conversation 1");
     await page.getByRole("button", { name: "Load more", exact: true }).click();
     await expect(options).toHaveCount(101);
     await page.getByRole("button", { name: "Load less", exact: true }).click();
@@ -947,7 +918,7 @@ test("Agent picker can browse archived sessions and still rename and archive an 
     expect(reads).toContainEqual({ archived: true, page: 2 });
     expect(reads).not.toContainEqual({ archived: false, page: 2 });
     await picker.fill("missing");
-    await expect(page.getByText("No conversations in this list.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No conversations found", { exact: true })).toBeVisible();
     await expect(options).toHaveCount(0);
 });
 
@@ -1488,7 +1459,7 @@ test("dataset parent choices load more or less and select a parent outside the r
     await expect(table.getByRole("spinbutton", { name: "Sibling order", exact: true })).toHaveValue("106");
 });
 
-test("dataset row table shows a centered loading message on initial read and page changes", async ({ page }) => {
+test("dataset row table shows a centered spinner on initial read and page changes", async ({ page }) => {
     await page.goto("/tests/interaction-fixture.html?datasetRows=105");
     const releases: (() => void)[] = [];
     const holds = Array.from({ length: 2 }, () => new Promise<void>((resolve) => releases.push(resolve)));
@@ -1524,15 +1495,17 @@ test("dataset row table shows a centered loading message on initial read and pag
     await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Synthetic tree dataset", exact: true });
     const table = drawer.getByRole("table", { name: "Dataset rows", exact: true });
-    const loading = table.getByRole("status");
-    await expect(loading).toContainText("Loading");
+    const loading = table.getByRole("status", { name: /Loading/ });
+    const spinner = loading.locator("svg");
+    await expect(spinner).toBeVisible();
+    await expect(loading).toHaveText("");
     await expect(table.getByRole("columnheader", { name: "Row key", exact: true })).toBeVisible();
     const cell = table.getByRole("cell").filter({ has: page.getByRole("status") });
     await expect(cell).toHaveCSS("text-align", "center");
     await expect(cell).toHaveCSS("vertical-align", "middle");
     const [viewport, hint, placeholder] = await Promise.all([
         table.locator("..").boundingBox(),
-        loading.boundingBox(),
+        spinner.boundingBox(),
         cell.boundingBox(),
     ]);
     if (!viewport || !hint || !placeholder) throw new Error("Missing loading placeholder");
@@ -1544,7 +1517,7 @@ test("dataset row table shows a centered loading message on initial read and pag
     await expect(addRow).toBeDisabled();
     expect(await page.locator("body").getAttribute("data-add-row-enabled")).toBeNull();
     releases[0]();
-    await expect(table.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(25);
+    await expect(table.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(10);
     await expect(loading).toHaveCount(0);
     const defaultRowHeight = await table.evaluate((element) =>
         Number.parseFloat(getComputedStyle(element).getPropertyValue("--vq-table-row-height")),
@@ -1555,10 +1528,11 @@ test("dataset row table shows a centered loading message on initial read and pag
         .getByRole("navigation", { name: "Dataset row pagination", exact: true })
         .getByRole("button", { name: "Next", exact: true })
         .click();
-    await expect(loading).toContainText("Loading");
+    await expect(spinner).toBeVisible();
+    await expect(loading).toHaveText("");
     releases[1]();
     await expect(loading).toHaveCount(0);
-    await expect(table.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("node_026");
+    await expect(table.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("node_011");
 });
 
 test("dataset field removal confirms before deleting and cancellation preserves values", async ({ page }) => {
@@ -2028,7 +2002,9 @@ test("dataset CSV import applies inferred fields and identifier-derived row keys
         const progress = drawer.getByRole("progressbar", { name: "Import file progress" });
         await expect(progress).toHaveAttribute("value", "100");
         await expect(drawer.getByText("100%", { exact: true })).toBeVisible();
-        await expect(drawer.getByText("Checking import…", { exact: true })).toBeVisible();
+        const checking = drawer.getByRole("status", { name: "Checking import…", exact: true });
+        await expect(checking.locator("svg")).toBeVisible();
+        await expect(checking).toHaveText("");
         await expect(apply).toBeDisabled();
         await expect(preview).toHaveCount(0);
     } finally {
@@ -2931,17 +2907,32 @@ test("background following survives reopening and leaves the conversation and ru
     });
     await page.goto("/tests/interaction-fixture.html?agent-appearance=page");
     const choose = async (title: string) => {
-        await page.getByRole("combobox", { name: "Choose a conversation", exact: true }).click();
-        await page.getByRole("option", { name: title, exact: true }).click();
+        await page.getByRole("button", { name: "Session history", exact: true }).click();
+        await page.getByRole("button", { name: title, exact: true }).click();
     };
     await choose(first.title);
     const report = page.getByRole("region", { name: "Run status" });
-    await report.getByRole("button", { name: "Follow in background" }).click();
+    const systemMessage = page.locator(".vq-agent-system-message").filter({ has: report });
+    await expect(systemMessage.getByText("VeriQ System", { exact: true })).toBeVisible();
+    await expect(report).toHaveClass(/vq-agent-reply-body/);
+    const runActions = report.locator(".vq-agent-message-actions");
+    await expect(runActions).toHaveCSS("justify-content", /^(flex-end|flow-end)$/);
+    const follow = runActions.getByRole("button", { name: "Follow in background" });
+    await expect(follow).toHaveClass(/vq-btn-ghost/);
+    await expect(follow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(follow).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    const confirmation = page.getByRole("button", { name: "Confirm run saved plan" });
+    await expect(confirmation).toHaveClass(/vq-btn-ghost/);
+    await expect(confirmation.locator("..")).toHaveCSS("justify-content", /^(flex-end|flow-end)$/);
+    await follow.click();
     const tasks = page.getByRole("region", { name: "Background tasks", exact: true });
-    const taskButton = page.getByRole("button", { name: "Background tasks", exact: true });
+    const openTasks = async () => {
+        await page.getByRole("button", { name: "More conversation actions", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Background tasks", exact: true }).click();
+    };
     await expect(tasks).toHaveCount(0);
     expect(taskPages).toEqual([]);
-    await taskButton.click();
+    await openTasks();
     await expect(tasks).toContainText("Following run");
     await expect(tasks.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     expect(taskPages).not.toContain(2);
@@ -2982,16 +2973,20 @@ test("background following survives reopening and leaves the conversation and ru
     await expect(tasks).toHaveCount(0);
     await page.reload();
     await choose(first.title);
-    await taskButton.click();
+    await openTasks();
     await tasks.getByRole("button", { name: "Stop following" }).click();
     await expect(tasks).toContainText("Stopped following");
     await expect(report).toContainText("RUNNING");
     expect(requests).toEqual([thread + "/tasks", thread + "/turns/stream", `${thread}/tasks/${taskId}/stop`]);
     finished = true;
-    await report.getByRole("button", { name: "Refresh run status" }).click();
+    const refresh = runActions.getByRole("button", { name: "Refresh run status" });
+    await expect(refresh).toHaveClass(/vq-btn-ghost/);
+    await refresh.click();
     await expect(report).toContainText("FINISHED");
-    await report.getByRole("button", { name: "Analyze in background" }).click();
-    await taskButton.click();
+    const analyze = runActions.getByRole("button", { name: "Analyze in background" });
+    await expect(analyze).toHaveClass(/vq-btn-ghost/);
+    await analyze.click();
+    await openTasks();
     await expect(tasks).toContainText("Analyzing run");
     await expect(tasks.getByRole("button", { name: "Stop following" })).toBeEnabled();
     analysis = { basis: "The readiness check timed out.", suggestions: ["Review the startup log."] };
@@ -3285,8 +3280,8 @@ test("a new streamed turn jumps directly to the final page of a long conversatio
         return route.abort();
     });
     await page.goto("/tests/interaction-fixture.html?agent-appearance=page");
-    await page.getByRole("combobox", { name: "Choose a conversation", exact: true }).click();
-    await page.getByRole("option", { name: "Long conversation", exact: true }).click();
+    await page.getByRole("button", { name: "Session history", exact: true }).click();
+    await page.getByRole("button", { name: "Long conversation", exact: true }).click();
     // The conversation locates the last page from the paging receipt and waits for the saved message in the
     // last page to appear before sending, avoiding treating the initial load's intermediate state as a jump result.
     await expect(page.getByText("Prior saved 50", { exact: true })).toBeVisible();

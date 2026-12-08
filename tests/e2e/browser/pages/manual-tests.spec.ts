@@ -16,9 +16,10 @@ test("initial manual tests loading is centered in the main pane below the breadc
         await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
         const main = page.locator("main#main-content");
         const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" });
-        const card = main.getByRole("status").filter({ hasText: "Loading" });
-        const symbol = card.locator(".vq-page-loading-spinner");
+        const card = main.getByRole("status", { name: /^Loading( page)?$/ });
+        const symbol = card.locator("svg");
         await expect(card).toBeVisible();
+        await expect(card).toHaveText("");
         await expect(breadcrumb).toBeVisible();
         const area = await main.boundingBox();
         const trail = await breadcrumb.boundingBox();

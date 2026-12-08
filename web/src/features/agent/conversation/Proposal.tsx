@@ -209,9 +209,11 @@ export function Proposal({
                 </>
             )}
             {confirm && (
-                <Button type="button" tone="primary" disabled={disabled} onClick={confirm}>
-                    {tx(confirmations[proposal.type])}
-                </Button>
+                <div className="vq-agent-message-actions">
+                    <Button tone="ghost" disabled={disabled} onClick={confirm}>
+                        {tx(confirmations[proposal.type])}
+                    </Button>
+                </div>
             )}
         </section>
     );

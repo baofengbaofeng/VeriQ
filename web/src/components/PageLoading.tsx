@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { tx, useAppLocale } from "../i18n/locale";
+import { Spinner } from "./Spinner";
 import "./page-loading.css";
 
 const LoadingArea = createContext<HTMLDivElement | null | undefined>(undefined);
@@ -20,23 +21,13 @@ export function PageLoadingArea({ children }: { children: ReactNode }) {
 
 /**
  * First-load overlays must stay dismissed across later list searches, filters and page changes.
- * A quiet page still exposes its loading status to assistive technology.
  */
-export function PageLoading({
-    pending = true,
-    initialOnly = false,
-    quiet = false,
-}: { pending?: boolean; initialOnly?: boolean; quiet?: boolean } = {}) {
+export function PageLoading({ pending = true, initialOnly = false }: { pending?: boolean; initialOnly?: boolean } = {}) {
     useAppLocale();
     const area = useContext(LoadingArea);
     const [settled, setSettled] = useState(!pending);
     if (initialOnly && !pending && !settled) setSettled(true);
     if (!pending || (initialOnly && settled) || area === null) return null;
-    const card = (
-        <div className="vq-page-loading" role="status">
-            <span className="vq-page-loading-spinner" aria-hidden="true" />
-            <span className={quiet ? "vq-visually-hidden" : undefined}>{tx("Loading page")}</span>
-        </div>
-    );
+    const card = <Spinner className="vq-page-loading" label={tx("Loading page")} />;
     return area ? createPortal(card, area) : card;
 }

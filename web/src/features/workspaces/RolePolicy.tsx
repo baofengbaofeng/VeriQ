@@ -9,6 +9,7 @@ import {
 } from "../../generated/control-client";
 import { Button } from "../../components";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import { Notice, useAction } from "../../components/ui";
 import "./role-policy.css";
@@ -66,7 +67,7 @@ export function RolePolicy({
                 </Button>
             </div>
         );
-    if (!query.data || !query.isFetchedAfterMount) return <p role="status">{tx("Loading VeriQ…")}</p>;
+    if (!query.data || !query.isFetchedAfterMount) return <Spinner label={tx("Loading VeriQ…")} />;
     return (
         <RoleEditor
             saved={query.data}

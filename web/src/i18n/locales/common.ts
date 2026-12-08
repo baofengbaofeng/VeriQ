@@ -54,7 +54,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "有权限的工作区成员可以查看此需求。",
         "Workspace members with access can view this source.",
     ],
-    "Design tests with Agent": ["用测试 Agent 设计用例", "Design tests with Agent"],
+    "Design tests with Agent": ["用 Agent 设计用例", "Design tests with Agent"],
     "Design tests from this requirement. Ask about unresolved rules first.": [
         "请根据这份需求设计用例，先向我确认会影响预期结果的规则。",
         "Design tests from this requirement. Ask about unresolved rules first.",

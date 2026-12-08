@@ -21,6 +21,7 @@ import {
 } from "react";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
+import { Spinner } from "./Spinner";
 import { tx, useAppLocale, withoutFinalPeriod } from "../i18n/locale";
 
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
@@ -246,6 +247,7 @@ export function DataTable<Row>({
     searchMaxLength = 254,
     exportColumns,
     exportAllowed = true,
+    actionTone = "secondary",
     pageSizes = standardPageSizes,
     pageSizeLabel,
     paginationLabel,
@@ -261,6 +263,7 @@ export function DataTable<Row>({
     searchMaxLength?: number;
     exportColumns?: readonly TableExportColumn<Row>[];
     exportAllowed?: boolean;
+    actionTone?: "secondary" | "ghost";
     pageSizes?: readonly number[];
     pageSizeLabel?: string;
     paginationLabel?: string;
@@ -321,7 +324,7 @@ export function DataTable<Row>({
                     {exportColumns && (
                         <Button
                             className="vq-data-table-download"
-                            tone="secondary"
+                            tone={actionTone}
                             disabled={!exportAllowed || busy || view.rows.length === 0 || exportColumns.length === 0}
                             tooltip={tx("Download current page as CSV")}
                             onClick={() => downloadTablePage(label, view.rows, exportColumns)}
@@ -350,7 +353,12 @@ export function DataTable<Row>({
                         summary,
                     )}
                 </span>
-                <TablePagination view={view} label={paginationLabel ?? label} busy={busy} />
+                <TablePagination
+                    view={view}
+                    label={paginationLabel ?? label}
+                    busy={busy}
+                    transparent={actionTone === "ghost"}
+                />
             </div>
         </div>
     );
@@ -358,7 +366,7 @@ export function DataTable<Row>({
 
 /**
  * Keep the headers and controls visible while the current page is loading without rows.
- * A null loading label leaves the table body empty and marks it busy.
+ * The status label is announced by the spinner without rendering text in the cell.
  */
 export function TableBody({
     columns,
@@ -368,18 +376,17 @@ export function TableBody({
 }: {
     columns: number;
     loading?: boolean;
-    loadingLabel?: ReactNode;
+    loadingLabel?: string;
     children: ReactNode;
 }) {
     useAppLocale();
     const numberRows = useContext(NumberedTable);
     if (loading) {
-        if (loadingLabel === null) return <tbody aria-busy="true" />;
         return (
             <tbody>
                 <tr>
-                    <TableStateCell colSpan={columns + Number(numberRows)}>
-                        <span role="status">{loadingLabel ?? tx("正在加载 / Loading…")}</span>
+                    <TableStateCell className="vq-table-spinner-cell" colSpan={columns + Number(numberRows)}>
+                        <Spinner label={loadingLabel ?? tx("正在加载 / Loading…")} size="compact" />
                     </TableStateCell>
                 </tr>
             </tbody>
@@ -428,16 +435,18 @@ export function TablePagination({
     view: { page, pageCount, setPage },
     label,
     busy = false,
+    transparent = false,
 }: {
     view: PaginationView;
     label: string;
     busy?: boolean;
+    transparent?: boolean;
 }) {
     useAppLocale();
     const first = Math.max(1, Math.min(page - 2, pageCount - 4));
     const pages = Array.from({ length: Math.min(pageCount, first + 4) - first + 1 }, (_, index) => first + index);
     return (
-        <nav className="vq-pagination" aria-label={label}>
+        <nav className={transparent ? "vq-pagination vq-pagination-transparent" : "vq-pagination"} aria-label={label}>
             <button type="button" disabled={busy || page <= 1} onClick={() => setPage(1)}>
                 {tx("First page")}
             </button>

@@ -18,7 +18,7 @@ from bundle_fixture import seed_bundle, seed_offline_import
 from srv.execution.models import CaseExecutionRow, RunRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.reports.artifact_orm import store_native_artifact
-from srv.reports.models import ArtifactRow, OfflineAttemptRow
+from srv.reports.models import ArtifactRow, OfflineAttemptRow, OfflineImportUploadRow
 from srv.workspaces.models import MemberRow
 
 
@@ -135,7 +135,7 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
             has_candidate_version_id=True,
             source_snapshot_hash=bundle.snapshot_hash,
             variant_key=sha256(case_id.encode()).hexdigest(),
-            provenance={"source": "OFFLINE_IMPORT"},
+            provenance={"source": "OFFLINE_IMPORT", "title": "Archived cart case"},
             state="FINISHED",
             outcome_value="PASSED",
             has_outcome=True,
@@ -221,6 +221,38 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
         assert run_evidence["items"] == [
             {**by_id[upload_id], "caseExecutionId": case_id, "attemptNo": 1}
         ]
+    report_cases = f"{base}/runs/{run_id}/report/cases"
+    options = _data(
+        await client.get(report_cases, params={"includeCaseTitles": "true", "q": "archived cart"})
+    )
+    assert [(case["id"], case["title"]) for case in options["items"]] == [
+        (case_id, "Archived cart case")
+    ]
+    assert (
+        _data(await client.get(report_cases, params={"includeCaseTitles": "true", "q": "absent"}))[
+            "total"
+        ]
+        == 0
+    )
+    filtered = _data(
+        await client.get(
+            run_files,
+            params={
+                "caseExecutionId": case_id,
+                "states": "AVAILABLE,EXPIRED",
+                "kinds": "LOG,HTML",
+                "size": 1,
+            },
+        )
+    )
+    assert filtered["total"] == 2 and filtered["items"][0]["id"] == earlier_id
+    for filters in ({"kinds": "LOG"}, {"states": "EXPIRED"}):
+        assert _data(await client.get(run_files, params=filters))["total"] == 0
+    for filters in ({"kinds": "HTML,UNKNOWN"}, {"states": "AVAILABLE,"}):
+        assert (await client.get(run_files, params=filters)).status_code == 400
+    assert (
+        await client.get(report_cases, params={"includeCaseTitles": "invalid"})
+    ).status_code == 400
     assert (
         _data(await client.get(run_files, params={"caseExecutionId": str(uuid4())}))["total"] == 0
     )
@@ -235,6 +267,18 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
     assert response.status_code == 200 and response.content == raw
     assert response.headers["content-type"] == "application/octet-stream"
     assert "sandbox" in response.headers["content-security-policy"]
+    await run_orm_transaction(
+        alias,
+        lambda: (
+            OfflineImportUploadRow.objects.using(alias)
+            .filter(workspace_id=workspace_id, business_id=earlier_id)
+            .update(has_expired_at=True, expired_at=observed)
+        ),
+        lock_installation=True,
+    )
+    expired = _data(await client.get(run_files, params={"states": "EXPIRED", "kinds": "HTML"}))
+    assert expired["total"] == 1 and expired["items"][0]["id"] == earlier_id
+    assert expired["items"][0]["state"] == "EXPIRED"
     foreign = await workspace(client, "foreign-report")
     assert (await client.get(run_files.replace(workspace_id, foreign))).status_code == 404
     assert (

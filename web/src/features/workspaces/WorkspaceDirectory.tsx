@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { useCollectionPage, type CollectionView } from "../../components/collection-page";
 /**
  * The server shell maintains a single member-space directory for the current login. The selected item's
@@ -209,7 +210,7 @@ export function WorkspaceDirectory({
  * Workspace pages share loading, failure, and empty-directory feedback, and a retry still targets the member
  * directory or target authorization request that actually failed.
  */
-export function WorkspaceStatus({ quiet = false, inline = false }: { quiet?: boolean; inline?: boolean } = {}) {
+export function WorkspaceStatus({ inline = false }: { inline?: boolean } = {}) {
     const { workspace, loading, error, retry } = useWorkspaceDirectory();
     if (error)
         return (
@@ -220,7 +221,7 @@ export function WorkspaceStatus({ quiet = false, inline = false }: { quiet?: boo
                 </Button>
             </div>
         );
-    if (loading) return inline ? <p role="status">{tx("Loading Workspaces…")}</p> : <PageLoading quiet={quiet} />;
+    if (loading) return inline ? <Spinner label={tx("Loading Workspaces…")} /> : <PageLoading />;
     if (!workspace) return <p>{tx("No Workspaces yet.")}</p>;
     return null;
 }

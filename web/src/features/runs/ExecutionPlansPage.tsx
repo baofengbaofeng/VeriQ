@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -140,9 +141,9 @@ function VersionSelector({
     return (
         <fieldset>
             <legend>{tx(isSuite ? "套件 / Suite" : "环境 / Environment")}</legend>
-            {resources.isPending && <p role="status">{tx("Loading resources…")}</p>}
+            {resources.isPending && <Spinner label={tx("Loading resources…")} size="compact" />}
             {resources.isSuccess && !resources.data.items.length && <p>{tx("No resources available.")}</p>}
-            {resource && versions.isPending && <p role="status">{tx("Loading versions…")}</p>}
+            {resource && versions.isPending && <Spinner label={tx("Loading versions…")} size="compact" />}
             {resource && versions.isSuccess && !listed.length && <p>{tx("No published versions available.")}</p>}
             <Field
                 label={tx(isSuite ? "Suite resource" : "Environment resource")}
@@ -478,7 +479,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         </section>
                     )}
                     {!plans.isPending && requestedPlanId && requested.isPending && (
-                        <p role="status">{tx("加载计划 / Loading plans…")}</p>
+                        <Spinner label={tx("加载计划 / Loading plans…")} size="compact" />
                     )}
                     {requested.error && <p role="alert">{tx(requested.error.message)}</p>}
                     {!canEdit && <p>{tx("Your role or the archived Workspace allows read-only plan access.")}</p>}
@@ -609,8 +610,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                                 planId: p.id,
                                                                             })
                                                                         }
-                                                                        aria-label={tx("Discuss with Test Agent")}
-                                                                        tooltip={tx("Discuss with Test Agent")}
+                                                                        aria-label={tx("Discuss with Agent")}
+                                                                        tooltip={tx("Discuss with Agent")}
                                                                     >
                                                                         <svg
                                                                             aria-hidden="true"

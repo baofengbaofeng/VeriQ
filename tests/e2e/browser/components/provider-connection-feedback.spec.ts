@@ -213,7 +213,9 @@ test("new provider opens a centered form without moving the directory", async ({
     await expect(form).toHaveCSS("border-radius", "16px");
     await expect(form).toBeFocused();
     await expect(form.locator(".vq-field, .vq-ai-enabled-field")).toHaveCount(12);
-    await expect(form.getByRole("checkbox").nth(0)).toHaveAccessibleName("Accept images in Test Agent");
+    await expect(form.getByRole("spinbutton", { name: "Maximum output tokens" })).toHaveValue("128000");
+    await expect(form.getByRole("spinbutton", { name: "Maximum output tokens" })).toHaveAttribute("max", "128000");
+    await expect(form.getByRole("checkbox").nth(0)).toHaveAccessibleName("Accept images in Agent");
     await expect(form.getByRole("checkbox").nth(1)).toHaveAccessibleName("Enabled");
     for (const width of [1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });

@@ -5,6 +5,12 @@ export type AgentContext = Pick<
     "domain" | "requirementDocumentId" | "runId" | "defectId"
 >;
 
+export type AgentContextSummary = {
+    title: string;
+    subtitle: string;
+    details: readonly (readonly [label: string, value: string])[];
+};
+
 /**
  * Inferred domains describe the previous reply; only explicit input belongs in a replay.
  */

@@ -71,6 +71,27 @@ async def maintenance(c, ws):
     return expire
 
 
+async def test_online_run_evidence_filters_retained_upload_kinds(site):
+    c, db, ws, job_id, credential, claim, _, _ = await active(site)
+    await upload(c, credential, claim, b"test log line", "test.log", "LOG")
+    await upload(c, credential, claim, b"<p>Test</p>", "test.html", "HTML")
+    job = await JobRow.objects.using(orm_alias(db.settings)).aget(business_id=job_id)
+    path = f"/api/v1/workspaces/{ws}/runs/{job.run_id}/report/artifacts"
+    result = await c.get(
+        path,
+        params={
+            "caseExecutionId": job.case_execution_id,
+            "states": "AVAILABLE,EXPIRED",
+            "kinds": "LOG,TRACE",
+            "size": 1,
+        },
+    )
+    assert result.status_code == 200, result.text
+    data = result.json()["data"]
+    assert data["total"] == 1
+    assert [(item["kind"], item["state"]) for item in data["items"]] == [("LOG", "AVAILABLE")]
+
+
 @pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)
 async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_bytes(
     site, monkeypatch
@@ -359,6 +380,27 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
     assert filtered["total"] == 1
     assert [case["id"] for case in filtered["items"]] == [recovery["caseExecutionId"]]
     assert [attempt["id"] for attempt in filtered["items"][0]["attempts"]] == [claim["attemptId"]]
+    filters = {
+        "includeDiagnostics": "true",
+        "diagnosticKinds": "FAILURE,RETRY_RECOVERY",
+        "failureCodes": "ERROR,FAILED",
+    }
+    unified = await c.get(case_url, params={**filters, "status": "UNSTABLE", "size": 1})
+    assert unified.status_code == 200, unified.text
+    assert unified.json()["data"]["items"] == [
+        {**report["cases"][0], "diagnostics": {"failureCodes": ["FAILED"], "retryRecovered": True}}
+    ]
+    for extra in ({"failureCodes": "ERROR"}, {"status": "PASSED"}, {"page": 2}):
+        excluded = await c.get(case_url, params={**filters, **extra})
+        assert excluded.status_code == 200 and excluded.json()["data"]["items"] == []
+    for extra in (
+        {"failureCodes": "FAILED,"},
+        {"diagnosticKinds": "UNKNOWN"},
+        {"failureCode": "FAILED"},
+        {"includeDiagnostics": "invalid"},
+    ):
+        assert (await c.get(case_url, params={**filters, **extra})).status_code == 400
+    assert (await c.get(case_url.replace(ws, other_workspace), params=filters)).status_code == 404
     missing = await c.get(case_url, params={"failureCode": "ERROR"})
     assert missing.status_code == 200 and missing.json()["data"]["total"] == 0
     recovered = await c.get(case_url, params={"caseExecutionId": recovery["caseExecutionId"]})
@@ -394,6 +436,7 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
     assert (await c.get(diagnostic)).status_code == 410
     assert (await c.get(diagnostic, params={"kind": "ALL", "page": 15})).status_code == 410
     assert (await c.get(case_url, params={"failureCode": "FAILED"})).status_code == 410
+    assert (await c.get(case_url, params=filters)).status_code == 410
 
 
 @pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)

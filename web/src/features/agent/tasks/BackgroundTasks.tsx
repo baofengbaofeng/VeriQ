@@ -1,4 +1,5 @@
 import { Tooltip } from "../../../components/Tooltip";
+import { Spinner } from "../../../components/Spinner";
 /**
  * Background tasks are read independently per employee, workspace, and session; switching sessions cancels polling
  * and write receipts, and stopping a follow-up affects only the corresponding task.
@@ -194,14 +195,17 @@ export function BackgroundTasks({
     tasks,
     editable,
     canReadAnalysis,
+    menuTrigger,
 }: {
     tasks: ReturnType<typeof useAgentTasks>;
     editable: boolean;
     canReadAnalysis: boolean;
+    menuTrigger?: React.RefObject<HTMLButtonElement | null>;
 }) {
     const host = useRef<HTMLDivElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const input = useRef<HTMLInputElement>(null);
+    const popup = useRef<HTMLElement>(null);
     const listId = useId();
     const [bounds, setBounds] = useState({ top: false, height: 360 });
     useLayoutEffect(() => {
@@ -212,7 +216,7 @@ export function BackgroundTasks({
         const below = (dialog?.bottom ?? window.innerHeight) - rect.bottom - 12;
         const top = above > below && below < 200;
         setBounds({ top, height: Math.max(100, Math.min(420, top ? above : below)) });
-        input.current?.focus({ preventScroll: true });
+        (menuTrigger ? popup.current : input.current)?.focus({ preventScroll: true });
         function outside(event: Event) {
             if (event.target instanceof Node && !host.current?.contains(event.target)) tasks.close();
         }
@@ -222,7 +226,7 @@ export function BackgroundTasks({
             event.preventDefault();
             event.stopPropagation();
             tasks.close();
-            trigger.current?.focus();
+            (menuTrigger ?? trigger).current?.focus();
         }
         document.addEventListener("pointerdown", outside, true);
         document.addEventListener("focusin", outside);
@@ -232,38 +236,42 @@ export function BackgroundTasks({
             document.removeEventListener("focusin", outside);
             window.removeEventListener("keydown", closeOnEscape, true);
         };
-    }, [tasks.open, tasks.close]);
+    }, [menuTrigger, tasks.open, tasks.close]);
     if (!tasks.enabled) return null;
     return (
         <div
             ref={host}
-            className="vq-workspace-combobox vq-agent-task-picker"
+            className={`vq-workspace-combobox vq-agent-task-picker${menuTrigger ? " vq-agent-task-menu-anchor" : ""}`}
             data-vq-combobox-open={tasks.open || undefined}
         >
-            <Tooltip content={tx("Background tasks")}>
-                <button
-                    ref={trigger}
-                    type="button"
-                    className="vq-workspace-icon"
-                    aria-label={tx("Background tasks")}
-                    aria-haspopup="dialog"
-                    aria-expanded={tasks.open}
-                    aria-controls={tasks.open ? listId : undefined}
-                    onClick={() => (tasks.open ? tasks.close() : tasks.setOpen(true))}
-                >
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                        <path
-                            d="m3 6 1.5 1.5L7 5M10 6h11M3 12l1.5 1.5L7 11M10 12h11M3 18l1.5 1.5L7 17M10 18h11"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
-                    </svg>
-                </button>
-            </Tooltip>
+            {!menuTrigger && (
+                <Tooltip content={tx("Background tasks")}>
+                    <button
+                        ref={trigger}
+                        type="button"
+                        className="vq-workspace-icon"
+                        aria-label={tx("Background tasks")}
+                        aria-haspopup="dialog"
+                        aria-expanded={tasks.open}
+                        aria-controls={tasks.open ? listId : undefined}
+                        onClick={() => (tasks.open ? tasks.close() : tasks.setOpen(true))}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                            <path
+                                d="m3 6 1.5 1.5L7 5M10 6h11M3 12l1.5 1.5L7 11M10 12h11M3 18l1.5 1.5L7 17M10 18h11"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            />
+                        </svg>
+                    </button>
+                </Tooltip>
+            )}
             {tasks.open && (
                 <section
+                    ref={popup}
+                    tabIndex={menuTrigger ? -1 : undefined}
                     id={listId}
                     aria-label={tx("Background tasks")}
                     className="vq-workspace-menu vq-workspace-combobox-popup"
@@ -290,7 +298,7 @@ export function BackgroundTasks({
                             aria-label={tx("Close background tasks")}
                             onClick={() => {
                                 tasks.close();
-                                trigger.current?.focus();
+                                (menuTrigger ?? trigger).current?.focus();
                             }}
                         >
                             <svg aria-hidden="true" width="16" height="16">
@@ -333,11 +341,7 @@ export function BackgroundTasks({
                                 </li>
                             ))}
                         </ul>
-                        {tasks.loading && (
-                            <p role="status" className="vq-workspace-combobox-status">
-                                {tx("Loading VeriQ…")}
-                            </p>
-                        )}
+                        {tasks.loading && <Spinner label={tx("Loading VeriQ…")} size="compact" />}
                         {!tasks.loading && !tasks.error && !tasks.items?.length && (
                             <p className={emptyTaskClass}>{tx("No background tasks.")}</p>
                         )}

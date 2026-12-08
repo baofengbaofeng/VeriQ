@@ -11,7 +11,7 @@ from django.db.migrations.loader import MigrationLoader
 import pytest
 
 from srv.accounts.models import EmployeeRow
-from srv.migrations.defect_attachments import DEFECT_ATTACHMENTS_NAME, defect_attachment_statements
+from srv.migrations.defect_attachments import defect_attachment_statements
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     AUDITED_TABLE,
@@ -22,6 +22,7 @@ from srv.migrations.mysql_initial import (
     initial_trigger_statements,
 )
 from srv.migrations.manual_test_management import manual_statements
+from srv.migrations.provider_output_limit import PROVIDER_OUTPUT_NAME
 from srv.migrations.quality_evidence import quality_evidence_statements
 from srv.migrations.evidence_connections import evidence_connection_statements
 from srv.migrations.release_manifest import ADDITIONAL_TABLES, RELEASE_HEAD
@@ -54,7 +55,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
     """
     graph = MigrationLoader(None).graph
     assert graph.root_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
-    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, DEFECT_ATTACHMENTS_NAME)]
+    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, PROVIDER_OUTPUT_NAME)]
     assert packaged_heads() == (RELEASE_HEAD,)
     inventory = initial_inventory()
     assert (

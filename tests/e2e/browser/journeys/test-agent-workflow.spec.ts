@@ -83,7 +83,7 @@ async function startModel(port: number) {
     return { server, requests };
 }
 
-test("Test Agent sends files, keeps manual titles, and applies a draft only after review", async ({
+test("Agent sends files, keeps manual titles, and applies a draft only after review", async ({
     page,
     baseURL,
 }) => {
@@ -158,8 +158,8 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         expect(requests[2].messages.at(-1)?.role).toBe("tool");
         const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).data.items;
         const session = `${base}/agent/sessions/${sessions[0].id}`;
-        const conversation = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
-        await expect(conversation).toHaveValue(/^Configure checkout dataset/);
+        const conversation = page.getByRole("button", { name: "Session history", exact: true });
+        await expect(page.locator(".vq-agent-thread-title")).toHaveText(/^Configure checkout dataset/);
 
         const preview = page.getByRole("region", { name: "Resource draft preview" });
         await expect(preview).toContainText("Checkout data");
@@ -172,7 +172,8 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         expect(drafts[0]).toMatchObject({ key: "agent-checkout", kind: "DATASET" });
         expect(drafts[0].latestVersionId ?? null).toBeNull();
 
-        await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
+        await page.getByRole("button", { name: "More conversation actions", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
         const rename = page.getByRole("dialog", { name: "Rename conversation", exact: true });
         await rename.getByLabel("Conversation title").fill("Reviewed checkout");
         await rename.getByRole("button", { name: "Save", exact: true }).click();
@@ -203,7 +204,7 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         await chooseWorkspace(page, workspaceId);
         await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
         await conversation.click();
-        await page.getByRole("option", { name: "Reviewed checkout", exact: true }).click();
+        await page.getByRole("button", { name: "Reviewed checkout", exact: true }).click();
         await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText("requirements.md");
         await expect(page.getByRole("list", { name: "Tool activity" })).toContainText("Succeeded");
     } finally {

@@ -28,6 +28,7 @@ import { aiI18n } from "./i18n";
 import "./ai.css";
 
 type S = PlatformComponents["schemas"];
+const defaultOutputTokens = 128_000;
 const budgetFields = [
     { name: "monthlyBudgetUsd", label: "monthly", hint: "monthlyHint", minimum: 0, maximum: 10000, step: "any" },
     { name: "inputUsdPerMillion", label: "inputRate", hint: "inputRateHint", minimum: 0, maximum: 1000, step: "any" },
@@ -39,7 +40,14 @@ const budgetFields = [
         maximum: 1000,
         step: "any",
     },
-    { name: "maxOutputTokens", label: "outputLimit", hint: "outputLimitHint", minimum: 32, maximum: 8192, step: 1 },
+    {
+        name: "maxOutputTokens",
+        label: "outputLimit",
+        hint: "outputLimitHint",
+        minimum: 32,
+        maximum: defaultOutputTokens,
+        step: 1,
+    },
     { name: "maxRequestUsd", label: "requestLimit", hint: "requestLimitHint", minimum: 0, maximum: 5, step: "any" },
 ] as const;
 type BudgetField = (typeof budgetFields)[number]["name"];
@@ -55,7 +63,7 @@ const defaults: ProviderForm = {
     monthlyBudgetUsd: "1",
     inputUsdPerMillion: "1",
     outputUsdPerMillion: "2",
-    maxOutputTokens: "1024",
+    maxOutputTokens: String(defaultOutputTokens),
     maxRequestUsd: "0.5",
 };
 const namePattern = nonBlankTextPattern(160);

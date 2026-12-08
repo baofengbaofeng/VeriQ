@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
@@ -332,7 +333,7 @@ export function AiWorkspaceView({
     const generationForm = (
         <>
             {!edit && <p className="vq-ai-request-note">{t("readonly")}</p>}
-            {providers.isPending && <p role="status">{t("loading")}</p>}
+            {providers.isPending && <Spinner label={t("loading")} />}
             <form
                 className="vq-ai-request"
                 onSubmit={(event) => {
@@ -784,9 +785,13 @@ export function AiWorkspaceView({
                     {drawerError ? (
                         <p role="alert">{drawerError}</p>
                     ) : drawerStatus === "RUNNING" ? (
-                        <p className="vq-ai-generation-pending" role="status">
-                            {t("pending")}
-                        </p>
+                        viewingResult && generating ? (
+                            <Spinner label={t("RUNNING")} />
+                        ) : (
+                            <p className="vq-ai-generation-pending" role="status">
+                                {t("pending")}
+                            </p>
+                        )
                     ) : (
                         drawerRecord && (
                             <GenerationDetail

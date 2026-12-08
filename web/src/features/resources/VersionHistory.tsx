@@ -1,4 +1,5 @@
 import { ErrorState } from "../../components/ErrorState";
+import { Spinner } from "../../components/Spinner";
 import { useQueries } from "@tanstack/react-query";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useId, useEffect, useMemo, useState } from "react";
@@ -80,7 +81,7 @@ export function VersionHistory({
     return (
         <>
             <Section title={t("versions")}>
-                {versionBusy && !items.length && <p role="status">{t("loading")}</p>}
+                {versionBusy && !items.length && <Spinner label={t("loading")} />}
                 {details.map(
                     (query, i) =>
                         query.error && (

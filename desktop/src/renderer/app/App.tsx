@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@veriq/ui";
 import {
+    Button,
     useOperationFeedback,
+    Spinner,
     ResourceWorkspaceView,
     useCollectionPage,
     CollectionControls,
@@ -17,7 +19,6 @@ import {
     canExportWorkspaceTable,
     hasWorkspacePermission,
     setAppLanguage,
-    tx,
     type Workspace,
 } from "@veriq/web/desktop";
 import type { DesktopState } from "../../shared/bridge";
@@ -50,7 +51,7 @@ const labels = {
         recording: "浏览器测试设计",
         reports: "报告与历史",
         ai: "AI 辅助",
-        conversation: "测试 Agent",
+        conversation: "Agent",
         settings: "设置与诊断",
         loading: "正在读取…",
         signIn: "登录",
@@ -75,7 +76,7 @@ const labels = {
         recording: "Browser test design",
         reports: "Reports & history",
         ai: "AI assistance",
-        conversation: "Test Agent",
+        conversation: "Agent",
         settings: "Settings & diagnostics",
         loading: "Loading…",
         signIn: "Sign in",
@@ -176,7 +177,7 @@ export function App() {
         setBusy(true);
         setError("");
         const pending = showResult
-            ? feedback.showPending(t.loading, {
+            ? feedback.showPending("Working…", {
                   trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
                   onClose: () => {},
                   dismissible: false,
@@ -374,7 +375,7 @@ export function App() {
                             </button>
                         </div>
                     )}
-                    {!state && <p>{t.loading}</p>}
+                    {!state && !error && <Spinner className="desktop-startup-spinner" label={t.loading} />}
                     {state?.agentIssue && (
                         <p role="status" className="notice">
                             {desktopErrorMessage(state.agentIssue, language)}
@@ -689,8 +690,8 @@ export function App() {
                                         await refresh();
                                     }}
                                     navigate={(id) => (
-                                        <button
-                                            type="button"
+                                        <Button
+                                            tone="ghost"
                                             onClick={() => {
                                                 setCloudRun({ owner: cloudScope, id });
                                                 setReportLocal(false);
@@ -698,15 +699,15 @@ export function App() {
                                             }}
                                         >
                                             {language === "zh" ? "打开完整报告" : "Open full report"}
-                                        </button>
+                                        </Button>
                                     )}
                                 />
                             </section>
                         ) : (
                             <p className="panel" role="status">
                                 {language === "zh"
-                                    ? "请连接平台、登录并选择工作区，再使用测试 Agent。"
-                                    : "Connect to VeriQ, sign in, and select a Workspace to use Test Agent."}
+                                    ? "请连接平台、登录并选择工作区，再使用 Agent。"
+                                    : "Connect to VeriQ, sign in, and select a Workspace to use Agent."}
                             </p>
                         ))}
                     {tab === "ai" &&

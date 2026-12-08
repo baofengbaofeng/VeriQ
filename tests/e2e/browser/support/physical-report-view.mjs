@@ -60,33 +60,31 @@ try {
         .getByRole("button")
         .click();
     await expect(page.getByText("Gate at execution")).toBeVisible();
-    await page.getByRole("button", { name: "Attempt 1 · Passed", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Attempt details" })).toContainText("open · goto · Passed");
-    await expect(
-        page.getByRole("heading", {
-            name: "Visible (visible) · Passed",
-            exact: true,
-        }),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("heading", {
-            name: "visible · ui textContains · Passed",
-            exact: true,
-        }),
-    ).toBeVisible();
-    await expect(page.getByRole("term").filter({ hasText: /^Expected$/ })).toBeVisible();
-    await expect(page.getByRole("term").filter({ hasText: /^Actual$/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Attempt details" })).toContainText("[REDACTED]");
-    await expect(page.getByRole("button", { name: "Download Trace", exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
+    const [detail] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("link", { name: "Attempt 1 Passed", exact: true }).click(),
+    ]);
+    detail.on("pageerror", (error) => failures.push(error.message));
+    const timeline = detail.getByRole("table", { name: "Steps and assertions" });
+    const opened = timeline.getByRole("row").filter({ hasText: "open · goto" }).filter({ hasText: "Passed" });
+    await expect(opened.first()).toBeVisible();
+    const assertion = timeline.getByRole("row").filter({ hasText: "ui textContains" });
+    await expect(assertion.getByRole("cell", { name: "Passed", exact: true })).toBeVisible();
+    await expect(timeline.getByRole("columnheader", { name: "Expected", exact: true })).toBeVisible();
+    await expect(timeline.getByRole("columnheader", { name: "Actual", exact: true })).toBeVisible();
+    await expect(assertion).toContainText(/\[REDACTED\]|Redacted/i);
+    await detail.getByRole("button", { name: "Evidence", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "Download Trace", exact: true })).toBeVisible();
     const [download] = await Promise.all([
-        page.waitForEvent("download"),
-        page.getByRole("button", { name: "Download Trace", exact: true }).click(),
+        detail.waitForEvent("download"),
+        detail.getByRole("button", { name: "Download Trace", exact: true }).click(),
     ]);
     if (await download.failure()) throw new Error("Actual authorized UI download failed");
-    const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+    const result = detail.getByRole("dialog", { name: "Operation succeeded", exact: true });
     await expect(result).toContainText("Evidence download started");
     await result.getByRole("button", { name: "OK", exact: true }).click();
-    await page.screenshot({
+    await detail.screenshot({
         path: fileURLToPath(
             new URL("../../../../.superpowers/sdd/veriq-1/evidence/t12/populated-report-1280.png", import.meta.url),
         ),

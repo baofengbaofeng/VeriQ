@@ -4,6 +4,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { Spinner } from "../../components/Spinner";
 import { accountApi } from "../../features/accounts/adapters";
 import { Auth } from "../../features/accounts/auth-context";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -46,7 +47,7 @@ function DesktopFormIdentity({ employeeId, href, reference, signal, reports }: P
         queryFn: ({ signal: querySignal }) => accountApi.account(AbortSignal.any([querySignal, signal])),
     });
     if (signal.aborted) return null;
-    if (account.isPending) return <p role="status">{tx("Loading VeriQ…")}</p>;
+    if (account.isPending) return <Spinner label={tx("Loading VeriQ…")} />;
     if (!account.isSuccess || !account.data || account.data.id !== employeeId || account.data.disabled)
         return (
             <p role="alert">

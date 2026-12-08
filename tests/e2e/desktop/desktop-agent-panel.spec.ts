@@ -252,7 +252,7 @@ test("the native agent forms keep the private conversation and draft mounted", a
         { workspaceId, sessionId, capabilities },
     );
     await page.goto("https://desktop-component.invalid/");
-    await page.getByRole("button", { name: /^(Test Agent|测试 Agent)$/ }).click();
+    await page.getByRole("button", { name: "Agent", exact: true }).click();
     await page.getByRole("button", { name: "Choose a conversation" }).click();
     await page.getByRole("listbox").getByRole("option", { name: "Inline fixture conversation", exact: true }).click();
     const draft = page.getByRole("textbox", { name: /^(Message|消息)$/ });

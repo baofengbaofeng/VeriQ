@@ -15,6 +15,6 @@
     display: none;
 }
 
-.vq-agent [data-aui-composer-type] > .vq-agent-composer-input {
+.vq-agent [data-aui-composer-type] .vq-agent-composer-input {
     max-block-size: max(80px, 25dvh);
 }

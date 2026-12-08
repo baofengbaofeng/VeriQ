@@ -62,6 +62,12 @@
     padding-block: 0 !important;
 }
 
+.vq-table-filter-menu .vq-dropdown-item {
+    block-size: auto !important;
+    max-block-size: none !important;
+    padding-block: 6px !important;
+}
+
 /*
  * Composite controls size the visible border once. Their input fills the inner height.
  */
@@ -89,7 +95,8 @@ textarea:not(.vq-agent-composer-input, .monaco-editor *, .monaco-component *) {
 /*
  * Keep options readable within two lines. The original text stays available to assistive technology.
  */
-:is(.vq-workspace-combobox-option, .vq-select-item, .vq-dropdown-item) > span:first-child:not(.vq-dropdown-check) {
+:is(.vq-workspace-combobox-option, .vq-select-item, .vq-dropdown-item)
+    > span:is(:first-child, .vq-combobox-option-label):not(.vq-dropdown-check) {
     display: -webkit-box;
     min-inline-size: 0;
     overflow: hidden;

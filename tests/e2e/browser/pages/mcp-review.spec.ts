@@ -13,6 +13,8 @@ test("employee reviews and approves a frozen MCP operation", async ({ page }) =>
         expiresAt: "2030-06-01T12:00:00Z",
     };
     const payloadHash = "a".repeat(64);
+    const reviewStarted = Promise.withResolvers<void>();
+    const releaseReview = Promise.withResolvers<void>();
     let decisions = 0;
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/**", async (route) => {
@@ -37,6 +39,8 @@ test("employee reviews and approves a frozen MCP operation", async ({ page }) =>
             case "/api/v1/workspaces":
                 return response({ items: [workspace], page: 1, size: 25, total: 1 });
             case path:
+                reviewStarted.resolve();
+                await releaseReview.promise;
                 return response({
                     ...state,
                     summary: "Update browser selection",
@@ -51,7 +55,16 @@ test("employee reviews and approves a frozen MCP operation", async ({ page }) =>
                 return response({ items: [], page: 1, size: 25, total: 0 });
         }
     });
-    await page.goto(`/integrations/mcp/review?workspaceId=${workspaceId}&operationId=${operationId}`);
+    const loading = page.getByRole("status", { name: "Loading", exact: true });
+    try {
+        await page.goto(`/integrations/mcp/review?workspaceId=${workspaceId}&operationId=${operationId}`);
+        await reviewStarted.promise;
+        await expect(loading.locator("svg")).toBeVisible();
+        await expect(loading).toHaveText("");
+    } finally {
+        releaseReview.resolve();
+    }
+    await expect(loading).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Review MCP operation" })).toBeVisible();
     await expect(page.getByText("checkout-qa", { exact: true })).toBeVisible();
     await expect(page.getByRole("cell", { name: "firefox" })).toBeVisible();

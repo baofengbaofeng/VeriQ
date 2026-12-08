@@ -81,11 +81,12 @@ test("page loading has a themed preview with reduced motion support", async ({ p
     const card = page.locator('[id="VQ-C020"] .vq-page-loading');
     await expect(card).toHaveCSS("border-radius", "16px");
     await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    await expect(card.locator(".vq-page-loading-spinner")).toHaveCSS("animation-name", "none");
+    await expect(card.locator("svg")).toHaveCSS("animation-name", "none");
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
     await expect(card).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
     await page.getByRole("button", { name: "中文", exact: true }).click();
-    await expect(card).toHaveText("正在加载");
+    await expect(card).toHaveAccessibleName("正在加载");
+    await expect(card).toHaveText("");
 });
 
 test("operation spinner is centered and honors reduced motion", async ({ page }) => {
@@ -267,13 +268,10 @@ test("the standalone preview switches language and theme at the supported minimu
     await expect(disabled).toBeDisabled();
     await expect(disabled).toHaveCSS("cursor", "default");
     await tables.click();
-    const stateColor = await page
-        .getByRole("table", { name: "Empty state", exact: true })
-        .getByRole("status")
-        .evaluate((status) => getComputedStyle(status).color);
     const loading = page.getByRole("table", { name: "Loading state", exact: true }).getByRole("status");
-    await expect(loading).toHaveText("Loading…");
-    await expect(loading).toHaveCSS("color", stateColor);
+    await expect(loading).toHaveAccessibleName("Loading…");
+    await expect(loading).toHaveText("");
+    await expect(loading.locator("svg")).toBeVisible();
     await header.getByRole("button", { name: "中文", exact: true }).click();
     await expect(page.getByRole("heading", { name: "组件预览", level: 1 })).toBeVisible();
     await expect(page.getByRole("tab", { name: "表格", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -438,11 +436,11 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     const tables = page.getByRole("tabpanel", { name: "Simple table", exact: true });
     const loading = tables.getByRole("table", { name: "Loading state", exact: true });
     const empty = tables.getByRole("table", { name: "Empty state", exact: true });
-    await expect(loading.getByRole("status")).toContainText("Loading");
-    const loadingColor = await loading.getByRole("status").evaluate((status) => getComputedStyle(status).color);
+    await expect(loading.getByRole("status")).toHaveAccessibleName("Loading…");
+    await expect(loading.getByRole("status")).toHaveText("");
+    await expect(loading.getByRole("status").locator("svg")).toBeVisible();
     await expect(loading.getByRole("columnheader", { name: "ID" })).toBeVisible();
     await expect(empty.getByRole("status")).toHaveText("No examples yet");
-    await expect(empty.getByRole("status")).toHaveCSS("color", loadingColor);
     await expect(tables.getByRole("table", { name: "With rows", exact: true }).getByRole("row")).toHaveCount(4);
     await expect(tables.getByRole("button")).toHaveCount(0);
     await page.getByRole("tab", { name: "Searchable table", exact: true }).click();
@@ -516,6 +514,69 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await page.getByRole("tab", { name: "Icon action", exact: true }).click();
     await page.getByRole("button", { name: "Icon action", exact: true }).click();
     await expect(page.getByText("Last action: Icon action", { exact: true })).toBeVisible();
+});
+
+test("table filter menus fit their longest labels and reposition wide submenus", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/component-preview#searchable-table");
+    const area = page.getByRole("region", { name: "Searchable table", exact: true });
+    for (const theme of ["light", "dark"]) {
+        if (theme === "dark") await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+        await area.getByRole("button", { name: "Filter", exact: true }).click();
+        const category = page.getByRole("menuitem", { name: "Example status", exact: true });
+        await category.press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: "Paused", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await category.locator(".vq-table-filter-value").evaluate((label) => {
+            label.textContent = "Selected status value with a long label ".repeat(5).trimEnd();
+        });
+        const fits = (label: Element) => {
+            const row = label.parentElement!.getBoundingClientRect();
+            const icon = label.parentElement!.querySelector("svg")!.getBoundingClientRect();
+            const menu = label.closest('[role="menu"]')!.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const lines = Array.from(text.getClientRects());
+            const end = text.getBoundingClientRect().right;
+            return (
+                row.left >= 0 &&
+                row.right <= window.innerWidth &&
+                lines.length === 1 &&
+                menu.width >= end - lines[0].left &&
+                end <= label.getBoundingClientRect().right + 1 &&
+                label.getBoundingClientRect().right <= icon.left &&
+                icon.right <= row.right
+            );
+        };
+        const summary = category.locator(".vq-table-filter-value");
+        await expect.poll(() => summary.evaluate(fits)).toBe(true);
+        await category.press("ArrowRight");
+        const optionLabel = page
+            .locator('.vq-table-filter-menu [role="menuitemradio"][data-state="checked"] > span')
+            .first();
+        await optionLabel.evaluate((label) => {
+            label.textContent = "Long option text identifies a specific status without shortening it ".repeat(2).trimEnd();
+        });
+        await expect.poll(() => optionLabel.evaluate(fits)).toBe(true);
+        const submenu = page.locator(".vq-table-filter-submenu");
+        const [categoryBox, submenuBox] = await Promise.all([category.boundingBox(), submenu.boundingBox()]);
+        expect(submenuBox!.width).toBeGreaterThan(Math.max(categoryBox!.x, 1280 - categoryBox!.x - categoryBox!.width));
+        await page.keyboard.press("Escape");
+        await summary.evaluate((label) => {
+            label.textContent = "Selected status value with a long label ".repeat(24).trimEnd();
+        });
+        await expect.poll(() => summary.evaluate((label) => {
+            const box = label.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const lines = Array.from(text.getClientRects());
+            return lines.length > 1 && lines.every((line) =>
+                line.left >= box.left && line.right <= box.right + 1 && line.top >= box.top && line.bottom <= box.bottom,
+            );
+        })).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect(category).toHaveCount(0);
+    }
 });
 
 test("table actions show the row background until individually hovered in both themes", async ({ page }) => {

@@ -17,6 +17,7 @@ from srv.migrations.evidence_connections import (
 )
 from srv.migrations.manual_test_management import MANUAL_NAME, MANUAL_PENDING, MANUAL_SIGNATURES
 from srv.migrations.mysql_initial import APP_LABEL, INITIAL_NAME
+from srv.migrations.provider_output_limit import PROVIDER_OUTPUT_NAME, PROVIDER_OUTPUT_PENDING
 from srv.migrations.quality_evidence import (
     QUALITY_EVIDENCE_NAME,
     QUALITY_EVIDENCE_PENDING,
@@ -55,6 +56,7 @@ ADDITIONS = (
     SchemaAddition(
         DEFECT_ATTACHMENTS_NAME, DEFECT_ATTACHMENTS_PENDING, DEFECT_ATTACHMENTS_SIGNATURES
     ),
+    SchemaAddition(PROVIDER_OUTPUT_NAME, PROVIDER_OUTPUT_PENDING, {}),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

@@ -4,6 +4,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "../../../components/Button";
+import { Spinner } from "../../../components/Spinner";
 import { ApiError } from "../../../transport/api";
 import { tx } from "../../../i18n/locale";
 import type { ReportAdapter, ReportHeader } from "../../reports/adapters";
@@ -165,53 +167,75 @@ export function RunCard({
     const value = inaccessible ? undefined : report.data;
     const finished = value?.finishedCaseCount;
     return (
-        <section className="vq-agent-card vq-agent-run" aria-label={tx("Run status")}>
-            <h4>{tx("Run status")}</h4>
-            <p>
-                <code>{id}</code>
-                {run.decision && <> · {run.decision}</>}
-            </p>
-            {report.isPending && <p role="status">{tx("Reading Run status…")}</p>}
-            <AgentError error={problem} />
-            {value && (
-                <>
-                    <p role="status">
-                        <strong>{value.run.state}</strong>
-                        {value.run.outcome && <> · {value.run.outcome}</>}
-                        {value.run.reasonCode && <> · {value.run.reasonCode}</>}
-                    </p>
+        <div className="vq-agent-reply vq-agent-system-message">
+            <span className="vq-agent-avatar" aria-hidden="true">
+                <svg
+                    aria-hidden="true"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                >
+                    <rect x="4" y="4" width="16" height="7" rx="2" />
+                    <rect x="4" y="13" width="16" height="7" rx="2" />
+                    <path d="M8 7.5h1m-1 9h1" strokeLinecap="round" />
+                </svg>
+            </span>
+            <div className="vq-agent-reply-content">
+                <span className="vq-agent-reply-name">{tx("VeriQ System")}</span>
+                <section className="vq-agent-reply-body vq-agent-run" aria-label={tx("Run status")}>
+                    <h4>{tx("Run status")}</h4>
                     <p>
-                        {tx("Cases finished")} {finished} / {value.statistics.caseCount}
-                        {" · "}
-                        {tx("Passed first attempt")} {value.statistics.firstPassCount}
-                        {" · "}
-                        {tx("Passed after retry")} {value.statistics.retryPassCount}
-                        {" · "}
-                        {tx("Infrastructure errors")} {value.statistics.infrastructureErrorCount}
+                        <code>{id}</code>
+                        {run.decision && <> · {run.decision}</>}
                     </p>
-                    <p>
-                        {tx("Gate at execution")} {value.gateAtExecution.passed ? "PASS" : "BLOCKED"}
-                        {" · "}
-                        {tx("Current gate")} {value.gateNow.passed ? "PASS" : "BLOCKED"}
-                    </p>
-                    {navigate(id)}
-                    {!terminal && follow && (
-                        <button type="button" onClick={follow} disabled={followingBusy}>
-                            {tx("Follow in background")}
-                        </button>
+                    {report.isPending && <Spinner label={tx("Reading Run status…")} size="compact" />}
+                    <AgentError error={problem} />
+                    {value && (
+                        <>
+                            <p role="status">
+                                {value.run.state}
+                                {value.run.outcome && <> · {value.run.outcome}</>}
+                                {value.run.reasonCode && <> · {value.run.reasonCode}</>}
+                            </p>
+                            <p>
+                                {tx("Cases finished")} {finished} / {value.statistics.caseCount}
+                                {" · "}
+                                {tx("Passed first attempt")} {value.statistics.firstPassCount}
+                                {" · "}
+                                {tx("Passed after retry")} {value.statistics.retryPassCount}
+                                {" · "}
+                                {tx("Infrastructure errors")} {value.statistics.infrastructureErrorCount}
+                            </p>
+                            <p>
+                                {tx("Gate at execution")} {value.gateAtExecution.passed ? "PASS" : "BLOCKED"}
+                                {" · "}
+                                {tx("Current gate")} {value.gateNow.passed ? "PASS" : "BLOCKED"}
+                            </p>
+                        </>
                     )}
-                    {analyze && (
-                        <button type="button" onClick={analyze} disabled={followingBusy}>
-                            {tx("Analyze in background")}
-                        </button>
-                    )}
-                </>
-            )}
-            {(!terminal || report.error || !!streamError) && (
-                <button type="button" disabled={report.isFetching} onClick={() => void refresh()}>
-                    {tx("Refresh run status")}
-                </button>
-            )}
-        </section>
+                    <div className="vq-agent-message-actions">
+                        {value && navigate(id)}
+                        {value && !terminal && follow && (
+                            <Button tone="ghost" onClick={follow} disabled={followingBusy}>
+                                {tx("Follow in background")}
+                            </Button>
+                        )}
+                        {value && analyze && (
+                            <Button tone="ghost" onClick={analyze} disabled={followingBusy}>
+                                {tx("Analyze in background")}
+                            </Button>
+                        )}
+                        {(!terminal || report.error || !!streamError) && (
+                            <Button tone="ghost" disabled={report.isFetching} onClick={() => void refresh()}>
+                                {tx("Refresh run status")}
+                            </Button>
+                        )}
+                    </div>
+                </section>
+            </div>
+        </div>
     );
 }

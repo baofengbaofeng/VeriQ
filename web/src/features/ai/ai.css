@@ -157,9 +157,6 @@
 .vq-ai-context-actions dt {
     color: var(--vq-muted);
 }
-.vq-ai-context-actions dd {
-    font-weight: 650;
-}
 .vq-ai-review {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
-test("imports a requirement revision and opens its source in Test Agent", async ({ page }) => {
+test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
     await consoleFixture(page);
     const id = "11111111-2222-4333-8444-555555555555";
     const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
@@ -112,7 +112,7 @@ test("imports a requirement revision and opens its source in Test Agent", async 
     await detail.getByRole("button", { name: "Design tests with Agent", exact: true }).click();
     await expect(page).toHaveURL(/\/resources\/requirements$/);
     await expect(detail).toBeHidden();
-    const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const agent = page.getByRole("dialog", { name: "Agent", exact: true });
     await expect(agent.getByText("Ready", { exact: true })).toBeVisible();
     expect(agentTurns).toBe(0);
 });

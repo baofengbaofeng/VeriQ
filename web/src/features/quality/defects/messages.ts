@@ -18,7 +18,6 @@ export const testDefectMessages = {
         "Use 1–10 nonempty files, up to 10 MiB each and 180 characters per name.",
     ],
     "Repair source code repository": ["源代码仓库", "Source code repository"],
-    "Not supported by this Agent model": ["当前 Agent 模型不支持此文件", "Not supported by this Agent model"],
     "Unable to read defect attachment.": ["无法读取缺陷附件。", "Unable to read defect attachment."],
     "Registration dates (UTC)": ["登记日期（UTC）", "Registration dates (UTC)"],
     "Registered at": ["登记时间", "Registered at"],

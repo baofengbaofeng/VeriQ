@@ -19,6 +19,26 @@ import {
 import { getWorkspaceAudit } from "../../generated/control-client";
 type S = PlatformComponents["schemas"];
 
+export async function reportFailureGroups(workspaceId: string, runId: string, signal: AbortSignal) {
+    type DiagnosticPage = S["RunDiagnosticEnvelope"]["data"];
+    const path = `/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/diagnostics`;
+    const groups: Extract<DiagnosticPage["items"][number], { kind: "FAILURE" }>[] = [];
+    let page = 1;
+    let totalPages: number;
+    do {
+        const result = await request<DiagnosticPage>(
+            path + pageQueryString({ page, size: 100, kind: "FAILURE" }),
+            "GET",
+            undefined,
+            signal,
+        );
+        groups.push(...result.items.filter((item) => item.kind === "FAILURE"));
+        totalPages = result.totalPages;
+        page += 1;
+    } while (page <= totalPages);
+    return groups;
+}
+
 // The report subscription reconnects only after a network drop, timeout, or recoverable gateway failure; business
 // rejections and protocol errors are left to the current report view.
 function reportStreamUnavailable(error: unknown): boolean {

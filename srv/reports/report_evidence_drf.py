@@ -8,6 +8,7 @@ from django.db import connections, transaction
 from django.db.models import (
     BooleanField,
     Case,
+    CharField,
     Exists,
     F,
     Func,
@@ -30,6 +31,7 @@ from rest_framework.response import Response
 from srv.accounts.auth.authorization import Permission
 from srv.accounts.auth.oauth import OAuthVerifier
 from srv.config.settings import Settings
+from srv.core.contracts import _schema
 from srv.core.problem import Problem
 from srv.execution.models import AttemptEventRow, AttemptRow
 from srv.execution.native_run_access import authorized_run
@@ -57,11 +59,13 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, identifier_filter
+from srv.transport.pagination import Page, enums, identifier_filter
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
 
 ArtifactUploads = QuerySet[AttemptUploadRow] | QuerySet[OfflineImportUploadRow]
+_RUN_EVIDENCE_STATES = {"AVAILABLE", "EXPIRED"}
+_RUN_EVIDENCE_KINDS = set(_schema()["$defs"]["OfflineArtifactV1"]["properties"]["kind"]["enum"])
 
 
 class _EvidenceRead(NativeAPIView):
@@ -186,6 +190,10 @@ class _RunArtifacts(_EvidenceRead):
         page = Page.read(args)
         case_id = identifier_filter(args, "caseExecutionId")
         workspace, run = authorized_run(request, workspace_id, run_id)
+        states = enums(args, "states", _RUN_EVIDENCE_STATES, multiple=True)
+        kinds = enums(args, "kinds", _RUN_EVIDENCE_KINDS, multiple=True)
+        if len(states) > len(_RUN_EVIDENCE_STATES) or len(kinds) > len(_RUN_EVIDENCE_KINDS):
+            raise Problem(400, "INVALID_FILTER", "Too many evidence states or kinds")
         report = RunReport(native_state(request).alias, workspace, run)
         report.check_bounds()
         if run.source == "OFFLINE_IMPORT":
@@ -194,7 +202,16 @@ class _RunArtifacts(_EvidenceRead):
                 return Response(page.result([], 0))
         else:
             uploads = _online_run_uploads(report, case_id)
-        uploads = _listed_artifacts(uploads, report.alias, workspace_id)
+        uploads = _listed_artifacts(uploads, report.alias, workspace_id).annotate(
+            evidence_state=Case(
+                When(Q(has_expired_at=True) | Q(stored_expired=True), then=Value("EXPIRED")),
+                default=Value("AVAILABLE"),
+            )
+        )
+        if states:
+            uploads = uploads.filter(evidence_state__in=states)
+        if kinds:
+            uploads = uploads.filter(kind_value__in=kinds)
         if page.q:
             term = page.q.lower()
             uploads = uploads.filter(
@@ -239,7 +256,7 @@ def _online_run_uploads(report: RunReport, case_id: str | None) -> QuerySet[Atte
             attempt_number=Subquery(attempts.values("attempt_no")[:1]),
             attempt_order=Subquery(attempts.values("id")[:1]),
             execution_start=Subquery(attempts.values("execution_start")[:1]),
-            kind_value=KeyTextTransform("kind", "metadata_json"),
+            kind_value=Cast(KeyTextTransform("kind", "metadata_json"), CharField()),
             evidence_sequence=Subquery(events.order_by("sequence").values("sequence")[:1]),
         )
         .order_by(
@@ -324,8 +341,7 @@ def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
         "sha256",
         "size_bytes",
         "kind_value",
-        "has_expired_at",
-        "stored_expired",
+        "evidence_state",
     )
     return page.result(
         [
@@ -338,9 +354,7 @@ def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
                 "sizeBytes": row["size_bytes"],
                 "kind": row["kind_value"],
                 "sensitivity": "CREDENTIAL_RESTRICTED",
-                "state": (
-                    "EXPIRED" if row["has_expired_at"] or row["stored_expired"] else "AVAILABLE"
-                ),
+                "state": row["evidence_state"],
             }
             for row in (rows[offset : offset + page.size] if offset < total else ())
         ],

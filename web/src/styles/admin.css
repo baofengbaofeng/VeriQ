@@ -360,8 +360,7 @@ h2,
 h3,
 h4,
 h5,
-.vq-section h3,
-.report-assertion h5 {
+.vq-section h3 {
     line-height: 1.4;
 }
 h2 {
@@ -463,9 +462,6 @@ form {
 }
 .vq-ai {
     max-width: none;
-}
-.report-assertion {
-    overflow-x: auto;
 }
 .panel pre {
     max-width: 100%;
@@ -795,7 +791,6 @@ tbody tr:hover td {
 }
 .vq-workspace-meta dd {
     margin: 0;
-    font-weight: 500;
     overflow-wrap: anywhere;
 }
 /*

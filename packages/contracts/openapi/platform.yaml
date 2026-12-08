@@ -16280,6 +16280,21 @@
                         "schema": {
                             "$ref": "#/components/schemas/Id"
                         }
+                    },
+                    {
+                        "name": "states",
+                        "in": "query",
+                        "description": "Comma-separated AVAILABLE or EXPIRED values. Match any selected evidence state before paging.",
+                        "schema": { "type": "string", "pattern": "^(AVAILABLE|EXPIRED)(,(AVAILABLE|EXPIRED))?$" }
+                    },
+                    {
+                        "name": "kinds",
+                        "in": "query",
+                        "description": "Comma-separated evidence kinds. Match any selected kind before paging.",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(SCREENSHOT|TRACE|HTML|JUNIT|LOG|SOURCE|MANIFEST|DOWNLOAD)(,(SCREENSHOT|TRACE|HTML|JUNIT|LOG|SOURCE|MANIFEST|DOWNLOAD)){0,7}$"
+                        }
                     }
                 ],
                 "responses": {
@@ -16398,6 +16413,30 @@
                         "in": "query",
                         "description": "Exact protected execution code or FAILED/ERROR fallback from a failure group. Restricts both matching cases and the attempts returned for each case.",
                         "schema": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" }
+                    },
+                    {
+                        "name": "includeDiagnostics",
+                        "in": "query",
+                        "description": "Return diagnostics for each authorized case on the current page. Incompatible with failureCode when true.",
+                        "schema": { "type": "boolean" }
+                    },
+                    {
+                        "name": "includeCaseTitles",
+                        "in": "query",
+                        "description": "Return the retained or published case title for each result and include it in case search when available.",
+                        "schema": { "type": "boolean" }
+                    },
+                    {
+                        "name": "diagnosticKinds",
+                        "in": "query",
+                        "description": "Comma-separated FAILURE or RETRY_RECOVERY. Match any selected category before paging and retain all attempts for each case. Incompatible with failureCode.",
+                        "schema": { "type": "string", "pattern": "^(FAILURE|RETRY_RECOVERY)(,(FAILURE|RETRY_RECOVERY))?$" }
+                    },
+                    {
+                        "name": "failureCodes",
+                        "in": "query",
+                        "description": "Comma-separated protected execution codes or FAILED/ERROR fallbacks. Match any selected code before paging and retain all attempts. Incompatible with failureCode.",
+                        "schema": { "type": "string", "minLength": 1, "maxLength": 12000, "pattern": "^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$" }
                     },
                     {
                         "name": "status",
@@ -18570,7 +18609,7 @@
                     "monthlyBudgetUsd": { "type": "number", "minimum": 0, "maximum": 10000 },
                     "inputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "outputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
-                    "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
+                    "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 128000 },
                     "maxRequestUsd": { "type": "number", "minimum": 0, "maximum": 5 },
                     "apiKey": {
                         "type": "string",
@@ -18606,7 +18645,7 @@
                     "monthlyBudgetUsd": { "type": "number", "minimum": 0, "maximum": 10000 },
                     "inputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "outputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
-                    "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
+                    "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 128000 },
                     "maxRequestUsd": { "type": "number", "minimum": 0, "maximum": 5 },
                     "id": { "$ref": "#/components/schemas/Id" },
                     "revision": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
@@ -18667,7 +18706,7 @@
                     "purpose": { "enum": ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST"] },
                     "output": { "$ref": "#/components/schemas/JsonValue" },
                     "inputTokens": { "type": "integer", "minimum": 0, "maximum": 262144 },
-                    "outputTokens": { "type": "integer", "minimum": 0, "maximum": 8192 },
+                    "outputTokens": { "type": "integer", "minimum": 0, "maximum": 128000 },
                     "costUsd": { "type": "number", "minimum": 0, "maximum": 10000 },
                     "reservedUsd": { "type": "number", "minimum": 0, "maximum": 5 },
                     "costState": { "enum": ["ESTIMATED", "UNKNOWN"] },
@@ -20360,13 +20399,23 @@
                 "properties": {
                     "id": { "$ref": "#/components/schemas/Id" },
                     "caseVersionId": { "$ref": "#/components/schemas/Id" },
+                    "title": { "type": ["string", "null"] },
                     "state": { "type": "string" },
                     "outcome": { "type": ["string", "null"] },
                     "provenance": {
                         "type": "object",
                         "additionalProperties": { "$ref": "#/components/schemas/JsonValue" }
                     },
-                    "attempts": { "type": "array", "items": { "$ref": "#/components/schemas/ReportAttemptDTO" } }
+                    "attempts": { "type": "array", "items": { "$ref": "#/components/schemas/ReportAttemptDTO" } },
+                    "diagnostics": {
+                        "type": "object",
+                        "properties": {
+                            "failureCodes": { "type": "array", "items": { "type": "string" } },
+                            "retryRecovered": { "type": "boolean" }
+                        },
+                        "required": ["failureCodes", "retryRecovered"],
+                        "additionalProperties": false
+                    }
                 },
                 "required": ["id", "caseVersionId", "state", "outcome", "provenance", "attempts"],
                 "additionalProperties": false
