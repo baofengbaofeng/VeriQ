@@ -129,8 +129,7 @@ function PreviewTabs({ selected }: { selected: ReturnType<typeof getPreviewSelec
                                             activate={activate}
                                             prefix={tab.id}
                                             label={t("tableTypes")}
-                                            orientation="vertical"
-                                            className="vq-vertical-tabs"
+                                            variant="default"
                                         />
                                         <div className="vq-preview-subpanels">
                                             {tab.children.map((leaf) => (
@@ -223,9 +222,11 @@ export function ComponentPreviewPage() {
                             ref={body}
                             tabIndex={-1}
                         >
-                            <PageBreadcrumb />
-                            <p className="vq-preview-context">{t("context")}</p>
-                            <PreviewTabs selected={selected} />
+                            <div className="vq-content-inner">
+                                <PageBreadcrumb />
+                                <p className="vq-preview-context">{t("context")}</p>
+                                <PreviewTabs selected={selected} />
+                            </div>
                         </main>
                     </div>
                 </div>

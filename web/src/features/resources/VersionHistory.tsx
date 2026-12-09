@@ -5,7 +5,7 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import { useId, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type ResourceDocumentV1 } from "@veriq/contracts";
-import { Section } from "@veriq/ui";
+import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { Field } from "../../components";
 import { type ResourceAdapter, type Resource } from "./adapters";
 import { SourceDiff } from "../../components/SourceEditor";
@@ -25,6 +25,7 @@ export function VersionHistory({
     workspaceId,
     signal,
     content,
+    active,
     allowTableExport = false,
 }: {
     resource: Resource;
@@ -32,6 +33,7 @@ export function VersionHistory({
     workspaceId: string;
     signal: AbortSignal;
     content: ResourceDocumentV1;
+    active: boolean;
     allowTableExport?: boolean;
 }) {
     useAppLocale();
@@ -41,20 +43,24 @@ export function VersionHistory({
     useEffect(() => {
         if (!versionId && resource.latestVersionId) setVersionId(resource.latestVersionId);
     }, [resource.latestVersionId, versionId]);
+    const [tab, setTab] = useState<"diff" | "source">("diff");
+    const tabsId = useId();
     const baseId = useId(),
         compareId = useId();
     const versions = usePagedOptions({
         queryKey: ["workspace", workspaceId, "history-version-options", resource.id],
         read: (params, signal) => adapter.versionOptions({ ...params, resourceId: resource.id }, signal),
+        enabled: active,
         rowId: (item) => item.id,
         signal,
     });
     const versionBusy = versions.busy;
     const versionError = versions.error;
-    const selectedIds = [...new Set([versionId, other === "draft" ? "" : other].filter(Boolean))];
+    const selectedIds = [...new Set([versionId, tab === "diff" && other !== "draft" ? other : ""].filter(Boolean))];
     const details = useQueries({
         queries: selectedIds.map((id) => ({
             queryKey: ["workspace", workspaceId, resource.id, "version", id],
+            enabled: active,
             queryFn: ({ signal: qs }: { signal: AbortSignal }) =>
                 adapter.version(resource.id, id, AbortSignal.any([signal, qs])),
         })),
@@ -78,96 +84,128 @@ export function VersionHistory({
                 kind: resource.kind,
             });
     }
-    return (
+    const noPublishedVersions =
+        !items.length && !selectedIds.length && !versions.search && !versionBusy && !versionError;
+    const noVersionsLabel = tx("尚无发布版本 / No published versions.");
+    const versionControls = (
         <>
-            <Section title={t("versions")}>
-                {versionBusy && !items.length && <Spinner label={t("loading")} />}
-                {details.map(
-                    (query, i) =>
-                        query.error && (
-                            <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
-                        ),
-                )}
-                {versionError && <ErrorState error={versionError} retry={versions.retry} />}
-                {!items.length && !versionBusy && !versionError && <p>{tx("尚无发布版本 / No published versions.")}</p>}
-                {!!items.length && (
-                    <>
-                        <div className="vq-version-comparison">
-                            {[
-                                {
-                                    id: baseId,
-                                    label: tx("基础版本 / Base version"),
-                                    value: versionId,
-                                    emptyValue: "",
-                                    emptyLabel: tx("选择 / Select"),
-                                    change: (id: string) => {
-                                        setVersionId(id);
-                                    },
-                                },
-                                {
-                                    id: compareId,
-                                    label: tx("比较版本 / Compare with"),
-                                    value: other,
-                                    emptyValue: "draft",
-                                    emptyLabel: tx("当前草稿 / Current draft"),
-                                    change: setOther,
-                                },
-                            ].map((picker) => (
-                                <Field key={picker.id} label={picker.label} htmlFor={picker.id}>
-                                    <SearchCombobox
-                                        id={picker.id}
-                                        value={picker.value}
-                                        label={
-                                            picker.value === picker.emptyValue
-                                                ? picker.emptyLabel
-                                                : [`v${versionNumber(picker.value)}`, picker.value].join(" · ")
-                                        }
-                                        options={[
-                                            { id: picker.emptyValue, label: picker.emptyLabel },
-                                            ...versionOptions.map((item) => ({
-                                                id: item.id,
-                                                label: `v${item.versionNo} · ${item.id}`,
-                                            })),
-                                        ]}
-                                        search={versions.search}
-                                        onSearch={versions.setSearch}
-                                        onReset={versions.reset}
-                                        onChange={picker.change}
-                                        more={versions.more}
-                                        less={versions.less}
-                                        onMore={versions.loadMore}
-                                        onLess={versions.loadLess}
-                                        busy={versionBusy}
-                                        error={versionError}
-                                        errorContent={
-                                            versionError && <ErrorState error={versionError} retry={versions.retry} />
-                                        }
-                                        placeholder={tx("Search versions")}
-                                        toggleLabel={picker.label}
-                                        loadingLabel={t("loading")}
-                                        emptyLabel={tx("No matching versions.")}
-                                    />
-                                </Field>
-                            ))}
-                        </div>
-                        {selected && compared && <SourceDiff original={originalText} modified={comparedText} />}
-                    </>
-                )}
-            </Section>
-            <Section title={t("source")}>
-                {!selected && <p>{t("noSource")}</p>}
-                {selected && (
-                    <GeneratedSources
-                        key={versionId}
-                        resourceId={resource.id}
-                        versionId={versionId}
-                        workspaceId={workspaceId}
-                        adapter={adapter}
-                        signal={signal}
-                        allowTableExport={allowTableExport}
-                    />
-                )}
-            </Section>
+            {versionBusy && !items.length && <Spinner label={t("loading")} />}
+            {details.map(
+                (query, i) =>
+                    query.error && (
+                        <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
+                    ),
+            )}
+            {versionError && <ErrorState error={versionError} retry={versions.retry} />}
+            {(items.length > 0 || !!versions.search) && (
+                <div className="vq-version-comparison">
+                    {[
+                        {
+                            id: baseId,
+                            label: tx("基础版本 / Base version"),
+                            value: versionId,
+                            emptyValue: "",
+                            emptyLabel: tx("选择 / Select"),
+                            change: setVersionId,
+                        },
+                        {
+                            id: compareId,
+                            label: tx("比较版本 / Compare with"),
+                            value: other,
+                            emptyValue: "draft",
+                            emptyLabel: tx("当前草稿 / Current draft"),
+                            change: setOther,
+                        },
+                    ]
+                        .filter((picker) => tab === "diff" || picker.id === baseId)
+                        .map((picker) => (
+                            <Field key={picker.id} label={picker.label} htmlFor={picker.id}>
+                                <SearchCombobox
+                                    id={picker.id}
+                                    value={picker.value}
+                                    label={
+                                        picker.value === picker.emptyValue
+                                            ? picker.emptyLabel
+                                            : `v${versionNumber(picker.value)} · ${picker.value}`
+                                    }
+                                    options={[
+                                        { id: picker.emptyValue, label: picker.emptyLabel },
+                                        ...versionOptions.map((item) => ({
+                                            id: item.id,
+                                            label: `v${item.versionNo} · ${item.id}`,
+                                        })),
+                                    ]}
+                                    search={versions.search}
+                                    onSearch={versions.setSearch}
+                                    onReset={versions.reset}
+                                    onChange={picker.change}
+                                    more={versions.more}
+                                    less={versions.less}
+                                    onMore={versions.loadMore}
+                                    onLess={versions.loadLess}
+                                    busy={versionBusy}
+                                    error={versionError}
+                                    errorContent={
+                                        versionError && <ErrorState error={versionError} retry={versions.retry} />
+                                    }
+                                    singleLineOptions={tab === "source"}
+                                    placeholder={tx("Search versions")}
+                                    toggleLabel={picker.label}
+                                    loadingLabel={t("loading")}
+                                    emptyLabel={tx("No matching versions.")}
+                                />
+                            </Field>
+                        ))}
+                </div>
+            )}
         </>
+    );
+    return (
+        <div className="vq-resource-version-sections vq-resource-settings-panel">
+            <div className="vq-resource-settings-layout">
+                <SettingsTabList
+                    tabs={[
+                        { id: "diff", label: t("versions"), icon: "nav-history" },
+                        { id: "source", label: t("source"), icon: "code" },
+                    ]}
+                    selected={tab}
+                    activate={setTab}
+                    prefix={tabsId}
+                    label={tx("Dataset tab versions")}
+                    variant="default"
+                />
+                <SettingsPanel tab="diff" selected={tab} prefix={tabsId} className="vq-resource-diff-panel">
+                    {active && tab === "diff" && (
+                        <>
+                            {versionControls}
+                            {noPublishedVersions && (
+                                <p>{noVersionsLabel}</p>
+                            )}
+                            {selected && compared && <SourceDiff original={originalText} modified={comparedText} />}
+                        </>
+                    )}
+                </SettingsPanel>
+                <SettingsPanel tab="source" selected={tab} prefix={tabsId} className="vq-resource-source-panel">
+                    {active && tab === "source" && (
+                        <>
+                            {versionControls}
+                            {versionId ? (
+                                <GeneratedSources
+                                    key={versionId}
+                                    resourceId={resource.id}
+                                    versionId={versionId}
+                                    workspaceId={workspaceId}
+                                    adapter={adapter}
+                                    signal={signal}
+                                    allowTableExport={allowTableExport}
+                                />
+                            ) : (
+                                <p>{noPublishedVersions ? noVersionsLabel : t("noSource")}</p>
+                            )}
+                        </>
+                    )}
+                </SettingsPanel>
+            </div>
+        </div>
     );
 }

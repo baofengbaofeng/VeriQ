@@ -1,5 +1,5 @@
 /**
- * The settings page's horizontal navigation and the authentication section's vertical navigation share manual
+ * Primary and secondary tabs share horizontal navigation with manual
  * activation rules: arrow keys move focus, and only Enter, Space, or a click shows the corresponding panel.
  */
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -18,25 +18,23 @@ export function SettingsTabList<T extends string>({
     activate,
     label,
     className,
-    orientation = "horizontal",
+    variant = "line",
 }: {
     tabs: ReadonlyArray<{ id: T; label: ReactNode; icon?: string }>;
     selected: T;
     prefix: string;
     activate: (tab: T) => void;
     label: string;
-    className: string;
-    orientation?: "horizontal" | "vertical";
+    className?: string;
+    variant?: "line" | "default";
 }) {
     const list = useRef<HTMLDivElement>(null);
     const [focused, setFocused] = useState<T>();
     function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
         const count = tabs.length;
-        const previous = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
-        const following = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
-        const next = {
-            [previous]: (index + count - 1) % count,
-            [following]: (index + 1) % count,
+        const next: Record<string, number> = {
+            ArrowLeft: (index + count - 1) % count,
+            ArrowRight: (index + 1) % count,
             Home: 0,
             End: count - 1,
         };
@@ -46,16 +44,16 @@ export function SettingsTabList<T extends string>({
     }
     return (
         <div
-            className={className}
+            className={variant === "default" ? "vq-default-tabs" : (className ?? "vq-settings-tabs")}
             role="tablist"
             aria-label={label}
-            aria-orientation={orientation}
+            aria-orientation="horizontal"
             ref={list}
             onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
             }}
         >
-            {tabs.map(({ id, label, icon }, index) => (
+            {tabs.map(({ id, label, icon = variant === "default" ? "preview-tabs" : undefined }, index) => (
                 <button
                     type="button"
                     key={id}
@@ -73,7 +71,7 @@ export function SettingsTabList<T extends string>({
                             <use href={`${icons}#${icon}`} />
                         </svg>
                     )}
-                    {label}
+                    {variant === "default" ? <span className="vq-default-tab-label">{label}</span> : label}
                 </button>
             ))}
         </div>

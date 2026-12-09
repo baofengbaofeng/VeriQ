@@ -31,7 +31,7 @@ import { Field, Notice, Panel, useAction, values } from "../../components/ui";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { useWorkspaceDirectory, WorkspaceStatus } from "./WorkspaceDirectory";
 import { useWorkspace } from "./WorkspaceContext";
-import { SettingsPanel } from "../../components/SettingsTabs";
+import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { WorkspaceIdentityManager } from "./identities/IdentityManager";
 import { SettingsTabs, visibleSettingsTabs, type SettingsTab } from "./SettingsTabs";
 import { EvidenceSourcesSettings } from "../quality/evidence/EvidenceSourcesSettings";
@@ -541,6 +541,9 @@ function WorkspaceMembers({
     const canManage = hasWorkspacePermission(ws, "manage_members") && !ws.archived;
     const globalAdmin = useContext(Auth).user?.systemAdmin === true;
     const globalDirectory = globalAdmin && !membersOnly;
+    const prefix = useId();
+    const [section, setSection] = useState<"members" | "invitations">("members");
+    const selected = canManage ? section : "members";
     const [q, setQ] = useState("");
     const [roleFilter, setRoleFilter] = useState<string[]>([]);
     const [membership, setMembership] = useState("");
@@ -565,7 +568,7 @@ function WorkspaceMembers({
                 },
                 signal ? AbortSignal.any([signal, querySignal]) : querySignal,
             ),
-        enabled: active && globalDirectory,
+        enabled: active && selected === "members" && globalDirectory,
     });
     const [inviteRoles, setInviteRoles] = useState<string[]>([]);
     const [inviteStatus, setInviteStatus] = useState("");
@@ -622,184 +625,204 @@ function WorkspaceMembers({
     const hasMemberFilters = !!(q.trim() || roleFilter.length || membership || disabled || systemAdmin);
     const revokeWarning = tx("Revoking this invitation prevents it from being accepted.");
     return (
-        <>
-            {!globalDirectory && active && <MemberRoster ws={ws} refresh={refresh} />}
-            {globalDirectory && (
-                <DataTable
-                    label={tx("Members")}
-                    searchLabel={tx("Search users")}
-                    searchMaxLength={254}
-                    exportAllowed={canExportWorkspaceTable(ws)}
-                    busy={users.isFetching || users.isError || !memberRows}
-                    view={{
-                        rows: memberRows ?? [],
-                        search: q,
-                        setSearch: (value) => {
-                            setQ(value);
-                            setPage(1);
-                        },
-                        pageSize: memberPageSize,
-                        setPageSize: (size) => {
-                            setMemberPageSize(size);
-                            setPage(1);
-                        },
-                        page,
-                        pageCount: users.data?.totalPages || 1,
-                        filteredCount: users.data?.total,
-                        setPage,
-                    }}
-                    exportColumns={[
-                        { label: tx("ID"), value: (user) => user.id },
-                        { label: tx("Email"), value: (user) => user.email },
-                        { label: tx("Display name"), value: (user) => user.displayName },
-                        { label: tx("Account status"), value: (user) => tx(user.disabled ? "Disabled" : "Active") },
-                        { label: tx("System administrator"), value: (user) => tx(user.systemAdmin ? "Yes" : "No") },
-                        { label: tx("Created"), value: (user) => workspaceTimestamp(user.createdAt) },
-                        {
-                            label: tx("Membership"),
-                            value: (user) => tx(user.isMember && user.role ? user.role : "Non-member"),
-                        },
-                    ]}
-                    beforeDownload={
-                        <TableFilters
-                            filters={[
-                                {
-                                    label: tx("Role"),
-                                    multiple: true,
-                                    value: roleFilter,
-                                    choices: memberRoles.map((role) => [role, tx(role)] as const),
-                                    onChange: (roles) => {
-                                        setRoleFilter(roles);
-                                        setPage(1);
-                                    },
-                                },
-                                {
-                                    label: tx("Membership"),
-                                    value: membership,
-                                    choices: [
-                                        ["", tx("All")],
-                                        ["member", tx("Member")],
-                                        ["non-member", tx("Non-member")],
-                                    ],
-                                    onChange: (value) => {
-                                        setMembership(value);
-                                        setPage(1);
-                                    },
-                                },
-                                {
-                                    label: tx("Account status"),
-                                    value: disabled,
-                                    choices: [
-                                        ["", tx("All")],
-                                        ["false", tx("Active")],
-                                        ["true", tx("Disabled")],
-                                    ],
-                                    onChange: (value) => {
-                                        setDisabled(value);
-                                        setPage(1);
-                                    },
-                                },
-                                {
-                                    label: tx("System administrator"),
-                                    value: systemAdmin,
-                                    choices: [
-                                        ["", tx("All")],
-                                        ["true", tx("Yes")],
-                                        ["false", tx("No")],
-                                    ],
-                                    onChange: (value) => {
-                                        setSystemAdmin(value);
-                                        setPage(1);
-                                    },
-                                },
-                            ]}
-                            onReset={() => {
-                                setQ("");
-                                setRoleFilter([]);
-                                setMembership("");
-                                setDisabled("");
-                                setSystemAdmin("");
-                                setPage(1);
-                            }}
-                        />
-                    }
-                >
-                    <WorkspaceQueryError
-                        error={users.error}
-                        retryLabel="Retry members"
-                        retry={() => void users.refetch()}
-                    />
-                    {(memberRows || users.isPending) && (
-                        <TableViewport>
-                            <Table appearance="standard" className="vq-workspace-table">
-                                <caption className="vq-visually-hidden">{tx("Members")}</caption>
-                                <thead>
-                                    <tr>
-                                        <th>{tx("ID")}</th>
-                                        <th>{tx("Email")}</th>
-                                        <th>{tx("Display name")}</th>
-                                        <th>{tx("Account status")}</th>
-                                        <th>{tx("System administrator")}</th>
-                                        <th>{tx("Created")}</th>
-                                        <th>{tx("Membership")}</th>
-                                        {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
-                                    </tr>
-                                </thead>
-                                <TableBody
-                                    columns={canManage ? 8 : 7}
-                                    loading={users.isFetching && !memberRows?.length}
-                                    loadingLabel={tx("Loading users…")}
-                                >
-                                    {memberRows?.length === 0 && (
-                                        <tr>
-                                            <TableStateCell colSpan={canManage ? 8 : 7}>
-                                                {tx(hasMemberFilters ? "No matching users." : "No users found.")}
-                                            </TableStateCell>
-                                        </tr>
-                                    )}
-                                    {memberRows?.map((user) => (
-                                        <tr key={user.id}>
-                                            <td className="vq-user-id">{user.id}</td>
-                                            <td className="vq-user-email">{user.email}</td>
-                                            <td>{user.displayName}</td>
-                                            <td>
-                                                <StatusTag tone={user.disabled ? "neutral" : "success"}>
-                                                    {user.disabled ? tx("Disabled") : tx("Active")}
-                                                </StatusTag>
-                                            </td>
-                                            <td>{user.systemAdmin ? tx("Yes") : tx("No")}</td>
-                                            <td>{workspaceTimestamp(user.createdAt)}</td>
-                                            <td>
-                                                {user.role ? tx(user.role) : tx("Non-member")}
-                                                {user.role && !user.isMember && <> · {tx("Disabled")}</>}
-                                            </td>
-                                            {canManage && (
-                                                <TableActionCell className="vq-workspace-actions-column">
-                                                    {user.role && (
-                                                        <MemberActions
-                                                            ws={ws}
-                                                            refresh={refresh}
-                                                            member={{
-                                                                userId: user.id,
-                                                                role: user.role,
-                                                                email: user.email,
-                                                                userDisabled: user.disabled,
-                                                                status: user.isMember ? "ACTIVE" : "DISABLED",
-                                                            }}
-                                                        />
-                                                    )}
-                                                </TableActionCell>
-                                            )}
-                                        </tr>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    )}
-                </DataTable>
-            )}
+        <div className={canManage ? "vq-workspace-secondary-layout" : undefined}>
             {canManage && (
-                <>
+                <SettingsTabList
+                    tabs={[
+                        { id: "members", label: tx("Members"), icon: "account" },
+                        { id: "invitations", label: tx("Invitations"), icon: "log-in" },
+                    ]}
+                    selected={selected}
+                    activate={setSection}
+                    prefix={prefix}
+                    label={tx("Members")}
+                    variant="default"
+                />
+            )}
+            <div
+                hidden={selected !== "members"}
+                role={canManage ? "tabpanel" : undefined}
+                id={prefix + "-members-panel"}
+                aria-labelledby={canManage ? prefix + "-members-tab" : undefined}
+            >
+                {!globalDirectory && active && <MemberRoster ws={ws} refresh={refresh} />}
+                {globalDirectory && (
+                    <DataTable
+                        label={tx("Members")}
+                        searchLabel={tx("Search users")}
+                        searchMaxLength={254}
+                        exportAllowed={canExportWorkspaceTable(ws)}
+                        busy={users.isFetching || users.isError || !memberRows}
+                        view={{
+                            rows: memberRows ?? [],
+                            search: q,
+                            setSearch: (value) => {
+                                setQ(value);
+                                setPage(1);
+                            },
+                            pageSize: memberPageSize,
+                            setPageSize: (size) => {
+                                setMemberPageSize(size);
+                                setPage(1);
+                            },
+                            page,
+                            pageCount: users.data?.totalPages || 1,
+                            filteredCount: users.data?.total,
+                            setPage,
+                        }}
+                        exportColumns={[
+                            { label: tx("ID"), value: (user) => user.id },
+                            { label: tx("Email"), value: (user) => user.email },
+                            { label: tx("Display name"), value: (user) => user.displayName },
+                            { label: tx("Account status"), value: (user) => tx(user.disabled ? "Disabled" : "Active") },
+                            { label: tx("System administrator"), value: (user) => tx(user.systemAdmin ? "Yes" : "No") },
+                            { label: tx("Created"), value: (user) => workspaceTimestamp(user.createdAt) },
+                            {
+                                label: tx("Membership"),
+                                value: (user) => tx(user.isMember && user.role ? user.role : "Non-member"),
+                            },
+                        ]}
+                        beforeDownload={
+                            <TableFilters
+                                filters={[
+                                    {
+                                        label: tx("Role"),
+                                        multiple: true,
+                                        value: roleFilter,
+                                        choices: memberRoles.map((role) => [role, tx(role)] as const),
+                                        onChange: (roles) => {
+                                            setRoleFilter(roles);
+                                            setPage(1);
+                                        },
+                                    },
+                                    {
+                                        label: tx("Membership"),
+                                        value: membership,
+                                        choices: [
+                                            ["", tx("All")],
+                                            ["member", tx("Member")],
+                                            ["non-member", tx("Non-member")],
+                                        ],
+                                        onChange: (value) => {
+                                            setMembership(value);
+                                            setPage(1);
+                                        },
+                                    },
+                                    {
+                                        label: tx("Account status"),
+                                        value: disabled,
+                                        choices: [
+                                            ["", tx("All")],
+                                            ["false", tx("Active")],
+                                            ["true", tx("Disabled")],
+                                        ],
+                                        onChange: (value) => {
+                                            setDisabled(value);
+                                            setPage(1);
+                                        },
+                                    },
+                                    {
+                                        label: tx("System administrator"),
+                                        value: systemAdmin,
+                                        choices: [
+                                            ["", tx("All")],
+                                            ["true", tx("Yes")],
+                                            ["false", tx("No")],
+                                        ],
+                                        onChange: (value) => {
+                                            setSystemAdmin(value);
+                                            setPage(1);
+                                        },
+                                    },
+                                ]}
+                                onReset={() => {
+                                    setQ("");
+                                    setRoleFilter([]);
+                                    setMembership("");
+                                    setDisabled("");
+                                    setSystemAdmin("");
+                                    setPage(1);
+                                }}
+                            />
+                        }
+                    >
+                        <WorkspaceQueryError
+                            error={users.error}
+                            retryLabel="Retry members"
+                            retry={() => void users.refetch()}
+                        />
+                        {(memberRows || users.isPending) && (
+                            <TableViewport>
+                                <Table appearance="standard" className="vq-workspace-table">
+                                    <caption className="vq-visually-hidden">{tx("Members")}</caption>
+                                    <thead>
+                                        <tr>
+                                            <th>{tx("ID")}</th>
+                                            <th>{tx("Email")}</th>
+                                            <th>{tx("Display name")}</th>
+                                            <th>{tx("Account status")}</th>
+                                            <th>{tx("System administrator")}</th>
+                                            <th>{tx("Created")}</th>
+                                            <th>{tx("Membership")}</th>
+                                            {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
+                                        </tr>
+                                    </thead>
+                                    <TableBody
+                                        columns={canManage ? 8 : 7}
+                                        loading={users.isFetching && !memberRows?.length}
+                                        loadingLabel={tx("Loading users…")}
+                                    >
+                                        {memberRows?.length === 0 && (
+                                            <tr>
+                                                <TableStateCell colSpan={canManage ? 8 : 7}>
+                                                    {tx(hasMemberFilters ? "No matching users." : "No users found.")}
+                                                </TableStateCell>
+                                            </tr>
+                                        )}
+                                        {memberRows?.map((user) => (
+                                            <tr key={user.id}>
+                                                <td className="vq-user-id">{user.id}</td>
+                                                <td className="vq-user-email">{user.email}</td>
+                                                <td>{user.displayName}</td>
+                                                <td>
+                                                    <StatusTag tone={user.disabled ? "neutral" : "success"}>
+                                                        {user.disabled ? tx("Disabled") : tx("Active")}
+                                                    </StatusTag>
+                                                </td>
+                                                <td>{user.systemAdmin ? tx("Yes") : tx("No")}</td>
+                                                <td>{workspaceTimestamp(user.createdAt)}</td>
+                                                <td>
+                                                    {user.role ? tx(user.role) : tx("Non-member")}
+                                                    {user.role && !user.isMember && <> · {tx("Disabled")}</>}
+                                                </td>
+                                                {canManage && (
+                                                    <TableActionCell className="vq-workspace-actions-column">
+                                                        {user.role && (
+                                                            <MemberActions
+                                                                ws={ws}
+                                                                refresh={refresh}
+                                                                member={{
+                                                                    userId: user.id,
+                                                                    role: user.role,
+                                                                    email: user.email,
+                                                                    userDisabled: user.disabled,
+                                                                    status: user.isMember ? "ACTIVE" : "DISABLED",
+                                                                }}
+                                                            />
+                                                        )}
+                                                    </TableActionCell>
+                                                )}
+                                            </tr>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </TableViewport>
+                        )}
+                    </DataTable>
+                )}
+            </div>
+            {canManage && (
+                <SettingsPanel tab="invitations" prefix={prefix} selected={selected}>
                     <FormDialog
                         open={inviteOpen && !invitationAccessDenied}
                         onOpenChange={setInviteOpen}
@@ -1139,9 +1162,9 @@ function WorkspaceMembers({
                             </TableViewport>
                         )}
                     </DataTable>
-                </>
+                </SettingsPanel>
             )}
-        </>
+        </div>
     );
 }
 

@@ -4,7 +4,7 @@
     justify-content: flex-start;
 }
 
-.vq-preview-main {
+.vq-preview-main > .vq-content-inner {
     padding: 24px 24px 56px;
 }
 
@@ -74,7 +74,7 @@
 
 .vq-preview-subtabs {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 20px;
 }

@@ -727,40 +727,66 @@ td > small {
     text-underline-offset: 3px;
 }
 
-.vq-vertical-tabs {
-    display: grid;
-    gap: 4px;
+.vq-default-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-self: start;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    min-inline-size: 0;
     padding: 4px;
     border-radius: 8px;
-    background: var(--vq-hover);
+    background: #f2f4f7;
 }
-.vq-vertical-tabs button[role="tab"] {
+.vq-default-tabs > button[role="tab"] {
+    --vq-current-control-inline-padding: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    max-inline-size: 100%;
+    min-inline-size: 0;
     min-height: 36px;
     margin: 0;
     padding: 8px 12px;
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: var(--vq-muted);
+    color: #667085;
     box-shadow: none;
+    font-size: 12px;
     font-weight: 500;
     line-height: 20px;
-    text-align: start;
+}
+.vq-default-tabs > button > svg {
+    flex: none;
+}
+.vq-default-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
-.vq-vertical-tabs button[role="tab"]:hover,
-.vq-vertical-tabs button[aria-selected="true"] {
-    color: var(--vq-profile-heading);
+.vq-default-tabs > button[role="tab"]:hover,
+.vq-default-tabs > button[aria-selected="true"] {
+    color: #101828;
 }
-.vq-vertical-tabs button[aria-selected="true"] {
-    background: var(--vq-surface);
-    box-shadow: 0 1px 2px rgb(16 24 40 / 8%);
+.vq-default-tabs > button[aria-selected="true"] {
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
 }
-[data-theme="dark"] .vq-vertical-tabs {
-    background: var(--vq-rail);
+[data-theme="dark"] .vq-default-tabs {
+    background: #101828;
 }
-[data-theme="dark"] .vq-vertical-tabs button[aria-selected="true"] {
-    background: var(--vq-hover);
+[data-theme="dark"] .vq-default-tabs > button[role="tab"] {
+    color: #98a2b3;
+}
+[data-theme="dark"] .vq-default-tabs > button[role="tab"]:hover,
+[data-theme="dark"] .vq-default-tabs > button[aria-selected="true"] {
+    color: #fff;
+}
+[data-theme="dark"] .vq-default-tabs > button[aria-selected="true"] {
+    background: rgb(255 255 255 / 3%);
 }
 
 aside {

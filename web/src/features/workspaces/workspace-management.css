@@ -290,3 +290,14 @@
 .vq-workspace-compact-form :is(.vq-input, .vq-select-trigger) {
     min-width: 0;
 }
+
+.vq-workspace-secondary-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+    padding-block-start: 12px;
+}
+.vq-workspace-secondary-layout > [role="tabpanel"] {
+    min-width: 0;
+}

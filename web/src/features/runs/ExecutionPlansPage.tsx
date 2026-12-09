@@ -1728,6 +1728,7 @@ function ServiceAccounts({
                             <SettingsTabList
                                 tabs={tokenAccountRows.map((row) => ({
                                     id: row.id,
+                                    icon: "key",
                                     label: row.name + (row.disabled ? tx(" (disabled)") : ""),
                                 }))}
                                 selected={account}
@@ -1738,8 +1739,7 @@ function ServiceAccounts({
                                 }}
                                 prefix={tokenAccountPrefix}
                                 label={accountsLabel}
-                                className="vq-vertical-tabs"
-                                orientation="vertical"
+                                variant="default"
                             />
                             {tokenAccounts.more && (
                                 <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>

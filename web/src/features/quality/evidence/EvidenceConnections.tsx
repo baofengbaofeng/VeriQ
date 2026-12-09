@@ -1,6 +1,8 @@
 import { TableActionCell, RowActions, TableActionHeader } from "../../../components/TableActions";
 import { IconButton } from "../../../components/Button";
 import { useQueryClient } from "@tanstack/react-query";
+import "./quality-evidence.css";
+import { SettingsPanel, SettingsTabList } from "../../../components/SettingsTabs";
 import { useId, useState } from "react";
 import { Button, Select, SelectItem } from "../../../components";
 import { useCollectionPage } from "../../../components/collection-page";
@@ -32,25 +34,51 @@ export function EvidenceConnections({
     archived: boolean;
     signal?: AbortSignal;
 }) {
+    useAppLocale();
+    const prefix = useId();
+    const [selected, setSelected] = useState<"logs" | "git">("logs");
     const lifetime = useRequestLifetime(signal);
     const path = `/workspaces/${encodeURIComponent(workspaceId)}/quality/evidence-connections`;
     const scope = `${path}/${lifetime?.generation ?? 0}/${archived}`;
     return (
-        <>
-            <ConnectionList key={`${scope}/logs`} path={path} archived={archived} signal={lifetime?.signal} />
-            <ConnectionList key={`${scope}/git`} path={path} git archived={archived} signal={lifetime?.signal} />
-        </>
+        <div className="vq-workspace-secondary-layout">
+            <SettingsTabList
+                tabs={[
+                    { id: "logs", label: tx("Log connections"), icon: "nav-document" },
+                    { id: "git", label: tx("Git repositories"), icon: "nav-workflow" },
+                ]}
+                selected={selected}
+                activate={setSelected}
+                prefix={prefix}
+                label={tx("Evidence sources")}
+                variant="default"
+            />
+            {(["logs", "git"] as const).map((id) => (
+                <SettingsPanel key={id} tab={id} prefix={prefix} selected={selected}>
+                    <ConnectionList
+                        key={scope}
+                        active={selected === id}
+                        path={path}
+                        git={id === "git"}
+                        archived={archived}
+                        signal={lifetime?.signal}
+                    />
+                </SettingsPanel>
+            ))}
+        </div>
     );
 }
 
 function ConnectionList({
     path,
     git = false,
+    active,
     archived,
     signal,
 }: {
     path: string;
     git?: boolean;
+    active: boolean;
     archived: boolean;
     signal?: AbortSignal;
 }) {
@@ -64,7 +92,7 @@ function ConnectionList({
     const key = ["evidence-connections", path, git ? "git" : "logs"] as const;
     const connections = useCollectionPage<EvidenceConnectionPage>({
         queryKey: [...key, kindQuery],
-        enabled: !!signal,
+        enabled: !!signal && active,
         gcTime: 0,
         queryFn: ({ pageParam, signal: current }) =>
             request<EvidenceConnectionPage>(

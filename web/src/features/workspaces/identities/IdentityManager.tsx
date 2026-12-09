@@ -374,8 +374,8 @@ function adapterConfiguration({
  * entry, and its summary shares the same accessible name as the form it belongs to.
  */
 const identityTabs = [
-    { id: "adapters", label: "认证适配器 / Authentication adapters" },
-    { id: "credentials", label: "凭证固定版本 / Credential versions" },
+    { id: "adapters", icon: "shield-check", label: "认证适配器 / Authentication adapters" },
+    { id: "credentials", label: "凭证固定版本 / Credential versions", icon: "nav-history" },
 ] as const;
 
 /**
@@ -595,8 +595,7 @@ function IdentityForms({
                 prefix={tabPrefix}
                 activate={setTab}
                 label={tx("Authentication and credentials sections")}
-                className="vq-vertical-tabs"
-                orientation="vertical"
+                variant="default"
             />
             <SettingsPanel tab="adapters" prefix={tabPrefix} selected={tab}>
                 <Section title={tx(identityTabs[0].label)}>

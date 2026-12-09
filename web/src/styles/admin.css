@@ -96,8 +96,6 @@
 }
 .vq-content-inner {
     min-inline-size: 0;
-    max-width: 1536px;
-    margin: 0 auto;
     padding: 20px;
 }
 /*

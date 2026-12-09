@@ -1,5 +1,4 @@
 .vq-role-policy {
-    container: vq-role-policy / inline-size;
     min-inline-size: 0;
     padding-block-start: 12px;
 }
@@ -9,15 +8,9 @@
  */
 .vq-role-policy-layout {
     display: grid;
-    grid-template-columns: minmax(180px, max-content) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 12px 32px;
-}
-
-@container vq-role-policy (max-width: 36rem) {
-    .vq-role-policy-layout {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 .vq-role-policy-layout form {

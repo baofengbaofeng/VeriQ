@@ -195,13 +195,12 @@ function RoleEditor({
         <div className="vq-role-policy">
             <div className="vq-role-policy-layout">
                 <SettingsTabList
-                    tabs={roles.map((id) => ({ id, label: tx(id) }))}
+                    tabs={roles.map((id) => ({ id, label: tx(id), icon: "shield-check" }))}
                     selected={role}
                     prefix={tabPrefix}
                     activate={setRole}
                     label={tx("Role")}
-                    className="vq-vertical-tabs"
-                    orientation="vertical"
+                    variant="default"
                 />
                 {roles.map((id) => (
                     <SettingsPanel key={id} tab={id} prefix={tabPrefix} selected={role}>

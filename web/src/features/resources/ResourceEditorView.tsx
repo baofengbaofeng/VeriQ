@@ -174,6 +174,7 @@ function ScopedResourceEditor({
     const [saved, setSaved] = useState(initial),
         [mode, setMode] = useState<"form" | "json">("form"),
         [datasetTab, setDatasetTab] = useState<"form" | "json" | "import" | "versions" | "settings">("form"),
+        [settingsTab, setSettingsTab] = useState<"resource" | "references">("resource"),
         [formLifetime, setFormLifetime] = useState(0),
         [datasetImportGeneration, setDatasetImportGeneration] = useState(0),
         [buffer, setBuffer] = useState(initialText),
@@ -477,6 +478,7 @@ function ScopedResourceEditor({
     const kindLabel =
         usesLocalizedHeading(resource.kind) || language === "zh" ? t(`kinds.${resource.kind}`) : resource.kind;
     const tabsId = useId();
+    const settingsTabsId = useId();
     const renameId = useId();
     const staticDataset =
         content.kind === "DATASET" &&
@@ -1054,6 +1056,7 @@ function ScopedResourceEditor({
     const versions = (
         <VersionHistory
             key={resource.latestVersionId ?? "versions"}
+            active={!(dataset || standalone) || selectedDatasetTab === "versions"}
             resource={resource}
             adapter={adapter}
             workspaceId={workspace.id}
@@ -1148,9 +1151,35 @@ function ScopedResourceEditor({
                         <SettingsPanel tab="versions" prefix={tabsId} selected={selectedDatasetTab}>
                             {versions}
                         </SettingsPanel>
-                        <SettingsPanel tab="settings" prefix={tabsId} selected={selectedDatasetTab}>
-                            {settings}
-                            {impact}
+                        <SettingsPanel
+                            tab="settings"
+                            prefix={tabsId}
+                            selected={selectedDatasetTab}
+                            className="vq-resource-settings-panel"
+                        >
+                            <div className="vq-resource-settings-layout">
+                                <SettingsTabList
+                                    tabs={[
+                                        { id: "resource", label: tx("资源设置 / Resource settings"), icon: "settings" },
+                                        {
+                                            id: "references",
+                                            label: tx("引用影响 / Reference impact"),
+                                            icon: "nav-workflow",
+                                        },
+                                    ]}
+                                    selected={settingsTab}
+                                    activate={setSettingsTab}
+                                    prefix={settingsTabsId}
+                                    label={tx("Settings & references")}
+                                    variant="default"
+                                />
+                                <SettingsPanel tab="resource" prefix={settingsTabsId} selected={settingsTab}>
+                                    {settings}
+                                </SettingsPanel>
+                                <SettingsPanel tab="references" prefix={settingsTabsId} selected={settingsTab}>
+                                    {impact}
+                                </SettingsPanel>
+                            </div>
                         </SettingsPanel>
                     </div>
                 </>

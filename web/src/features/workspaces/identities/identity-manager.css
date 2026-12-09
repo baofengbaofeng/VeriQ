@@ -1,6 +1,5 @@
 /*
- * The authentication section uses TailAdmin's vertical tab layout. In narrow panes, the form and
- * saved summary occupy the full width below the sub-navigation.
+ * The authentication form and saved summary occupy the full width below the tabs.
  * Inactive panels keep drafts within the current workspace and are hidden explicitly so controls that
  * are nominally invisible are not still shown by other layout styles.
  */
@@ -10,7 +9,7 @@
 }
 .vq-identity-manager {
     display: grid;
-    grid-template-columns: minmax(180px, max-content) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 12px 32px;
 }
@@ -104,11 +103,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-@container vq-identity (max-width: 36rem) {
-    .vq-identity-manager {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 @container vq-identity (max-width: 20rem) {
     .vq-credential-targets {

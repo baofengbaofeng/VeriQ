@@ -307,6 +307,17 @@ body:has(.vq-resource-editor[data-standalone]) {
     white-space: nowrap;
 }
 
+.vq-resource-settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+}
+
+.vq-resource-settings-layout > [role="tabpanel"] {
+    min-width: 0;
+}
+
 .vq-generated-source-viewer {
     display: flex;
     flex-direction: column;

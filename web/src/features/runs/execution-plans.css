@@ -140,49 +140,21 @@ form.vq-plan-section {
     justify-content: flex-end;
 }
 
-.vq-plan-identities {
-    container: plan-identities / inline-size;
-}
-
-.vq-plan-token-layout {
-    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    align-items: start;
-    column-gap: 12px;
+.vq-plan-token-layout,
+.vq-plan-account-nav,
+.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    gap: 12px;
 }
 
 .vq-plan-account-nav,
 .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
     display: grid;
-    min-inline-size: 0;
-    gap: 12px;
 }
 
-.vq-plan-account-nav {
-    grid-column: 1;
-    grid-row: 2;
-}
-
-.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    grid-template-rows: subgrid;
-    row-gap: normal;
-}
-
-.vq-plan-token-layout .vq-plan-actions {
-    grid-row: 1;
-}
-
-.vq-plan-token-layout > [role="tabpanel"] > .vq-data-table {
-    grid-row: 2;
-    align-self: start;
-}
-
-.vq-plan-account-nav [role="tab"] {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.vq-plan-account-nav > button {
+    justify-self: start;
 }
 
 .vq-plan-actions {
@@ -192,24 +164,6 @@ form.vq-plan-section {
 
 .vq-plan-actions:empty {
     display: none;
-}
-
-@container plan-identities (max-width: 36rem) {
-    .vq-plan-token-layout {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: none;
-        row-gap: 12px;
-    }
-
-    .vq-plan-token-layout > .vq-plan-account-nav,
-    .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
-        grid-area: auto;
-    }
-
-    .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
-        grid-template-rows: none;
-        row-gap: 12px;
-    }
 }
 
 .vq-plan-table tbody th,

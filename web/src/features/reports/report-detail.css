@@ -97,7 +97,7 @@
 
 .report-diagnostic-attempts {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 12px;
     min-inline-size: 0;
@@ -105,11 +105,6 @@
 
 .report-diagnostic-page {
     min-inline-size: 0;
-}
-
-.report-diagnostic-attempts > .vq-vertical-tabs {
-    max-block-size: min(65vh, 36rem);
-    overflow-y: auto;
 }
 
 .report-case-uuid,

@@ -1029,6 +1029,7 @@ function DiagnosticAttempts({
                             const name = `${t("attempt")} ${attempt.attemptNo} · ${status}`;
                             return {
                                 id: attempt.id,
+                                icon: "execution",
                                 label: multipleCases ? (
                                     <span>
                                         <code className="report-case-uuid">{entry.id.slice(0, 8)}</code> · {name}
@@ -1042,8 +1043,7 @@ function DiagnosticAttempts({
                         activate={setSelected}
                         prefix={prefix}
                         label={t("attemptsTitle")}
-                        className="vq-vertical-tabs"
-                        orientation="vertical"
+                        variant="default"
                     />
                     {attempts.map(({ entry, attempt }) => (
                         <SettingsPanel key={attempt.id} selected={current.attempt.id} tab={attempt.id} prefix={prefix}>
