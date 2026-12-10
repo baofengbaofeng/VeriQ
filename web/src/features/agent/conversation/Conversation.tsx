@@ -224,7 +224,7 @@ function Thread({
     const contextDetailsId = useId();
     const [copiedKey, setCopiedKey] = useState("");
     const mutation = useRef(false);
-    const recovering = useRef<{ id: string; requestId: string }>();
+    const recovering = useRef<{ id: string; requestId: string; stopStream?: () => void }>();
     const messagesRef = useRef<HTMLDivElement>(null);
     const historyGesture = useRef(false);
     const historyRef = useRef<HTMLOListElement>(null);
@@ -271,7 +271,9 @@ function Thread({
             const remaining = reconcileFormUntil.current - Date.now();
             if (remaining > 0) return Math.max(250, Math.min(1500, remaining));
             const loaded = query.state.data?.items ?? [];
-            return mergeTurns(loaded, updates).some((turn) => turn.status === "RUNNING") ? 2_000 : false;
+            return recovering.current || mergeTurns(loaded, updates).some((turn) => turn.status === "RUNNING")
+                ? 2_000
+                : false;
         },
     });
     const session = current.data;
@@ -359,14 +361,31 @@ function Thread({
     }, [focusTurnId, focusedReply, lastTurnKey, signal]);
     const latest = turns.filter((turn) => turn.proposal && turn.status === "COMPLETED").at(-1);
     const running = turns.some((turn) => turn.status === "RUNNING");
+    const clearStreamTurn = useCallback((turnId: string) => {
+        for (const update of [setStreamText, setThinkingText]) {
+            update((previous) => {
+                const next = new Map(previous);
+                next.delete(turnId);
+                return next;
+            });
+        }
+        setStreamSteps((previous) => {
+            const next = new Map(previous);
+            next.delete(turnId);
+            return next;
+        });
+    }, []);
     const recovered = turns.find((turn) => turn.id === recovering.current?.id && turn.status !== "RUNNING");
     useEffect(() => {
-        if (!signal.aborted && recovered && recovering.current) {
-            clearAgentSubmission(retryKey, recovering.current.requestId);
-            recovering.current = undefined;
-            if (recovered.status === "COMPLETED") refreshTitles();
-        }
-    }, [recovered, refreshTitles, retryKey, signal]);
+        const active = recovering.current;
+        if (signal.aborted || !recovered || recovered.id !== active?.id) return;
+        recovering.current = undefined;
+        clearAgentSubmission(retryKey, active.requestId);
+        clearStreamTurn(recovered.id);
+        setDelegationMode("AUTO");
+        active.stopStream?.();
+        if (recovered.status === "COMPLETED") refreshTitles();
+    }, [clearStreamTurn, recovered, refreshTitles, retryKey, signal]);
     // When the latest message is added or changes state, scroll only the message area so the user sees the returned
     // content while the input and page position are preserved.
     useEffect(() => {
@@ -547,8 +566,8 @@ function Thread({
         });
     }
 
-    // Consume the SSE stream: start mounts the running turn, delta appends to the generating bubble segment by
-    // segment, done falls back to the authoritative turn, and error throws a business code.
+    // A start frame confirms a saved turn ID. When delivery stops before the final frame, read that turn
+    // instead of reporting a failed submission or sending the message again.
     async function streamTurn(data: AgentSchemas["AgentTurnSubmit"]) {
         const response = await adapter.submitStream(id, data, signal);
         if (!response.body) throw new Error("Agent stream is unavailable.");
@@ -556,6 +575,7 @@ function Thread({
             .pipeThrough(new TextDecoderStream())
             .pipeThrough(new EventSourceParserStream({ maxBufferSize: 32 * 1024 * 1024, onError: "terminate" }))
             .getReader();
+        const stopStream = () => void reader.cancel().catch(() => undefined);
         let turnId = "";
         try {
             while (!signal.aborted) {
@@ -570,7 +590,7 @@ function Thread({
                     setAttachments([]);
                     setSourceAttachments([]);
                     setReattach(false);
-                    recovering.current = { id: turn.id, requestId: data.requestId };
+                    recovering.current = { id: turn.id, requestId: data.requestId, stopStream };
                     receive(turn);
                 } else if (value.event === "thinking") {
                     const { text } = JSON.parse(value.data) as { text: string };
@@ -600,40 +620,43 @@ function Thread({
                 } else if (value.event === "done") {
                     const turn = JSON.parse(value.data) as Turn;
                     signal.throwIfAborted();
-                    if (turn.status === "RUNNING") recovering.current = { id: turn.id, requestId: data.requestId };
-                    else clearAgentSubmission(retryKey, data.requestId);
+                    if (turn.status === "RUNNING") {
+                        recovering.current = { id: turn.id, requestId: data.requestId };
+                    } else {
+                        recovering.current = undefined;
+                        clearAgentSubmission(retryKey, data.requestId);
+                    }
                     setDelegationMode("AUTO");
                     setText("");
                     setEditedContext(undefined);
                     setAttachments([]);
                     setSourceAttachments([]);
                     setReattach(false);
-                    setStreamText((previous) => {
-                        const next = new Map(previous);
-                        next.delete(turn.id);
-                        return next;
-                    });
-                    setThinkingText((previous) => {
-                        const next = new Map(previous);
-                        next.delete(turn.id);
-                        return next;
-                    });
-                    setStreamSteps((previous) => {
-                        const next = new Map(previous);
-                        next.delete(turn.id);
-                        return next;
-                    });
+                    clearStreamTurn(turn.id);
                     receive(turn);
-                    break;
+                    return;
                 } else if (value.event === "error") {
                     const { code } = JSON.parse(value.data) as { code: string };
                     signal.throwIfAborted();
                     throw new ApiError(code, agentProblem(code), 0, "");
                 }
             }
+        } catch (failure) {
+            if (!turnId || signal.aborted || agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") throw failure;
         } finally {
-            await reader.cancel();
+            stopStream();
             reader.releaseLock();
+        }
+        if (signal.aborted) return;
+        if (!turnId) throw new Error("Agent stream ended before acknowledging the message.");
+        if (recovering.current?.requestId !== data.requestId) return;
+        const check = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+        try {
+            const turn = await observeAgentRead(adapter.turn(id, turnId, check), check, onReadDenied);
+            if (recovering.current?.requestId === data.requestId) receive(turn);
+        } catch {
+            // A temporarily unavailable detail leaves the accepted turn under the history poll.
+            void history.refetch();
         }
     }
 
