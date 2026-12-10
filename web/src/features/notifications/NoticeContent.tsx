@@ -1,4 +1,5 @@
 import { Tooltip } from "../../components/Tooltip";
+import { Button as PopoverTrigger, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 /**
  * The list and detail view reuse the same notification summaries and actions; wording comes from the constrained
@@ -6,7 +7,7 @@ import { useDisplayTimeZone } from "../../i18n/display-time-zone";
  */
 import { RowActions } from "../../components/TableActions";
 import { Button, IconButton } from "../../components";
-import { tx, useAppLocale } from "../../i18n/locale";
+import { tx, useAppLocale, type AppLanguage } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { useInbox } from "./InboxProvider";
 import type { InboxNotification, InboxPage } from "./model";
@@ -58,28 +59,41 @@ function summaryParts(row: InboxNotification): [heading: string, description: st
     return [row.planName, row.workspaceName, row.outcome ? tx(`Run outcome: ${row.outcome}`) : undefined];
 }
 
-/**
- * Show a single-line list summary with a hover and focus hint.
- */
-export function NoticeSummary({ row, inline = false }: { row: InboxNotification; inline?: boolean }) {
-    const { language } = useAppLocale();
+export function noticeMessage(row: InboxNotification, language: AppLanguage) {
     const [heading, description, status] = summaryParts(row);
-    if (inline) {
-        const chinese = language === "zh";
-        let message = heading;
-        if (row.kind === "WORKSPACE_INVITED") message = description;
-        if (row.kind === "AGENT_REPLY" && description) {
-            message = `${heading}${chinese ? "：" : ": "}${description}`;
-        }
-        const workspace = chinese ? `【${row.workspaceName}】` : `[${row.workspaceName}]`;
-        const suffix = status ? (chinese ? `（${status}）` : ` (${status})`) : "";
-        const text = `${workspace}${chinese ? "" : " "}${message}${suffix}`;
-        return (
-            <Tooltip content={text}>
-                <span>{text}</span>
-            </Tooltip>
-        );
+    const chinese = language === "zh";
+    let message = heading;
+    if (row.kind === "WORKSPACE_INVITED") message = description;
+    if (row.kind === "AGENT_REPLY" && description) {
+        message = `${heading}${chinese ? "：" : ": "}${description}`;
     }
+    const workspace = chinese ? `【${row.workspaceName}】` : `[${row.workspaceName}]`;
+    const suffix = status ? (chinese ? `（${status}）` : ` (${status})`) : "";
+    return `${workspace}${chinese ? "" : " "}${message}${suffix}`;
+}
+
+export function NoticeMessageCell({ row }: { row: InboxNotification }) {
+    const { language } = useAppLocale();
+    const message = noticeMessage(row, language);
+    return (
+        <DialogTrigger>
+            <PopoverTrigger className="vq-notice-message-trigger">{message}</PopoverTrigger>
+            <Popover className="vq-notice-popover" placement="top" offset={8}>
+                <OverlayArrow className="vq-notice-popover-arrow" />
+                <Dialog className="vq-notice-popover-body">
+                    <Heading level={2} slot="title">
+                        {noticeTitle(row)}
+                    </Heading>
+                    <p>{message}</p>
+                </Dialog>
+            </Popover>
+        </DialogTrigger>
+    );
+}
+
+export function NoticeSummary({ row }: { row: InboxNotification }) {
+    useAppLocale();
+    const [heading, description, status] = summaryParts(row);
     return (
         <div className="vq-notice-summary">
             <strong>{heading}</strong>

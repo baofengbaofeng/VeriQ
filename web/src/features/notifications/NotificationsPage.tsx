@@ -15,7 +15,14 @@ import { TableFilters } from "../../components/TableFilters";
 import { Panel } from "../../components/ui";
 import { inboxKey, useInbox } from "./InboxProvider";
 import { inboxRefreshInterval } from "./model";
-import { MarkInboxRead, NoticeActions, NoticeSummary, NoticeTime, noticeTitle } from "./NoticeContent";
+import {
+    MarkInboxRead,
+    NoticeActions,
+    NoticeMessageCell,
+    NoticeSummary,
+    NoticeTime,
+    noticeTitle,
+} from "./NoticeContent";
 import { notificationApi } from "./transport";
 import "./notifications.css";
 
@@ -159,8 +166,15 @@ export function NotificationsPage() {
                         </Button>
                     </div>
                 )}
-                <TableViewport>
-                    <Table appearance="standard" aria-label={label}>
+                <TableViewport className="vq-notification-viewport" pinEdges={false}>
+                    <Table className="vq-notification-table" appearance="standard" aria-label={label}>
+                        <colgroup>
+                            <col className="vq-notice-type-column" />
+                            <col />
+                            <col className="vq-notice-time-column" />
+                            <col className="vq-notice-status-column" />
+                            <col className="vq-notice-action-column" />
+                        </colgroup>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Notification type")}</th>
@@ -174,8 +188,8 @@ export function NotificationsPage() {
                             {rows.map((row) => (
                                 <tr key={row.id}>
                                     <td>{noticeTitle(row)}</td>
-                                    <td>
-                                        <NoticeSummary row={row} inline />
+                                    <td className="vq-notice-message-cell">
+                                        <NoticeMessageCell row={row} />
                                     </td>
                                     <td>
                                         <NoticeTime stamp={row.occurredAt} />

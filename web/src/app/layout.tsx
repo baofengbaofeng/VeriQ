@@ -20,6 +20,7 @@ import { LanguageDropdown } from "../i18n/locale-ui";
 import { WorkspaceControls } from "../features/workspaces/WorkspaceControls";
 import { AgentPanel } from "./agent-forms/AgentPanel";
 import { useInbox } from "../features/notifications/InboxProvider";
+import { NewInboxNotices } from "../features/notifications/NewInboxNotices";
 import { catalogDetailRoute, catalogListPath } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { ThemeToggle, useThemePreference } from "./theme-toggle";
@@ -737,6 +738,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
                             headerRef={header}
                         />
                         <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
+                            <NewInboxNotices />
                             <div className="vq-content-inner">
                                 <PageBreadcrumb showGuide={!user} />
                                 <PageLoadingArea>{children}</PageLoadingArea>
