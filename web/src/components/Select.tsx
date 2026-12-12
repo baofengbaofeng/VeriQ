@@ -1,3 +1,4 @@
+import { Tooltip, UuidText, compactUuidText } from "@veriq/ui";
 /**
  * The Select component builds on Radix Select to provide accessible dropdown selection: triggers, popovers, and options
  * all preserve keyboard arrow-key, screen reader, and focus management semantics. It is used for form dropdowns and
@@ -5,7 +6,7 @@
  * uniformly use the vq-select prefix.
  */
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import icons from "../styles/admin-icons.svg?no-inline";
 
@@ -21,6 +22,7 @@ export function Select({
     placeholder,
     children,
     id,
+    "data-testid": testId,
     "aria-label": ariaLabel,
     "aria-describedby": ariaDescribedBy,
     "aria-invalid": ariaInvalid,
@@ -36,6 +38,7 @@ export function Select({
     placeholder?: string;
     children: ReactNode;
     id?: string;
+    "data-testid"?: string | undefined;
     "aria-label"?: string;
     "aria-describedby"?: string;
     "aria-invalid"?: boolean;
@@ -67,6 +70,25 @@ export function Select({
         return () => view.removeEventListener("keydown", closeSelect, true);
     }, [escapeClosesSelectOnly, open]);
     const surfaceClasses = ["vq-select-content", appearance === "default-dropdown" && "vq-dropdown", contentClassName];
+    const selectedUuid = value.match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i)?.[0];
+    const triggerButton = (
+        <SelectPrimitive.Trigger
+            ref={trigger}
+            data-testid={testId}
+            className="vq-select-trigger"
+            data-appearance={appearance}
+            data-size={size}
+            id={id}
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            aria-invalid={ariaInvalid}
+        >
+            <SelectPrimitive.Value placeholder={placeholder} />
+            <SelectPrimitive.Icon className="vq-select-icon" aria-hidden="true">
+                ▾
+            </SelectPrimitive.Icon>
+        </SelectPrimitive.Trigger>
+    );
     return (
         <SelectPrimitive.Root
             value={value}
@@ -76,21 +98,7 @@ export function Select({
             open={escapeClosesSelectOnly ? open : undefined}
             onOpenChange={escapeClosesSelectOnly ? setOpen : undefined}
         >
-            <SelectPrimitive.Trigger
-                ref={trigger}
-                className="vq-select-trigger"
-                data-appearance={appearance}
-                data-size={size}
-                id={id}
-                aria-label={ariaLabel}
-                aria-describedby={ariaDescribedBy}
-                aria-invalid={ariaInvalid}
-            >
-                <SelectPrimitive.Value placeholder={placeholder} />
-                <SelectPrimitive.Icon className="vq-select-icon" aria-hidden="true">
-                    ▾
-                </SelectPrimitive.Icon>
-            </SelectPrimitive.Trigger>
+            {selectedUuid ? <Tooltip content={selectedUuid}>{triggerButton}</Tooltip> : triggerButton}
             <SelectPrimitive.Portal>
                 <SelectPrimitive.Content
                     ref={content}
@@ -112,9 +120,16 @@ export function Select({
  * so the trigger copies only the corresponding text when showing the selected value.
  */
 export function SelectItem({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) {
-    return (
-        <SelectPrimitive.Item className="vq-select-item" value={value} disabled={disabled}>
-            <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    const parts = Children.toArray(children);
+    const label = parts.every((part) => typeof part === "string" || typeof part === "number")
+        ? parts.join("")
+        : undefined;
+    const compact = label !== undefined && compactUuidText(label) !== label;
+    const item = (
+        <SelectPrimitive.Item textValue={label} className="vq-select-item" value={value} disabled={disabled}>
+            <SelectPrimitive.ItemText>
+                {compact ? <UuidText withTooltip={false}>{label}</UuidText> : children}
+            </SelectPrimitive.ItemText>
             <SelectPrimitive.ItemIndicator className="vq-dropdown-check" aria-hidden="true">
                 <svg width="16" height="16" aria-hidden="true">
                     <use href={`${icons}#check`} />
@@ -122,4 +137,5 @@ export function SelectItem({ value, children, disabled }: { value: string; child
             </SelectPrimitive.ItemIndicator>
         </SelectPrimitive.Item>
     );
+    return compact ? <Tooltip content={label}>{item}</Tooltip> : item;
 }

@@ -2,11 +2,13 @@
  * The fixed-version selector requests only one page of summaries for the current resource kind; it reads the body
  * through the authorized API only when restoring an old selection or when actually editing.
  */
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ResourceKind } from "@veriq/contracts";
 import { CollectionControls, useCollectionPage } from "../../components/collection-page";
 import { tx } from "../../i18n/locale";
+import { Field } from "../../components";
+import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
 import type { ResourceAdapter } from "./adapters";
 import { ResourceSelectField, ResourceSelectItem } from "./ResourceSelect";
 
@@ -15,6 +17,7 @@ type Scope = {
     adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption">;
     signal: AbortSignal;
     filters?: { excludeArchived?: boolean };
+    searchable?: boolean;
 };
 const Context = createContext<Scope | undefined>(undefined);
 export function VersionSelectionScope({
@@ -23,8 +26,12 @@ export function VersionSelectionScope({
     adapter,
     signal,
     filters,
+    searchable,
 }: Scope & { children: ReactNode }) {
-    const scope = useMemo(() => ({ workspaceId, adapter, signal, filters }), [workspaceId, adapter, signal, filters]);
+    const scope = useMemo(
+        () => ({ workspaceId, adapter, signal, filters, searchable }),
+        [workspaceId, adapter, signal, filters, searchable],
+    );
     return <Context.Provider value={scope}>{children}</Context.Provider>;
 }
 
@@ -38,23 +45,72 @@ export function useVersionSource() {
     return scope;
 }
 
-export function VersionSelection({
-    label,
-    kind,
-    value,
-    onChange,
-    required,
-    hint,
-    invalid,
-}: {
+type VersionProps = {
     label: string;
     kind: ResourceKind;
     value: string;
     onChange: (id: string) => void;
     required?: boolean;
+    hideLabel?: boolean;
     hint?: string;
     invalid?: boolean;
-}) {
+    showVersionId?: boolean;
+};
+export function VersionSelection(props: VersionProps) {
+    const scope = useVersionSource();
+    return scope.searchable ? <SearchVersion {...props} /> : <VersionList {...props} />;
+}
+function SearchVersion({
+    label,
+    kind,
+    value,
+    onChange,
+    required,
+    hideLabel,
+    hint,
+    invalid,
+    showVersionId,
+}: VersionProps) {
+    const { workspaceId, adapter, signal, filters } = useVersionSource();
+    const id = useId();
+    const pinned = value === "00000000-0000-0000-0000-000000000000" ? "" : value;
+    return (
+        <Field htmlFor={id} label={label} required={required} hideLabel={hideLabel} hint={hint} invalid={invalid}>
+            <PagedSearchCombobox
+                id={id}
+                value={pinned}
+                onChange={onChange}
+                signal={signal}
+                queryKey={["workspace", workspaceId, "case-pinned-versions", kind, filters]}
+                read={(params, request) => adapter.versionOptions({ ...params, kind, ...filters }, request)}
+                readSelected={async (id, request) => {
+                    const selected = await adapter.versionOption(id, request);
+                    return selected.kind === kind ? selected : undefined;
+                }}
+                rowId={(row) => row.id}
+                rowLabel={(row) => `${row.resourceName} · v${row.versionNo}`}
+                rowColumns={(row) =>
+                    showVersionId
+                        ? [row.resourceName, `v${row.versionNo}`, row.id]
+                        : [row.resourceName, `v${row.versionNo}`]
+                }
+                rowTooltip={(row) => `${row.resourceName} · v${row.versionNo} · ${row.id}`}
+                fallbackLabel={pinned}
+                emptyLabel={tx("No published versions available.")}
+                placeholder={tx("选择固定版本 / Select pinned version")}
+                toggleLabel={label}
+                emptyOption={!required && pinned ? { label: tx("Clear"), when: "always" } : undefined}
+                required={required}
+                aria-invalid={invalid}
+                loadingLabel={tx("Loading versions…")}
+                portal
+                minPopupWidth={showVersionId ? 560 : undefined}
+                singleLineOptions
+            />
+        </Field>
+    );
+}
+function VersionList({ label, kind, value, onChange, required, hideLabel, hint, invalid }: VersionProps) {
     const { workspaceId, adapter, signal, filters } = useVersionSource();
     const options = useCollectionPage({
         queryKey: ["workspace", workspaceId, "version-options", kind, filters],
@@ -75,6 +131,7 @@ export function VersionSelection({
         <>
             <ResourceSelectField
                 label={label}
+                hideLabel={hideLabel}
                 required={required}
                 hint={hint}
                 invalid={invalid}

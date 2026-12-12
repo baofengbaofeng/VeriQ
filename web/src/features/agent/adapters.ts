@@ -20,7 +20,10 @@ export type AgentSchemas = PlatformComponents["schemas"];
  */
 export class CloudAgentAdapter {
     private readonly base: string;
-    constructor(workspaceId: string) {
+    constructor(
+        workspaceId: string,
+        readonly saveOriginal?: (sessionId: string, turnId: string, attachmentId: string) => Promise<void>,
+    ) {
         this.base = `/workspaces/${encodeURIComponent(workspaceId)}/agent`;
     }
 

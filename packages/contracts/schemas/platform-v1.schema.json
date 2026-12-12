@@ -7336,6 +7336,46 @@
             "required": ["elementCount", "referenceCount", "lastSavedAt", "lastModifiedBy"],
             "additionalProperties": false
         },
+        "CaseSummary": {
+            "type": "object",
+            "properties": {
+                "draftStepCount": { "type": "integer", "minimum": 0 },
+                "draftUpdatedAt": { "$ref": "#/$defs/Timestamp" },
+                "hasUnpublishedChanges": { "type": "boolean" },
+                "latestPublishedVersion": {
+                    "type": "object",
+                    "properties": {
+                        "versionNo": { "type": "integer", "minimum": 1 },
+                        "publishedAt": { "$ref": "#/$defs/Timestamp" },
+                        "stepCount": { "type": "integer", "minimum": 0 }
+                    },
+                    "required": ["versionNo", "publishedAt", "stepCount"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["draftStepCount", "draftUpdatedAt", "hasUnpublishedChanges"],
+            "additionalProperties": false
+        },
+        "SuiteSummary": {
+            "type": "object",
+            "properties": {
+                "draftCaseCount": { "type": "integer", "minimum": 0 },
+                "draftUpdatedAt": { "$ref": "#/$defs/Timestamp" },
+                "hasUnpublishedChanges": { "type": "boolean" },
+                "latestPublishedVersion": {
+                    "type": "object",
+                    "properties": {
+                        "versionNo": { "type": "integer", "minimum": 1 },
+                        "publishedAt": { "$ref": "#/$defs/Timestamp" },
+                        "caseCount": { "type": "integer", "minimum": 0 }
+                    },
+                    "required": ["versionNo", "publishedAt", "caseCount"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["draftCaseCount", "draftUpdatedAt", "hasUnpublishedChanges"],
+            "additionalProperties": false
+        },
         "ResourceDTO": {
             "type": "object",
             "properties": {
@@ -7368,7 +7408,9 @@
                 "datasetSummary": {
                     "$ref": "#/$defs/DatasetSummary"
                 },
-                "catalogSummary": { "$ref": "#/$defs/ElementCatalogSummary" }
+                "catalogSummary": { "$ref": "#/$defs/ElementCatalogSummary" },
+                "caseSummary": { "$ref": "#/$defs/CaseSummary" },
+                "suiteSummary": { "$ref": "#/$defs/SuiteSummary" }
             },
             "required": ["id", "workspaceId", "kind", "key", "name", "status"],
             "additionalProperties": false
@@ -8236,6 +8278,10 @@
             "properties": {
                 "id": { "$ref": "#/$defs/Id" },
                 "assigneeId": { "$ref": "#/$defs/Id" },
+                "assigneeName": { "type": "string" },
+                "stepCount": { "type": "integer", "minimum": 0 },
+                "documentLabel": { "type": "string" },
+                "caseVersionLabel": { "type": "string" },
                 "title": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "createdAt": { "$ref": "#/$defs/Timestamp" },
                 "state": { "$ref": "#/$defs/ManualExecutionState" },
@@ -8619,6 +8665,335 @@
                 }
             }
         },
+        "DatabaseEvidenceVerify": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connectionId", "attemptId", "object", "requestId"],
+            "properties": {
+                "connectionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "attemptId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "object": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "rule": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "\\S"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/Id"
+                }
+            }
+        },
+        "DatabaseEvidencePlan": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connectionId", "attemptId", "object", "connectionRevision", "rules", "allowExploration"],
+            "properties": {
+                "connectionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "attemptId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "object": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "connectionRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "\\S"
+                    }
+                },
+                "allowExploration": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "DatabaseEvidenceSnapshot": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "connectionId",
+                "attemptId",
+                "object",
+                "connectionRevision",
+                "runId",
+                "snapshotId",
+                "rule",
+                "outcome",
+                "rows",
+                "truncated",
+                "createdAt"
+            ],
+            "properties": {
+                "connectionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "attemptId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "object": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "connectionRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "runId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "snapshotId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "rule": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "\\S"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "outcome": {
+                    "enum": ["SUPPORTED", "INCONSISTENT", "UNVERIFIABLE", "OBSERVATION"]
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "anyOf": [
+                                { "type": "string" },
+                                { "type": "number" },
+                                { "type": "boolean" },
+                                { "type": "null" }
+                            ]
+                        }
+                    }
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "DatabaseEvidencePage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["items", "plans"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/DatabaseEvidenceSnapshot"
+                    }
+                },
+                "plans": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/DatabaseEvidencePlan"
+                    }
+                }
+            }
+        },
+        "EvidenceDatabaseObject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "key", "fields"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "uniqueItems": true
+                },
+                "maskedFields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "minItems": 0,
+                    "maxItems": 32,
+                    "uniqueItems": true
+                },
+                "tenantField": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "tenantValue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "\\S"
+                }
+            }
+        },
+        "EvidenceDatabaseRule": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "object", "field", "expected"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "\\S"
+                },
+                "object": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "\\S"
+                }
+            }
+        },
+        "EvidenceConnectionDatabaseSettings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "engine",
+                "host",
+                "port",
+                "database",
+                "username",
+                "environmentId",
+                "objects",
+                "rules",
+                "allowExploration"
+            ],
+            "properties": {
+                "engine": {
+                    "enum": ["MYSQL", "POSTGRESQL", "ORACLE", "MONGODB"]
+                },
+                "host": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "^[A-Za-z0-9.:-]+$"
+                },
+                "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                },
+                "database": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "\\S"
+                },
+                "environmentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "objects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceDatabaseObject"
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceDatabaseRule"
+                    },
+                    "minItems": 0,
+                    "maxItems": 32
+                },
+                "allowExploration": {
+                    "type": "boolean"
+                },
+                "schema": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "authDatabase": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "replicaSet": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                }
+            }
+        },
         "EvidenceConnectionWrite": {
             "oneOf": [
                 {
@@ -8748,6 +9123,40 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "DATABASE"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionDatabaseSettings"
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
                                 },
                                 {
                                     "type": "null"
@@ -8912,6 +9321,44 @@
                             "writeOnly": true
                         }
                     }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "revision"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "DATABASE"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionDatabaseSettings"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4096
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
                 }
             ]
         },
@@ -9028,6 +9475,37 @@
                         },
                         "settings": {
                             "$ref": "#/$defs/EvidenceConnectionGitSettings"
+                        },
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "credentialConfigured": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "id", "revision", "credentialConfigured"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "DATABASE"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionDatabaseSettings"
                         },
                         "id": {
                             "$ref": "#/$defs/Id"
@@ -9250,7 +9728,7 @@
                 },
                 "suggestedActions": {
                     "type": "array",
-                    "maxItems": 6,
+                    "maxItems": 7,
                     "items": {
                         "type": "string",
                         "enum": [
@@ -9259,6 +9737,7 @@
                             "COLLECT_SYSTEM_LOGS",
                             "CHECK_SOURCE_REF",
                             "CHECK_KNOWLEDGE_REF",
+                            "VERIFY_DATABASE_STATE",
                             "VERIFY_WITH_RETEST"
                         ]
                     }
@@ -9473,31 +9952,43 @@
             "required": ["id", "documentId", "caseVersionId", "caseName", "version", "location", "status"],
             "additionalProperties": false
         },
+        "RequirementUpload": {
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "mediaType": {
+                    "type": "string",
+                    "enum": [
+                        "text/markdown",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/x-xmind"
+                    ]
+                },
+                "dataBase64": { "type": "string", "minLength": 4, "maxLength": 13981016 }
+            },
+            "required": ["name", "mediaType", "dataBase64"],
+            "additionalProperties": false
+        },
         "RequirementDocumentImport": {
             "type": "object",
             "properties": {
                 "requestId": { "$ref": "#/$defs/Id" },
                 "key": { "$ref": "#/$defs/Key" },
-                "file": {
-                    "type": "object",
-                    "properties": {
-                        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
-                        "mediaType": {
-                            "type": "string",
-                            "enum": [
-                                "text/markdown",
-                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                "application/x-xmind"
-                            ]
-                        },
-                        "dataBase64": { "type": "string", "minLength": 4, "maxLength": 13981016 }
-                    },
-                    "required": ["name", "mediaType", "dataBase64"],
-                    "additionalProperties": false
+                "title": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
+                "file": { "$ref": "#/$defs/RequirementUpload" },
+                "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": { "$ref": "#/$defs/RequirementUpload" }
                 }
             },
-            "required": ["requestId", "key", "file"],
+            "required": ["requestId", "key"],
+            "oneOf": [
+                { "properties": { "file": {} }, "required": ["file"] },
+                { "properties": { "files": {} }, "required": ["files"] }
+            ],
             "additionalProperties": false
         },
         "RequirementSource": {
@@ -9532,17 +10023,59 @@
             "maxProperties": 1,
             "additionalProperties": false
         },
+        "RequirementMarkdownUpdate": {
+            "type": "object",
+            "required": ["expectedRevision", "markdown"],
+            "additionalProperties": false,
+            "properties": {
+                "expectedRevision": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+                "markdown": { "type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S" }
+            }
+        },
+        "RequirementParsingRetry": { "type": "object", "additionalProperties": false },
         "RequirementDocumentDTO": {
             "type": "object",
             "properties": {
+                "parseStatus": { "type": "string", "enum": ["PENDING", "PARSED", "FAILED"] },
+                "parseErrorCode": { "type": "string", "maxLength": 100 },
+                "markdown": { "type": "string" },
+                "automaticMarkdown": { "type": "string" },
+                "editedMarkdown": { "type": "string" },
+                "editRevision": { "type": "integer", "minimum": 0 },
                 "documentId": { "$ref": "#/$defs/Id" },
                 "key": { "$ref": "#/$defs/Key" },
+                "title": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "revision": { "type": "integer", "minimum": 1 },
                 "sourceName": { "type": "string", "minLength": 1, "maxLength": 180 },
                 "sourceFormat": { "type": "string", "enum": ["MARKDOWN", "XLSX", "DOCX", "XMIND"] },
                 "sha256": { "$ref": "#/$defs/Sha256" },
                 "createdAt": { "$ref": "#/$defs/Timestamp" },
-                "source": { "$ref": "#/$defs/RequirementSource" }
+                "importedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/Id" },
+                        "displayName": { "type": "string", "maxLength": 160 }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                },
+                "attachmentCount": { "type": "integer", "minimum": 0 },
+                "linkedCaseCount": { "type": "integer", "minimum": 0 },
+                "source": { "$ref": "#/$defs/RequirementSource" },
+                "originalAvailable": { "type": "boolean" },
+                "originals": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "attachmentId": { "$ref": "#/$defs/Id" },
+                            "name": { "type": "string", "minLength": 1, "maxLength": 180 }
+                        },
+                        "required": ["attachmentId", "name"],
+                        "additionalProperties": false
+                    }
+                }
             },
             "required": ["documentId", "key", "revision", "sourceName", "sourceFormat", "sha256", "createdAt"],
             "additionalProperties": false
@@ -9579,8 +10112,14 @@
         "AgentAttachmentDetailsDTO": {
             "type": "object",
             "properties": {
+                "attachmentId": { "$ref": "#/$defs/Id" },
                 "name": { "type": "string", "minLength": 1, "maxLength": 180 },
-                "mediaType": { "$ref": "#/$defs/AgentAttachmentMediaType" },
+                "mediaType": {
+                    "anyOf": [
+                        { "$ref": "#/$defs/AgentAttachmentMediaType" },
+                        { "enum": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/x-xmind"] }
+                    ]
+                },
                 "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 }
             },
             "required": ["name", "mediaType", "sizeBytes"],
@@ -9991,6 +10530,14 @@
                     "$ref": "#/$defs/Id"
                 },
                 "requirementDocumentId": { "$ref": "#/$defs/Id" },
+                "requirementAttachmentIds": {
+                    "type": "array",
+                    "minItems": 0,
+                    "maxItems": 10,
+                    "uniqueItems": true,
+                    "items": { "$ref": "#/$defs/Id" },
+                    "description": "Ordered originals selected from this exact requirement revision, read only for the submitted private turn."
+                },
                 "domain": { "$ref": "#/$defs/AgentDomain" },
                 "runId": { "$ref": "#/$defs/Id" },
                 "defectId": { "$ref": "#/$defs/Id" },
@@ -10013,6 +10560,7 @@
             },
             "required": ["requestId", "text"],
             "additionalProperties": false,
+            "dependentRequired": { "requirementAttachmentIds": ["requirementDocumentId"] },
             "if": {
                 "properties": {
                     "text": {
@@ -10021,10 +10569,10 @@
                 }
             },
             "then": {
-                "properties": {
-                    "attachments": true
-                },
-                "required": ["attachments"]
+                "anyOf": [
+                    { "required": ["attachments"] },
+                    { "required": ["requirementAttachmentIds"], "properties": { "requirementAttachmentIds": { "minItems": 1 } } }
+                ]
             }
         },
         "AgentPlanPreview": {
@@ -10656,6 +11204,18 @@
                         }
                     },
                     "required": ["matchCount", "matches"],
+                    "additionalProperties": false
+                },
+                "execution": {
+                    "type": "object",
+                    "description": "Counts from the authorized execution report read by this tool.",
+                    "properties": {
+                        "caseCount": { "type": "integer", "minimum": 0 },
+                        "firstPassCount": { "type": "integer", "minimum": 0 },
+                        "retryPassCount": { "type": "integer", "minimum": 0 },
+                        "infrastructureErrorCount": { "type": "integer", "minimum": 0 }
+                    },
+                    "required": ["caseCount", "firstPassCount", "retryPassCount", "infrastructureErrorCount"],
                     "additionalProperties": false
                 },
                 "status": {

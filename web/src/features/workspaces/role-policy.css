@@ -13,16 +13,14 @@
     gap: 12px 32px;
 }
 
-.vq-role-policy-layout form {
+.vq-role-policy .vq-role-policy-layout form {
+    padding: 16px;
+    border-radius: 8px;
+    background: var(--vq-surface);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     margin: 0;
-}
-
-.vq-role-policy-heading {
-    margin: 0;
-    font-weight: 600;
 }
 
 .vq-role-policy-actions {
@@ -35,7 +33,8 @@
 .vq-role-policy .vq-role-policy-permissions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-    gap: 8px 16px;
+    align-items: start;
+    gap: 16px;
     min-inline-size: 0;
     margin: 0;
     padding: 0;
@@ -43,10 +42,41 @@
     background: transparent;
 }
 
-.vq-role-policy-permissions > label {
+.vq-role-policy-group {
+    min-inline-size: 0;
+}
+
+.vq-role-policy-group h2 {
+    margin: 0 0 8px;
+    font-size: inherit;
+    font-weight: 600;
+}
+
+.vq-role-policy-group ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+
+.vq-role-policy-group li + li {
+    border-block-start: 1px solid var(--vq-border);
+}
+
+.vq-role-policy-group label {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-inline-size: 0;
+    margin: 0;
+    padding: 10px 12px;
+    color: var(--vq-muted);
+    font-weight: 400;
     overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.vq-role-policy-group label:has(:disabled) {
+    cursor: default;
 }

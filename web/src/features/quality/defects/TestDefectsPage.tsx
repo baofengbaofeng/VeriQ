@@ -28,7 +28,7 @@ import {
 } from "../../../components/table-view";
 import { Notice, Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../../i18n/display-time-zone";
 import { fileBase64 } from "../../../lib/file-base64";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
@@ -75,6 +75,10 @@ const stateTones = {
 
 function stateLabel(state: DefectState) {
     return tx(`Test defect state ${state}`);
+}
+
+function DefectStateBadge({ state }: { state: DefectState }) {
+    return <StatusTag tone={stateTones[state]}>{stateLabel(state)}</StatusTag>;
 }
 
 function sourceLabel(defect: Defect) {
@@ -147,8 +151,8 @@ export function TestDefectsPage() {
 }
 
 function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
+    useAppLocale();
+    const timestamp = useTableTimestamp();
     const client = useQueryClient();
     const [params, setParams] = useSearchParams();
     const [drawer, setDrawer] = useState<DrawerMode>();
@@ -197,13 +201,12 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
         }
     };
     const refresh = () => void client.invalidateQueries({ queryKey: listKey });
-    const time = (value: string) => new Date(value).toLocaleString(language, { timeZone });
     const columns: TableExportColumn<Defect>[] = [
         { label: tx("Test defect title"), value: (row) => row.title },
         { label: tx("Status"), value: (row) => stateLabel(row.state) },
         { label: tx("External issue Key"), value: (row) => row.issueKey },
         { label: tx("Test defect source type"), value: sourceLabel },
-        { label: tx("Registered at"), value: (row) => time(row.createdAt) },
+        { label: tx("Registered at"), value: (row) => timestamp(row.createdAt) },
     ];
 
     return (
@@ -281,11 +284,13 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                             </Tooltip>
                                         </th>
                                         <td>
-                                            <StatusTag tone={stateTones[row.state]}>{stateLabel(row.state)}</StatusTag>
+                                            <DefectStateBadge state={row.state} />
                                         </td>
                                         <td>{row.issueKey}</td>
-                                        <td>{sourceLabel(row)}</td>
-                                        <td>{time(row.createdAt)}</td>
+                                        <td className="vq-table-compact">{sourceLabel(row)}</td>
+                                        <td>
+                                            <time dateTime={row.createdAt}>{timestamp(row.createdAt)}</time>
+                                        </td>
                                         <TableActionCell>
                                             <RowActions>
                                                 <IconButton
@@ -369,9 +374,15 @@ function DefectFilterDialog({
     const [draft, setDraft] = useState(value);
     const [invalid, setInvalid] = useState(false);
     return (
-        <FormDialog open onOpenChange={(open) => !open && close()} title={tx("Filter test defects")} size="large">
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && close()}
+            title={tx("Filter test defects")}
+            description={tx("Filter defects by status, original execution type or registration date.")}
+            size="large"
+        >
             <form
-                className="vq-collection-filter-form"
+                className="vq-collection-filter-form vq-defect-filter-form"
                 onSubmit={(event) => {
                     event.preventDefault();
                     if (draft.from && draft.to && draft.from > draft.to) {
@@ -409,6 +420,7 @@ function DefectFilterDialog({
                     startDate={draft.from}
                     endDate={draft.to}
                     invalid={invalid}
+                    calendarPlacement="top end"
                     onFocus={() => setInvalid(false)}
                     onStartChange={(from) => setDraft((current) => ({ ...current, from }))}
                     onEndChange={(to) => setDraft((current) => ({ ...current, to }))}
@@ -545,7 +557,7 @@ function CreateDefectDrawer({
                         <Input
                             id={`${id}-attachments`}
                             type="file"
-                            className="vq-defect-file-input"
+                            className="vq-file-input"
                             multiple
                             disabled={action.busy}
                             onChange={({ currentTarget }) => {
@@ -577,10 +589,19 @@ function CreateDefectDrawer({
                         </ul>
                     )}
                 </div>
-                <Field label={tx("External issue Key")} htmlFor={`${id}-issue`}>
+                <Field
+                    label={tx("External issue Key")}
+                    htmlFor={`${id}-issue`}
+                    hint={tx("Enter the external ticket key, if available (for example, QA-123).")}
+                >
                     <Input id={`${id}-issue`} name="issueKey" maxLength={100} />
                 </Field>
-                <Field label={tx("Test defect source type")} htmlFor={`${id}-type`} required>
+                <Field
+                    label={tx("Test defect source type")}
+                    htmlFor={`${id}-type`}
+                    hint={tx("Choose the type of execution in which the defect was found.")}
+                    required
+                >
                     <Select
                         id={`${id}-type`}
                         value={source}
@@ -664,8 +685,8 @@ function DefectDetailsDrawer({
     afterClose: () => void;
     saved: () => void;
 }) {
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
+    useAppLocale();
+    const timestamp = useTableTimestamp();
     const [editing, setEditing] = useState<Defect>();
     const agentWindow = useAgentWindow();
     const pendingAgent = useRef<AgentWindowTarget>();
@@ -719,7 +740,7 @@ function DefectDetailsDrawer({
                         }
                     />
                 ) : (
-                    <>
+                    <div className="vq-test-defect-details">
                         <DetailTable
                             label={title}
                             fields={[
@@ -728,21 +749,23 @@ function DefectDetailsDrawer({
                                     label: tx("Test defect description"),
                                     value: <span className="vq-test-defect-description">{defect.description}</span>,
                                 },
-                                { label: tx("Status"), value: stateLabel(defect.state) },
+                                { label: tx("Status"), value: <DefectStateBadge state={defect.state} /> },
                                 { label: tx("External issue Key"), value: defect.issueKey },
                                 {
                                     label: tx("Test defect source"),
+                                    identifier: true,
                                     value: <SourceEvidence defect={defect} workspaceId={workspaceId} />,
                                 },
                                 {
                                     label: tx("Test defect retest"),
+                                    identifier: true,
                                     value: defect.retestExecutionId ? (
                                         <Link
                                             to={evidenceLink(workspaceId, {
                                                 manualExecutionId: defect.retestExecutionId,
                                             })}
                                         >
-                                            {defect.retestExecutionId}
+                                            <span data-vq-identifier>{defect.retestExecutionId}</span>
                                         </Link>
                                     ) : (
                                         defect.retestCaseExecutionId
@@ -751,7 +774,7 @@ function DefectDetailsDrawer({
                                 { label: tx("Revision"), value: defect.revision },
                                 {
                                     label: tx("Registered at"),
-                                    value: new Date(defect.createdAt).toLocaleString(language, { timeZone }),
+                                    value: <time dateTime={defect.createdAt}>{timestamp(defect.createdAt)}</time>,
                                 },
                                 ...(defect.attachments?.length
                                     ? [
@@ -824,7 +847,7 @@ function DefectDetailsDrawer({
                                 )
                             }
                         />
-                    </>
+                    </div>
                 ))}
         </Sheet>
     );
@@ -834,18 +857,18 @@ function SourceEvidence({ defect, workspaceId }: { defect: Defect; workspaceId: 
     if (defect.manualExecutionId) {
         return (
             <Link to={evidenceLink(workspaceId, { manualExecutionId: defect.manualExecutionId })}>
-                {defect.manualExecutionId}
+                <span data-vq-identifier>{defect.manualExecutionId}</span>
             </Link>
         );
     }
     if (defect.runId) {
         return (
             <Link to={evidenceLink(workspaceId, { runId: defect.runId })}>
-                {defect.caseExecutionId || defect.runId}
+                <span data-vq-identifier>{defect.caseExecutionId || defect.runId}</span>
             </Link>
         );
     }
-    return defect.caseExecutionId ?? null;
+    return defect.caseExecutionId ? <span data-vq-identifier>{defect.caseExecutionId}</span> : null;
 }
 
 function EditDefectForm({
@@ -896,7 +919,19 @@ function EditDefectForm({
 
     return (
         <form className="vq-form" onSubmit={save}>
-            <Field label={tx("Status")} htmlFor={`${id}-state`} required>
+            <Field
+                label={tx("External issue Key")}
+                htmlFor={`${id}-issue`}
+                hint={tx("Enter the external ticket key, if available (for example, QA-123).")}
+            >
+                <Input id={`${id}-issue`} name="issueKey" defaultValue={defect.issueKey ?? ""} maxLength={100} />
+            </Field>
+            <Field
+                label={tx("Status")}
+                htmlFor={`${id}-state`}
+                hint={tx("Select the current stage. Closing the defect requires a passing retest.")}
+                required
+            >
                 <Select
                     id={`${id}-state`}
                     value={state}
@@ -912,13 +947,10 @@ function EditDefectForm({
                 >
                     {availableStates.map((option) => (
                         <SelectItem key={option} value={option}>
-                            {stateLabel(option)}
+                            <DefectStateBadge state={option} />
                         </SelectItem>
                     ))}
                 </Select>
-            </Field>
-            <Field label={tx("External issue Key")} htmlFor={`${id}-issue`}>
-                <Input id={`${id}-issue`} name="issueKey" defaultValue={defect.issueKey ?? ""} maxLength={100} />
             </Field>
             {showRetest && (
                 <Field

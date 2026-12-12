@@ -410,6 +410,14 @@
             "q": {
                 "type": "string",
                 "maxLength": 254
+            },
+            "kinds": {
+                "type": "string",
+                "pattern": "^(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)(,(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)){0,7}$"
+            },
+            "status": {
+                "type": "string",
+                "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]
             }
         },
         "request": null,
@@ -456,7 +464,7 @@
                 "maxLength": 254
             },
             "kind": {
-                "enum": ["LOCAL", "ELK", "SSH", "GIT"]
+                "enum": ["LOCAL", "ELK", "SSH", "GIT", "DATABASE"]
             },
             "group": {
                 "enum": ["LOG"]
@@ -511,6 +519,19 @@
         "idempotency": false,
         "kind": "json"
     },
+    "getRunDatabaseEvidence": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {
+            "attemptId": {
+                "$ref": "#/components/schemas/Id"
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
     "listRunSystemLogs": {
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs",
         "method": "GET",
@@ -544,6 +565,15 @@
             }
         },
         "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "verifyRunDatabaseEvidence": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify",
+        "method": "POST",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
+        "request": "DatabaseEvidenceVerify",
         "idempotency": false,
         "kind": "json"
     },
@@ -764,6 +794,28 @@
         "idempotency": false,
         "kind": "json"
     },
+    "downloadAgentAttachment": {
+        "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/attachments/{attachmentId}",
+        "method": "GET",
+        "ids": ["workspaceId", "sessionId", "turnId", "attachmentId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "binary"
+    },
+    "downloadRequirementOriginal": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/original",
+        "method": "GET",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {
+            "attachmentId": {
+                "$ref": "#/components/schemas/Id"
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "binary"
+    },
     "downloadDefectAttachment": {
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/attachments/{attachmentId}",
         "method": "GET",
@@ -771,7 +823,7 @@
         "queries": {},
         "request": null,
         "idempotency": false,
-        "kind": "json"
+        "kind": "binary"
     },
     "getTestDefect": {
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}",
@@ -811,6 +863,9 @@
             "q": {
                 "type": "string",
                 "maxLength": 254
+            },
+            "parsedOnly": {
+                "type": "boolean"
             }
         },
         "request": null,
@@ -832,6 +887,24 @@
         "ids": ["workspaceId", "documentId"],
         "queries": {},
         "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "editRequirementMarkdown": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}",
+        "method": "PATCH",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {},
+        "request": "RequirementMarkdownUpdate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "retryRequirementParsing": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/retry",
+        "method": "POST",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {},
+        "request": "RequirementParsingRetry",
         "idempotency": false,
         "kind": "json"
     },
@@ -1072,6 +1145,13 @@
             },
             "archived": {
                 "type": "boolean"
+            },
+            "suiteResourceId": {
+                "$ref": "#/components/schemas/Id"
+            },
+            "overlapPolicy": {
+                "type": "string",
+                "enum": ["QUEUE", "SKIP", "REJECT"]
             },
             "name": {
                 "type": "string",
@@ -1516,7 +1596,7 @@
         "queries": {
             "purpose": {
                 "type": "string",
-                "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST))*$",
+                "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE))*$",
                 "maxLength": 120
             },
             "caller": {
@@ -1584,7 +1664,7 @@
         "queries": {
             "purpose": {
                 "type": "string",
-                "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST))*$",
+                "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE))*$",
                 "maxLength": 120
             },
             "caller": {
@@ -1807,6 +1887,10 @@
             "purpose": {
                 "type": "string",
                 "enum": ["MAINTENANCE", "EXECUTION", "RUNTIME_ENROLLMENT"]
+            },
+            "status": {
+                "type": "string",
+                "enum": ["ISSUED", "CONSUMED", "REVOKED"]
             }
         },
         "request": null,
@@ -1830,6 +1914,13 @@
             "unread": {
                 "type": "boolean",
                 "default": false
+            },
+            "kinds": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"]
+                }
             },
             "page": {
                 "type": "integer",
@@ -2669,8 +2760,19 @@
                 "type": "string",
                 "maxLength": 254
             },
+            "includeLabels": {
+                "type": "boolean"
+            },
             "caseExecutionId": {
                 "$ref": "#/components/schemas/Id"
+            },
+            "states": {
+                "type": "string",
+                "pattern": "^(AVAILABLE|EXPIRED)(,(AVAILABLE|EXPIRED))?$"
+            },
+            "kinds": {
+                "type": "string",
+                "pattern": "^(SCREENSHOT|TRACE|HTML|JUNIT|LOG|SOURCE|MANIFEST|DOWNLOAD)(,(SCREENSHOT|TRACE|HTML|JUNIT|LOG|SOURCE|MANIFEST|DOWNLOAD)){0,7}$"
             }
         },
         "request": null,
@@ -2706,6 +2808,22 @@
                 "minLength": 1,
                 "maxLength": 100,
                 "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "includeDiagnostics": {
+                "type": "boolean"
+            },
+            "includeCaseTitles": {
+                "type": "boolean"
+            },
+            "diagnosticKinds": {
+                "type": "string",
+                "pattern": "^(FAILURE|RETRY_RECOVERY)(,(FAILURE|RETRY_RECOVERY))?$"
+            },
+            "failureCodes": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12000,
+                "pattern": "^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$"
             },
             "status": {
                 "$ref": "#/components/schemas/ReportCaseStatus"

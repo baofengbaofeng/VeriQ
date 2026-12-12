@@ -86,7 +86,13 @@ export function ReportFilterDialog({
     }
 
     return (
-        <FormDialog open onOpenChange={(open) => !open && onClose()} title={t("filterReports")} size="large">
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && onClose()}
+            title={t("filterReports")}
+            description={tx("Choose the sources, outcomes and dates to include in the report list.")}
+            size="large"
+        >
             <form
                 className="vq-collection-filter-form"
                 onSubmit={(event) => {

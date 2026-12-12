@@ -20,8 +20,4 @@ export const qualityDashboardMessages = {
         "所选周期内没有在线自动化运行。",
         "No online automated runs in this period.",
     ],
-    "Online runs by creation date, excluding debug runs.": [
-        "按创建日期统计在线运行，排除调试运行。",
-        "Online runs by creation date, excluding debug runs.",
-    ],
 } as const;

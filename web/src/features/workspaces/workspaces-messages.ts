@@ -4,9 +4,17 @@
  * and backend requests are still handled independently by the existing authorization APIs.
  */
 export const workspacesMessages: Record<string, readonly [string, string]> = {
+    "You cannot edit your own Workspace membership": [
+        "不能编辑自己的工作区成员关系",
+        "You cannot edit your own Workspace membership",
+    ],
     "Role permissions": ["角色权限", "Role permissions"],
     "Manage role permissions": ["管理角色权限", "Manage role permissions"],
-    "Permissions for the selected role": ["所选角色的权限", "Permissions for the selected role"],
+    "Resources and execution": ["资源与执行", "Resources and execution"],
+    "Workspace administration": ["工作区管理", "Workspace administration"],
+    "Audit access": ["审计", "Audit"],
+    "Database evidence permissions": ["数据库证据", "Database evidence"],
+    "Other permissions": ["其他权限", "Other permissions"],
     "View Workspace resources": ["查看工作区资源", "View Workspace resources"],
     "Edit Workspace resources": ["编辑工作区资源", "Edit Workspace resources"],
     "Execute Workspace runs": ["执行工作区作业", "Execute Workspace runs"],
@@ -18,6 +26,9 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Perform owner operations": ["执行所有者操作", "Perform owner operations"],
     "View operation audit": ["查看操作审计", "View operation audit"],
     "View security audit events": ["查看安全审计事件", "View security audit events"],
+    "View database evidence": ["查看数据库证据", "View database evidence"],
+    "Query database evidence": ["查询数据库证据", "Query database evidence"],
+    "Allow Agent database verification": ["允许 Agent 自动验证数据库", "Allow Agent database verification"],
     "Use role defaults": ["恢复角色默认权限", "Use role defaults"],
     "Save permissions": ["保存权限", "Save permissions"],
     "Role permissions saved.": ["角色权限已保存。", "Role permissions saved."],
@@ -125,6 +136,7 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     VIEWER: ["查看者", "Viewer"],
     PENDING: ["待接受", "Pending"],
     ACCEPTED: ["已接受", "Accepted"],
+    "Identity version: Active": ["有效", "Active"],
     REVOKED: ["已吊销", "Revoked"],
     EXPIRED: ["已过期", "Expired"],
     "Invite email guidance": ["请输入被邀请人的登录邮箱。", "Enter the email address the invited user signs in with."],

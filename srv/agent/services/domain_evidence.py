@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from srv.accounts.auth.authorization import Permission
+from srv.agent.services.agent_domains import DATABASE_PLANS_TOOL, DATABASE_VERIFY_TOOL
 from srv.agent.services.tool_contract import AgentTool, ToolExecution
 from srv.ai.services.output_policy import sanitize
 from srv.core.log_format import redact_log_text
@@ -110,6 +111,56 @@ def _execution_diagnostics(call: ToolExecution, args: dict[str, Any]) -> dict[st
     return {"runId": run.business_id, "kind": kind, "items": page["items"], "total": page["total"]}
 
 
+def database_source_revisions(alias: str, workspace_id: str) -> dict[str, int]:
+    """Only the active source revision can authorize reuse of its previous evidence."""
+    from srv.quality.evidence_connections import connection_rows
+
+    return dict(
+        connection_rows(alias, workspace_id)
+        .filter(kind="DATABASE", enabled=True)
+        .values_list("business_id", "revision")
+    )
+
+
+def require_database_sources(alias: str, workspace_id: str, revisions: dict[str, int]) -> None:
+    current = database_source_revisions(alias, workspace_id)
+    if any(current.get(identifier) != revision for identifier, revision in revisions.items()):
+        raise Problem(
+            403, "DATABASE_EVIDENCE_WITHDRAWN", "Database evidence is no longer available"
+        )
+
+
+def _database_scope(call: ToolExecution, _args: dict[str, Any]) -> dict[str, Any]:
+    """Bind exploration to the employee-selected execution, including the original case of a defect."""
+    from srv.quality.defects import defect
+
+    selected = call.context.get("defect")
+    if selected:
+        record = defect(call.alias, call.workspace.business_id, selected["defectId"])
+        if selected.get("runId") and record.case_execution_id:
+            return {"runId": selected["runId"], "caseExecutionId": record.case_execution_id}
+    elif run_id := call.context.get("databaseRunId"):
+        return {"runId": run_id, "caseExecutionId": None}
+    raise Problem(
+        422, "DATABASE_EVIDENCE_TARGET_REQUIRED", "Select an execution report or linked defect"
+    )
+
+
+def _database_plans(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
+    from srv.quality.database_evidence import database_evidence
+
+    target = _database_scope(call, args)
+    page = database_evidence(
+        call.alias,
+        call.workspace.business_id,
+        target["runId"],
+        call.employee.business_id,
+        settings=call.settings,
+        case_execution_id=target["caseExecutionId"],
+    )
+    return {"plans": page["plans"][:32]}
+
+
 def domain_evidence_tools(definitions: dict[str, Any]) -> tuple[AgentTool, ...]:
     """Register exact read-only references scoped by the employee's current workspace."""
 
@@ -123,6 +174,30 @@ def domain_evidence_tools(definitions: dict[str, Any]) -> tuple[AgentTool, ...]:
         }
 
     return (
+        AgentTool(
+            DATABASE_PLANS_TOOL,
+            "List approved database checks for the selected execution. No external query is performed.",
+            {"type": "object", "properties": {}, "additionalProperties": False},
+            Permission.AUTO_DATABASE_EVIDENCE,
+            _database_plans,
+            "database_plans",
+        ),
+        AgentTool(
+            DATABASE_VERIFY_TOOL,
+            "Verify one returned plan. Supply a named rule when available; omit rule for approved exploration.",
+            {
+                **parameters(
+                    "connectionId",
+                    attemptId={"$ref": "#/$defs/Id"},
+                    object={"type": "string", "minLength": 1, "maxLength": 255},
+                    rule={"type": "string", "minLength": 1, "maxLength": 255},
+                ),
+                "required": ["connectionId", "attemptId", "object"],
+            },
+            Permission.AUTO_DATABASE_EVIDENCE,
+            _database_scope,
+            "database_snapshot",
+        ),
         AgentTool(
             "read_repository_evidence_v1",
             "Read an inventory or exact UTF-8 file at a pinned Git commit from a configured repository. "

@@ -15,6 +15,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 
 from srv.config.settings import Settings
+from srv.migrations.attachment_originals import ORIGINALS_PENDING, REQUIREMENT_ATTACHMENTS
+from srv.migrations.database_evidence import DATABASE_EVIDENCE_PENDING
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     INITIAL_HEAD,
@@ -24,6 +26,9 @@ from srv.migrations.mysql_initial import (
     initial_inventory,
 )
 from srv.migrations.release_manifest import ADDITIONS, RELEASE_HEAD, RELEASE_HISTORY, SchemaAddition
+from srv.migrations.requirement_batch_originals import BATCH_NAME, BATCH_PENDING, BATCH_SIGNATURE
+from srv.migrations.requirement_documents import REQUIREMENTS_TABLE
+from srv.migrations.requirement_revision_title import TITLE_NAME, TITLE_PENDING, TITLE_SIGNATURE
 from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.persistence.schema_inspection import read_signatures, read_trigger_signatures
 from srv.persistence.schema_integrity import (
@@ -110,7 +115,8 @@ def _pending_tables(
     marker = (APP_LABEL, target.pending)
     if markers and markers != (marker,):
         raise RuntimeError("MIGRATION_RECORDER_DRIFT")
-    present = read_signatures(cursor).keys() & target.tables.keys()
+    signatures = read_signatures(cursor)
+    present = signatures.keys() & target.tables.keys()
     if present != set(tuple(target.tables)[: len(present)]):
         raise RuntimeError("MIGRATION_UNRECOGNIZED_PREFIX")
     if present and not markers:
@@ -120,6 +126,15 @@ def _pending_tables(
         and markers
         and audit == ((f"{APP_LABEL}.{target.name}", 0),)
     )
+    if audit_complete:
+        altered_shapes = {
+            BATCH_NAME: (REQUIREMENT_ATTACHMENTS, BATCH_SIGNATURE),
+            TITLE_NAME: (REQUIREMENTS_TABLE, TITLE_SIGNATURE),
+        }
+        if target.name in altered_shapes:
+            table, expected = altered_shapes[target.name]
+            if signatures.get(table) != expected:
+                raise RuntimeError("MIGRATION_SCHEMA_DRIFT")
     if audit != active_head and not audit_complete:
         raise RuntimeError("MIGRATION_RECORDER_DRIFT")
     for table in present:
@@ -155,7 +170,16 @@ def _advance_addition(connection: "BaseDatabaseWrapper") -> bool:
     """Advance one verified release step or clean up its committed pending marker."""
     with connection.cursor() as cursor:
         status = _read_addition_status(cursor)
-    if inspect_schema_integrity(connection, release_prefix=status.prefix):
+    if inspect_schema_integrity(
+        connection,
+        release_prefix=status.prefix,
+        batch_installed=(APP_LABEL, BATCH_NAME) in RELEASE_HISTORY[: status.installed + 1],
+        batch_alter_pending=status.markers == ((APP_LABEL, BATCH_PENDING),),
+        title_installed=(APP_LABEL, TITLE_NAME) in RELEASE_HISTORY[: status.installed + 1],
+        title_alter_pending=status.markers == ((APP_LABEL, TITLE_PENDING),),
+        originals_alter_pending=status.markers == ((APP_LABEL, ORIGINALS_PENDING),),
+        connection_alter_pending=status.markers == ((APP_LABEL, DATABASE_EVIDENCE_PENDING),),
+    ):
         raise RuntimeError("MIGRATION_SCHEMA_DRIFT")
     recorder = MigrationRecorder(connection)
     if status.deleting_marker:

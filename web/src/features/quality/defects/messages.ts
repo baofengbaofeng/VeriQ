@@ -33,6 +33,18 @@ export const testDefectMessages = {
     "Test defect title": ["缺陷标题", "Defect title"],
     "Test defect description": ["缺陷描述", "Defect description"],
     "External issue Key": ["外部工单 Key", "External issue key"],
+    "Enter the external ticket key, if available (for example, QA-123).": [
+        "如已在外部系统建单，填写工单编号，例如 QA-123。",
+        "Enter the external ticket key, if available (for example, QA-123).",
+    ],
+    "Choose the type of execution in which the defect was found.": [
+        "选择发现缺陷时的执行类型，再选择对应的测试执行记录。",
+        "Choose the type of execution in which the defect was found, then select the corresponding execution.",
+    ],
+    "Select the current stage. Closing the defect requires a passing retest.": [
+        "按处理进度选择状态。关闭缺陷前需关联一条已通过的复测记录。",
+        "Select the current stage. Closing the defect requires a passing retest.",
+    ],
     "Test defect source": ["原始执行", "Source execution"],
     "Test defect source type": ["原始执行类型", "Source execution type"],
     "Test defect retest": ["复测执行", "Retest execution"],

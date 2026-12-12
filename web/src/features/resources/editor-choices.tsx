@@ -6,12 +6,17 @@ import {
     createContext,
     useContext,
     useEffect,
+    useId,
     useLayoutEffect,
     useMemo,
     useRef,
     useState,
     type ReactNode,
 } from "react";
+import { Field } from "../../components/Field";
+import { ErrorState } from "../../components/ErrorState";
+import { SearchCombobox } from "../../components/SearchCombobox";
+import { usePagedOptions } from "../../components/PagedSearchCombobox";
 import { useQuery } from "@tanstack/react-query";
 import { CollectionControls, useCollectionPage } from "../../components/collection-page";
 import { latestTask } from "../../lib/latest-task";
@@ -36,6 +41,56 @@ const expired = (error: unknown) =>
     /TABLE_QUERY_(EXPIRED|NOT_FOUND)|STALE_TABLE_QUERY/.test(
         String(error && typeof error === "object" && "code" in error ? error.code : error),
     );
+
+export function EditorBindingCombobox({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+}) {
+    const id = useId();
+    const reader = useContext(Current);
+    const [open, setOpen] = useState(false);
+    const options = usePagedOptions({
+        queryKey: ["editor-choices", reader?.key, { choiceField: "bindings" }],
+        read: (page, signal) => reader!.read({ choiceField: "bindings" }, page, signal),
+        rowId: (row) => row.id,
+        enabled: open && !!reader,
+        gcTime: 0,
+    });
+    return (
+        <Field htmlFor={id} label={label} hideLabel>
+            <SearchCombobox
+                id={id}
+                value={value}
+                label={value}
+                labelTooltip={false}
+                search={options.search}
+                onInputChange={onChange}
+                onSearch={options.setSearch}
+                onReset={options.reset}
+                onOpenChange={setOpen}
+                onChange={onChange}
+                options={options.rows.map((row) => ({ id: row.value, label: row.value, tooltip: false }))}
+                more={options.more}
+                less={options.less}
+                onMore={options.loadMore}
+                onLess={options.loadLess}
+                busy={options.busy}
+                error={options.error}
+                errorContent={options.error && <ErrorState error={options.error} retry={options.retry} />}
+                emptyLabel={tx("No bindings available")}
+                placeholder={tx("输入值或选择占位符 / Enter a value or choose a placeholder")}
+                toggleLabel={label}
+                loadingLabel={tx("Loading bindings…")}
+                portal
+            />
+        </Field>
+    );
+}
 
 export function EditorChoices({ source, children }: { source: string; children: ReactNode }) {
     const transport = useTemporaryTableTransport();

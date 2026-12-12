@@ -1,3 +1,7 @@
+.vq-workspace-dialog.vq-runtime-sharing-dialog {
+    width: min(500px, calc(100vw - 32px));
+}
+
 .vq-runtime-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -60,6 +64,10 @@
     min-width: 22rem;
 }
 
+.vq-runtime-accounts-table td.vq-runtime-account-count {
+    text-align: center;
+}
+
 table :is(td, th).vq-runtime-row-actions {
     padding-inline: 12px;
 }
@@ -81,21 +89,39 @@ table :is(td, th).vq-runtime-row-actions {
     border: 0;
 }
 
-.vq-runtime-sharing {
+.vq-runtime-radio-field {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 16px;
+}
+
+.vq-runtime-radio-field > .vq-field-hint {
+    grid-column: 2;
+}
+
+.vq-runtime-radio-options,
+.vq-runtime-delivery-actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 8px 16px;
 }
 
-.vq-runtime-sharing-label {
-    font-weight: 600;
+.vq-runtime-delivery-actions {
+    flex-wrap: wrap;
+    justify-content: space-between;
 }
 
-.vq-runtime-sharing .check {
+.vq-runtime-radio-options .check,
+.vq-runtime-delivery-actions .check {
     gap: 6px;
     margin: 0;
     font-weight: 400;
+}
+
+.vq-runtime-delivery-actions > .vq-btn {
+    margin: 0;
+    white-space: nowrap;
 }
 
 .vq-runtime-member-directory {
@@ -125,8 +151,15 @@ table :is(td, th).vq-runtime-row-actions {
     text-align: center;
 }
 
+.vq-runtime-member-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .vq-runtime-member-name {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 8px;
 }
@@ -146,4 +179,9 @@ table :is(td, th).vq-runtime-row-actions {
 .vq-dialog .vq-button.vq-runtime-confirm {
     background: var(--vq-danger, #b42318);
     color: #fff;
+}
+
+.vq-directory-sharing {
+    --vq-directory-columns: repeat(2, max-content) var(--vq-directory-name) var(--vq-directory-email)
+        var(--vq-directory-action,);
 }

@@ -4,6 +4,13 @@
     font-family: var(--vq-text-family);
 }
 
+table :is(td, th) time[datetime],
+[data-vq-identifier] {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 body {
     font-size: var(--vq-text-size);
     text-size-adjust: 100%;

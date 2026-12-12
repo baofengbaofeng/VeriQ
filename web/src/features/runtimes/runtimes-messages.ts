@@ -4,7 +4,7 @@
  * permission. Device-reported facts, raw technical identifiers, and secret values are not translated.
  */
 export const runtimesMessages: Record<string, readonly [string, string]> = {
-    "Manage device": ["管理设备", "Manage device"],
+    "Device sharing": ["设备共享", "Device sharing"],
     "Device details": ["设备详情", "Device details"],
     "Device ID": ["设备 ID", "Device ID"],
     "Device trust": ["设备信任", "Device trust"],
@@ -100,9 +100,10 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Save sharing": ["保存共享设置", "Save sharing"],
     "Revoke device": ["吊销设备", "Revoke device"],
     "Current trust": ["当前信任状态", "Current trust"],
-    "Changing hardware trust clears approval for credential delivery.": [
-        "修改硬件信任会清除凭证投递批准。",
-        "Changing hardware trust clears approval for credential delivery.",
+    "Current state": ["当前状态", "Current state"],
+    "Select a device trust state. Changing it clears credential delivery approval.": [
+        "选择设备信任状态。修改信任状态会清除凭证投递批准。",
+        "Select a device trust state. Changing it clears credential delivery approval.",
     ],
     "User registered": ["用户登记", "User registered"],
     Managed: ["受管理", "Managed"],

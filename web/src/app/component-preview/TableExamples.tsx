@@ -71,7 +71,9 @@ function ExampleTable({
                     <tr>
                         <th scope="col">ID</th>
                         <th scope="col">{tx("Name")}</th>
-                        <th scope="col">{tx("Status")}</th>
+                        <th scope="col" className="vq-table-compact">
+                            {tx("Status")}
+                        </th>
                         {onOpen && (
                             <>
                                 <th scope="col">{t("sampleEnvironment")}</th>
@@ -85,7 +87,7 @@ function ExampleTable({
                     {rows.length ? (
                         rows.map((row) => (
                             <tr key={row.id}>
-                                <td>{row.id}</td>
+                                <td data-vq-identifier>{row.id}</td>
                                 <td>{labels.name(row)}</td>
                                 <td>
                                     <StatusTag tone={row.status === "READY" ? "success" : "neutral"}>

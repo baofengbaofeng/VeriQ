@@ -21,6 +21,7 @@ export const manualMessages: Record<string, readonly [string, string]> = {
     "Manual test title": ["测试标题", "Test title"],
     "Enter a title for the manual test.": ["填写人工测试的标题。", "Enter a title for the manual test."],
     "Manual test ID": ["人工测试 ID", "Manual test ID"],
+    "Total steps": ["步骤总数", "Total steps"],
     "Manual test assignee": ["执行人", "Assignee"],
     "Assign to me": ["分派给自己", "Assign to me"],
     "Search active members": ["搜索有效成员", "Search active members"],
@@ -57,6 +58,15 @@ export const manualMessages: Record<string, readonly [string, string]> = {
     "Step result saved.": ["已保存步骤结果。", "Step result saved."],
     "Requirement revision": ["需求修订", "Requirement revision"],
     "Published case version": ["已发布用例版本", "Published case version"],
+    "Manual test requirement revision hint": [
+        "选择本次测试依据的需求文档修订版本。无需关联需求时可留空。",
+        "Select the requirement document revision this test is based on. Leave blank if none applies.",
+    ],
+    "Manual test published case version hint": [
+        "选择本次测试要验证的已发布用例版本。无需关联用例时可留空。",
+        "Select the published case version this test verifies. Leave blank if none applies.",
+    ],
+    "Linked name unavailable": ["名称不可用", "Name unavailable"],
     "No linked source": ["不关联来源", "No linked source"],
     "Search published case versions": ["搜索已发布用例版本", "Search published case versions"],
     "Retest of": ["原测试", "Retest of"],
@@ -71,10 +81,6 @@ export const manualMessages: Record<string, readonly [string, string]> = {
     "The saved step results determine the final result. Completed tests are read-only.": [
         "已保存的步骤结果决定最终结果。完成后仅可查看。",
         "The saved step results determine the final result. Completed tests are read-only.",
-    ],
-    "Record every step or a blocked result before completing the test.": [
-        "记录所有步骤的结果，或记录受阻结果后即可完成测试。",
-        "Record every step or a blocked result before completing the test.",
     ],
     "Invalid manual test link.": ["人工测试链接无效。", "Invalid manual test link."],
     "Manual test execution not found": ["找不到人工测试记录", "Manual test execution not found"],

@@ -3,7 +3,7 @@ import { Checkbox, Radio, DialogActions } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
-import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { IconButton } from "../../components/Button";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
@@ -19,7 +19,7 @@ import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "
 import { FormDialog } from "../../components/FormDialog";
 import { TableFilters } from "../../components/TableFilters";
 import { Tooltip } from "../../components/Tooltip";
-import { useDisplayTimestamp } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { DetailTable } from "../../components/DetailTable";
@@ -38,6 +38,7 @@ import icons from "../../styles/admin-icons.svg?no-inline";
 import "./runtimes.css";
 
 type DeviceForm = "access" | "credential-delivery";
+type DeviceSetting = "sharing" | "trust" | "delivery";
 const deviceStatuses = ["ONLINE", "OFFLINE", "REVOKED"] as const;
 const addIcon = (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -63,7 +64,7 @@ export function RuntimePage({ form }: { form?: DeviceForm } = {}) {
 }
 
 function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: DeviceForm }) {
-    const timestamp = useDisplayTimestamp();
+    const timestamp = useTableTimestamp();
     const { signal } = useWorkspace(),
         client = useQueryClient(),
         a = useAction();
@@ -315,6 +316,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                         open={approvalOpen}
                         onOpenChange={setApprovalOpen}
                         title={tx("Approve a device")}
+                        description={tx("Enter the device code and choose who may use the device.")}
                         busy={a.busy}
                     >
                         {approval}
@@ -379,12 +381,24 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                 <thead>
                                     <tr>
                                         <th scope="col">{tx("Name")}</th>
-                                        <th scope="col">{tx("Device location")}</th>
-                                        <th scope="col">{tx("Device owner type")}</th>
-                                        <th scope="col">{tx("Status")}</th>
-                                        <th scope="col">{tx("Current trust")}</th>
-                                        <th scope="col">{tx("Sharing")}</th>
-                                        <th scope="col">{tx("Last seen")}</th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Device location")}
+                                        </th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Device owner type")}
+                                        </th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Status")}
+                                        </th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Current trust")}
+                                        </th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Sharing")}
+                                        </th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Last seen")}
+                                        </th>
                                         <TableActionHeader scope="col" className="vq-runtime-row-actions" />
                                     </tr>
                                 </thead>
@@ -433,18 +447,21 @@ function RuntimeEntry({
     accessControls: boolean;
     direct: boolean;
 }) {
-    useAppLocale();
+    const { language } = useAppLocale();
     const { user } = useContext(Auth),
         { signal } = useWorkspace(),
         a = useAction();
     const trustId = useId();
     const shareScopeId = useId();
-    const [settingsOpen, setSettingsOpen] = useState(false);
+    const deliveryId = useId();
+    const [setting, setSetting] = useState<DeviceSetting>();
     const [detailsOpen, setDetailsOpen] = useState(false);
     const active = runtime.status !== "REVOKED";
     const sharedWithOthers = runtime.sharedWithWorkspace || runtime.sharedWithUserIds.length > 0;
-    const canEditSharing = active && accessControls && runtime.canManage && writable;
-    const canEditTrust = active && accessControls && user?.systemAdmin && !archived && sharedWithOthers;
+    const sharingAvailable = accessControls && writable;
+    const trustAvailable = accessControls && user?.systemAdmin && !archived;
+    const canEditSharing = active && sharingAvailable && runtime.canManage;
+    const canEditTrust = active && trustAvailable && sharedWithOthers;
     const canEditDelivery = active && canDeliver && sharedWithOthers;
     const [shared, setShared] = useState(runtime.sharedWithWorkspace),
         [users, setUsers] = useState(runtime.sharedWithUserIds),
@@ -462,9 +479,42 @@ function RuntimeEntry({
     useEffect(() => {
         setDelivery(runtime.allowCredentialDelivery);
     }, [runtime.allowCredentialDelivery]);
+    const settings = [
+        {
+            id: "sharing",
+            description: tx("Choose the workspace or members who may use this device."),
+            icon: "admin",
+            label: tx("Device sharing"),
+            available: sharingAvailable,
+            allowed: canEditSharing,
+            reset: () => {
+                setShared(runtime.sharedWithWorkspace);
+                setUsers(runtime.sharedWithUserIds);
+            },
+        },
+        {
+            id: "trust",
+            description: tx("Set the trust status for this device."),
+            icon: "shield-check",
+            label: tx("Device trust"),
+            available: trustAvailable,
+            allowed: canEditTrust,
+            reset: () => setTrust(runtime.trustStatus === "MANAGED" ? "MANAGED" : "USER_REGISTERED"),
+        },
+        {
+            id: "delivery",
+            description: tx("Choose whether this device may receive workspace credentials."),
+            icon: "key",
+            label: tx("Workspace credential delivery"),
+            available: canDeliver,
+            allowed: canEditDelivery,
+            reset: () => setDelivery(runtime.allowCredentialDelivery),
+        },
+    ] as const;
+    const selectedSetting = settings.find(({ id, allowed }) => id === setting && allowed);
     const controls = (
         <div className="vq-runtime-controls">
-            {canEditSharing && (
+            {canEditSharing && (direct || selectedSetting?.id === "sharing") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -489,19 +539,32 @@ function RuntimeEntry({
                         );
                     }}
                 >
-                    <div className="vq-runtime-sharing" role="radiogroup" aria-labelledby={shareScopeId}>
-                        <span id={shareScopeId} className="vq-runtime-sharing-label">
-                            {tx("Sharing")}
-                        </span>
-                        <label className="check">
-                            <Radio name={shareScopeId} checked={shared} onChange={() => setShared(true)} />
+                    <RuntimeRadioField
+                        id={shareScopeId}
+                        label={tx("Sharing")}
+                        hint={tx("Choose who may run tests on this device.")}
+                    >
+                        <label className="check" htmlFor={`${shareScopeId}-workspace`}>
+                            <Radio
+                                id={`${shareScopeId}-workspace`}
+                                name={shareScopeId}
+                                checked={shared}
+                                required
+                                onChange={() => setShared(true)}
+                            />
                             {tx("Share with the Workspace")}
                         </label>
-                        <label className="check">
-                            <Radio name={shareScopeId} checked={!shared} onChange={() => setShared(false)} />
+                        <label className="check" htmlFor={`${shareScopeId}-members`}>
+                            <Radio
+                                id={`${shareScopeId}-members`}
+                                name={shareScopeId}
+                                checked={!shared}
+                                required
+                                onChange={() => setShared(false)}
+                            />
                             {tx("Share with members")}
                         </label>
-                    </div>
+                    </RuntimeRadioField>
                     {!shared && (
                         <>
                             <MemberShares
@@ -533,7 +596,7 @@ function RuntimeEntry({
                                 void a.submit(
                                     async (complete) => {
                                         await runtimeApi.revoke(runtime.workspaceId, runtime.id, signal);
-                                        setSettingsOpen(false);
+                                        setSetting(undefined);
                                         complete("Runtime revoked. New device operations are denied.");
                                         await refresh();
                                     },
@@ -546,7 +609,7 @@ function RuntimeEntry({
                     </DialogActions>
                 </form>
             )}
-            {canEditTrust && (
+            {canEditTrust && (direct || selectedSetting?.id === "trust") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -566,28 +629,27 @@ function RuntimeEntry({
                         );
                     }}
                 >
-                    <h3>{tx("Device trust")}</h3>
-                    <Field
-                        label={tx("Current trust")}
-                        htmlFor={trustId}
-                        hint={tx("Changing hardware trust clears approval for credential delivery.")}
-                        required
+                    {direct && <h3>{tx("Device trust")}</h3>}
+                    <RuntimeRadioField
+                        id={trustId}
+                        label={tx("Current state")}
+                        hint={tx("Select a device trust state. Changing it clears credential delivery approval.")}
                     >
-                        <Select
-                            id={trustId}
-                            appearance="default-dropdown"
-                            value={trust}
-                            onValueChange={(next) => {
-                                if (next !== "MANAGED" && next !== "USER_REGISTERED") return;
-                                setTrust(next);
-                                if (next !== "MANAGED") setDelivery(false);
-                            }}
-                            required
-                        >
-                            <SelectItem value="USER_REGISTERED">{tx("User registered")}</SelectItem>
-                            <SelectItem value="MANAGED">{tx("Managed")}</SelectItem>
-                        </Select>
-                    </Field>
+                        {(["USER_REGISTERED", "MANAGED"] as const).map((status) => (
+                            <label key={status} className="check" htmlFor={`${trustId}-${status}`}>
+                                <Radio
+                                    id={`${trustId}-${status}`}
+                                    name={trustId}
+                                    value={status}
+                                    checked={trust === status}
+                                    disabled={a.busy}
+                                    required
+                                    onChange={() => setTrust(status)}
+                                />
+                                {tx(status === "MANAGED" ? "Managed" : "User registered")}
+                            </label>
+                        ))}
+                    </RuntimeRadioField>
                     <DialogActions>
                         <Button type="submit" tone="primary" disabled={a.busy}>
                             {tx("Save trust")}
@@ -595,7 +657,7 @@ function RuntimeEntry({
                     </DialogActions>
                 </form>
             )}
-            {canEditDelivery && (
+            {canEditDelivery && (direct || selectedSetting?.id === "delivery") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -610,26 +672,27 @@ function RuntimeEntry({
                         );
                     }}
                 >
-                    <h3>{tx("Workspace credential delivery")}</h3>
+                    {direct && <h3>{tx("Workspace credential delivery")}</h3>}
                     <p>
                         {tx(
                             "Workspace owners and administrators may approve delivery after hardware trust is ma" +
                                 "naged. Updating hardware trust clears this approval.",
                         )}
                     </p>
-                    <label className="check">
-                        <Checkbox
-                            checked={delivery}
-                            disabled={runtime.trustStatus !== "MANAGED"}
-                            onChange={(e) => setDelivery(e.target.checked)}
-                        />
-                        {tx("Allow platform credential delivery")}
-                    </label>
-                    <DialogActions>
+                    <div className="vq-runtime-delivery-actions">
+                        <label className="check" htmlFor={deliveryId}>
+                            <Checkbox
+                                id={deliveryId}
+                                checked={delivery}
+                                disabled={runtime.trustStatus !== "MANAGED"}
+                                onChange={(e) => setDelivery(e.target.checked)}
+                            />
+                            {tx("Allow platform credential delivery")}
+                        </label>
                         <Button type="submit" tone="primary" disabled={a.busy || runtime.trustStatus !== "MANAGED"}>
                             {tx("Save credential delivery")}
                         </Button>
-                    </DialogActions>
+                    </div>
                 </form>
             )}
             <Notice error={a.error} />
@@ -645,29 +708,80 @@ function RuntimeEntry({
     }
     return (
         <RowActions>
+            {settings
+                .filter(({ available }) => available)
+                .map(({ id, icon, label, allowed, reset }) => (
+                    <RowActionSlot key={id}>
+                        {allowed && (
+                            <RuntimeRowButton
+                                icon={icon}
+                                label={label}
+                                disabled={a.busy}
+                                onClick={() => {
+                                    reset();
+                                    setSetting(id);
+                                }}
+                            />
+                        )}
+                    </RowActionSlot>
+                ))}
             <RuntimeRowButton icon="view" label={tx("View device details")} onClick={() => setDetailsOpen(true)} />
-            <FormDialog open={detailsOpen} onOpenChange={setDetailsOpen} title={runtime.name} size="large">
+            <FormDialog
+                open={detailsOpen}
+                onOpenChange={setDetailsOpen}
+                title={runtime.name}
+                size="large"
+                description={tx("Review the registration, sharing and trust details for this device.")}
+            >
                 {details}
             </FormDialog>
-            {(canEditSharing || canEditTrust || canEditDelivery) && (
-                <>
-                    <RuntimeRowButton
-                        icon="settings"
-                        label={tx("Manage device")}
-                        onClick={() => setSettingsOpen(true)}
-                    />
-                    <FormDialog
-                        open={settingsOpen}
-                        onOpenChange={setSettingsOpen}
-                        title={runtime.name}
-                        size="medium"
-                        busy={a.busy}
-                    >
-                        {controls}
-                    </FormDialog>
-                </>
-            )}
+            <FormDialog
+                open={!!selectedSetting}
+                onOpenChange={(open) => {
+                    if (!open) setSetting(undefined);
+                }}
+                title={selectedSetting?.label ?? runtime.name}
+                description={selectedSetting?.description}
+                className={selectedSetting?.id === "sharing" ? "vq-runtime-sharing-dialog" : undefined}
+                size={selectedSetting?.id === "delivery" || language === "en" ? "medium" : undefined}
+                busy={a.busy}
+            >
+                {controls}
+            </FormDialog>
         </RowActions>
+    );
+}
+
+function RuntimeRadioField({
+    id,
+    label,
+    hint,
+    children,
+}: {
+    id: string;
+    label: string;
+    hint: string;
+    children: ReactNode;
+}) {
+    return (
+        <div
+            className="vq-runtime-radio-field"
+            role="radiogroup"
+            aria-labelledby={id}
+            aria-describedby={`${id}-hint`}
+            aria-required="true"
+        >
+            <span id={id} className="vq-field-label">
+                <span className="vq-field-required" aria-hidden="true">
+                    *
+                </span>
+                {label}
+            </span>
+            <div className="vq-runtime-radio-options">{children}</div>
+            <span id={`${id}-hint`} className="vq-field-hint">
+                {hint}
+            </span>
+        </div>
     );
 }
 
@@ -689,7 +803,13 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
         <DetailTable
             label={tx("Device details")}
             fields={[
-                { label: tx("Device ID"), value: <code>{runtime.id}</code> },
+                {
+                    label: tx("Device ID"),
+                    identifier: true,
+                    value: (
+                        <code>{runtime.id}</code>
+                    ),
+                },
                 { label: tx("Device location"), value: location },
                 { label: tx("Device owner type"), value: owner },
                 { label: tx("Status"), value: status },
@@ -727,7 +847,7 @@ function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: stri
 
 function ServiceAccounts({ workspace }: { workspace: Workspace }) {
     const { language } = useAppLocale();
-    const displayTimestamp = useDisplayTimestamp();
+    const displayTimestamp = useTableTimestamp();
     const formatCount = new Intl.NumberFormat(language);
     const { signal } = useWorkspace(),
         a = useAction();
@@ -759,6 +879,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                         open={createOpen}
                         onOpenChange={setCreateOpen}
                         title={tx("Create service account")}
+                        description={tx("Create a service account for enrolling execution devices.")}
                         busy={a.busy}
                     >
                         <form
@@ -842,12 +963,22 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Name")}</th>
-                                <th scope="col">{tx("Status")}</th>
-                                <th scope="col">{tx("Service account created at")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Service account created at")}
+                                </th>
                                 <th scope="col">{tx("Service account creator")}</th>
-                                <th scope="col">{tx("Last token issued at")}</th>
-                                <th scope="col">{tx("Active token count")}</th>
-                                <th scope="col">{tx("Owned registered device count")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Last token issued at")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Active token count")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Owned registered device count")}
+                                </th>
                                 {!workspace.archived && (
                                     <TableActionHeader scope="col" className="vq-runtime-row-actions" />
                                 )}
@@ -873,11 +1004,6 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                 <tr key={account.id}>
                                     <td>{account.name}</td>
                                     <td>
-                                        <StatusTag tone={account.disabled ? "neutral" : "success"}>
-                                            {tx(account.disabled ? "Disabled" : "Enabled")}
-                                        </StatusTag>
-                                    </td>
-                                    <td>
                                         {account.createdAt && (
                                             <time dateTime={account.createdAt}>
                                                 {displayTimestamp(account.createdAt)}
@@ -897,11 +1023,16 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                         )}
                                     </td>
                                     <td>
+                                        <StatusTag tone={account.disabled ? "neutral" : "success"}>
+                                            {tx(account.disabled ? "Disabled" : "Enabled")}
+                                        </StatusTag>
+                                    </td>
+                                    <td className="vq-runtime-account-count">
                                         {account.activeTokenCount === undefined
                                             ? null
                                             : formatCount.format(account.activeTokenCount)}
                                     </td>
-                                    <td>
+                                    <td className="vq-runtime-account-count">
                                         {account.registeredDeviceCount === undefined
                                             ? null
                                             : formatCount.format(account.registeredDeviceCount)}

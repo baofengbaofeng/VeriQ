@@ -1361,7 +1361,7 @@
         "/api/v1/workspaces/{workspaceId}/resources": {
             "get": {
                 "operationId": "listResources",
-                "description": "Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range pages return empty items and the actual total. Invalid pagination or filter values return 400.",
+                "description": "Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range pages return empty items and the actual total. Invalid pagination or filter values return 400. A SUITE kind filter includes draft and latest published version summaries for the suites on the current page.",
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
@@ -2627,7 +2627,22 @@
                         "required": false,
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
-                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } }
+                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
+                    {
+                        "name": "kinds",
+                        "in": "query",
+                        "description": "Comma-separated resource kinds. Match any selected kind before paging.",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)(,(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)){0,7}$"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Current status of each referencing resource.",
+                        "schema": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"] }
+                    }
                 ],
                 "responses": {
                     "200": {
@@ -2921,7 +2936,7 @@
                         "in": "query",
                         "required": false,
                         "schema": {
-                            "enum": ["LOCAL", "ELK", "SSH", "GIT"]
+                            "enum": ["LOCAL", "ELK", "SSH", "GIT", "DATABASE"]
                         }
                     },
                     {
@@ -3603,6 +3618,128 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence": {
+            "get": {
+                "operationId": "getRunDatabaseEvidence",
+                "summary": "Read authorized database evidence and available verification plans",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "attemptId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Read authorized database evidence and available verification plans",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DatabaseEvidencePageEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs": {
             "get": {
                 "operationId": "listRunSystemLogs",
@@ -3752,6 +3889,131 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/ErrorEnvelope"
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify": {
+            "post": {
+                "operationId": "verifyRunDatabaseEvidence",
+                "summary": "Verify an approved object for one Run attempt",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Verify an approved object for one Run attempt",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DatabaseEvidenceSnapshotEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DatabaseEvidenceVerify"
                             }
                         }
                     }
@@ -4704,6 +4966,94 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/attachments/{attachmentId}": {
+            "get": {
+                "operationId": "downloadAgentAttachment",
+                "tags": ["agent"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "sessionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "turnId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "attachmentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Private download of the original attachment bytes.",
+                        "content": {
+                            "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/original": {
+            "get": {
+                "operationId": "downloadRequirementOriginal",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "attachmentId",
+                        "in": "query",
+                        "description": "Select an original file. Required for revisions imported from multiple files.",
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Private download of the original attachment bytes.",
+                        "content": {
+                            "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/attachments/{attachmentId}": {
             "get": {
                 "operationId": "downloadDefectAttachment",
@@ -4884,7 +5234,8 @@
                         "in": "query",
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
-                    { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 254 } }
+                    { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 254 } },
+                    { "name": "parsedOnly", "in": "query", "schema": { "type": "boolean" } }
                 ],
                 "responses": {
                     "200": {
@@ -4943,19 +5294,30 @@
             "get": {
                 "operationId": "getRequirementDocument",
                 "tags": ["resources"],
-                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
-                        "schema": { "$ref": "#/components/schemas/Id" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
                     },
                     {
                         "name": "documentId",
                         "in": "path",
                         "required": true,
-                        "schema": { "$ref": "#/components/schemas/Id" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
                     }
                 ],
                 "responses": {
@@ -4963,14 +5325,148 @@
                         "description": "Exact source revision with location-preserving extracted content.",
                         "content": {
                             "application/json": {
-                                "schema": { "$ref": "#/components/schemas/RequirementDocumentEnvelope" }
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequirementDocumentEnvelope"
+                                }
                             }
                         }
                     },
                     "default": {
                         "description": "Stable error.",
                         "content": {
-                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "editRequirementMarkdown",
+                "tags": ["resources"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Saved requirement text.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequirementDocumentEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequirementMarkdownUpdate"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/retry": {
+            "post": {
+                "operationId": "retryRequirementParsing",
+                "tags": ["resources"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Queued parsing for this revision.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequirementDocumentEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequirementParsingRetry"
+                            }
                         }
                     }
                 }
@@ -5061,6 +5557,29 @@
                         "content": {
                             "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
                         }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links/{linkId}": {
+            "delete": {
+                "operationId": "deleteRequirementCaseLink",
+                "tags": ["resources"],
+                "description": "Remove the exact relationship from its owning requirement revision. Inherited items identify their owning revision in documentId.",
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    { "name": "workspaceId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } },
+                    { "name": "documentId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } },
+                    { "name": "linkId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The exact relationship was removed.",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmptyEnvelope" } } }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
                     }
                 }
             }
@@ -6146,6 +6665,12 @@
                     },
                     { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
                     { "name": "archived", "in": "query", "required": false, "schema": { "type": "boolean" } },
+                    {
+                        "name": "suiteResourceId",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
                     {
                         "name": "overlapPolicy",
                         "in": "query",
@@ -8950,7 +9475,7 @@
                         "description": "Comma-separated public generation purposes.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST))*$",
+                            "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE))*$",
                             "maxLength": 120
                         }
                     },
@@ -9116,7 +9641,7 @@
                         "description": "Comma-separated public generation purposes.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST))*$",
+                            "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE))*$",
                             "maxLength": 120
                         }
                     },
@@ -11359,6 +11884,21 @@
                         "schema": {
                             "type": "boolean",
                             "default": false
+                        }
+                    },
+                    {
+                        "name": "kinds",
+                        "in": "query",
+                        "required": false,
+                        "description": "Match any selected notification type before pagination.",
+                        "style": "form",
+                        "explode": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": ["WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"]
+                            }
                         }
                     },
                     {
@@ -16288,6 +16828,12 @@
                         }
                     },
                     {
+                        "name": "includeLabels",
+                        "in": "query",
+                        "schema": { "type": "boolean" },
+                        "description": "Include the evidence filename and recorded case title for display."
+                    },
+                    {
                         "name": "caseExecutionId",
                         "in": "query",
                         "schema": {
@@ -16443,13 +16989,21 @@
                         "name": "diagnosticKinds",
                         "in": "query",
                         "description": "Comma-separated FAILURE or RETRY_RECOVERY. Match any selected category before paging and retain all attempts for each case. Incompatible with failureCode.",
-                        "schema": { "type": "string", "pattern": "^(FAILURE|RETRY_RECOVERY)(,(FAILURE|RETRY_RECOVERY))?$" }
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(FAILURE|RETRY_RECOVERY)(,(FAILURE|RETRY_RECOVERY))?$"
+                        }
                     },
                     {
                         "name": "failureCodes",
                         "in": "query",
                         "description": "Comma-separated protected execution codes or FAILED/ERROR fallbacks. Match any selected code before paging and retain all attempts. Incompatible with failureCode.",
-                        "schema": { "type": "string", "minLength": 1, "maxLength": 12000, "pattern": "^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$" }
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 12000,
+                            "pattern": "^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$"
+                        }
                     },
                     {
                         "name": "status",
@@ -17906,6 +18460,11 @@
                 "required": ["data", "requestId"],
                 "additionalProperties": false
             },
+            "RequirementUpload": { "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementUpload" },
+            "RequirementMarkdownUpdate": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementMarkdownUpdate"
+            },
+            "RequirementParsingRetry": { "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementParsingRetry" },
             "RequirementDocumentImport": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementDocumentImport"
             },
@@ -18181,6 +18740,16 @@
                 "properties": {
                     "name": { "type": "string", "minLength": 1, "maxLength": 160 },
                     "suiteVersionId": { "$ref": "#/components/schemas/Id" },
+                    "suiteVersionNo": { "type": "integer", "minimum": 1 },
+                    "environmentVersion": {
+                        "type": "object",
+                        "properties": {
+                            "resourceName": { "type": "string" },
+                            "versionNo": { "type": "integer", "minimum": 1 }
+                        },
+                        "required": ["resourceName", "versionNo"],
+                        "additionalProperties": false
+                    },
                     "environmentVersionId": { "$ref": "#/components/schemas/Id" },
                     "browsers": {
                         "type": "array",
@@ -18716,7 +19285,15 @@
                     "taskId": { "$ref": "#/components/schemas/Id" },
                     "createdAt": { "$ref": "#/components/schemas/Timestamp" },
                     "status": { "enum": ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] },
-                    "purpose": { "enum": ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST"] },
+                    "purpose": {
+                        "enum": [
+                            "CASE_DRAFT",
+                            "BOUNDARY_SUGGESTION",
+                            "FAILURE_ANALYSIS",
+                            "CONNECTION_TEST",
+                            "REQUIREMENT_PARSE"
+                        ]
+                    },
                     "output": { "$ref": "#/components/schemas/JsonValue" },
                     "inputTokens": { "type": "integer", "minimum": 0, "maximum": 262144 },
                     "outputTokens": { "type": "integer", "minimum": 0, "maximum": 128000 },
@@ -20555,6 +21132,8 @@
                     "caseExecutionId": {
                         "$ref": "#/components/schemas/Id"
                     },
+                    "filename": { "type": "string" },
+                    "caseTitle": { "type": "string" },
                     "attemptNo": {
                         "type": "integer",
                         "minimum": 1
@@ -21746,6 +22325,53 @@
             },
             "EvidenceConnectionGitSettings": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionGitSettings"
+            },
+            "DatabaseEvidenceVerify": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidenceVerify"
+            },
+            "DatabaseEvidencePlan": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidencePlan"
+            },
+            "DatabaseEvidenceSnapshot": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidenceSnapshot"
+            },
+            "DatabaseEvidencePage": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidencePage"
+            },
+            "DatabaseEvidenceSnapshotEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/DatabaseEvidenceSnapshot"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "DatabaseEvidencePageEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/DatabaseEvidencePage"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "EvidenceDatabaseObject": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceDatabaseObject"
+            },
+            "EvidenceDatabaseRule": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceDatabaseRule"
+            },
+            "EvidenceConnectionDatabaseSettings": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionDatabaseSettings"
             },
             "EvidenceConnectionWrite": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionWrite"

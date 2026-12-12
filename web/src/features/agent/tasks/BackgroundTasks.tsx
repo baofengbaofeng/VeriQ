@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 /**
@@ -315,7 +316,7 @@ export function BackgroundTasks({
                         <ul className="vq-agent-task-list">
                             {tasks.items?.map((task) => (
                                 <li className="vq-agent-task-row" key={task.id}>
-                                    <code>{task.runId}</code>
+                                    <UuidText>{task.runId}</UuidText>
                                     <p>
                                         {tx(states[task.state])} ·{" "}
                                         {tx(task.mode === "AUTO" ? "Automatic delegation" : "Manual delegation")}

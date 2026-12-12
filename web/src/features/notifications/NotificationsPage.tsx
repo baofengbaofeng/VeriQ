@@ -11,6 +11,7 @@ import { ApiError } from "../../transport/api";
 import { Button } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { TableViewport, Table, TableBody, TableStateCell, DataTable } from "../../components/table-view";
+import { StatusTag } from "../../components/StatusTag";
 import { TableFilters } from "../../components/TableFilters";
 import { Panel } from "../../components/ui";
 import { inboxKey, useInbox } from "./InboxProvider";
@@ -18,7 +19,8 @@ import { inboxRefreshInterval } from "./model";
 import {
     MarkInboxRead,
     NoticeActions,
-    NoticeMessageCell,
+    noticeMessage,
+    noticeTitles,
     NoticeSummary,
     NoticeTime,
     noticeTitle,
@@ -72,15 +74,16 @@ function NotificationDetail({ id }: { id: string }) {
  * and filter parameters, and still shows only the server's current page when the unread set updates.
  */
 export function NotificationsPage() {
-    useAppLocale();
+    const { language } = useAppLocale();
     const { owner, signal, liveUpdates, error, retry, accessGeneration } = useInbox();
     const [params] = useSearchParams();
     const [filter, setFilter] = useState("all");
+    const [kinds, setKinds] = useState<string[]>([]);
     const [pageSize, setPageSize] = useState(10);
     const [selectedPage, setSelectedPage] = useState(1);
     const [search, setSearch] = useState("");
     const list = useQuery({
-        queryKey: [...inboxKey(owner), "page", filter, pageSize, selectedPage, search, accessGeneration],
+        queryKey: [...inboxKey(owner), "page", filter, kinds, pageSize, selectedPage, search, accessGeneration],
         queryFn: ({ signal: request }) =>
             notificationApi.list(
                 pageSize,
@@ -88,6 +91,7 @@ export function NotificationsPage() {
                 signal ? AbortSignal.any([request, signal]) : request,
                 selectedPage,
                 search,
+                kinds,
             ),
         enabled: !!owner && !!signal,
         refetchOnMount: "always",
@@ -149,9 +153,22 @@ export function NotificationsPage() {
                                     setSelectedPage(1);
                                 },
                             },
+                            {
+                                label: tx("Notification type"),
+                                multiple: true,
+                                value: kinds,
+                                choices: Object.entries(noticeTitles).map(
+                                    ([kind, title]) => [kind, tx(title)] as const,
+                                ),
+                                onChange: (values) => {
+                                    setKinds(values);
+                                    setSelectedPage(1);
+                                },
+                            },
                         ]}
                         onReset={() => {
                             setFilter("all");
+                            setKinds([]);
                             setSearch("");
                             setSelectedPage(1);
                         }}
@@ -168,33 +185,34 @@ export function NotificationsPage() {
                 )}
                 <TableViewport className="vq-notification-viewport" pinEdges={false}>
                     <Table className="vq-notification-table" appearance="standard" aria-label={label}>
-                        <colgroup>
-                            <col className="vq-notice-type-column" />
-                            <col />
-                            <col className="vq-notice-time-column" />
-                            <col className="vq-notice-status-column" />
-                            <col className="vq-notice-action-column" />
-                        </colgroup>
                         <thead>
                             <tr>
-                                <th scope="col">{tx("Notification type")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Notification type")}
+                                </th>
                                 <th scope="col">{tx("Message")}</th>
-                                <th scope="col">{tx("Time")}</th>
-                                <th scope="col">{tx("Status")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Time")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
                                 <TableActionHeader scope="col" />
                             </tr>
                         </thead>
                         <TableBody columns={5} loading={loading} loadingLabel={tx("Loading VeriQ…")}>
                             {rows.map((row) => (
                                 <tr key={row.id}>
-                                    <td>{noticeTitle(row)}</td>
-                                    <td className="vq-notice-message-cell">
-                                        <NoticeMessageCell row={row} />
-                                    </td>
+                                    <td className="vq-notice-kind">{noticeTitle(row)}</td>
+                                    <td className="vq-table-summary">{noticeMessage(row, language)}</td>
                                     <td>
                                         <NoticeTime stamp={row.occurredAt} />
                                     </td>
-                                    <td>{tx(row.readAt ? "Read" : "Unread")}</td>
+                                    <td>
+                                        <StatusTag tone={row.readAt ? "neutral" : "accent"}>
+                                            {tx(row.readAt ? "Read" : "Unread")}
+                                        </StatusTag>
+                                    </td>
                                     <TableActionCell>
                                         <NoticeActions row={row} />
                                     </TableActionCell>
@@ -204,7 +222,7 @@ export function NotificationsPage() {
                                 <tr>
                                     <TableStateCell colSpan={5} className="vq-notification-empty" role="status">
                                         {tx(
-                                            search || filter !== "all"
+                                            search || filter !== "all" || kinds.length
                                                 ? "No matching notifications."
                                                 : "No notifications yet.",
                                         )}

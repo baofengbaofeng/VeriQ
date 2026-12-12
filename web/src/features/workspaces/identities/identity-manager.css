@@ -35,7 +35,7 @@
     background: var(--vq-surface);
 }
 .vq-identity-manager > [role="tabpanel"] > .vq-section > h3 {
-    margin: 0 -16px 12px;
+    margin: 0 -16px calc(12px + var(--vq-section-heading-extra-space, 0px));
     padding: 12px 16px;
     border-bottom: 1px solid var(--vq-border);
 }

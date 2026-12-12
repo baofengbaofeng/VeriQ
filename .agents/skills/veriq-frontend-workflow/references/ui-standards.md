@@ -17,6 +17,10 @@
 
 ## Data Tables
 
+- In repeating record columns, dropdown options, their selected labels and vertical record lists, show only the final 12-character UUID group in monospace. Show the complete identifier in horizontal field/value details, receipts and expanded values. Reveal the original UUID in a shared tooltip on hover or focus. Keep adjacent names, versions and separators. Other ID cells use monospace and retain their original value. Options, searches, exports, copy actions and submissions use full identifiers.
+- When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
+- Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
+
 - All tables reuse VeriQ's `DataTable`, with Data Table 3 as the default body and footer. This applies to Web and
   Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
   actually rendered in messages. Use shared typography and preserve themes and control styles.
@@ -37,6 +41,8 @@
 - Table-body buttons and icon links show the cell background through their transparent surface in both themes,
   including on hovered rows. Apply a tint only while the pointer is directly over an enabled action. Retain the
   foreground color that communicates the action's intent.
+- When a trailing column has several action icons, give each action the same horizontal position in every row.
+  Use `RowActionSlot` for icons that may be absent for a row. An empty slot has no visible control or keyboard stop.
 - See all clears this table's search and filters and returns to the first page, preserving page size and the
   authorization scope of currently visible data. The filter panel and toolbar preserve existing font sizes and
   light/dark themes. The filter entry supports keyboard opening and operation, and focus returns to the trigger
@@ -69,12 +75,18 @@
 
 - Use VQ-C021 Spinner 1 throughout Web, Electron, and shared views. Center it on both axes of the affected region,
   including tables, dropdowns, charts, dialogs, previews, and standalone screens. Provide a localized accessible status
-  and render just the spinner for generic loading. Honor reduced motion and retain any operation-specific instructions.
+  and render just the spinner for generic loading. Use the standard blue fill of the primary button for the arc.
+  Honor reduced motion and retain any operation-specific instructions.
 - Host the same spinner in the VQ-C020 TailAdmin Blank-style card for first Web page reads. Center the card in the
   main region below the breadcrumb. Keep subsequent filters, pagination, and partial reads within their own regions.
 
 ## Operations, States, and Authorization
 
+- Render deletion and removal confirmation copy with the shared `DialogDescription`, including confirmations opened
+  through `FormDialog`. Use the confirmation surface with a minimum width of 400px, minimum height of 185px,
+  and four ninths of ordinary dialog padding on each side (about 10.67px on desktop). Cap each dimension at one
+  third of the corresponding viewport dimension, with the cap taking precedence if it is smaller than the minimum.
+  Center one rendered line and align multiple lines to the start.
 - Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
   for other buttons according to their operation purpose.
 - In Web and Electron Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
@@ -104,6 +116,7 @@
 - Open compact record details and short management forms in shared centered dialogs. Choose the width from the standard
   presets to fit the fields and actions.
 - Shared borderless detail tables use 36px rows for single-line values. Field names use semibold and values use regular weight.
+- Place one brief, localized sentence immediately below each visible dialog title. Explain the purpose or a dialog-wide instruction. Keep ordinary introductions left-aligned and associate them with the dialog for assistive technology. Reuse the specific consequence in confirmations and the actual outcome in feedback. Field guidance stays with its control.
 - All dialogs (form, confirmation, operation feedback, and detail dialogs) must have equal left and right padding in
   the content area, consistent across Web, Electron, and shared components.
 - Use the same horizontal padding value; the title, body, form, and bottom action area follow the same left and right
@@ -125,6 +138,7 @@
 ## Fields, Keyboard, and Localization
 
 - Display hover and keyboard-focus hints with the shared `Tooltip`, using TailAdmin's Default Tooltip treatment.
+  After the 300 ms hover delay, anchor the tooltip to the pointer and follow its movement within the trigger. Keep the bubble within the viewport. Keyboard focus shows it immediately at the focused control.
   Use a dark rounded surface, white 12px text and a matching arrow in either theme. Use an accessible name for
   icon-only controls, and reserve native `title` for elements such as iframes where it supplies an accessible name.
   [TailAdmin Default Tooltip](https://react-demo.tailadmin.com/tooltips)
@@ -133,7 +147,8 @@
   to the business or control's required rule; required fields with default values or preselected options are marked
   the same way. Optional fields and optional filter controls omit the asterisk. Required controls retain required
   semantics, and the asterisk is hidden from the accessible name. Associate a visible label with the control, and
-  associate its visible hint below through `aria-describedby`. Dense layouts may use a `?` help entry below the
+  associate its visible hint below through `aria-describedby`. Required fields retain their hints when they have a
+  default or preselected value. Dense layouts may use a `?` help entry below the
   control associated with the field, supporting keyboard focus and expanding full instructions. Both short hints and
   expanded input instruction copy inherit the shared 12px. Placeholders only add input examples. Field validation errors use a
   reserved area or floating layer to avoid form content jumping with feedback. [Field entry][Field]
@@ -185,11 +200,11 @@
 ## Right-Side Drawer
 
 - Web drawers meet the top, right, and bottom viewport edges in both themes. Align the drawer header divider with
-  the actual console top bar in floating, push, and full-width modes. Choose colors through theme tokens and keep
+  the actual console top bar in floating and push modes. Choose colors through theme tokens and keep
   dimensions and coverage consistent.
 - Use square corners and the shared width presets. The narrow preset and minimum drag width are 375px. A resizable
-  drawer drags from the left edge. The header toggles between full width and minimum width and preserves form input.
-  Below 1920 CSS pixels the drawer floats. At 1920 and above a non-full drawer reserves space beside the main content
+  drawer drags from the left edge and preserves form input. The header has no width switch.
+  Below 1920 CSS pixels the drawer floats. At 1920 and above the drawer reserves space beside the main content
   while the sidebar keeps its width. [Drawer entry][Sheet]
 
 [components]: component-catalog.md

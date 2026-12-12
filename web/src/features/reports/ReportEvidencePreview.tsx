@@ -150,11 +150,7 @@ export function ReportEvidencePreview({
     const trace = artifact.kind === "TRACE";
     const title = trace ? "Playwright Trace" : t("previewEvidence", { kind: kindLabel });
     const image = content?.format === "image" && failure === undefined;
-    const wideDocument =
-        content?.format === "html" ||
-        content?.format === "json" ||
-        content?.format === "xml" ||
-        content?.format === "source";
+    const wideDocument = textKinds.has(artifact.kind);
     const surface = [
         "report-evidence-preview",
         trace && "report-evidence-trace-preview",
@@ -226,13 +222,12 @@ export function ReportEvidencePreview({
         <DialogSurface
             className={surface}
             style={imageDialogStyle}
-            aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 if (trigger.isConnected) trigger.focus({ preventScroll: true });
             }}
         >
-            <DialogHeading title={title}>
+            <DialogHeading title={title} description={tx("Inspect the evidence captured during this execution.")}>
                 {image && (
                     <div className="report-preview-zoom">
                         <IconButton

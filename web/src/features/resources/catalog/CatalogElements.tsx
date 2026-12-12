@@ -247,20 +247,28 @@ export function CatalogElements({
                 </TableViewport>
             </DataTable>
             <FormDialog
+                confirmation
                 open={!!removal && !readOnly}
                 onOpenChange={(open) => {
                     if (!open) setRemoval(undefined);
                 }}
                 title={tx("Remove element")}
-                description={tx("Remove element prompt")}
+                description={
+                    <>
+                        {tx("Remove element prompt")}
+                        {removal && (
+                            <>
+                                <br />
+                                <code>{removal.key}</code>
+                            </>
+                        )}
+                    </>
+                }
                 onAfterClose={() => {
                     if (document.activeElement === document.body)
                         addElementButton.current?.focus({ preventScroll: true });
                 }}
             >
-                <p className="vq-catalog-removal-key">
-                    <code>{removal?.key}</code>
-                </p>
                 <DialogActions>
                     <Button tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}
@@ -330,6 +338,7 @@ function ElementDialog({
                 if (!open) close();
             }}
             title={tx(editing.id ? "Edit element" : "Add element")}
+            description={tx("Set the element key and how the test should locate the element.")}
         >
             <FormProvider {...form}>
                 <form

@@ -282,6 +282,20 @@ async def test_native_inbox_scope_updates_and_watermark(notification_nodes):
         assert older["items"][0]["workspaceId"] == scope and older["items"][0]["readAt"]
         newest = (await recipient.get(_ROOT, params={"unread": "true"})).json()["data"]
         assert newest["total"] == 1 and newest["items"][0]["workspaceId"] == later
+        matching = await recipient.get(
+            _ROOT,
+            params={"kinds": "AGENT_REPLY,WORKSPACE_INVITED", "unread": "true", "size": 1},
+        )
+        assert matching.is_success, matching.text
+        assert matching.json()["data"]["items"] == newest["items"]
+        excluded = (
+            await recipient.get(_ROOT, params={"kinds": "AGENT_REPLY,RUN_FINISHED"})
+        ).json()["data"]
+        assert (excluded["items"], excluded["total"], excluded["unreadCount"]) == ([], 0, 1)
+        for invalid in ("kinds=", "kinds=UNKNOWN", "kinds=AGENT_REPLY&kinds=RUN_STARTED"):
+            rejected = await recipient.get(f"{_ROOT}?{invalid}")
+            assert rejected.status_code == 400 and rejected.json()["code"] == "INVALID_FILTER"
+        assert (await recipient.get(_ROOT)).json()["data"]["unreadCount"] == 1
         newer_path = f"{_ROOT}/{newest['items'][0]['id']}"
         wrong = await owner.post(f"{_ROOT}/read-all", json={"through": inbox["readThrough"]})
         assert wrong.status_code == 400 and wrong.json()["code"] == "INVALID_READ_THROUGH"

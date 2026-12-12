@@ -1,14 +1,16 @@
 import asyncio
+import pytest
 from hashlib import sha256
 from test_auth import setup, login
 from test_workspace import workspace
 from test_lease_mysql import queued_browser_jobs, device, claim_body, auth
-from srv.reports.services.artifact import FileArtifactStore
+from srv.reports.services.artifact import S3ArtifactStore
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.reports.models import AttemptUploadRow
 
 
-async def test_revocation_during_real_file_staging_never_commits_upload(site, monkeypatch):
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
+async def test_revocation_during_real_s3_staging_never_commits_upload(site, monkeypatch):
     c, db = site
     await setup(c)
     await login(c)
@@ -42,14 +44,14 @@ async def test_revocation_during_real_file_staging_never_commits_upload(site, mo
     assert created.status_code == 201
     upload = created.json()["data"]
     staged, release = asyncio.Event(), asyncio.Event()
-    original = FileArtifactStore.put
+    original = S3ArtifactStore.put
 
     async def paused(self, *args):
         await original(self, *args)
         staged.set()
         await release.wait()
 
-    monkeypatch.setattr(FileArtifactStore, "put", paused)
+    monkeypatch.setattr(S3ArtifactStore, "put", paused)
     pending = asyncio.create_task(
         c.put(
             upload["uploadUrl"] + "?offset=0",

@@ -173,11 +173,8 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     assert not secret_path.exists()
     await command("init", "--require-migrated")
     assert not secret_path.exists()
-    await command("doctor", expected_exit=1)
-    assert not artifacts.exists()
-    artifacts.mkdir(mode=0o700)
     await command("doctor")
-    assert not list(artifacts.iterdir())
+    assert not artifacts.exists()
     p = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -220,8 +217,8 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             installation = await InstallationRow.objects.using(orm_alias(database.settings)).aget(
                 singleton_key=1
             )
-            assert installation.has_file_volume_id
-            assert (artifacts / ".veriq-volume").read_text() == installation.file_volume_id
+            assert not installation.has_file_volume_id
+            assert not artifacts.exists()
     finally:
         if p.returncode is None:
             with suppress(ProcessLookupError):
@@ -314,6 +311,7 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             "identity_id": "reader",
         }
     }
+    expected["quality_evidence_database_targets"] = ["MYSQL://db.example.com:3306/demo"]
     expected["quality_log_roots"] = ["/var/log/veriq"]
     expected["quality_evidence_https_origins"] = ["https://logs.example.com"]
     expected["quality_evidence_ssh_hosts"] = {}

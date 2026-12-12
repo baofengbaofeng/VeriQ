@@ -59,7 +59,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, enums, identifier_filter
+from srv.transport.pagination import Page, boolean_filter, enums, identifier_filter
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
 
@@ -190,6 +190,7 @@ class _RunArtifacts(_EvidenceRead):
         page = Page.read(args)
         case_id = identifier_filter(args, "caseExecutionId")
         workspace, run = authorized_run(request, workspace_id, run_id)
+        include_labels = boolean_filter(args, "includeLabels")
         states = enums(args, "states", _RUN_EVIDENCE_STATES, multiple=True)
         kinds = enums(args, "kinds", _RUN_EVIDENCE_KINDS, multiple=True)
         if len(states) > len(_RUN_EVIDENCE_STATES) or len(kinds) > len(_RUN_EVIDENCE_KINDS):
@@ -221,7 +222,7 @@ class _RunArtifacts(_EvidenceRead):
                 | Q(kind_value__icontains=term)
                 | Q(sha256__icontains=term)
             )
-        return Response(_run_artifact_page(uploads, page))
+        return Response(_run_artifact_page(uploads, page, report, bool(include_labels)))
 
 
 def _online_run_uploads(report: RunReport, case_id: str | None) -> QuerySet[AttemptUploadRow]:
@@ -256,6 +257,7 @@ def _online_run_uploads(report: RunReport, case_id: str | None) -> QuerySet[Atte
             attempt_number=Subquery(attempts.values("attempt_no")[:1]),
             attempt_order=Subquery(attempts.values("id")[:1]),
             execution_start=Subquery(attempts.values("execution_start")[:1]),
+            file_path=KeyTextTransform("filename", "metadata_json"),
             kind_value=Cast(KeyTextTransform("kind", "metadata_json"), CharField()),
             evidence_sequence=Subquery(events.order_by("sequence").values("sequence")[:1]),
         )
@@ -318,6 +320,7 @@ def _offline_run_uploads(
             attempt_number=Subquery(attempts.values("attempt_no")[:1]),
             attempt_order=Subquery(attempts.values("id")[:1]),
             execution_start=Subquery(attempts.values("execution_start")[:1]),
+            file_path=F("path"),
             kind_value=F("kind"),
             evidence_sequence=Cast(index, PositiveIntegerField()),
         )
@@ -330,10 +333,13 @@ def _offline_run_uploads(
     )
 
 
-def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
+def _run_artifact_page(
+    uploads: ArtifactUploads, page: Page, report: RunReport, include_labels: bool
+) -> dict[str, Any]:
     total = uploads.count()
     offset = (page.page - 1) * page.size
     rows = uploads.values(
+        *(["file_path"] if include_labels else []),
         "business_id",
         "attempt_value",
         "case_value",
@@ -343,9 +349,26 @@ def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
         "kind_value",
         "evidence_state",
     )
+    page_rows = list(rows[offset : offset + page.size]) if offset < total else []
+    titles = {}
+    if include_labels and page_rows:
+        case_ids = {row["case_value"] for row in page_rows}
+        titles = dict(
+            report.cases.filter(business_id__in=case_ids)
+            .annotate(case_title=report.case_title())
+            .values_list("business_id", "case_title")
+        )
     return page.result(
         [
             {
+                **(
+                    {
+                        "filename": (row["file_path"] or "").rsplit("/", 1)[-1],
+                        "caseTitle": titles.get(row["case_value"]) or "",
+                    }
+                    if include_labels
+                    else {}
+                ),
                 "id": row["business_id"],
                 "attemptId": row["attempt_value"],
                 "caseExecutionId": row["case_value"],
@@ -356,7 +379,7 @@ def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
                 "sensitivity": "CREDENTIAL_RESTRICTED",
                 "state": row["evidence_state"],
             }
-            for row in (rows[offset : offset + page.size] if offset < total else ())
+            for row in page_rows
         ],
         total,
     )

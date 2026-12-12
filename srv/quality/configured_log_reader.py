@@ -62,7 +62,8 @@ def _entries(value: object) -> list[str]:
     return value
 
 
-def _valid_host(host: str) -> bool:
+def valid_evidence_host(host: str) -> bool:
+    """Accept a single literal DNS name or unscoped IPv6 address."""
     if ":" in host:
         try:
             return "%" not in host and IPv6Address(host).compressed == host
@@ -80,7 +81,7 @@ def _https_origin(value: object) -> str:
         raise ValueError("Invalid Elasticsearch HTTPS origin")
     url = urlsplit(value)
     host, port = url.hostname, url.port
-    if not host or not _valid_host(host) or port == 0 or url.path not in ("", "/"):
+    if not host or not valid_evidence_host(host) or port == 0 or url.path not in ("", "/"):
         raise ValueError("Invalid Elasticsearch HTTPS origin")
     authority = f"[{host}]" if ":" in host else host
     if port is not None:
@@ -147,7 +148,7 @@ def validate_log_destination(
         return
 
     host, port, username = config.get("host"), config.get("port"), config.get("username")
-    if not isinstance(host, str) or not _valid_host(host):
+    if not isinstance(host, str) or not valid_evidence_host(host):
         raise ValueError("Invalid SSH hostname")
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise ValueError("Invalid SSH port")

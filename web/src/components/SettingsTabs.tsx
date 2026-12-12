@@ -5,6 +5,15 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import icons from "../styles/admin-icons.svg?no-inline";
 
+export function SettingsTabHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+    return (
+        <div className="vq-settings-tab-header">
+            {children}
+            {actions && <div className="vq-settings-tab-actions">{actions}</div>}
+        </div>
+    );
+}
+
 /**
  * The tab list keeps a single Tab stop; after leaving the list, focus returns to the currently selected tab; arrow
  * keys only handle movement along this list's orientation.

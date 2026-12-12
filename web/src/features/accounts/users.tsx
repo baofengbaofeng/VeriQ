@@ -232,7 +232,7 @@ function UserDirectory({ userId }: { userId: string }) {
                 open={createOpen}
                 onOpenChange={setCreateOpen}
                 title={tx("Create user")}
-                description={tx("Create accounts, manage access and issue one-time password reset links.")}
+                description={tx("Enter the account details and choose a platform role.")}
                 busy={action.busy}
                 onAfterClose={() => createTrigger.current?.focus({ preventScroll: true })}
             >
@@ -375,25 +375,32 @@ function UserDirectory({ userId }: { userId: string }) {
                         </div>
                     )}
                     <TableViewport>
-                        <Table appearance="standard" className="vq-admin-user-table">
+                        <Table appearance="standard" className="vq-admin-user-table vq-directory-table">
                             <caption className="vq-visually-hidden">{tx("All users")}</caption>
                             <thead>
                                 <tr>
                                     <th scope="col">{tx("User")}</th>
-                                    <th scope="col">{tx("Role")}</th>
-                                    <th scope="col">{tx("Enabled status")}</th>
-                                    <th scope="col">{tx("Administrator permission")}</th>
+                                    <th scope="col">{tx("Email")}</th>
+                                    <th scope="col" className="vq-table-compact">
+                                        {tx("Role")}
+                                    </th>
+                                    <th scope="col" className="vq-table-compact">
+                                        {tx("Enabled status")}
+                                    </th>
+                                    <th scope="col" className="vq-table-compact">
+                                        {tx("Administrator permission")}
+                                    </th>
                                     <TableActionHeader scope="col" />
                                 </tr>
                             </thead>
                             <TableBody
-                                columns={5}
+                                columns={6}
                                 loading={(!users || listing) && !users?.length && !failure}
                                 loadingLabel={tx("Loading users…")}
                             >
                                 {users?.length === 0 && !failure && (
                                     <tr>
-                                        <TableStateCell colSpan={5}>
+                                        <TableStateCell colSpan={6}>
                                             {tx(hasFilters ? "No matching users." : "No users found.")}
                                         </TableStateCell>
                                     </tr>
@@ -401,11 +408,18 @@ function UserDirectory({ userId }: { userId: string }) {
                                 {users?.map((target) => (
                                     <tr key={target.id}>
                                         <td>
-                                            <Tooltip content={target.id} disableHoverableContent>
-                                                <span className="vq-admin-user-identity">
+                                            <Tooltip content={`${target.displayName} · ${target.id}`} disableHoverableContent>
+                                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full name and ID. */}
+                                                <span className="vq-admin-user-identity" tabIndex={0}>
                                                     <Avatar name={target.displayName} showTitle={false} />
                                                     <span className="vq-admin-user-name">{target.displayName}</span>
                                                 </span>
+                                            </Tooltip>
+                                        </td>
+                                        <td>
+                                            <Tooltip content={target.email} disableHoverableContent>
+                                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full email. */}
+                                                <span className="vq-admin-user-email" tabIndex={0}>{target.email}</span>
                                             </Tooltip>
                                         </td>
                                         <td>{tx(target.systemAdmin ? "System administrator" : "Standard user")}</td>

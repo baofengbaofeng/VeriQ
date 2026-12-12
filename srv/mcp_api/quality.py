@@ -98,7 +98,11 @@ def _complete(call: OrmApprovalCall, args: JsonObject) -> JsonObject:
 
 def _create_defect(call: OrmApprovalCall, args: JsonObject) -> JsonObject:
     return create_defect(
-        call.alias, args["workspaceId"], call.employee_id, _create_data(call, args)
+        call.alias,
+        args["workspaceId"],
+        call.employee_id,
+        _create_data(call, args),
+        call.database.settings,
     )
 
 

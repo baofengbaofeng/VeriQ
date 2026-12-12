@@ -16,6 +16,10 @@ export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 export const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
+export function invalidInlineJson(scope: Element | null) {
+    return scope?.querySelector<HTMLInputElement>('input[data-resource-inline-json][aria-invalid="true"]');
+}
+
 export const editableRole = (workspace: Workspace, kind: ResourceKind) =>
     !workspace.archived && hasWorkspacePermission(workspace, kind === "ENVIRONMENT" ? "manage_environment" : "edit");
 

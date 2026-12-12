@@ -38,6 +38,7 @@ import threading
 import time
 from unittest import mock
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 import pydantic
@@ -54,6 +55,9 @@ from srv.core import validation
 from srv.config import published_site as static
 
 from srv.tests.operations import readiness_support
+from employee_fixture import login, setup, workspace
+from srv.reports.artifact_orm import bind_native_volume
+from srv.reports.models import ArtifactDeletionRow
 
 # Bind the two shared fixtures explicitly so pytest discovers the same guard and launcher here and resolves
 # their dependencies normally.
@@ -63,14 +67,23 @@ site = readiness_support.site_fixture
 
 @pytest.fixture(name="readiness_site")
 async def _readiness_site(
-    readiness_server: readiness_support.ReadinessServer,
+    readiness_server: readiness_support.ReadinessServer, site,
 ) -> abc.AsyncIterator[readiness_support.ReadinessSite]:
-    """Keep the fixture entry point of the original readiness cases.
-
-    Entering the shared application context uses the default FILE strategy, and the original
-    authentication fixture returns the database.
-    """
+    """Exercise historical FILE-volume readiness while new evidence is stored in MySQL."""
+    client, database = site
+    await setup(client)
+    await login(client)
+    ws = await workspace(client)
+    alias = orm_alias(database.settings)
     async with readiness_server({}) as context:
+        def historical_deletion():
+            bind_native_volume(alias, context["artifacts"], "SYSTEM:TEST")
+            ArtifactDeletionRow.objects.using(alias).create(
+                workspace_id=ws, business_id=str(uuid4()), sha256="0" * 64,
+                storage_backend="FILE", storage_incarnation="",
+                created_by="SYSTEM:TEST", updated_by="SYSTEM:TEST",
+            )
+        await run_orm_transaction(alias, historical_deletion, lock_installation=True)
         yield context
 
 
@@ -307,7 +320,7 @@ async def test_healthy_readiness_checks_real_dependencies_and_removes_probe(read
     context = readiness_site
     response = await context["client"].get("/health/ready")
     readiness_support.assert_public_response(response, context["config"])
-    assert not any(context["artifacts"].iterdir())
+    assert [p.name for p in context["artifacts"].iterdir()] == [".veriq-volume"]
     legacy = await context["client"].get("/api/v1/health/ready")
     assert legacy.status_code == 200
     assert legacy.json()["data"] == {"ready": True}
@@ -339,7 +352,7 @@ async def test_dependency_failure_degrades_ready_and_preserves_live(readiness_si
     """
     context = readiness_site
     if failed == "storage":
-        context["artifacts"].rmdir()
+        context["artifacts"].rename(context["artifacts"].with_name("unmounted"))
     elif failed == "schema":
         await _execute_sql(
             context["database"],
@@ -498,7 +511,7 @@ def _linked_file_root(artifacts: pathlib.Path) -> abc.Iterator[pathlib.Path]:
     """
     target = artifacts.with_name("readiness-linked-target")
     target.mkdir()
-    artifacts.rmdir()
+    artifacts.rename(artifacts.with_name("unmounted"))
     artifacts.symlink_to(target, target_is_directory=True)
     yield target
     assert artifacts.is_symlink()
@@ -540,7 +553,7 @@ def _refuse_probe_creation(
         patch.setattr("srv.operations.readiness.os.open", refuse_open)
         yield
     assert refusals == 1
-    assert not any(artifacts.iterdir())
+    assert [p.name for p in artifacts.iterdir()] == [".veriq-volume"]
 
 
 @pytest.mark.parametrize(
@@ -615,7 +628,7 @@ async def test_readiness_cache_expires_at_one_second(
     readiness_support.assert_public_response(response, context["config"])
 
     artifacts = context["artifacts"]
-    artifacts.rmdir()
+    artifacts.rename(artifacts.with_name("unmounted"))
     try:
         # The legacy entry point's first request occurs after the root directory is removed, so success can only
         # come from the shared cache, not a health probe started separately by the legacy entry point.
@@ -629,13 +642,13 @@ async def test_readiness_cache_expires_at_one_second(
         readiness_support.assert_public_response(response, context["config"], "storage")
         await readiness_support.assert_legacy_ready(context, ready=False)
     finally:
-        artifacts.mkdir()
+        artifacts.with_name("unmounted").rename(artifacts)
 
     now = started + 2.0
     await readiness_support.assert_legacy_ready(context, ready=True)
     response = await context["client"].get("/health/ready")
     readiness_support.assert_public_response(response, context["config"])
-    assert not any(artifacts.iterdir())
+    assert [p.name for p in artifacts.iterdir()] == [".veriq-volume"]
 
 
 async def test_liveness_never_calls_dependency_monitor(readiness_site, monkeypatch):
@@ -976,7 +989,7 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
     async with asyncio.timeout(_SCHEDULING_WATCHDOG):
         try:
             response = await _request_at_deadline(readiness_site["client"], "outer database", 3)
-            _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
+            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
             assert len(probe.workers) == 1 and not probe.workers[0].done()
             worker = probe.workers[0]
             await readiness_support.assert_legacy_ready(readiness_site, ready=False)
@@ -984,7 +997,7 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
 
             now += 1.0
             response = await readiness_site["client"].get("/health/ready")
-            _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
+            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
             assert static_probe.call_count == 2
             assert probe.workers == [worker] and not worker.done()
         finally:
@@ -992,7 +1005,7 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
 
         assert await asyncio.shield(worker) == dict.fromkeys(_DATABASE_CHECKS, True)
         response = await readiness_site["client"].get("/health/ready")
-        _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
+        _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
         assert static_probe.call_count == 2 and probe.workers == [worker]
 
         now += 1.0
@@ -1019,7 +1032,7 @@ async def test_readiness_database_query_deadline(
         probe.install(readiness_site["config"], patch)
         try:
             response = await _request_at_deadline(readiness_site["client"], "database query", 1)
-            _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
+            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
             (connection,) = probe.calls
             worker = monitor._tasks.version
             assert worker is not None and not worker.done()
@@ -1028,7 +1041,7 @@ async def test_readiness_database_query_deadline(
 
             now += 1.0
             response = await readiness_site["client"].get("/health/ready")
-            _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
+            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
             assert probe.calls == [connection] and monitor._tasks.version is worker
         finally:
             probe.release.set()

@@ -5,6 +5,157 @@
  * translation.
  */
 export const interactionMessages: Record<string, readonly [string, string]> = {
+    "After changing your password, sign in again with the new password.": [
+        "修改密码后，请使用新密码重新登录。",
+        "After changing your password, sign in again with the new password.",
+    ],
+    "Enter the account details and choose a platform role.": [
+        "填写账号信息并选择平台角色。",
+        "Enter the account details and choose a platform role.",
+    ],
+    "Choose which audit records to include in the chart and table.": [
+        "选择要在图表和表格中显示的审计记录。",
+        "Choose which audit records to include in the chart and table.",
+    ],
+    "Narrow the call history by caller, purpose, status, date or cost.": [
+        "按调用人、用途、状态、日期或费用筛选调用记录。",
+        "Narrow the call history by caller, purpose, status, date or cost.",
+    ],
+    "Choose the sources, outcomes and dates to include in the report list.": [
+        "选择报告列表要显示的来源、结果和日期范围。",
+        "Choose the sources, outcomes and dates to include in the report list.",
+    ],
+    "Filter defects by status, original execution type or registration date.": [
+        "按状态、原始执行类型或登记日期筛选缺陷。",
+        "Filter defects by status, original execution type or registration date.",
+    ],
+    "Filter manual tests by assignee, status or date.": [
+        "按执行人、状态或日期筛选人工测试。",
+        "Filter manual tests by assignee, status or date.",
+    ],
+    "Record the result of this step and what you observed.": [
+        "记录此步骤的执行结果和实际观察情况。",
+        "Record the result of this step and what you observed.",
+    ],
+    "Choose a name you can find in your conversation history.": [
+        "输入一个方便在历史记录中查找的会话名称。",
+        "Choose a name you can find in your conversation history.",
+    ],
+    "Choose which model the Agent uses for this workspace.": [
+        "选择 Agent 在此工作区使用的模型。",
+        "Choose which model the Agent uses for this workspace.",
+    ],
+    "Review the browser and device combinations for this plan.": [
+        "查看此计划的浏览器与执行设备组合。",
+        "Review the browser and device combinations for this plan.",
+    ],
+    "Review the resources and execution settings used by this plan.": [
+        "查看此计划使用的资源与执行设置。",
+        "Review the resources and execution settings used by this plan.",
+    ],
+    "Check the result of this plan trigger.": ["查看本次计划触发的结果。", "Check the result of this plan trigger."],
+    "Create a service account for issuing execution plan tokens.": [
+        "创建用于签发执行计划令牌的服务账号。",
+        "Create a service account for issuing execution plan tokens.",
+    ],
+    "Enter the device code and choose who may use the device.": [
+        "输入设备代码，并选择可以使用该设备的人员。",
+        "Enter the device code and choose who may use the device.",
+    ],
+    "Review the registration, sharing and trust details for this device.": [
+        "查看此设备的登记信息、共享范围和信任状态。",
+        "Review the registration, sharing and trust details for this device.",
+    ],
+    "Create a service account for enrolling execution devices.": [
+        "创建用于登记执行设备的部署服务账号。",
+        "Create a service account for enrolling execution devices.",
+    ],
+    "Choose the workspace or members who may use this device.": [
+        "选择可以使用此设备的工作区或成员。",
+        "Choose the workspace or members who may use this device.",
+    ],
+    "Set the trust status for this device.": ["设置此设备的当前信任状态。", "Set the trust status for this device."],
+    "Choose whether this device may receive workspace credentials.": [
+        "设置此设备是否可以接收工作区凭证。",
+        "Choose whether this device may receive workspace credentials.",
+    ],
+    "Name the resource to create its first draft.": [
+        "为资源命名并创建初始草稿。",
+        "Name the resource to create its first draft.",
+    ],
+    "Choose the source for the new dataset copy.": [
+        "选择新数据集要复制的来源。",
+        "Choose the source for the new dataset copy.",
+    ],
+    "Choose the fixed case version and its execution settings.": [
+        "选择固定用例版本并设置执行参数。",
+        "Choose the fixed case version and its execution settings.",
+    ],
+    "Set the element key and how the test should locate the element.": [
+        "设置元素 Key 和测试中定位此元素的方式。",
+        "Set the element key and how the test should locate the element.",
+    ],
+    "Set the field name and the type of value it holds.": [
+        "设置数据集字段的名称和值类型。",
+        "Set the field name and the type of value it holds.",
+    ],
+    "Set the value to use for this request entry.": [
+        "设置此请求条目使用的值。",
+        "Set the value to use for this request entry.",
+    ],
+    "Configure this item for the selected test step.": [
+        "配置当前测试步骤中的此项规则。",
+        "Configure this item for the selected test step.",
+    ],
+    "Review the action and checks configured for this step.": [
+        "查看此步骤设置的动作和检查项。",
+        "Review the action and checks configured for this step.",
+    ],
+    "Configure the model connection, pricing and spending limits.": [
+        "设置模型连接、价格和费用限额。",
+        "Configure the model connection, pricing and spending limits.",
+    ],
+    "Enter a sample name and save it to update the preview.": [
+        "输入样例名称并保存，以更新预览。",
+        "Enter a sample name and save it to update the preview.",
+    ],
+    "Set the workspace role and access status for {{email}}.": [
+        "设置 {{email}} 的工作区角色和访问状态。",
+        "Set the workspace role and access status for {{email}}.",
+    ],
+    "View the full value of this resource field.": [
+        "查看此资源字段的完整内容。",
+        "View the full value of this resource field.",
+    ],
+    "Set the repository location and access details for collecting source evidence.": [
+        "设置采集源代码证据所需的仓库地址与访问方式。",
+        "Set the repository location and access details for collecting source evidence.",
+    ],
+    "Set the log source and access details for collecting execution logs.": [
+        "设置采集执行日志所需的日志来源与访问方式。",
+        "Set the log source and access details for collecting execution logs.",
+    ],
+    "Review the reference and status of this credential version.": [
+        "查看此凭证版本的引用和状态。",
+        "Review the reference and status of this credential version.",
+    ],
+    "Review the configuration of this authentication adapter version.": [
+        "查看此认证适配器版本的配置。",
+        "Review the configuration of this authentication adapter version.",
+    ],
+    "Inspect the evidence captured during this execution.": [
+        "查看本次执行采集的证据内容。",
+        "Inspect the evidence captured during this execution.",
+    ],
+    "The result will appear here when the operation finishes.": [
+        "操作完成后，结果会显示在这里。",
+        "The result will appear here when the operation finishes.",
+    ],
+    "Discuss tests and analyze workspace results with the Agent.": [
+        "与 Agent 讨论测试并分析工作区的执行结果。",
+        "Discuss tests and analyze workspace results with the Agent.",
+    ],
+    "Operation feedback": ["操作反馈", "Operation feedback"],
     "Time zone": ["时区", "Time zone"],
     "Search time zones": ["搜索时区", "Search time zones"],
     "No matching time zones": ["没有匹配的时区", "No matching time zones"],

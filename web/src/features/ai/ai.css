@@ -26,6 +26,10 @@
     border-top: 1px solid var(--vq-border);
     padding-top: 1rem;
 }
+.vq-ai-provider-list > .vq-workspace-table-heading {
+    justify-content: flex-end;
+}
+.vq-ai .vq-ai-provider-list,
 .vq-ai .vq-ai-standalone-history {
     border: 0;
     padding: 0;
@@ -83,6 +87,17 @@
     padding: 0;
     margin: 0;
     background: transparent;
+}
+.vq-ai-generation-workbench :is(.vq-ai-request-group, .vq-ai-context-preview) {
+    padding: 0 16px 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 12px;
+    background: var(--vq-surface);
+}
+.vq-ai-generation-workbench :is(.vq-ai-request-group, .vq-ai-context-preview) > h3 {
+    margin: 0 -16px var(--vq-section-heading-extra-space, 0px);
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--vq-border);
 }
 .vq-ai-request-fields,
 .vq-ai-request-references {
@@ -377,8 +392,18 @@
 .vq-ai-history-table td {
     padding-block: 7px;
 }
-.vq-ai-history-actions {
-    inline-size: 6.5rem;
+.vq-ai-history-table .vq-ai-history-prompt {
+    width: 100%;
+    max-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-ai-history-caller {
+    display: block;
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .vq-ai-history-actions .vq-ai-actions {
     flex-wrap: nowrap;

@@ -1,4 +1,4 @@
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -28,7 +28,7 @@ type Scope = {
 export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, active, onConfiguredChange }: Scope) {
     const { hash } = useLocation();
     const section = useRef<HTMLElement>(null);
-    const { language } = useAppLocale();
+    useAppLocale();
     const action = useAction();
     const scope = useRequestLifetime(signal)?.signal;
     const path = `/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/system-logs`;
@@ -67,8 +67,7 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
     const rows = logs.isSuccess ? logs.data.items : [];
     const view = { ...logs.view, rows, filteredCount: logs.isError ? 0 : logs.view.filteredCount };
     const title = tx("System logs");
-    const timeZone = useDisplayTimeZone();
-    const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "medium", timeZone });
+    const timestamp = useTableTimestamp();
     if (!configured || !scope) {
         return logs.error ? <ErrorState error={logs.error} retry={() => void logs.refetch()} /> : null;
     }
@@ -141,8 +140,12 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
                     <Table aria-label={title}>
                         <thead>
                             <tr>
-                                <th scope="col">{tx("Audit time")}</th>
-                                <th scope="col">{tx("System log level")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Audit time")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("System log level")}
+                                </th>
                                 <th scope="col">{tx("System log service")}</th>
                                 <th scope="col">{tx("Log source")}</th>
                                 <th scope="col">{tx("System log message")}</th>
@@ -167,12 +170,12 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
                             {rows.map((row) => (
                                 <tr key={row.id}>
                                     <td>
-                                        <time dateTime={row.eventAt}>{date.format(new Date(row.eventAt))}</time>
+                                        <time dateTime={row.eventAt}>{timestamp(row.eventAt)}</time>
                                     </td>
                                     <td>{row.level}</td>
                                     <td>{row.service}</td>
                                     <td>{row.sourceName}</td>
-                                    <td>
+                                    <td className="vq-table-summary vq-system-log-summary">
                                         <Tooltip content={<span className="vq-system-log-tooltip">{row.message}</span>}>
                                             <span className="vq-system-log-message">{row.message}</span>
                                         </Tooltip>

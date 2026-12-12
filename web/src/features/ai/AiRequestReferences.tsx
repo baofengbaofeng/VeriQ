@@ -75,7 +75,14 @@ export function AiRequestReferences({
         removeLabel: t("removeVersion", { version: versionLabel(version) }),
     }));
     const emptyOption = { label: t("clearReference"), when: "always" } as const;
-    const shared = { signal, disabled, fallbackLabel: "", emptyLabel: t("noReferences"), loadingLabel: t("loading") };
+    const shared = {
+        signal,
+        disabled,
+        singleLineOptions: true,
+        fallbackLabel: "",
+        emptyLabel: t("noReferences"),
+        loadingLabel: t("loading"),
+    };
 
     return (
         <div className="vq-ai-request-references">

@@ -2,7 +2,7 @@
     {
         "name": "list_evidence_connections",
         "operationId": "listEvidenceConnections",
-        "description": "Page log connections and Git repositories visible to a workspace manager.",
+        "description": "Page log, Git and database connections visible to a workspace manager.",
         "mode": "query",
         "contractVersion": 1,
         "inputs": ["workspaceId", "page", "size", "q", "kind", "group"],
@@ -71,6 +71,49 @@
             "suggestedActions",
             "repositoryEvidence",
             "repositoryConfigured"
+        ]
+    },
+    {
+        "name": "get_run_database_evidence",
+        "operationId": "getRunDatabaseEvidence",
+        "description": "Read database snapshots and available verification plans for a run or one attempt.",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId", "attemptId"],
+        "outputFields": ["items", "plans"],
+        "itemFields": [
+            "connectionId",
+            "attemptId",
+            "object",
+            "connectionRevision",
+            "runId",
+            "snapshotId",
+            "rule",
+            "outcome",
+            "rows",
+            "truncated",
+            "createdAt"
+        ]
+    },
+    {
+        "name": "verify_run_database_evidence",
+        "operationId": "verifyRunDatabaseEvidence",
+        "description": "Record a masked snapshot for an approved database check correlated to a run attempt.",
+        "mode": "async",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId", "change"],
+        "outputFields": [
+            "connectionId",
+            "attemptId",
+            "object",
+            "connectionRevision",
+            "runId",
+            "snapshotId",
+            "rule",
+            "outcome",
+            "rows",
+            "truncated",
+            "createdAt"
         ]
     }
 ]

@@ -19,6 +19,7 @@ import { FormDialog } from "../../../components/FormDialog";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import {
+    isIdentifierField,
     TableViewport,
     Table,
     TableStateCell,
@@ -81,6 +82,7 @@ function DatasetFieldDialog({
                 if (!open) close();
             }}
             title={tx(editing.original ? "Edit field" : "Add field")}
+            description={tx("Set the field name and the type of value it holds.")}
             onAfterClose={afterClose}
         >
             <form
@@ -390,20 +392,28 @@ export function DatasetFields({
                 </fieldset>
             </section>
             <FormDialog
+                confirmation
                 open={!!removal && !readOnly}
                 onOpenChange={(open) => {
                     if (!open) setRemoval(undefined);
                 }}
                 title={tx("Remove field")}
-                description={tx(http ? "Remove HTTP dataset field prompt" : "Remove dataset field prompt")}
+                description={
+                    <>
+                        {tx(http ? "Remove HTTP dataset field prompt" : "Remove dataset field prompt")}
+                        {removal && (
+                            <>
+                                <br />
+                                <code>{removal}</code>
+                            </>
+                        )}
+                    </>
+                }
                 onAfterClose={() => {
                     if (document.activeElement === document.body)
                         addFieldButton.current?.focus({ preventScroll: true });
                 }}
             >
-                <p className="vq-catalog-removal-key">
-                    <code>{removal}</code>
-                </p>
                 <DialogActions>
                     <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}
@@ -741,7 +751,7 @@ function DatasetRows({
                                             </>
                                         )}
                                         {visibleFields.map(([key, field]) => (
-                                            <td key={key}>
+                                            <td key={key} data-vq-identifier={isIdentifierField(key) || undefined}>
                                                 {Object.hasOwn(row.values, key) ? (
                                                     <DatasetValueCell
                                                         field={field}
@@ -791,19 +801,27 @@ function DatasetRows({
                 </TableViewport>
             </DataTable>
             <FormDialog
+                confirmation
                 open={!!removal && !readOnly}
                 onOpenChange={(open) => {
                     if (!open) setRemoval(undefined);
                 }}
                 title={tx("Remove row")}
-                description={tx("Remove dataset row prompt")}
+                description={
+                    <>
+                        {tx("Remove dataset row prompt")}
+                        {removal && (
+                            <>
+                                <br />
+                                <code>{removal.key}</code>
+                            </>
+                        )}
+                    </>
+                }
                 onAfterClose={() => {
                     if (document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
                 }}
             >
-                <p className="vq-catalog-removal-key">
-                    <code>{removal?.key}</code>
-                </p>
                 <DialogActions>
                     <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}

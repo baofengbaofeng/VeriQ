@@ -4,12 +4,14 @@ from base64 import b64encode
 from datetime import date, timedelta
 from uuid import uuid4
 
+import pytest
 from employee_fixture import client, login, new_member, setup, workspace
 from execution_fixture import plan_fixture
 
 from srv.execution.models import CaseExecutionRow
 from srv.operations.models import AuditRow
-from srv.persistence.django_orm import orm_alias
+from srv.persistence import attachment_storage
+from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.quality.models import DefectAttachmentRow, TestDefectRow as DefectRow
 
 
@@ -128,7 +130,9 @@ async def test_manual_defect_retest_preserves_original_evidence(site):
         "to": manual_date,
         "size": 1,
     }
-    assert _result(await web.get(manual, params=manual_filters))["total"] == 1
+    listed = _result(await web.get(manual, params=manual_filters))
+    assert listed["total"] == 1
+    assert listed["items"][0]["stepCount"] == len(original["steps"])
     assert (
         _result(await web.get(manual, params={**manual_filters, "state": "FAILED"}))["total"] == 0
     )
@@ -321,7 +325,8 @@ async def test_manual_defect_retest_preserves_original_evidence(site):
     assert (await web.get(dashboard + "?days=7&days=30")).status_code == 400
 
 
-async def test_defect_attachment_limits_replay_and_scope(site):
+@pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)
+async def test_defect_attachment_limits_replay_and_scope(site, monkeypatch):
     """Store original bytes atomically and keep rejected direct submissions out of domain state and audit."""
     web, db = site
     assert (await setup(web)).is_success
@@ -375,7 +380,27 @@ async def test_defect_attachment_limits_replay_and_scope(site):
     assert await DefectAttachmentRow.objects.using(alias).acount() == 0
     assert await AuditRow.objects.using(alias).filter(action="test_defect.created").acount() == 0
     request_body = {**intent, "attachments": [attachment]}
-    defect = _result(await web.post(defect_url, json=request_body))
+    if db.settings.attachment_backend == "S3":
+
+        def outage(*_args):
+            raise OSError("Test storage is offline")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(attachment_storage, "_client", outage)
+            defect = _result(await web.post(defect_url, json=request_body))
+            identifier = defect["attachments"][0]["id"]
+            pending = await DefectAttachmentRow.objects.using(alias).aget(business_id=identifier)
+            assert pending.storage_backend == "PENDING"
+            download = f"{defect_url}/{defect['id']}/attachments/{identifier}"
+            assert (await web.get(download)).content == b"Recorded evidence"
+        await run_orm_connection(
+            alias,
+            lambda: attachment_storage.publish_pending(
+                alias, db.settings, DefectAttachmentRow, pending.pk
+            ),
+        )
+    else:
+        defect = _result(await web.post(defect_url, json=request_body))
     assert _result(await web.post(defect_url, json=request_body)) == defect
     response = await web.post(
         defect_url, json={**intent, "attachments": [{**attachment, "name": "other.txt"}]}
@@ -383,6 +408,14 @@ async def test_defect_attachment_limits_replay_and_scope(site):
     assert response.status_code == 409
     metadata = defect["attachments"][0]
     assert metadata == {"id": metadata["id"], "name": attachment["name"], "sizeBytes": 17}
+    stored = await DefectAttachmentRow.objects.using(alias).aget(business_id=metadata["id"])
+    if db.settings.attachment_backend == "S3":
+        assert stored.storage_backend == "S3" and not stored.payload
+        assert stored.bucket == db.settings.artifact_s3_bucket
+        assert stored.object_key == f"attachments/{scope}/defect/{metadata['id']}"
+    else:
+        assert stored.storage_backend == "DB" and bytes(stored.payload) == b"Recorded evidence"
+        assert stored.bucket == stored.object_key == ""
     detail = f"{defect_url}/{defect['id']}"
     assert _result(await web.get(detail))["attachments"] == [metadata]
     assert "attachments" not in _result(await web.get(defect_url))["items"][0]

@@ -114,6 +114,23 @@ test("installed resource queries return current page headers and fetch only the 
         versionId = versions[1]!.id;
     const scoped = queryResources(source, { collection: "versionOptions", query: { resourceId } }) as typeof page;
     assert.equal(scoped.total, 1);
+    const referenced = {
+        resources: source.resources.map((row, i) => (i < 2 ? row : { ...row, kind: "CASE" as const })),
+        versions: source.versions.map((row, i) =>
+            i < 2 ? row : { ...row, content: { kind: "CASE", document: { catalogVersionId: versionId, steps: [] } } },
+        ),
+    } as typeof source;
+    const dependents = queryResources(referenced, {
+        collection: "dependents",
+        resourceId,
+        query: { kinds: "FLOW,CASE", status: "ARCHIVED", q: "表", page: 2, size: 1 },
+    }) as typeof page;
+    assert.equal(dependents.total, 19);
+    assert.deepEqual(dependents.items, [referenced.resources[13]]);
+    assert.throws(
+        () => queryResources(referenced, { collection: "dependents", resourceId, query: { kinds: "CASE,UNKNOWN" } }),
+        /INVALID_FILTER/,
+    );
     const files = Array.from({ length: 32 }, (_, i) => ({
         path: "cases/" + String(i).padStart(2, "0") + ".test.ts",
         sizeBytes: 3,

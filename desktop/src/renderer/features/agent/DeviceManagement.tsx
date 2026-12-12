@@ -88,7 +88,12 @@ export function DeviceManagement({
             <FormDialog
                 open={enrollmentOpen}
                 onOpenChange={setEnrollmentOpen}
-                title="设备绑定 / Device enrollment"
+                title={language === "zh" ? "设备绑定" : "Device enrollment"}
+                description={
+                    language === "zh"
+                        ? "为本机申请设备代码，并在工作区完成审批。"
+                        : "Request a code for this device and approve it in the workspace."
+                }
                 busy={busy}
             >
                 <form

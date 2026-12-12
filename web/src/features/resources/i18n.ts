@@ -48,6 +48,15 @@ const zh = {
     columnKind: "类型",
     columnStatus: "状态",
     catalogList: { elements: "元素数量", references: "引用数量", modifiedBy: "最近修改人", lastSaved: "最近保存时间" },
+    manageResource: "管理",
+    manageResourceLabel: "管理 {{name}}（{{key}}）",
+    orderedList: { unpublishedChanges: "是否有未发布修改", yes: "是", no: "否" },
+    suiteList: {
+        draftCaseCount: "草稿用例数",
+        latestVersion: "最新发布版本",
+        draftUpdatedAt: "草稿更新时间",
+        versionHint: "发布时间 {{publishedAt}} · 用例数 {{caseCount}}",
+    },
     datasetList: {
         format: "格式",
         size: "规模",
@@ -191,6 +200,15 @@ const en: typeof zh = {
         references: "References",
         modifiedBy: "Last modified by",
         lastSaved: "Last saved",
+    },
+    manageResource: "Manage",
+    manageResourceLabel: "Manage {{name}} ({{key}})",
+    orderedList: { unpublishedChanges: "Unpublished changes", yes: "Yes", no: "No" },
+    suiteList: {
+        draftCaseCount: "Draft cases",
+        latestVersion: "Latest published version",
+        draftUpdatedAt: "Draft updated",
+        versionHint: "Published {{publishedAt}} · Case count {{caseCount}}",
     },
     datasetList: {
         format: "Format",

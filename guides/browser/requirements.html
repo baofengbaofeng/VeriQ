@@ -15,23 +15,41 @@
             </p>
             <h2>What you see</h2>
             <dl>
-                <dt>Key, File, Revision and Time</dt>
+                <dt>Requirement revisions</dt>
                 <dd>
-                    The workspace list shows imported revisions, newest first. Search by requirement key or filename.
-                    Time uses your display time zone. Click a row’s key to see the extracted source for that exact
-                    revision.
+                    Search by key, requirement title or filename. Each row shows the revision, attachment count, linked
+                    case count, submitter and import time in your display time zone. Hover over or focus the attachment
+                    count to see the files for that revision. For older revisions the filename supplies the title.
+                    Choose <strong>View</strong> at the end of a row to open that revision in the details drawer.
+                </dd>
+                <dt>Parsing and requirement text</dt>
+                <dd>
+                    After import, pending revisions refresh automatically. Open a failed revision and choose
+                    <strong>Retry parsing</strong> if you have editing access. Once parsed, the drawer shows a
+                    plain-text excerpt of up to 500 characters. Choose the <strong>View full text</strong> icon at the
+                    end of the excerpt to see the formatted text and the attachment source labels. The dialog shows the
+                    requirement name at the top. Scroll through the text beneath it. Editors can choose
+                    <strong>Edit</strong> to change the Markdown source in the same dialog. Saving keeps the
+                    automatically parsed version separate. If another editor saves first, compare your draft with the
+                    latest saved text before continuing.
                 </dd>
                 <dt>Source preview</dt>
                 <dd>
                     Markdown, Word and XMind use numbered preview lines for links. Excel uses worksheet and cell
                     references. Supported file types include <code>.md</code>, <code>.markdown</code>,
-                    <code>.xlsx</code>, <code>.docx</code> and <code>.xmind</code> up to 10 MiB.
+                    <code>.xlsx</code>, <code>.docx</code> and <code>.xmind</code> up to 10 MiB per file. Import one to
+                    ten files together for a single revision. Before importing, remove individual files using the button
+                    beside each name. Hover or focus a truncated name to read it in full. For a multi-file revision the
+                    preview follows the selected file order and each original has a download icon in the drawer.
                 </dd>
                 <dt>Linked test cases</dt>
                 <dd>
                     Shows the linked versions, source locations, impact status and available manual and automated
-                    evidence. When available, Design tests with Agent opens a contextual draft and Assign manual test
-                    opens the assignment workflow.
+                    evidence. Editors can unlink a version using the icon pinned to the right edge of the table.
+                    Removing a link inherited from an earlier revision also removes it from revisions that inherit it.
+                    The case and test results are kept. Design tests with Agent opens a draft with the effective
+                    requirement text and original files. Review the context, remove any unwanted files, then choose
+                    Send. Assign manual test opens the assignment workflow.
                 </dd>
             </dl>
             <h2>Example and steps</h2>
@@ -41,14 +59,18 @@ The employee name field is visible when the directory opens.</code></pre>
             <ol>
                 <li>
                     In the target workspace, choose <strong>Import requirement</strong>. Enter Requirement Key
-                    <code>employee_directory</code>, select the file, click <strong>Import</strong> and acknowledge the
-                    result.
+                    <code>employee_directory</code>, enter <strong>Employee directory</strong> as the required title (up
+                    to 200 characters), select the file and choose <strong>Import</strong> at the bottom right. Confirm
+                    the result.
                 </li>
                 <li>
-                    Click <code>employee_directory</code> in the list and verify the requirement on line <code>2</code>.
-                    Under <strong>Linked test cases</strong>, choose <strong>Link case version</strong>, fill Line
-                    number <code>2</code> and select the published <code>employee_form_smoke</code> version. Submit the
-                    link.
+                    Choose <strong>View</strong> on the <code>employee_directory</code> row and verify the requirement
+                    on line <code>2</code>. Under <strong>Linked test cases</strong>, choose the
+                    <strong>Link case version</strong> icon. Expand <strong>Original source locations</strong> in the
+                    dialog. Scroll horizontally in the read-only preview to check long lines. Enter line number
+                    <code>2</code> and select the published <code>employee_form_smoke</code> version. Choose
+                    <strong>Save</strong>. The drawer stays open and shows the first page of linked cases with the
+                    search cleared. The requirement list updates the linked case count.
                 </li>
                 <li>
                     To record a revised requirement, import the edited file under the same Requirement Key and review
@@ -67,21 +89,35 @@ The employee name field is visible when the directory opens.</code></pre>
             <p>导入可验证的需求，引用精确出处，并通过已发布的用例版本跟踪覆盖情况。</p>
             <h2>页面信息</h2>
             <dl>
-                <dt>Key、文件、修订和时间</dt>
+                <dt>需求修订</dt>
                 <dd>
-                    列表展示当前工作区导入的修订，最新的排在前面。可以按需求 Key 或文件名搜索。点击该行的 Key
-                    可查看该修订提取出的内容。
+                    可以按需求
+                    Key、需求标题或文件名搜索。每行展示修订号、附件数、关联用例数、需求提报人及当前时区的导入时间。悬停或聚焦附件数，可查看该修订的文件列表。<!--
+                    -->历史修订使用文件名作为标题。点击行末的<strong>查看</strong>，可在右侧详情抽屉中打开该修订。
+                </dd>
+                <dt>解析状态与需求正文</dt>
+                <dd>
+                    导入后，页面会自动刷新待解析的修订。有编辑权限时，可在解析失败的修订详情中点击<strong>重新解析</strong>。<!--
+                    -->解析完成后，详情抽屉会展示最多 500
+                    字的纯文本正文摘要。点击摘要末尾的<strong>查看全文</strong>图标可阅读带格式的完整正文及附件来源。<!--
+                    -->弹窗顶部显示需求名称，正文可上下滚动。有编辑权限的成员可点击<strong>编辑</strong>修改 Markdown
+                    源码。保存后，系统仍会单独保留自动解析的原文。<!--
+                    -->如果其他成员已保存新版本，请核对草稿与最新正文后再继续编辑。
                 </dd>
                 <dt>来源预览</dt>
                 <dd>
                     Markdown、Word 和 XMind 关联时使用预览行号，Excel 使用工作表和单元格。支持
                     <code>.md</code>、<code>.markdown</code>、<code>.xlsx</code>、<code>.docx</code> 和
-                    <code>.xmind</code>，单个文件最大 10 MiB。
+                    <code>.xmind</code>，每个文件最大 10 MiB。一次选择 1 至 10
+                    个文件可合并导入为一个修订。导入前可点击文件名右侧的移除按钮。悬停或聚焦截断的文件名可查看全名。<!--
+                    -->多文件修订按选择顺序预览，点击每份附件右侧的下载图标可保存原件。
                 </dd>
                 <dt>关联用例</dt>
                 <dd>
-                    显示关联的用例版本、出处、影响状态以及已有的手工和自动化证据。具备权限时，点击「用 Agent 设计用例」
-                    可打开上下文草稿，点击「分派人工测试」可进入分派流程。
+                    显示关联的用例版本、出处、影响状态以及已有的人工和自动化测试结果。有编辑权限时，可点击固定在表格右侧的图标解除关联。
+                    如果关联来自旧修订，继承它的修订也会同步更新。用例和测试结果会保留。 点击「用 Agent
+                    设计用例」会将当前有效的需求正文和原件放入草稿，可查看上下文、移除附件，确认后点击「发送」。
+                    点击「分派人工测试」可进入分派流程。
                 </dd>
             </dl>
             <h2>填写示例与操作步骤</h2>
@@ -91,12 +127,17 @@ The employee name field is visible when the directory opens.</code></pre>
             <ol>
                 <li>
                     在目标工作区点击<strong>导入需求</strong>。需求 Key 填
-                    <code>employee_directory</code>，选择文件，点击<strong>导入</strong>并确认结果。
+                    <code>employee_directory</code>，在必填的<strong>需求标题</strong>中输入「员工目录」（最多 200
+                    个字符），<!--
+                    -->选择文件，点击右下方的<strong>导入</strong>并确认结果。
                 </li>
                 <li>
-                    在列表点击 <code>employee_directory</code>，核对第
-                    <code>2</code> 行的需求。在<strong>关联用例</strong>中点击<strong>关联用例版本</strong>，行号填
-                    <code>2</code>，选择已发布的 <code>employee_form_smoke</code> 用例版本并提交。
+                    在 <code>employee_directory</code> 行末点击<strong>查看</strong>，核对第
+                    <code>2</code>
+                    行的需求。在<strong>关联用例</strong>中点击<strong>关联用例版本</strong>图标。在弹窗中展开<strong>原件出处</strong>，可在只读预览中横向滚动查看长行。行号填
+                    <code>2</code>，选择已发布的
+                    <code>employee_form_smoke</code>
+                    用例版本，点击<strong>保存</strong>。右推窗保持打开，关联用例表格清空搜索条件并刷新至第一页，需求列表同步更新关联用例数。
                 </li>
                 <li>需求修改后，使用同一个需求 Key 导入更新文件，查看新的覆盖状态。</li>
             </ol>

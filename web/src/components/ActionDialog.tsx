@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { DialogActions, DialogCloseButton, DialogDescription, DialogHeading, DialogSurface } from "@veriq/ui";
+import { DialogActions, DialogCloseButton, DialogHeading, DialogSurface } from "@veriq/ui";
 import { tx, useAppLocale } from "../i18n/locale";
 import { Button } from "./Button";
 
@@ -23,11 +23,10 @@ export function ActionDialog({
     useAppLocale();
     return (
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
-            <DialogSurface>
-                <DialogHeading title={title}>
+            <DialogSurface confirmation>
+                <DialogHeading title={title} description={description} confirmation>
                     <DialogCloseButton label={tx("Close")} />
                 </DialogHeading>
-                <DialogDescription className="vq-workspace-key-hint">{description}</DialogDescription>
                 <DialogActions>
                     <Dialog.Close asChild>
                         <Button size="regular" tone="secondary">

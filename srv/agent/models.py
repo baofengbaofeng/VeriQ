@@ -9,6 +9,7 @@ from datetime import datetime
 
 from django.db import models
 
+from srv.persistence.attachment_storage import OriginalAttachmentRow
 from srv.core.models import AttributedRow, PublishedRow
 from srv.persistence.optional_values import ABSENT_TIME
 
@@ -197,3 +198,15 @@ class AgentSettingsRow(AttributedRow):
         """
 
         db_table = "veriq_agent_settings"
+
+
+class AgentAttachmentRow(OriginalAttachmentRow):
+    """Original file for one immutable turn."""
+
+    turn: models.ForeignKey[AgentHistoryTurnRow, AgentHistoryTurnRow] = models.ForeignKey(
+        AgentHistoryTurnRow, db_column="turn_id", on_delete=models.DO_NOTHING
+    )
+    position: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
+
+    class Meta(OriginalAttachmentRow.Meta):
+        db_table = "veriq_agent_attachments"

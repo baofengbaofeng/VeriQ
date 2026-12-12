@@ -4,9 +4,13 @@ VeriQ follows the AGPL-3.0 project license. Third-party code continues to be gov
 
 The `mysqlclient` wheel for the Linux server uses `GPL-2.0-or-later`; MariaDB Connector/C 3.4.8, which bundles the MySQL authentication plugin, comes from LGPL 2.1 upstream source. The build places the licenses or copyright notices of Connector/C, OpenSSL, and zlib into the wheel. Build recipes and locked input digests are stored in the source and release manifests and can be used to obtain and rebuild the corresponding libraries. [mysqlclient](https://pypi.org/project/mysqlclient/) · [MariaDB Connector/C 3.4.8 corresponding source](https://github.com/mariadb-corporation/mariadb-connector-c/tree/v3.4.8)
 
+Database evidence connections use pg8000 1.31.8 (BSD-3-Clause), python-oracledb 3.4.2 (Apache-2.0 chosen), and PyMongo 4.20.2 (Apache-2.0). Newly resolved transitive dependencies are scramp 1.5.0 (MIT-0), asn1crypto 1.5.1 (MIT), and dnspython 2.9.2 (ISC). The release wheelhouse must retain the upstream license texts and notices distributed with these wheels. [pg8000](https://pypi.org/project/pg8000/1.31.8/) · [python-oracledb](https://pypi.org/project/oracledb/3.4.2/) · [PyMongo](https://pypi.org/project/pymongo/4.20.2/)
+
 The OpenAPI compatibility check uses `oasdiff` 1.41.0 (Apache-2.0) and directly references `@redocly/openapi-core` 1.34.24 (MIT), already locked by the TypeScript generation chain, to merge local references. Both are for development and continuous integration use. Distributing the corresponding tools requires retaining the upstream licenses and accompanying notices. [oasdiff version source and license](https://github.com/oasdiff/oasdiff/tree/v1.41.0)
 
 The Web Test Agent uses `@assistant-ui/react` 0.15.38 (MIT), copyright 2026 AgentbaseAI Inc. The Web production dependency inventory records the resolved versions and preserves upstream license texts. [assistant-ui source and license](https://github.com/assistant-ui/assistant-ui)
+
+The Web suite editor uses `react-archer` 5.1.0 (MIT), copyright 2018 Pierre Poupin, to draw links between ordered cards. Its locked dependencies are `react-compiler-runtime` 1.0.0, `react-fast-compare` 3.2.4, and `resize-observer-polyfill` 1.5.1, all declared MIT. The React Compiler runtime npm package includes the Meta copyright header and refers to the upstream React MIT license. [react-archer package and license](https://www.npmjs.com/package/react-archer/v/5.1.0) · [React source license](https://github.com/facebook/react/blob/main/LICENSE)
 
 Web report replay builds from the Trace Viewer assets distributed by `playwright-core` 1.65.0 (Apache-2.0), with VeriQ adaptations for the embedded worker and localization. The Web production dependency inventory retains the Playwright license, NOTICE, and third-party notices. [Playwright source and license](https://github.com/microsoft/playwright)
 
@@ -159,3 +163,7 @@ Subject to the following conditions, permission is hereby granted, free of charg
 All copies or substantial portions of the Software must include the above copyright notice and this license notice.
 
 The Software is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and non-infringement. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability, whether in an action of contract, tort, or otherwise, arising from, out of, or in connection with the Software or the use or other dealings in the Software.
+
+## Server requirement document XML parsing
+
+VeriQ uses defusedxml 0.7.1 under the Python Software Foundation License. The server distribution retains the upstream license supplied in the installed package.

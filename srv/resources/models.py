@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 
 from django.db import models
+from django.db.models.functions import Now
 
+from srv.persistence.optional_values import ABSENT_TIME
+from srv.persistence.attachment_storage import OriginalAttachmentRow
 from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
@@ -15,6 +18,9 @@ class RequirementDocumentRow(AttributedRow):
     business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
     key: models.CharField[str, str] = models.CharField(max_length=200)
+    title: models.CharField[str, str] = models.CharField(max_length=200, default="")
+    attachment_count: int
+    linked_case_count: int
     revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
     source_name: models.CharField[str, str] = models.CharField(max_length=200)
     source_format: models.CharField[str, str] = models.CharField(max_length=16)
@@ -29,13 +35,53 @@ class RequirementDocumentRow(AttributedRow):
         db_table = "veriq_requirement_documents"
 
 
+class RequirementParsingRow(AttributedRow):
+    """Track the worker lease and editable text for one immutable requirement revision."""
+
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    document: models.ForeignKey[RequirementDocumentRow, RequirementDocumentRow] = models.ForeignKey(
+        RequirementDocumentRow, to_field="business_id", db_column="document_id",
+        db_constraint=False, on_delete=models.DO_NOTHING,
+    )
+    document_id: str
+    state: models.CharField[str, str] = models.CharField(max_length=16)
+    parse_cycle: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=1)
+    attempt_count: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=0)
+    lease_token: models.CharField[str, str] = models.CharField(max_length=45, default="")
+    lease_until: models.DateTimeField[datetime, datetime] = models.DateTimeField(default=ABSENT_TIME)
+    error_code: models.CharField[str, str] = models.CharField(max_length=100, default="")
+    automatic_text: models.TextField[str, str] = models.TextField(default="")
+    manual_text: models.TextField[str, str] = models.TextField(default="")
+    edit_revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=0)
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+    updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta(AttributedRow.Meta):
+        db_table = "veriq_requirement_parsing"
+
+
 class RequirementCaseLinkRow(AttributedRow):
     """Keep the selection of a published case at one exact requirement location."""
 
     business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
-    document_id: models.CharField[str, str] = models.CharField(max_length=45)
-    case_version_id: models.CharField[str, str] = models.CharField(max_length=45)
+    document: models.ForeignKey[RequirementDocumentRow, RequirementDocumentRow] = models.ForeignKey(
+        RequirementDocumentRow,
+        to_field="business_id",
+        db_column="document_id",
+        db_constraint=False,
+        on_delete=models.DO_NOTHING,
+    )
+    document_id: str
+    case_version: models.ForeignKey[ResourceVersionRow, ResourceVersionRow] = models.ForeignKey(
+        "ResourceVersionRow",
+        to_field="business_id",
+        db_column="case_version_id",
+        db_constraint=False,
+        on_delete=models.DO_NOTHING,
+    )
+    case_version_id: str
     source_location: models.CharField[str, str] = models.CharField(max_length=255)
     expectation_hash: models.CharField[str, str] = models.CharField(max_length=100)
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
@@ -228,3 +274,14 @@ class ValidationReceiptRow(WorkspaceMetricRow):
         artifact.
         """
         return self.server_compilation_id_value if self.has_server_compilation_id else None
+
+
+class RequirementAttachmentRow(OriginalAttachmentRow):
+    """Original file for one immutable document."""
+
+    document: models.ForeignKey[RequirementDocumentRow, RequirementDocumentRow] = models.ForeignKey(
+        RequirementDocumentRow, db_column="document_id", on_delete=models.DO_NOTHING
+    )
+
+    class Meta(OriginalAttachmentRow.Meta):
+        db_table = "veriq_requirement_attachments"

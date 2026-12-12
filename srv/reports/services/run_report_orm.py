@@ -400,6 +400,23 @@ class RunReport:
             },
         }
 
+    def case_title(self) -> Coalesce:
+        """Prefer the frozen execution title, then the exact published case version."""
+        published_titles = (
+            ResourceVersionRow.objects.using(self.alias)
+            .filter(
+                workspace_id=self.workspace.business_id,
+                business_id=OuterRef("published_case_version_id"),
+                kind="CASE",
+            )
+            .annotate(title_value=KeyTextTransform.from_lookup("document_json__document__title"))
+        )
+        return Coalesce(
+            NullIf(KeyTextTransform("title", "provenance"), Value(""), output_field=CharField()),
+            Subquery(published_titles.values("title_value")[:1]),
+            output_field=CharField(),
+        )
+
     def case_page(
         self,
         page: Page,
@@ -447,26 +464,7 @@ class RunReport:
                 Q(has_outcome=True, outcome_value=status) | Q(has_outcome=False, state=status)
             )
         if include_case_titles:
-            published_titles = (
-                ResourceVersionRow.objects.using(self.alias)
-                .filter(
-                    workspace_id=self.workspace.business_id,
-                    business_id=OuterRef("published_case_version_id"),
-                    kind="CASE",
-                )
-                .annotate(
-                    title_value=KeyTextTransform.from_lookup("document_json__document__title")
-                )
-            )
-            query = query.annotate(
-                evidence_case_title=Coalesce(
-                    NullIf(
-                        KeyTextTransform("title", "provenance"), Value(""), output_field=CharField()
-                    ),
-                    Subquery(published_titles.values("title_value")[:1]),
-                    output_field=CharField(),
-                )
-            )
+            query = query.annotate(evidence_case_title=self.case_title())
         if page.q:
             term = page.q.lower()
             matches_search = (

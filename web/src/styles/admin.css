@@ -5,6 +5,7 @@
  */
 :root {
     --vq-brand: #465fff;
+    --vq-button-fill: var(--vq-brand);
     --vq-brand-dark: #3641f5;
     --vq-brand-soft: #ecf3ff;
     --vq-brand-soft-strong: #dde9ff;
@@ -20,6 +21,7 @@
     --vq-sidebar-width: 220px;
     --vq-sidebar-collapsed-width: 90px;
     --vq-header-height: 64px;
+    --vq-section-heading-extra-space: 10px;
     line-height: 1.5;
     color: var(--vq-secondary);
     background: var(--vq-canvas);
@@ -410,6 +412,9 @@ h2 {
 .vq-section h3 {
     margin: 0 0 8px;
 }
+.vq-section > h3:not(:last-child) {
+    margin-block-end: calc(8px + var(--vq-section-heading-extra-space));
+}
 p {
     line-height: 1.45;
     color: var(--vq-secondary);
@@ -560,8 +565,8 @@ button:not(:disabled):hover {
     filter: brightness(0.96);
 }
 .vq-btn-primary {
-    background: var(--vq-brand);
-    border-color: var(--vq-brand);
+    background: var(--vq-button-fill);
+    border-color: var(--vq-button-fill);
     color: #fff;
 }
 .vq-btn-primary:hover:not(:disabled) {

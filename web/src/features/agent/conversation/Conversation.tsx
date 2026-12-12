@@ -21,7 +21,7 @@ import { ApiError } from "../../../transport/api";
 import { type Workspace } from "../../workspaces/adapters";
 import type { FormLauncher } from "../forms/workspace-forms";
 import type { ReportAdapter } from "../../reports/adapters";
-import { resourcePages } from "../../resources/resource-routes";
+import { ToolActivity, type Step } from "./ToolActivity";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "../adapters";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
@@ -52,28 +52,6 @@ import {
 } from "../attachments/Attachments";
 
 type Turn = AgentSchemas["AgentTurnDTO"];
-
-// Steps during streaming carry temporary IDs for ordered updates, while persisted steps have no ID; both share tool
-// name, status, summary, and error code.
-type Step = Omit<AgentSchemas["AgentTurnStepDTO"], "status"> & {
-    id?: string;
-    status: "RUNNING" | "SUCCEEDED" | "FAILED";
-};
-
-const stepStatus = { RUNNING: "Running", SUCCEEDED: "Succeeded", FAILED: "Failed" };
-
-function stepDescription(step: Step) {
-    const lookup = step.configurationSearch;
-    if (!lookup) return step.summary;
-    const scope = lookup.kind ? tx(resourcePages[lookup.kind].label) : tx("Workspace configuration");
-    const count = lookup.matchCount
-        ? tx("Returned {{count}} configuration items", { count: lookup.matchCount })
-        : tx("No matching configuration");
-    const names = lookup.matches.map(({ kind, name }) =>
-        kind === lookup.kind ? name : `${tx(resourcePages[kind].label)}: ${name}`,
-    );
-    return [scope, count, ...names].join(" · ");
-}
 
 // When the same page reopens a session, the query cache may still show an old proposal; the pending-review denial
 // stays in the retry scope until the new proposal actually displays.
@@ -205,7 +183,7 @@ function Thread({
     );
     const sourceSelections = sourceAttachments.map((attachment) => {
         const mediaType = agentAttachmentMediaType(attachment.name);
-        return { ...attachment, mediaType, unavailable: !mediaType };
+        return { ...attachment, mediaType, unavailable: !mediaType && !("requirementDocumentId" in attachment) };
     });
     const sendableSourceFiles = sourceSelections.filter((attachment) => !attachment.unavailable);
     const hasImageAttachments =
@@ -516,7 +494,13 @@ function Thread({
             return;
         void act("send", async () => {
             const downloads: File[] = [];
-            for (const file of sourceFiles) downloads.push(await file.download(signal));
+            const requirementAttachmentIds: string[] = [];
+            for (const file of sourceFiles) {
+                if ("download" in file) downloads.push(await file.download(signal));
+                else if (file.requirementDocumentId === messageContext?.requirementDocumentId) {
+                    requirementAttachmentIds.push(file.id);
+                }
+            }
             const allFiles = downloads.length
                 ? stageAgentAttachments(files, downloads, supportsImages === true)
                 : files;
@@ -527,6 +511,10 @@ function Thread({
                 {
                     ...opts,
                     attachments,
+                    requirementAttachmentIds:
+                        !opts.confirmation && messageContext?.requirementDocumentId
+                            ? requirementAttachmentIds
+                            : undefined,
                     context: opts.confirmation ? undefined : messageContext,
                     delegationMode: opts.confirmation || delegationMode === "AUTO" ? undefined : delegationMode,
                 },
@@ -802,6 +790,18 @@ function Thread({
                                             <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
                                         )}
                                         <AgentAttachmentList
+                                            historyPath={`/api/v1/workspaces/${workspace.id}/agent/sessions/${id}/turns/${turn.id}/attachments`}
+                                            saveOriginal={
+                                                adapter.saveOriginal &&
+                                                ((attachmentId, trigger) => {
+                                                    void adapter.saveOriginal!(id, turn.id, attachmentId).catch(
+                                                        (error: unknown) => {
+                                                            if (!signal.aborted)
+                                                                showFailure(agentOperationError(error), trigger);
+                                                        },
+                                                    );
+                                                })
+                                            }
                                             attachments={turn.attachmentDetails ?? turn.attachments ?? []}
                                         />
                                     </div>
@@ -913,50 +913,7 @@ function Thread({
                                                     </div>
                                                 </div>
                                             )}
-                                            {steps.length > 0 && (
-                                                <ul
-                                                    className="vq-agent-steps"
-                                                    aria-label={tx("Tool activity")}
-                                                    aria-live="polite"
-                                                >
-                                                    {steps.map((step, index) => {
-                                                        const description = stepDescription(step);
-                                                        return (
-                                                            <li
-                                                                key={step.id ?? index}
-                                                                className="vq-agent-step"
-                                                                data-status={step.status}
-                                                            >
-                                                                <span className="vq-agent-step-icon" aria-hidden="true">
-                                                                    {step.status === "RUNNING" ? (
-                                                                        <span className="vq-agent-spinner" />
-                                                                    ) : step.status === "SUCCEEDED" ? (
-                                                                        "✓"
-                                                                    ) : (
-                                                                        "✕"
-                                                                    )}
-                                                                </span>
-                                                                <span className="vq-agent-step-name">
-                                                                    {tx(step.name)}
-                                                                </span>
-                                                                <span className="vq-agent-step-status">
-                                                                    {tx(stepStatus[step.status])}
-                                                                </span>
-                                                                {description && (
-                                                                    <span className="vq-agent-step-summary">
-                                                                        {description}
-                                                                    </span>
-                                                                )}
-                                                                {step.errorCode && (
-                                                                    <span className="vq-agent-step-error">
-                                                                        {agentProblem(step.errorCode)}
-                                                                    </span>
-                                                                )}
-                                                            </li>
-                                                        );
-                                                    })}
-                                                </ul>
-                                            )}
+                                            {steps.length > 0 && <ToolActivity steps={steps} />}
                                             {turn.reply && (
                                                 <div
                                                     className="vq-agent-reply-body vq-agent-assistant-text"

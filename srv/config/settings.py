@@ -60,7 +60,7 @@ class Settings(BaseModel):
     validation_engine_version: str = Field(
         default="0.1.0", pattern=r"^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$"
     )
-    artifact_backend: Literal["FILE", "S3"] = "FILE"
+    artifact_backend: Literal["INLINE", "FILE", "S3"] = "INLINE"
     artifact_directory: str = "var/veriq/artifacts"
     audit_spool_directory: str | None = None
     readiness_trigger_routine: bool = False
@@ -95,6 +95,8 @@ class Settings(BaseModel):
         default_factory=dict, max_length=32
     )
     quality_log_roots: list[GitMirrorPath] = Field(default_factory=list, max_length=32)
+    quality_evidence_database_targets: list[str] = Field(default_factory=list, max_length=64)
+    quality_database_ca_bundle: GitMirrorPath | None = None
     quality_elk_ca_bundle: GitMirrorPath | None = None
     quality_evidence_https_origins: list[str] = Field(default_factory=list, max_length=64)
     quality_evidence_ssh_hosts: dict[str, str] = Field(default_factory=dict, max_length=64)
@@ -112,6 +114,13 @@ class Settings(BaseModel):
     smtp_password: SecretStr | None = None
     smtp_security: Literal["starttls", "tls", "none"] = "starttls"
     smtp_timeout: int = Field(default=10, ge=1, le=30)
+
+    @property
+    def attachment_backend(self) -> Literal["INLINE", "S3"]:
+        """Write new binary evidence to MySQL or the configured shared object store."""
+        if self.artifact_s3_bucket or self.artifact_backend == "S3":
+            return "S3"
+        return "INLINE"
 
     @model_validator(mode="after")
     def production_origin(self) -> "Settings":
@@ -236,6 +245,7 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
                     "quality_git_mirrors",
                     "quality_log_sources",
                     "quality_log_roots",
+                    "quality_evidence_database_targets",
                     "quality_evidence_https_origins",
                     "quality_evidence_ssh_hosts",
                     "server_compiler_release_dirs",

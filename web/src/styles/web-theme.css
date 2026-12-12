@@ -420,7 +420,7 @@
     color: var(--vq-secondary);
 }
 [data-theme="dark"] :is(.vq-primary, .vq-btn-primary) {
-    background: #465fff;
+    background: var(--vq-button-fill);
     border-color: #6172ff;
     color: #fff;
 }
@@ -565,7 +565,7 @@
 .vq-settings-tabs {
     display: flex;
     align-items: center;
-    gap: 8px;
+    column-gap: 32px;
     height: var(--vq-control-height);
     margin-block: 12px 16px;
     border-bottom: 1px solid var(--vq-profile-border);
@@ -575,6 +575,7 @@
     --vq-tab-active: #7592ff;
 }
 .vq-settings-tabs button[role="tab"] {
+    --vq-current-control-inline-padding: 0px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

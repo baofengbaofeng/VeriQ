@@ -1,4 +1,4 @@
-import { DialogSurface } from "@veriq/ui";
+import { DialogHeading, DialogSurface, UuidText, compactUuidText } from "@veriq/ui";
 import { useLayoutEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../../i18n/locale";
@@ -15,7 +15,7 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
     // Add an open-full-text button only for static values that are actually truncated; ordinary dataset names
     // remain text, and overflow is rechecked on width or font-size changes.
     useLayoutEffect(() => {
-        if (open || !element || element.textContent !== value) return;
+        if (open || !element || element.textContent !== compactUuidText(value)) return;
         const update = () => setTruncated(element.scrollWidth > element.clientWidth);
         const resize = new ResizeObserver(update);
         update();
@@ -25,7 +25,7 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
     if (!open && !truncated)
         return (
             <span ref={setElement} className="vq-resource-table-value">
-                {value}
+                <UuidText>{value}</UuidText>
             </span>
         );
     const trigger = (
@@ -36,7 +36,7 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
             tooltip={value}
             onClick={open}
         >
-            {value}
+            <UuidText withTooltip={false}>{value}</UuidText>
         </Button>
     );
     if (open) return trigger;
@@ -44,17 +44,13 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
         <Dialog.Root>
             <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
             <DialogSurface className="vq-resource-value-dialog">
-                <Dialog.Title className="vq-visually-hidden">{label}</Dialog.Title>
+                <DialogHeading title={label} description={tx("View the full value of this resource field.")} />
                 <DetailTable
                     label={label}
                     fields={[
                         {
                             label,
-                            value: (
-                                <Dialog.Description asChild>
-                                    <span>{value}</span>
-                                </Dialog.Description>
-                            ),
+                            value,
                         },
                     ]}
                 />

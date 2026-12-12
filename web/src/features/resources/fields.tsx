@@ -82,7 +82,15 @@ export function useSet() {
             shouldDirty: true,
         });
 }
-function DraftFieldTarget({ name, group = false, children }: { name: string; group?: boolean; children: ReactNode }) {
+export function DraftFieldTarget({
+    name,
+    group = false,
+    children,
+}: {
+    name: string;
+    group?: boolean;
+    children: ReactNode;
+}) {
     const fieldPath = name as FieldPath<EditorValues>;
     const { clearErrors, control, getFieldState } = useFormContext<EditorValues>();
     const state = useFormState({ control, name: fieldPath, exact: true, disabled: !group });
@@ -113,11 +121,13 @@ export function Field({
     number,
     optional,
     hint,
+    longHint,
     check,
     defaultChecked = false,
     disabled,
     password,
     choice,
+    selectContentClassName,
     showUnlistedValue = false,
 }: {
     name: string;
@@ -126,11 +136,13 @@ export function Field({
     number?: boolean;
     optional?: boolean;
     hint?: string;
+    longHint?: string;
     check?: boolean;
     defaultChecked?: boolean;
     disabled?: boolean;
     password?: boolean;
     choice?: EditorChoiceField;
+    selectContentClassName?: string;
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
@@ -173,7 +185,14 @@ export function Field({
             name={name as FieldPath<EditorValues>}
             render={({ field, fieldState }) => (
                 <DraftFieldTarget name={field.name}>
-                    <FormField label={label} htmlFor={id} required={!optional} hint={hint} invalid={fieldState.invalid}>
+                    <FormField
+                        label={label}
+                        htmlFor={id}
+                        required={!optional}
+                        hint={hint}
+                        longHint={longHint}
+                        invalid={fieldState.invalid}
+                    >
                         {choice ? (
                             <EditorChoiceSelect
                                 id={id}
@@ -186,6 +205,7 @@ export function Field({
                         ) : options ? (
                             <ResourceSelect
                                 id={id}
+                                contentClassName={selectContentClassName}
                                 required={!optional}
                                 disabled={!optional && options.length === 0 && !field.value}
                                 placeholder={optional ? undefined : tx("选择 / Select")}
@@ -267,6 +287,7 @@ export function VersionField({
     kind,
     optional,
     hint,
+    showVersionId,
 }: {
     name: string;
     label: string;
@@ -274,6 +295,7 @@ export function VersionField({
     versions: VersionOption[];
     optional?: boolean;
     hint?: string;
+    showVersionId?: boolean;
 }) {
     const { control } = useFormContext<EditorValues>();
     return (
@@ -290,6 +312,7 @@ export function VersionField({
                         required={!optional}
                         hint={hint ?? tx("Select a published version in this workspace.")}
                         invalid={fieldState.invalid}
+                        showVersionId={showVersionId}
                     />
                 </DraftFieldTarget>
             )}
@@ -323,7 +346,7 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
         </div>
     );
 }
-function ResourceRowAction({
+export function ResourceRowAction({
     label,
     icon,
     disabled,
@@ -556,18 +579,59 @@ function FieldArrayList({
         </ResourceListSection>
     );
 }
+function jsonValueType(value: JsonValue) {
+    return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+}
+
 function defaultValue(type: string): JsonValue {
     return type === "string"
         ? ""
         : type === "boolean"
           ? false
-          : type === "object"
+          : type === "object" || type === "json"
             ? {}
             : type === "array"
               ? []
               : type === "null"
                 ? null
                 : 0;
+}
+
+export function JsonTypeSelect({
+    label,
+    value,
+    onChange,
+    hideLabel,
+    hint,
+    nestedJson = false,
+}: {
+    label: string;
+    value: JsonValue;
+    onChange: (next: JsonValue) => void;
+    hideLabel?: boolean;
+    hint?: string;
+    nestedJson?: boolean;
+}) {
+    const type = jsonValueType(value);
+    const options = nestedJson
+        ? ["string", "number", "boolean", "null", "json"]
+        : types.filter((item) => item !== "integer");
+    return (
+        <ResourceSelectField
+            label={`${label} ${tx(" · 类型 / Type")}`}
+            aria-label={tx("{{value0}} 类型 / Type", { value0: label })}
+            hideLabel={hideLabel}
+            hint={hint}
+            value={nestedJson && (type === "object" || type === "array") ? "json" : type}
+            onValueChange={(selection) => onChange(defaultValue(selection))}
+        >
+            {options.map((type) => (
+                <ResourceSelectItem value={type} key={type}>
+                    {type}
+                </ResourceSelectItem>
+            ))}
+        </ResourceSelectField>
+    );
 }
 
 /**
@@ -620,7 +684,12 @@ export function JsonValueControl({
     allowBinding = false,
     bindings,
     renderString,
+    renderBoolean,
+    renderArray,
+    renderObject,
     declaredType,
+    hideLabel = false,
+    hideType = false,
 }: {
     value: JsonValue;
     onChange: (value: JsonValue) => void;
@@ -628,7 +697,16 @@ export function JsonValueControl({
     allowBinding?: boolean;
     bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
+    renderBoolean?: (label: string, value: boolean, change: (next: boolean) => void) => ReactNode;
+    renderArray?: (label: string, value: JsonValue[], change: (next: JsonValue[]) => void) => ReactNode;
+    renderObject?: (
+        label: string,
+        value: Record<string, JsonValue>,
+        change: (next: Record<string, JsonValue>) => void,
+    ) => ReactNode;
     declaredType?: DataFieldV2["type"];
+    hideLabel?: boolean;
+    hideType?: boolean;
 }) {
     useAppLocale();
     const bindingHintId = useId();
@@ -645,29 +723,13 @@ export function JsonValueControl({
             </div>
         );
     }
-    const type = declaredType ?? (value === null ? "null" : Array.isArray(value) ? "array" : typeof value);
+    const type = declaredType ?? jsonValueType(value);
     const objectValue = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const caption = hideLabel ? <span className="vq-visually-hidden">{label}</span> : label;
     return (
         <div className="vq-value">
-            {!declaredType && (
-                <ResourceSelectField
-                    label={
-                        <>
-                            {label} {tx(" · 类型 / Type")}
-                        </>
-                    }
-                    aria-label={tx("{{value0}} 类型 / Type", { value0: label })}
-                    value={type}
-                    onValueChange={(selection) => onChange(defaultValue(selection))}
-                >
-                    {types
-                        .filter((x) => x !== "integer")
-                        .map((x) => (
-                            <ResourceSelectItem value={x} key={x}>
-                                {x}
-                            </ResourceSelectItem>
-                        ))}
-                </ResourceSelectField>
+            {!declaredType && !hideType && (
+                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel={hideLabel} />
             )}
             {type === "string" &&
                 (renderString ? (
@@ -675,7 +737,7 @@ export function JsonValueControl({
                 ) : (
                     <>
                         <label>
-                            {label}
+                            {caption}
                             <input
                                 aria-label={label}
                                 aria-describedby={allowBinding ? bindingHintId : undefined}
@@ -703,7 +765,7 @@ export function JsonValueControl({
                 ))}
             {type === "number" && (
                 <label>
-                    {label}
+                    {caption}
                     <input
                         aria-label={label}
                         type="number"
@@ -712,77 +774,97 @@ export function JsonValueControl({
                     />
                 </label>
             )}
-            {type === "boolean" && (
-                <label className="vq-check">
-                    {label}
-                    <Checkbox
-                        aria-label={label}
-                        checked={value as boolean}
-                        onChange={(e) => onChange(e.target.checked)}
+            {type === "boolean" &&
+                (renderBoolean ? (
+                    renderBoolean(label, value as boolean, onChange)
+                ) : (
+                    <label className="vq-check">
+                        {caption}
+                        <Checkbox
+                            aria-label={label}
+                            checked={value as boolean}
+                            onChange={(e) => onChange(e.target.checked)}
+                        />
+                    </label>
+                ))}
+            {Array.isArray(value) &&
+                (renderArray ? (
+                    renderArray(label, value, onChange)
+                ) : (
+                    <JsonArrayControl
+                        value={value}
+                        label={label}
+                        onChange={onChange}
+                        allowBinding={allowBinding}
+                        bindings={bindings}
+                        renderString={renderString}
+                        renderBoolean={renderBoolean}
                     />
-                </label>
-            )}
-            {Array.isArray(value) && (
-                <JsonArrayControl
-                    value={value}
-                    label={label}
-                    onChange={onChange}
-                    allowBinding={allowBinding}
-                    bindings={bindings}
-                    renderString={renderString}
-                />
-            )}
-            {type === "object" && value !== null && !Array.isArray(value) && (
-                <>
-                    {Object.entries(objectValue).map(([k, v]) => (
-                        <div className="vq-item" key={k}>
-                            <JsonValueControl
-                                value={v}
-                                label={`${label}.${k}`}
-                                allowBinding={allowBinding}
-                                bindings={bindings}
-                                renderString={renderString}
-                                onChange={(next) => onChange({ ...objectValue, [k]: next })}
-                            />
+                ))}
+            {type === "object" &&
+                value !== null &&
+                !Array.isArray(value) &&
+                (renderObject ? (
+                    renderObject(label, objectValue, onChange)
+                ) : (
+                    <>
+                        {Object.entries(objectValue).map(([k, v]) => {
+                            const memberLabel = `${label}.${k}`;
+                            const change = (next: JsonValue) => onChange({ ...objectValue, [k]: next });
+                            return (
+                                <div className="vq-item" key={k}>
+                                    <JsonValueControl
+                                        value={v}
+                                        label={memberLabel}
+                                        allowBinding={allowBinding}
+                                        bindings={bindings}
+                                        renderString={renderString}
+                                        renderBoolean={renderBoolean}
+                                        renderArray={renderArray}
+                                        onChange={change}
+                                    />
+                                    <Button
+                                        tone="danger"
+                                        onClick={() =>
+                                            onChange(
+                                                Object.fromEntries(
+                                                    Object.entries(objectValue).filter(([name]) => name !== k),
+                                                ),
+                                            )
+                                        }
+                                    >
+                                        {tx("删除 / Remove ")}
+                                        {k}
+                                    </Button>
+                                </div>
+                            );
+                        })}
+                        <div className="vq-actions">
+                            <label>
+                                {tx("字段名 / Field name")}
+                                <input
+                                    aria-label={tx("{{value0}} 字段名 / Field name", { value0: label })}
+                                    value={key}
+                                    onChange={(e) => setKey(e.target.value)}
+                                />
+                            </label>
                             <Button
-                                tone="danger"
-                                onClick={() =>
-                                    onChange(
-                                        Object.fromEntries(Object.entries(objectValue).filter(([name]) => name !== k)),
-                                    )
+                                tone="secondary"
+                                disabled={
+                                    !key ||
+                                    Object.hasOwn(objectValue, key) ||
+                                    ["__proto__", "constructor", "prototype"].includes(key)
                                 }
+                                onClick={() => {
+                                    onChange({ ...objectValue, [key]: "" });
+                                    setKey("");
+                                }}
                             >
-                                {tx("删除 / Remove ")}
-                                {k}
+                                {tx("添加字段 / Add field")}
                             </Button>
                         </div>
-                    ))}
-                    <div className="vq-actions">
-                        <label>
-                            {tx("字段名 / Field name")}
-                            <input
-                                aria-label={tx("{{value0}} 字段名 / Field name", { value0: label })}
-                                value={key}
-                                onChange={(e) => setKey(e.target.value)}
-                            />
-                        </label>
-                        <Button
-                            tone="secondary"
-                            disabled={
-                                !key ||
-                                Object.hasOwn(objectValue, key) ||
-                                ["__proto__", "constructor", "prototype"].includes(key)
-                            }
-                            onClick={() => {
-                                onChange({ ...objectValue, [key]: "" });
-                                setKey("");
-                            }}
-                        >
-                            {tx("添加字段 / Add field")}
-                        </Button>
-                    </div>
-                </>
-            )}
+                    </>
+                ))}
         </div>
     );
 }
@@ -793,6 +875,7 @@ function JsonArrayControl({
     allowBinding,
     bindings,
     renderString,
+    renderBoolean,
 }: {
     value: JsonValue[];
     onChange: (value: JsonValue) => void;
@@ -800,6 +883,7 @@ function JsonArrayControl({
     allowBinding: boolean;
     bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
+    renderBoolean?: (label: string, value: boolean, change: (next: boolean) => void) => ReactNode;
 }) {
     useAppLocale();
     const rows = usePrimitiveRows(value.length);
@@ -816,6 +900,7 @@ function JsonArrayControl({
                         allowBinding={allowBinding}
                         bindings={bindings}
                         renderString={renderString}
+                        renderBoolean={renderBoolean}
                         onChange={(next) =>
                             onChange(value.map((entry, position) => (position === index ? next : entry)))
                         }

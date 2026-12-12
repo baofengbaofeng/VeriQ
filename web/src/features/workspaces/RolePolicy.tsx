@@ -31,7 +31,19 @@ const permissionLabels: Record<string, string> = {
     manage_role_policy: "Manage role permissions",
     read_audit: "View operation audit",
     read_security_audit: "View security audit events",
+    view_database_evidence: "View database evidence",
+    query_database_evidence: "Query database evidence",
+    auto_database_evidence: "Allow Agent database verification",
 };
+
+const permissionGroups = [
+    { title: "Resources and execution", permissions: ["view", "edit", "download", "publish", "execute", "manage_environment"] },
+    { title: "Workspace administration", permissions: ["manage_workspace", "manage_members", "manage_role_policy", "ownership"] },
+    { title: "Audit access", permissions: ["read_audit", "read_security_audit"] },
+    { title: "Database evidence permissions", permissions: ["view_database_evidence", "query_database_evidence", "auto_database_evidence"] },
+];
+
+const groupedPermissions = new Set(permissionGroups.flatMap((group) => group.permissions));
 
 /**
  * The role policy query is isolated by identity and workspace; the configuration appears only after this mount
@@ -130,42 +142,53 @@ function RoleEditor({
             },
         );
     }
+    const groups = [
+        ...permissionGroups.map((group) => ({
+            ...group,
+            permissions: group.permissions.filter((permission) => saved.permissions.includes(permission)),
+        })),
+        {
+            title: "Other permissions",
+            permissions: saved.permissions.filter((permission) => !groupedPermissions.has(permission)),
+        },
+    ];
+    function permissionRow(permission: string) {
+        const inputId = `${tabPrefix}-${permission}`;
+        const fixed =
+            (role === "OWNER" && saved.ownerFixed.includes(permission)) ||
+            (role !== "OWNER" && (permission === "ownership" || permission === "manage_role_policy"));
+        return (
+            <li key={permission}>
+                <label htmlFor={inputId}>
+                    <Checkbox
+                        id={inputId}
+                        checked={draft[role].includes(permission)}
+                        disabled={fixed}
+                        onChange={(event) => {
+                            const grants = event.currentTarget.checked
+                                ? [...draft[role], permission]
+                                : draft[role].filter((item) => item !== permission);
+                            setDraft({ version: saved.version, roles: { ...draft, [role]: grants } });
+                        }}
+                    />
+                    {label(permission)}
+                </label>
+            </li>
+        );
+    }
     const permissionForm = (
         <form onSubmit={submit}>
-            <h2 id={`${tabPrefix}-permissions`} className="vq-role-policy-heading">
-                {tx("Permissions for the selected role")}
-            </h2>
             <fieldset
                 className="vq-role-policy-permissions"
-                aria-labelledby={`${tabPrefix}-permissions`}
+                aria-labelledby={`${tabPrefix}-${role}-tab`}
                 disabled={locked}
             >
-                {saved.permissions.map((permission) => {
-                    const fixed =
-                        (role === "OWNER" && saved.ownerFixed.includes(permission)) ||
-                        (role !== "OWNER" && (permission === "ownership" || permission === "manage_role_policy"));
-                    return (
-                        <label key={permission}>
-                            <Checkbox
-                                checked={draft[role].includes(permission)}
-                                disabled={fixed}
-                                onChange={(event) => {
-                                    const checked = event.currentTarget.checked;
-                                    setDraft({
-                                        version: saved.version,
-                                        roles: {
-                                            ...draft,
-                                            [role]: checked
-                                                ? [...draft[role], permission]
-                                                : draft[role].filter((item) => item !== permission),
-                                        },
-                                    });
-                                }}
-                            />
-                            {label(permission)}
-                        </label>
-                    );
-                })}
+                {groups.filter((group) => group.permissions.length > 0).map(({ title, permissions }) => (
+                    <section className="vq-role-policy-group" key={title}>
+                        <h2>{tx(title)}</h2>
+                        <ul aria-label={tx(title)}>{permissions.map(permissionRow)}</ul>
+                    </section>
+                ))}
             </fieldset>
             {conflict && (
                 <div>

@@ -1,6 +1,4 @@
-import { Tooltip } from "../../components/Tooltip";
-import { Button as PopoverTrigger, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 /**
  * The list and detail view reuse the same notification summaries and actions; wording comes from the constrained
  * event kinds, and user and model text is rendered only as plain nodes.
@@ -8,42 +6,33 @@ import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { RowActions } from "../../components/TableActions";
 import { Button, IconButton } from "../../components";
 import { tx, useAppLocale, type AppLanguage } from "../../i18n/locale";
-import icons from "../../styles/admin-icons.svg?no-inline";
 import { useInbox } from "./InboxProvider";
 import type { InboxNotification, InboxPage } from "./model";
 
-const titles = {
+export const noticeTitles = {
     WORKSPACE_INVITED: "Workspace invitation",
     AGENT_REPLY: "Agent reply",
     RUN_STARTED: "Plan run started",
     RUN_FINISHED: "Plan run finished",
-} as const;
+} as const satisfies Record<InboxNotification["kind"], string>;
 
 /**
  * The table's type column and message details in any language use the same title; dynamic business names keep the
  * original text from when the user created them.
  */
 export function noticeTitle(row: InboxNotification) {
-    return tx(titles[row.kind]);
+    return tx(noticeTitles[row.kind]);
 }
 
 /**
  * Notification times display in the selected zone while the machine-readable dateTime retains the original instant.
  */
 export function NoticeTime({ stamp }: { stamp: string }) {
-    const timeZone = useDisplayTimeZone();
-    const { language } = useAppLocale();
-    const label = new Intl.DateTimeFormat(language, {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone,
-    }).format(new Date(stamp));
+    const timestamp = useTableTimestamp();
     return (
-        <Tooltip content={label}>
-            <time className="vq-notice-time" dateTime={stamp}>
-                {label}
-            </time>
-        </Tooltip>
+        <time className="vq-notice-time" dateTime={stamp}>
+            {timestamp(stamp)}
+        </time>
     );
 }
 
@@ -72,25 +61,6 @@ export function noticeMessage(row: InboxNotification, language: AppLanguage) {
     return `${workspace}${chinese ? "" : " "}${message}${suffix}`;
 }
 
-export function NoticeMessageCell({ row }: { row: InboxNotification }) {
-    const { language } = useAppLocale();
-    const message = noticeMessage(row, language);
-    return (
-        <DialogTrigger>
-            <PopoverTrigger className="vq-notice-message-trigger">{message}</PopoverTrigger>
-            <Popover className="vq-notice-popover" placement="top" offset={8}>
-                <OverlayArrow className="vq-notice-popover-arrow" />
-                <Dialog className="vq-notice-popover-body">
-                    <Heading level={2} slot="title">
-                        {noticeTitle(row)}
-                    </Heading>
-                    <p>{message}</p>
-                </Dialog>
-            </Popover>
-        </DialogTrigger>
-    );
-}
-
 export function NoticeSummary({ row }: { row: InboxNotification }) {
     useAppLocale();
     const [heading, description, status] = summaryParts(row);
@@ -108,25 +78,28 @@ export function NoticeSummary({ row }: { row: InboxNotification }) {
  * revoked invitations remain readable without an accept entry.
  */
 export function NoticeActions({ row, details = false }: { row: InboxNotification; details?: boolean }) {
-    const { openItem, opensDetail, accept, busy } = useInbox();
-    const viewLabel = opensDetail(row)
-        ? "View"
-        : row.kind === "RUN_STARTED"
-          ? "View run"
-          : row.kind === "RUN_FINISHED"
-            ? "View report"
-            : "View";
+    const { openItem, accept, busy } = useInbox();
     return (
         <RowActions className="vq-notice-actions">
             {!details && (
                 <IconButton
                     disabled={busy}
-                    aria-label={tx(viewLabel)}
-                    tooltip={tx(viewLabel)}
+                    aria-label={tx("Go to notification target")}
+                    tooltip={tx("Go to notification target")}
                     onClick={() => void openItem(row)}
                 >
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                        <use href={`${icons}#view`} />
+                    <svg
+                        aria-hidden="true"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    >
+                        <path d="M5 18v-4a4 4 0 0 1 4-4h10m-5-5 5 5-5 5" />
                     </svg>
                 </IconButton>
             )}
@@ -148,7 +121,7 @@ export function MarkInboxRead({ list, receivedAt = 0 }: { list?: InboxPage; rece
     const current = list && (!snapshot || receivedAt >= snapshotTime) ? list : snapshot;
     return (
         <Button
-            tone="secondary"
+            tone="primary"
             disabled={busy || !current?.unreadCount}
             onClick={(event) => {
                 if (current) void markAll(event.currentTarget, current);

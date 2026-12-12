@@ -33,8 +33,8 @@ export type InboxPage = Schemas["NotificationInboxDTO"];
 export type InboxLiveUpdates = "stream" | "poll";
 
 /**
- * The desktop polls the personal inbox per active session, while the browser only rechecks expiry status of
- * pending invitations; polling stops when permission is no longer valid or the session has ended.
+ * Clients without an active inbox stream poll while authorized. The stream holder also rechecks pending
+ * invitations because expiry can change without a new inbox event.
  */
 export function inboxRefreshInterval(
     mode: InboxLiveUpdates,

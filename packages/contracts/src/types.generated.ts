@@ -2275,6 +2275,13 @@ export type EvidenceConnectionWrite =
       kind: "GIT";
       settings: EvidenceConnectionGitSettings;
       secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "DATABASE";
+      settings: EvidenceConnectionDatabaseSettings;
+      secret?: string | null;
     };
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -2310,6 +2317,14 @@ export type EvidenceConnectionUpdate =
       enabled: boolean;
       kind: "GIT";
       settings: EvidenceConnectionGitSettings;
+      revision: number;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "DATABASE";
+      settings: EvidenceConnectionDatabaseSettings;
       revision: number;
       secret?: string | null;
     };
@@ -2353,6 +2368,85 @@ export type EvidenceConnectionDTO =
       id: Id;
       revision: number;
       credentialConfigured: boolean;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "DATABASE";
+      settings: EvidenceConnectionDatabaseSettings;
+      id: Id;
+      revision: number;
+      credentialConfigured: boolean;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementDocumentImport".
+ */
+export type RequirementDocumentImport = {
+  requestId: Id;
+  key: Key;
+  title?: string;
+  file?: RequirementUpload;
+  /**
+   * @minItems 1
+   * @maxItems 10
+   */
+  files?:
+    | [RequirementUpload]
+    | [RequirementUpload, RequirementUpload]
+    | [RequirementUpload, RequirementUpload, RequirementUpload]
+    | [RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload]
+    | [RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload]
+    | [RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload, RequirementUpload]
+    | [
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload
+      ]
+    | [
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload
+      ]
+    | [
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload
+      ]
+    | [
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload,
+        RequirementUpload
+      ];
+} & RequirementDocumentImport1;
+export type RequirementDocumentImport1 =
+  | {
+      file: unknown;
+    }
+  | {
+      files: unknown;
     };
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -2734,6 +2828,8 @@ export interface ContractDefinitions {
   ReportDisplayV1?: ReportDisplayV1;
   DatasetSummary?: DatasetSummary;
   ElementCatalogSummary?: ElementCatalogSummary;
+  CaseSummary?: CaseSummary;
+  SuiteSummary?: SuiteSummary;
   ResourceDTO?: ResourceDTO;
   ResourceVersionDTO?: ResourceVersionDTO;
   IssuerKeyV1?: IssuerKeyV1;
@@ -2779,6 +2875,13 @@ export interface ContractDefinitions {
   EvidenceConnectionElkSettings?: EvidenceConnectionElkSettings;
   EvidenceConnectionSshSettings?: EvidenceConnectionSshSettings;
   EvidenceConnectionGitSettings?: EvidenceConnectionGitSettings;
+  DatabaseEvidenceVerify?: DatabaseEvidenceVerify;
+  DatabaseEvidencePlan?: DatabaseEvidencePlan;
+  DatabaseEvidenceSnapshot?: DatabaseEvidenceSnapshot;
+  DatabaseEvidencePage?: DatabaseEvidencePage;
+  EvidenceDatabaseObject?: EvidenceDatabaseObject;
+  EvidenceDatabaseRule?: EvidenceDatabaseRule;
+  EvidenceConnectionDatabaseSettings?: EvidenceConnectionDatabaseSettings;
   EvidenceConnectionWrite?: EvidenceConnectionWrite;
   EvidenceConnectionUpdate?: EvidenceConnectionUpdate;
   EvidenceConnectionDTO?: EvidenceConnectionDTO;
@@ -2791,8 +2894,11 @@ export interface ContractDefinitions {
   QualityDashboardDTO?: QualityDashboardDTO;
   RequirementEvidenceLink?: RequirementEvidenceLink;
   RequirementCaseLinkDTO?: RequirementCaseLinkDTO;
+  RequirementUpload?: RequirementUpload;
   RequirementDocumentImport?: RequirementDocumentImport;
   RequirementSource?: RequirementSource;
+  RequirementMarkdownUpdate?: RequirementMarkdownUpdate;
+  RequirementParsingRetry?: RequirementParsingRetry;
   RequirementDocumentDTO?: RequirementDocumentDTO;
   AgentAttachmentMediaType?: AgentAttachmentMediaType;
   AgentAttachmentUpload?: AgentAttachmentUpload;
@@ -4204,6 +4310,34 @@ export interface ElementCatalogSummary {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "CaseSummary".
+ */
+export interface CaseSummary {
+  draftStepCount: number;
+  draftUpdatedAt: Timestamp;
+  hasUnpublishedChanges: boolean;
+  latestPublishedVersion?: {
+    versionNo: number;
+    publishedAt: Timestamp;
+    stepCount: number;
+  };
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "SuiteSummary".
+ */
+export interface SuiteSummary {
+  draftCaseCount: number;
+  draftUpdatedAt: Timestamp;
+  hasUnpublishedChanges: boolean;
+  latestPublishedVersion?: {
+    versionNo: number;
+    publishedAt: Timestamp;
+    caseCount: number;
+  };
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "ResourceDTO".
  */
 export interface ResourceDTO {
@@ -4216,6 +4350,8 @@ export interface ResourceDTO {
   latestVersionId?: Id;
   datasetSummary?: DatasetSummary;
   catalogSummary?: ElementCatalogSummary;
+  caseSummary?: CaseSummary;
+  suiteSummary?: SuiteSummary;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -4445,6 +4581,10 @@ export interface ManualExecutionComplete {
 export interface ManualExecutionDTO {
   id: Id;
   assigneeId: Id;
+  assigneeName?: string;
+  stepCount?: number;
+  documentLabel?: string;
+  caseVersionLabel?: string;
   title: string;
   createdAt: Timestamp;
   state: ManualExecutionState;
@@ -4830,6 +4970,266 @@ export interface EvidenceConnectionGitSettings {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DatabaseEvidenceVerify".
+ */
+export interface DatabaseEvidenceVerify {
+  connectionId: Id;
+  attemptId: Id;
+  object: string;
+  rule?: string;
+  requestId: Id;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DatabaseEvidencePlan".
+ */
+export interface DatabaseEvidencePlan {
+  connectionId: Id;
+  attemptId: Id;
+  object: string;
+  connectionRevision: number;
+  rules: string[];
+  allowExploration: boolean;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DatabaseEvidenceSnapshot".
+ */
+export interface DatabaseEvidenceSnapshot {
+  connectionId: Id;
+  attemptId: Id;
+  object: string;
+  connectionRevision: number;
+  runId: Id;
+  snapshotId: Id;
+  rule: string | null;
+  outcome: "SUPPORTED" | "INCONSISTENT" | "UNVERIFIABLE" | "OBSERVATION";
+  rows: {
+    [k: string]: string | number | boolean | null;
+  }[];
+  truncated: boolean;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DatabaseEvidencePage".
+ */
+export interface DatabaseEvidencePage {
+  items: DatabaseEvidenceSnapshot[];
+  plans: DatabaseEvidencePlan[];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceDatabaseObject".
+ */
+export interface EvidenceDatabaseObject {
+  name: string;
+  key: string;
+  /**
+   * @minItems 1
+   * @maxItems 32
+   */
+  fields: [string, ...string[]];
+  /**
+   * @minItems 0
+   * @maxItems 32
+   */
+  maskedFields?: string[];
+  tenantField?: string;
+  tenantValue?: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceDatabaseRule".
+ */
+export interface EvidenceDatabaseRule {
+  name: string;
+  object: string;
+  field: string;
+  expected: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionDatabaseSettings".
+ */
+export interface EvidenceConnectionDatabaseSettings {
+  engine: "MYSQL" | "POSTGRESQL" | "ORACLE" | "MONGODB";
+  host: string;
+  port: number;
+  database: string;
+  username: string;
+  environmentId: Id;
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  objects:
+    | [EvidenceDatabaseObject]
+    | [EvidenceDatabaseObject, EvidenceDatabaseObject]
+    | [EvidenceDatabaseObject, EvidenceDatabaseObject, EvidenceDatabaseObject]
+    | [EvidenceDatabaseObject, EvidenceDatabaseObject, EvidenceDatabaseObject, EvidenceDatabaseObject]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ]
+    | [
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject,
+        EvidenceDatabaseObject
+      ];
+  /**
+   * @minItems 0
+   * @maxItems 32
+   */
+  rules: EvidenceDatabaseRule[];
+  allowExploration: boolean;
+  schema?: string;
+  authDatabase?: string;
+  replicaSet?: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "EvidenceConnectionPageDTO".
  */
 export interface EvidenceConnectionPageDTO {
@@ -4935,7 +5335,7 @@ export interface DefectRepairContextDTO {
       ];
   repositoryConfigured?: boolean;
   /**
-   * @maxItems 6
+   * @maxItems 7
    */
   suggestedActions:
     | []
@@ -4945,6 +5345,7 @@ export interface DefectRepairContextDTO {
         | "COLLECT_SYSTEM_LOGS"
         | "CHECK_SOURCE_REF"
         | "CHECK_KNOWLEDGE_REF"
+        | "VERIFY_DATABASE_STATE"
         | "VERIFY_WITH_RETEST"
       ]
     | [
@@ -4954,6 +5355,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -4962,6 +5364,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         )
       ]
@@ -4972,6 +5375,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -4980,6 +5384,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -4988,6 +5393,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         )
       ]
@@ -4998,6 +5404,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5006,6 +5413,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5014,6 +5422,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5022,6 +5431,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         )
       ]
@@ -5032,6 +5442,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5040,6 +5451,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5048,6 +5460,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5056,6 +5469,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5064,6 +5478,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         )
       ]
@@ -5074,6 +5489,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5082,6 +5498,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5090,6 +5507,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5098,6 +5516,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5106,6 +5525,7 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         ),
         (
@@ -5114,6 +5534,72 @@ export interface DefectRepairContextDTO {
           | "COLLECT_SYSTEM_LOGS"
           | "CHECK_SOURCE_REF"
           | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        )
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_DATABASE_STATE"
           | "VERIFY_WITH_RETEST"
         )
       ];
@@ -5248,20 +5734,16 @@ export interface RequirementCaseLinkDTO {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "RequirementDocumentImport".
+ * via the `definition` "RequirementUpload".
  */
-export interface RequirementDocumentImport {
-  requestId: Id;
-  key: Key;
-  file: {
-    name: string;
-    mediaType:
-      | "text/markdown"
-      | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      | "application/x-xmind";
-    dataBase64: string;
-  };
+export interface RequirementUpload {
+  name: string;
+  mediaType:
+    | "text/markdown"
+    | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    | "application/x-xmind";
+  dataBase64: string;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -5281,17 +5763,289 @@ export interface RequirementSource {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementMarkdownUpdate".
+ */
+export interface RequirementMarkdownUpdate {
+  expectedRevision: number;
+  markdown: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementParsingRetry".
+ */
+export interface RequirementParsingRetry {}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "RequirementDocumentDTO".
  */
 export interface RequirementDocumentDTO {
+  parseStatus?: "PENDING" | "PARSED" | "FAILED";
+  parseErrorCode?: string;
+  markdown?: string;
+  automaticMarkdown?: string;
+  editedMarkdown?: string;
+  editRevision?: number;
   documentId: Id;
   key: Key;
+  title?: string;
   revision: number;
   sourceName: string;
   sourceFormat: "MARKDOWN" | "XLSX" | "DOCX" | "XMIND";
   sha256: Sha256;
   createdAt: Timestamp;
+  importedBy?: {
+    id: Id;
+    displayName: string;
+  };
+  attachmentCount?: number;
+  linkedCaseCount?: number;
   source?: RequirementSource;
+  originalAvailable?: boolean;
+  /**
+   * @maxItems 10
+   */
+  originals?:
+    | []
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ]
+    | [
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        },
+        {
+          attachmentId: Id;
+          name: string;
+        }
+      ];
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -5319,8 +6073,15 @@ export interface AgentAttachmentDTO {
  * via the `definition` "AgentAttachmentDetailsDTO".
  */
 export interface AgentAttachmentDetailsDTO {
+  attachmentId?: Id;
   name: string;
-  mediaType: AgentAttachmentMediaType;
+  mediaType:
+    | AgentAttachmentMediaType
+    | (
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/x-xmind"
+      );
   sizeBytes: number;
 }
 /**
@@ -5529,6 +6290,24 @@ export interface AgentTurnSubmit {
   requestId: Id;
   expectedProposalId?: Id;
   requirementDocumentId?: Id;
+  /**
+   * Ordered originals selected from this exact requirement revision, read only for the submitted private turn.
+   *
+   * @minItems 0
+   * @maxItems 10
+   */
+  requirementAttachmentIds?:
+    | []
+    | [Id]
+    | [Id, Id]
+    | [Id, Id, Id]
+    | [Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id, Id, Id];
   domain?: AgentDomain;
   runId?: Id;
   defectId?: Id;
@@ -5867,6 +6646,15 @@ export interface AgentTurnStepDTO {
             name: string;
           }
         ];
+  };
+  /**
+   * Counts from the authorized execution report read by this tool.
+   */
+  execution?: {
+    caseCount: number;
+    firstPassCount: number;
+    retryPassCount: number;
+    infrastructureErrorCount: number;
   };
   status: "SUCCEEDED" | "FAILED";
   errorCode?: string;

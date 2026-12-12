@@ -84,9 +84,20 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             ("GET", "POST"),
         ),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})"
+            "/original",
+            "requirement-original",
+            ("GET",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})",
             "requirement-document",
-            ("GET",),
+            ("GET", "PATCH"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})/retry",
+            "requirement-parse-retry",
+            ("POST",),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})/case-links",
@@ -94,8 +105,20 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             ("GET", "POST"),
         ),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})"
+            "/case-links/([0-9a-fA-F-]{36})",
+            "requirement-case-link",
+            ("DELETE",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/resource-version-options/([0-9a-fA-F-]{36})",
             "version-option",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/agent/sessions/([0-9a-fA-F-]{36})/turns/([0-9a-fA-F-]{36})"
+            "/attachments/([0-9a-fA-F-]{36})",
+            "agent-turn-attachment",
             ("GET",),
         ),
         (
@@ -301,6 +324,16 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/evidence-connections/([0-9a-fA-F-]{36})/check",
             "evidence-connection-check",
+            ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/database-evidence",
+            "run-database-evidence",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/database-evidence/verify",
+            "verify-run-database-evidence",
             ("POST",),
         ),
         (

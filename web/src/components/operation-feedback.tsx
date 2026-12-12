@@ -166,7 +166,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         onEscapeKeyDown={(event) => {
                             if (waiting && current.pending?.dismissible === false) event.preventDefault();
                         }}
-                        onPointerDownOutside={(event) => event.preventDefault()}
+                        dismissOnOutsidePress={!waiting || current.pending?.dismissible !== false}
                         onOpenAutoFocus={() => {
                             const previous = current.trigger ?? current.pending?.trigger ?? document.activeElement;
                             returnFocus.current = previous instanceof HTMLElement ? previous : null;
@@ -205,6 +205,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                 </svg>
                             </Dialog.Close>
                         )}
+                        <Dialog.Title className="vq-operation-heading">
+                            {tx(waiting ? "Operation feedback" : success ? "Operation succeeded" : "Operation failed")}
+                        </Dialog.Title>
                         {waiting ? (
                             <Spinner />
                         ) : (
@@ -221,20 +224,13 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                 </svg>
                             </div>
                         )}
-                        <Dialog.Title hidden>
-                            {tx(
-                                waiting
-                                    ? "Operation in progress"
-                                    : success
-                                      ? "Operation succeeded"
-                                      : "Operation failed",
-                            )}
-                        </Dialog.Title>
                         <DialogDescription
-                            className={genericWaiting ? "vq-visually-hidden" : "vq-operation-message"}
+                            className="vq-operation-message"
                             aria-live={current.pending ? "polite" : undefined}
                         >
-                            {genericWaiting ? tx("Operation in progress") : copy?.text}
+                            {genericWaiting
+                                ? tx("The result will appear here when the operation finishes.")
+                                : copy?.text}
                         </DialogDescription>
                         {copy?.details && <div className="vq-operation-details">{copy.details}</div>}
                         <div className="vq-operation-actions">

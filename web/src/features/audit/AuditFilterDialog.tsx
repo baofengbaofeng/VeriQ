@@ -103,7 +103,13 @@ export function AuditFilterDialog({
     }
 
     return (
-        <FormDialog open onOpenChange={(open) => !open && onClose()} title={tx("Filter audit records")} size="large">
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && onClose()}
+            title={tx("Filter audit records")}
+            description={tx("Choose which audit records to include in the chart and table.")}
+            size="large"
+        >
             <form
                 className="vq-collection-filter-form"
                 onSubmit={(event) => {

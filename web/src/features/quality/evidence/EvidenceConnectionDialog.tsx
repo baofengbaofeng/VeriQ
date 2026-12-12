@@ -1,8 +1,12 @@
+import type { DatabasePolicy } from "./DatabaseEvidencePolicy";
+import { ConnectionInput, ConnectionSelect } from "./ConnectionFields";
+import { DatabaseSettingsFields, readDatabaseSettings, sameDatabaseRecipient } from "./DatabaseSettingsFields";
 import { IconButton } from "../../../components/Button";
-import { Checkbox, DialogSurface } from "@veriq/ui";
+import { Checkbox } from "@veriq/ui";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
-import { Button, Field, Input, Select, SelectItem, Textarea } from "../../../components";
+import { useId, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { Button, Field, Input, SelectItem, Textarea } from "../../../components";
+import { Sheet } from "../../../components/Sheet";
 import { SettingsPanel, SettingsTabList } from "../../../components/SettingsTabs";
 import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
@@ -37,14 +41,16 @@ const sshRepository = String.raw`ssh://(?:[^@\/?#:]+@)?[^@\/?#]+/[^?#]+`;
 export function EvidenceConnectionDialog({
     path,
     connection,
-    git,
+    section,
+    workspaceId,
     signal,
     onSaved,
     fallbackId,
 }: {
     path: string;
     connection?: EvidenceConnection;
-    git: boolean;
+    section: "git" | "logs" | "database";
+    workspaceId: string;
     signal: AbortSignal;
     onSaved: () => void;
     fallbackId: string;
@@ -53,7 +59,17 @@ export function EvidenceConnectionDialog({
     const [original, setOriginal] = useState<EvidenceConnection>();
     const action = useAction();
     const trigger = useRef<HTMLButtonElement>(null);
-    const title = tx(connection ? "Edit evidence connection" : git ? "Add Git repository" : "Add log connection");
+    const git = section === "git";
+    const database = section === "database";
+    const title = tx(
+        connection
+            ? "Edit evidence connection"
+            : database
+              ? "Add database connection"
+              : git
+                ? "Add Git repository"
+                : "Add log connection",
+    );
 
     function save(body: EvidenceConnectionWrite, submitter: HTMLElement) {
         if (action.busy || signal.aborted) return;
@@ -73,47 +89,66 @@ export function EvidenceConnectionDialog({
         );
     }
 
+    const description = database
+        ? tx("Configure read-only evidence for one environment.")
+        : git || original?.kind === "GIT"
+          ? tx("Set the repository location and access details for collecting source evidence.")
+          : tx("Set the log source and access details for collecting execution logs.");
+
     return (
-        <Dialog.Root
-            open={open}
-            onOpenChange={(next) => {
-                if (action.busy) return;
-                if (next) setOriginal(connection);
-                setOpen(next);
-            }}
-        >
-            <Dialog.Trigger asChild>
-                {connection ? (
-                    <IconButton
-                        ref={trigger}
-                        tone="secondary"
-                        title={tx("Edit evidence connection")}
-                        aria-label={tx("Edit connection {{name}}", { name: connection.name })}
-                    >
-                        <svg aria-hidden="true" width="16" height="16">
-                            <use href={`${icons}#edit`} />
-                        </svg>
-                    </IconButton>
-                ) : (
-                    <Button ref={trigger}>{title}</Button>
-                )}
-            </Dialog.Trigger>
-            <DialogSurface
-                aria-describedby={undefined}
-                onCloseAutoFocus={(event) => {
-                    if (trigger.current?.isConnected) return;
-                    event.preventDefault();
-                    document.getElementById(fallbackId)?.focus();
+        <>
+            {connection ? (
+                <IconButton
+                    ref={trigger}
+                    tone="secondary"
+                    title={title}
+                    aria-label={tx("Edit connection {{name}}", { name: connection.name })}
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                        setOriginal(connection);
+                        setOpen(true);
+                    }}
+                >
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#edit`} />
+                    </svg>
+                </IconButton>
+            ) : (
+                <Button ref={trigger} size="regular" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                    {title}
+                </Button>
+            )}
+            <Sheet
+                size="narrow"
+                resizable
+                title={title}
+                description={description}
+                open={open}
+                onOpenChange={(next) => !action.busy && setOpen(next)}
+                fallbackFocus={{
+                    get current() {
+                        return trigger.current ?? document.getElementById(fallbackId);
+                    },
                 }}
             >
-                <Dialog.Title>{title}</Dialog.Title>
                 {original ? (
-                    <ConnectionForm connection={original} kind={original.kind} busy={action.busy} onSave={save} />
+                    <ConnectionForm
+                        workspaceId={workspaceId}
+                        connection={original}
+                        kind={original.kind}
+                        busy={action.busy}
+                        onSave={save}
+                    />
+                ) : database ? (
+                    <ConnectionForm workspaceId={workspaceId} kind="DATABASE" busy={action.busy} onSave={save} />
                 ) : (
                     <ConnectionCreationTabs git={git} busy={action.busy} onSave={save} />
                 )}
-            </DialogSurface>
-        </Dialog.Root>
+            </Sheet>
+        </>
     );
 }
 
@@ -154,16 +189,26 @@ function ConnectionForm({
     connection,
     kind,
     repositoryRole,
+    workspaceId,
     busy,
     onSave,
 }: {
     connection?: EvidenceConnection;
     kind: Kind;
     repositoryRole?: GitRole;
+    workspaceId?: string;
     busy: boolean;
     onSave: SaveConnection;
 }) {
     useAppLocale();
+    const enabledId = useId();
+    const initialDatabase = connection?.kind === "DATABASE" ? connection.settings : undefined;
+    const [policy, setPolicy] = useState<DatabasePolicy>(() => ({
+        objects: initialDatabase?.objects ?? [],
+        rules: initialDatabase?.rules ?? [],
+    }));
+    const [editingObject, setEditingObject] = useState(false);
+    const [missingObject, setMissingObject] = useState(false);
     const initialGit = connection?.kind === "GIT" ? connection.settings : undefined;
     const [role, setRole] = useState<GitRole>(initialGit?.role ?? repositoryRole ?? "SOURCE");
     const [auth, setAuth] = useState<GitAuth>(initialGit?.auth ?? "NONE");
@@ -172,17 +217,25 @@ function ConnectionForm({
     const [elkAuth, setElkAuth] = useState<ElkAuth>(originalElkAuth);
     const needsKey = kind === "SSH" || (kind === "GIT" && auth === "SSH_KEY");
     const needsSecret =
-        needsKey || (kind === "GIT" && auth === "HTTPS_TOKEN") || (kind === "ELK" && elkAuth !== "NONE");
+        kind === "DATABASE" ||
+        needsKey ||
+        (kind === "GIT" && auth === "HTTPS_TOKEN") ||
+        (kind === "ELK" && elkAuth !== "NONE");
     const modeChanged =
         (kind === "GIT" && initialGit?.auth !== auth) || (kind === "ELK" && originalElkAuth !== elkAuth);
     const required = needsSecret && (!connection?.credentialConfigured || modeChanged);
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (busy) return;
+        if (busy || editingObject) return;
         const form = event.currentTarget;
         const data = new FormData(form);
-        const settings = readSettings(kind, data, role, auth, elkAuth);
+        if (kind === "DATABASE" && !policy.objects.length) {
+            setMissingObject(true);
+            form.querySelector<HTMLElement>("[data-add-evidence-object]")?.focus();
+            return;
+        }
+        const settings = readSettings(kind, data, role, auth, elkAuth, policy);
         const secret = String(data.get("secret") ?? "");
         const sameTarget = connection ? sameCredentialTarget(connection, settings) : false;
         const keepSecret = connection?.credentialConfigured && sameTarget;
@@ -208,12 +261,12 @@ function ConnectionForm({
 
     return (
         <form
-            className="stack"
+            className="vq-evidence-form"
             autoComplete="off"
             onChange={(event) => credentialInput(event.currentTarget)?.setCustomValidity("")}
             onSubmit={submit}
         >
-            <fieldset className="stack vq-evidence-fields" disabled={busy}>
+            <fieldset className="vq-evidence-fields" disabled={busy}>
                 <ConnectionInput
                     label="Connection name"
                     name="name"
@@ -224,15 +277,35 @@ function ConnectionForm({
                     hint="Enter a name to identify this connection."
                 />
                 {connection && (
-                    <ConnectionSelect label="Connection type" disabled value={kind}>
+                    <ConnectionSelect
+                        label="Connection type"
+                        hint="The connection type is fixed when the connection is created."
+                        disabled
+                        value={kind}
+                    >
                         <SelectItem value={kind}>{tx(connectionKindLabel[kind])}</SelectItem>
                     </ConnectionSelect>
+                )}
+                {kind === "DATABASE" && workspaceId && (
+                    <DatabaseSettingsFields
+                        workspaceId={workspaceId}
+                        initial={initialDatabase}
+                        policy={policy}
+                        onPolicyChange={setPolicy}
+                        onEditingChange={setEditingObject}
+                        missingObject={missingObject && !policy.objects.length}
+                        passwordField={
+                            <CredentialField privateKey={false} label="Database password" required={required} />
+                        }
+                        busy={busy}
+                    />
                 )}
                 <LogSettingsFields kind={kind} connection={connection} />
                 {kind === "ELK" && (
                     <>
                         <ConnectionSelect
                             label="Elasticsearch authentication"
+                            hint="Choose the authentication method required by your Elasticsearch cluster."
                             value={elkAuth}
                             onChange={(value) => setElkAuth(value === "BASIC" || value === "API_KEY" ? value : "NONE")}
                             disabled={busy}
@@ -266,9 +339,16 @@ function ConnectionForm({
                         onRole={repositoryRole ? undefined : setRole}
                     />
                 )}
-                {needsSecret && (
+                {kind !== "DATABASE" && needsSecret && (
                     <CredentialField
                         key={`${kind}/${auth}/${elkAuth}`}
+                        hint={
+                            kind === "GIT" && required
+                                ? needsKey
+                                    ? "Paste the complete OpenSSH private key, including its first and last lines."
+                                    : "Enter a token with read access to this repository."
+                                : undefined
+                        }
                         privateKey={needsKey}
                         label={
                             kind === "ELK" ? (elkAuth === "BASIC" ? "Password" : "Elasticsearch API key") : undefined
@@ -276,20 +356,27 @@ function ConnectionForm({
                         required={required}
                     />
                 )}
-                <label className="vq-evidence-checkbox">
-                    <Checkbox name="enabled" defaultChecked={connection?.enabled ?? true} />
+            </fieldset>
+            <div className="vq-evidence-form-footer">
+                <label className="vq-evidence-checkbox" htmlFor={enabledId}>
+                    <Checkbox
+                        id={enabledId}
+                        name="enabled"
+                        disabled={busy}
+                        defaultChecked={connection?.enabled ?? true}
+                    />
                     {tx("Enable connection")}
                 </label>
-            </fieldset>
-            <div className="vq-actions">
-                <Dialog.Close asChild>
-                    <Button tone="secondary" disabled={busy}>
-                        {tx("Cancel")}
+                <div className="vq-workspace-form-actions">
+                    <Dialog.Close asChild>
+                        <Button tone="secondary" disabled={busy}>
+                            {tx("Cancel")}
+                        </Button>
+                    </Dialog.Close>
+                    <Button type="submit" disabled={busy || editingObject}>
+                        {tx("Save connection")}
                     </Button>
-                </Dialog.Close>
-                <Button type="submit" disabled={busy}>
-                    {tx("Save connection")}
-                </Button>
+                </div>
             </div>
         </form>
     );
@@ -299,7 +386,7 @@ function LogSettingsFields({ kind, connection }: { kind: Kind; connection?: Evid
     const ssh = connection?.kind === "SSH" ? connection.settings : undefined;
     const elk = connection?.kind === "ELK" ? connection.settings : undefined;
     const paths = connection?.kind === "LOCAL" ? connection.settings.paths : ssh?.paths;
-    if (kind === "GIT") return null;
+    if (kind === "GIT" || kind === "DATABASE") return null;
     return (
         <>
             {kind === "SSH" && (
@@ -390,6 +477,7 @@ function GitSettingsFields({
             {onRole && (
                 <ConnectionSelect
                     label="Repository role"
+                    hint="Choose source code for application code or knowledge for documentation."
                     value={role}
                     onChange={(value) => onRole(value === "KNOWLEDGE" ? "KNOWLEDGE" : "SOURCE")}
                     disabled={disabled}
@@ -403,6 +491,7 @@ function GitSettingsFields({
             )}
             <ConnectionSelect
                 label="Git authentication"
+                hint="Choose how VeriQ authenticates when reading this repository."
                 value={auth}
                 onChange={(value) => onAuth(value === "SSH_KEY" || value === "HTTPS_TOKEN" ? value : "NONE")}
                 disabled={disabled}
@@ -453,45 +542,6 @@ function GitSettingsFields({
     );
 }
 
-function ConnectionInput({ label, hint, ...props }: ComponentProps<typeof Input> & { label: string; hint: string }) {
-    const id = useId();
-    return (
-        <Field label={tx(label)} htmlFor={id} hint={tx(hint)} required={props.required}>
-            <Input {...props} id={id} />
-        </Field>
-    );
-}
-
-function ConnectionSelect({
-    label,
-    value,
-    onChange,
-    disabled,
-    children,
-}: {
-    label: string;
-    value: string;
-    onChange?: (value: string) => void;
-    disabled: boolean;
-    children: ReactNode;
-}) {
-    const id = useId();
-    return (
-        <Field label={tx(label)} htmlFor={id} required>
-            <Select
-                id={id}
-                value={value}
-                onValueChange={(next) => onChange?.(next)}
-                disabled={disabled}
-                required
-                escapeClosesSelectOnly
-            >
-                {children}
-            </Select>
-        </Field>
-    );
-}
-
 function ConnectionLines({
     label,
     name,
@@ -521,51 +571,74 @@ function ConnectionLines({
     );
 }
 
-function CredentialField({ privateKey, label, required }: { privateKey: boolean; label?: string; required: boolean }) {
-    const id = useId();
+function PrivateKeyInput(props: ComponentProps<typeof Textarea>) {
     const [visible, setVisible] = useState(false);
-    const hint = tx(
-        required
-            ? "Enter a credential for this connection."
-            : "Enter a new credential to rotate it or change the destination.",
+    const toggleLabel = tx(visible ? "Hide private key" : "Show private key");
+    return (
+        <div className="vq-evidence-key-input">
+            <Textarea
+                {...props}
+                rows={3}
+                maxLength={16384}
+                autoComplete="new-password"
+                autoCapitalize="off"
+                spellCheck={false}
+                className={visible ? undefined : "vq-evidence-private-key"}
+            />
+            <IconButton
+                tone="ghost"
+                aria-label={toggleLabel}
+                title={toggleLabel}
+                aria-controls={props.id}
+                onClick={() => setVisible(!visible)}
+            >
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+                    <use href={`${icons}#view`} />
+                    {!visible && <path d="m3 3 18 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />}
+                </svg>
+            </IconButton>
+        </div>
+    );
+}
+
+function CredentialField({
+    privateKey,
+    label,
+    hint,
+    required,
+}: {
+    privateKey: boolean;
+    label?: string;
+    hint?: string;
+    required: boolean;
+}) {
+    const id = useId();
+    const credentialHint = tx(
+        hint ??
+            (required
+                ? "Enter a credential for this connection."
+                : "Enter a new credential to rotate it or change the destination."),
     );
     return (
-        <div>
-            <Field
-                label={tx(label ?? (privateKey ? "SSH private key" : "Access token"))}
-                htmlFor={id}
-                hint={hint}
-                required={required}
-            >
-                {privateKey ? (
-                    <Textarea
-                        id={id}
-                        name="secret"
-                        rows={3}
-                        required={required}
-                        maxLength={16384}
-                        autoComplete="new-password"
-                        autoCapitalize="off"
-                        spellCheck={false}
-                        className={visible ? undefined : "vq-evidence-private-key"}
-                    />
-                ) : (
-                    <Input
-                        id={id}
-                        name="secret"
-                        type="password"
-                        required={required}
-                        maxLength={4096}
-                        autoComplete="new-password"
-                    />
-                )}
-            </Field>
-            {privateKey && (
-                <Button tone="secondary" onClick={() => setVisible(!visible)}>
-                    {tx(visible ? "Hide private key" : "Show private key")}
-                </Button>
+        <Field
+            label={tx(label ?? (privateKey ? "SSH private key" : "Access token"))}
+            htmlFor={id}
+            hint={credentialHint}
+            required={required}
+        >
+            {privateKey ? (
+                <PrivateKeyInput id={id} name="secret" required={required} />
+            ) : (
+                <Input
+                    id={id}
+                    name="secret"
+                    type="password"
+                    required={required}
+                    maxLength={4096}
+                    autoComplete="new-password"
+                />
             )}
-        </div>
+        </Field>
     );
 }
 
@@ -584,6 +657,7 @@ function readSettings(
     role: GitRole,
     auth: GitAuth,
     elkAuth: ElkAuth,
+    policy: DatabasePolicy,
 ): EvidenceConnectionSettings {
     const lines = (name: string) =>
         textValue(form, name)
@@ -591,6 +665,8 @@ function readSettings(
             .map((line) => line.trim())
             .filter(Boolean);
     switch (kind) {
+        case "DATABASE":
+            return { kind, settings: readDatabaseSettings(form, policy) };
         case "LOCAL":
             return { kind, settings: { paths: lines("paths") } };
         case "ELK":
@@ -631,6 +707,8 @@ function readSettings(
 
 function sameCredentialTarget(previous: EvidenceConnection, next: EvidenceConnectionSettings): boolean {
     switch (next.kind) {
+        case "DATABASE":
+            return previous.kind === "DATABASE" && sameDatabaseRecipient(previous.settings, next.settings);
         case "GIT":
             return (
                 previous.kind === "GIT" &&

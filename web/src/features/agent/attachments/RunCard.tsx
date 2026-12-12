@@ -175,7 +175,7 @@ export function RunCard({
                 <section className="vq-agent-reply-body vq-agent-run" aria-label={tx("Run status")}>
                     <h4>{tx("Run status")}</h4>
                     <p>
-                        <code>{id}</code>
+                        <span data-vq-identifier>{id}</span>
                         {run.decision && <> · {run.decision}</>}
                     </p>
                     {report.isPending && <Spinner label={tx("Reading Run status…")} size="compact" />}

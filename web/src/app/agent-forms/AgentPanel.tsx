@@ -18,7 +18,7 @@ import { CloudAgentAdapter } from "../../features/agent/adapters";
 import { useAgentWindow } from "../../features/agent/agent-window";
 import { useUiAudit } from "../../features/audit/audit-context";
 import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
-import { WebAgentFormHost } from "./WebAgentFormHost";
+import { useWebFormLauncher } from "./WebAgentFormHost";
 import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
 import { AgentModelControls } from "../../features/agent/ModelSettings";
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
@@ -90,6 +90,7 @@ export function AgentPanel() {
         }),
         [selected],
     );
+    const formLauncher = useWebFormLauncher(selected);
     if (!user) return null;
     const title = tx("Agent");
     const toggleLabel = tx(open ? "Close Agent window" : "Open Agent window");
@@ -129,7 +130,6 @@ export function AgentPanel() {
                 onOpenAutoFocus={focusDialogOnOpen}
                 className="vq-agent-panel"
                 style={{ blockSize: height }}
-                aria-describedby={undefined}
                 onInteractOutside={(event) => {
                     const target = event.target;
                     // Shared feedback opens in its own portal while an Agent action is still running.
@@ -175,14 +175,19 @@ export function AgentPanel() {
                 }}
             >
                 <div className="vq-agent-panel-header">
-                    <Dialog.Title>
+                    <div className="vq-agent-panel-identity">
                         <span className="vq-agent-panel-emblem">
                             <svg aria-hidden="true" width="16" height="16">
                                 <use href={`${icons}#agent-assistant`} />
                             </svg>
                         </span>
-                        {title}
-                    </Dialog.Title>
+                        <div className="vq-agent-panel-heading">
+                            <Dialog.Title>{title}</Dialog.Title>
+                            <Dialog.Description className="vq-dialog-intro vq-agent-intro">
+                                {tx("Discuss tests and analyze workspace results with the Agent.")}
+                            </Dialog.Description>
+                        </div>
+                    </div>
                     {activeWorkspace && (
                         <AgentModelControls
                             workspace={activeWorkspace}
@@ -212,35 +217,32 @@ export function AgentPanel() {
                 <div className="vq-agent-panel-body">
                     <WorkspaceStatus inline />
                     {activeWorkspace && (
-                        <WebAgentFormHost key={conversationScope} workspaceId={activeWorkspace.id} signal={signal}>
-                            {(launcher) => (
-                                <WebAgentWorkspaceView
-                                    workspace={activeWorkspace}
-                                    owner={user.id}
-                                    ownerName={user.displayName}
-                                    adapter={adapters.agent}
-                                    providers={adapters.providers}
-                                    reports={adapters.reports}
-                                    parentSignal={signal}
-                                    target={notification}
-                                    context={draft?.context}
-                                    contextMessage={draft?.prompt}
-                                    contextSummary={draft?.summary}
-                                    shortcut={draft}
-                                    resume={resume}
-                                    onReplyVisible={acknowledgeAgentReply}
-                                    formLauncher={launcher}
-                                    navigate={(runId) => (
-                                        <Link
-                                            className="vq-btn vq-btn-ghost"
-                                            to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}
-                                        >
-                                            {tx("Open full report")}
-                                        </Link>
-                                    )}
-                                />
+                        <WebAgentWorkspaceView
+                            key={conversationScope}
+                            workspace={activeWorkspace}
+                            owner={user.id}
+                            ownerName={user.displayName}
+                            adapter={adapters.agent}
+                            providers={adapters.providers}
+                            reports={adapters.reports}
+                            parentSignal={signal}
+                            target={notification}
+                            context={draft?.context}
+                            contextMessage={draft?.prompt}
+                            contextSummary={draft?.summary}
+                            shortcut={draft}
+                            resume={resume}
+                            onReplyVisible={acknowledgeAgentReply}
+                            formLauncher={formLauncher}
+                            navigate={(runId) => (
+                                <Link
+                                    className="vq-btn vq-btn-ghost"
+                                    to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}
+                                >
+                                    {tx("Open full report")}
+                                </Link>
                             )}
-                        </WebAgentFormHost>
+                        />
                     )}
                 </div>
                 {panel && <AgentPanelResizeHandle panel={panel} onResize={setHeight} />}

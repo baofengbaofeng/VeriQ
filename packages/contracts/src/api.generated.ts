@@ -281,7 +281,8 @@ export interface paths {
         };
         /**
          * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
-         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400. A SUITE kind
+         * filter includes draft and latest published version summaries for the suites on the current page.
          */
         get: operations["listResources"];
         put?: never;
@@ -549,6 +550,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read authorized database evidence and available verification plans
+         */
+        get: operations["getRunDatabaseEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs": {
         parameters: {
             query?: never;
@@ -562,6 +582,25 @@ export interface paths {
         get: operations["listRunSystemLogs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify an approved object for one Run attempt
+         */
+        post: operations["verifyRunDatabaseEvidence"];
         delete?: never;
         options?: never;
         head?: never;
@@ -725,6 +764,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadAgentAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadRequirementOriginal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/attachments/{attachmentId}": {
         parameters: {
             query?: never;
@@ -786,6 +857,22 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        patch: operations["editRequirementMarkdown"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retryRequirementParsing"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -800,6 +887,26 @@ export interface paths {
         put?: never;
         post: operations["createRequirementCaseLink"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Remove the exact relationship from its owning requirement revision. Inherited items identify
+         * their owning revision in documentId.
+         */
+        delete: operations["deleteRequirementCaseLink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5405,6 +5512,8 @@ export interface components {
             latestVersionId?: components["schemas"]["Id"];
             datasetSummary?: components["schemas"]["DatasetSummary"];
             catalogSummary?: components["schemas"]["ElementCatalogSummary"];
+            caseSummary?: components["schemas"]["CaseSummary"];
+            suiteSummary?: components["schemas"]["SuiteSummary"];
         };
         HttpDatasetPreviewRequest: {
             document: components["schemas"]["DatasetV2"];
@@ -5751,6 +5860,11 @@ export interface components {
             requestId: components["schemas"]["Id"];
             expectedProposalId?: components["schemas"]["Id"];
             requirementDocumentId?: components["schemas"]["Id"];
+            /**
+             * @description Ordered originals selected from this exact requirement revision, read only for the submitted
+             * private turn.
+             */
+            requirementAttachmentIds?: components["schemas"]["Id"][];
             domain?: components["schemas"]["AgentDomain"];
             runId?: components["schemas"]["Id"];
             defectId?: components["schemas"]["Id"];
@@ -5776,8 +5890,11 @@ export interface components {
             sizeBytes: number;
         };
         AgentAttachmentDetailsDTO: {
+            attachmentId?: components["schemas"]["Id"];
             name: string;
-            mediaType: components["schemas"]["AgentAttachmentMediaType"];
+            mediaType: components["schemas"]["AgentAttachmentMediaType"]
+                | ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/x-xmind");
             sizeBytes: number;
         };
         AgentPlanPreview: {
@@ -5944,6 +6061,15 @@ export interface components {
                 }[];
             };
             /**
+             * @description Counts from the authorized execution report read by this tool.
+             */
+            execution?: {
+                caseCount: number;
+                firstPassCount: number;
+                retryPassCount: number;
+                infrastructureErrorCount: number;
+            };
+            /**
              * @enum {string}
              */
             status: "SUCCEEDED" | "FAILED";
@@ -5976,6 +6102,10 @@ export interface components {
         ManualExecutionDTO: {
             id: components["schemas"]["Id"];
             assigneeId: components["schemas"]["Id"];
+            assigneeName?: string;
+            stepCount?: number;
+            documentLabel?: string;
+            caseVersionLabel?: string;
             title: string;
             createdAt: components["schemas"]["Timestamp"];
             state: components["schemas"]["ManualExecutionState"];
@@ -6072,22 +6202,44 @@ export interface components {
             };
             requestId: components["schemas"]["Id"];
         };
+        RequirementUpload: {
+            name: string;
+            /**
+             * @enum {string}
+             */
+            mediaType: "text/markdown" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/x-xmind";
+            dataBase64: string;
+        };
+        RequirementMarkdownUpdate: {
+            expectedRevision: number;
+            markdown: string;
+        };
+        RequirementParsingRetry: Record<string, never>;
         RequirementDocumentImport: {
             requestId: components["schemas"]["Id"];
             key: components["schemas"]["Key"];
-            file: {
-                name: string;
-                /**
-                 * @enum {string}
-                 */
-                mediaType: "text/markdown" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/x-xmind";
-                dataBase64: string;
-            };
-        };
+            title?: string;
+            file?: components["schemas"]["RequirementUpload"];
+            files?: components["schemas"]["RequirementUpload"][];
+        } & ({
+            file: unknown;
+        } | {
+            files: unknown;
+        });
         RequirementDocumentDTO: {
+            /**
+             * @enum {string}
+             */
+            parseStatus?: "PENDING" | "PARSED" | "FAILED";
+            parseErrorCode?: string;
+            markdown?: string;
+            automaticMarkdown?: string;
+            editedMarkdown?: string;
+            editRevision?: number;
             documentId: components["schemas"]["Id"];
             key: components["schemas"]["Key"];
+            title?: string;
             revision: number;
             sourceName: string;
             /**
@@ -6096,7 +6248,18 @@ export interface components {
             sourceFormat: "MARKDOWN" | "XLSX" | "DOCX" | "XMIND";
             sha256: components["schemas"]["Sha256"];
             createdAt: components["schemas"]["Timestamp"];
+            importedBy?: {
+                id: components["schemas"]["Id"];
+                displayName: string;
+            };
+            attachmentCount?: number;
+            linkedCaseCount?: number;
             source?: components["schemas"]["RequirementSource"];
+            originalAvailable?: boolean;
+            originals?: {
+                attachmentId: components["schemas"]["Id"];
+                name: string;
+            }[];
         };
         RequirementCaseLinkWrite: {
             caseVersionId: components["schemas"]["Id"];
@@ -6219,6 +6382,11 @@ export interface components {
         ExecutionPlanDTO: {
             name: string;
             suiteVersionId: components["schemas"]["Id"];
+            suiteVersionNo?: number;
+            environmentVersion?: {
+                resourceName: string;
+                versionNo: number;
+            };
             environmentVersionId: components["schemas"]["Id"];
             browsers: components["schemas"]["Browser"][];
             runtimeIds: components["schemas"]["Id"][];
@@ -6559,7 +6727,8 @@ export interface components {
             /**
              * @enum {unknown}
              */
-            purpose: "CASE_DRAFT" | "BOUNDARY_SUGGESTION" | "FAILURE_ANALYSIS" | "CONNECTION_TEST";
+            purpose: "CASE_DRAFT" | "BOUNDARY_SUGGESTION" | "FAILURE_ANALYSIS" | "CONNECTION_TEST"
+                | "REQUIREMENT_PARSE";
             output?: components["schemas"]["JsonValue"];
             inputTokens?: number;
             outputTokens?: number;
@@ -7505,6 +7674,8 @@ export interface components {
              */
             state: "AVAILABLE" | "EXPIRED";
             caseExecutionId: components["schemas"]["Id"];
+            filename?: string;
+            caseTitle?: string;
             attemptNo: number;
         };
         RunReportArtifacts: {
@@ -8132,6 +8303,85 @@ export interface components {
             auth: "NONE" | "HTTPS_TOKEN" | "SSH_KEY";
             username?: string;
         };
+        DatabaseEvidenceVerify: {
+            connectionId: components["schemas"]["Id"];
+            attemptId: components["schemas"]["Id"];
+            object: string;
+            rule?: string;
+            requestId: components["schemas"]["Id"];
+        };
+        DatabaseEvidencePlan: {
+            connectionId: components["schemas"]["Id"];
+            attemptId: components["schemas"]["Id"];
+            object: string;
+            connectionRevision: number;
+            rules: string[];
+            allowExploration: boolean;
+        };
+        DatabaseEvidenceSnapshot: {
+            connectionId: components["schemas"]["Id"];
+            attemptId: components["schemas"]["Id"];
+            object: string;
+            connectionRevision: number;
+            runId: components["schemas"]["Id"];
+            snapshotId: components["schemas"]["Id"];
+            rule: string | null;
+            /**
+             * @enum {unknown}
+             */
+            outcome: "SUPPORTED" | "INCONSISTENT" | "UNVERIFIABLE" | "OBSERVATION";
+            rows: {
+                [key: string]: string | number | boolean | null;
+            }[];
+            truncated: boolean;
+            /**
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        DatabaseEvidencePage: {
+            items: components["schemas"]["DatabaseEvidenceSnapshot"][];
+            plans: components["schemas"]["DatabaseEvidencePlan"][];
+        };
+        DatabaseEvidenceSnapshotEnvelope: {
+            data: components["schemas"]["DatabaseEvidenceSnapshot"];
+            requestId: string;
+        };
+        DatabaseEvidencePageEnvelope: {
+            data: components["schemas"]["DatabaseEvidencePage"];
+            requestId: string;
+        };
+        EvidenceDatabaseObject: {
+            name: string;
+            key: string;
+            fields: string[];
+            maskedFields?: string[];
+            tenantField?: string;
+            tenantValue?: string;
+        };
+        EvidenceDatabaseRule: {
+            name: string;
+            object: string;
+            field: string;
+            expected: string;
+        };
+        EvidenceConnectionDatabaseSettings: {
+            /**
+             * @enum {unknown}
+             */
+            engine: "MYSQL" | "POSTGRESQL" | "ORACLE" | "MONGODB";
+            host: string;
+            port: number;
+            database: string;
+            username: string;
+            environmentId: components["schemas"]["Id"];
+            objects: components["schemas"]["EvidenceDatabaseObject"][];
+            rules: components["schemas"]["EvidenceDatabaseRule"][];
+            allowExploration: boolean;
+            schema?: string;
+            authDatabase?: string;
+            replicaSet?: string;
+        };
         EvidenceConnectionWrite: {
             name: string;
             enabled: boolean;
@@ -8167,6 +8417,15 @@ export interface components {
              */
             kind: "GIT";
             settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "DATABASE";
+            settings: components["schemas"]["EvidenceConnectionDatabaseSettings"];
             secret?: string | null;
         };
         EvidenceConnectionUpdate: {
@@ -8207,6 +8466,16 @@ export interface components {
              */
             kind: "GIT";
             settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            revision: number;
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "DATABASE";
+            settings: components["schemas"]["EvidenceConnectionDatabaseSettings"];
             revision: number;
             secret?: string | null;
         };
@@ -8251,6 +8520,17 @@ export interface components {
              */
             kind: "GIT";
             settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            id: components["schemas"]["Id"];
+            revision: number;
+            credentialConfigured: boolean;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "DATABASE";
+            settings: components["schemas"]["EvidenceConnectionDatabaseSettings"];
             id: components["schemas"]["Id"];
             revision: number;
             credentialConfigured: boolean;
@@ -8302,7 +8582,7 @@ export interface components {
             }[];
             repositoryConfigured?: boolean;
             suggestedActions: ("COMPARE_FAILED_STEP" | "INSPECT_CORRELATED_LOGS" | "COLLECT_SYSTEM_LOGS"
-                | "CHECK_SOURCE_REF" | "CHECK_KNOWLEDGE_REF" | "VERIFY_WITH_RETEST")[];
+                | "CHECK_SOURCE_REF" | "CHECK_KNOWLEDGE_REF" | "VERIFY_DATABASE_STATE" | "VERIFY_WITH_RETEST")[];
         };
         EvidenceSourcesEnvelope: {
             data: components["schemas"]["EvidenceSourcesDTO"];
@@ -8449,6 +8729,26 @@ export interface components {
             lastModifiedBy: {
                 id: components["schemas"]["Id"];
                 displayName: string;
+            };
+        };
+        CaseSummary: {
+            draftStepCount: number;
+            draftUpdatedAt: components["schemas"]["Timestamp"];
+            hasUnpublishedChanges: boolean;
+            latestPublishedVersion?: {
+                versionNo: number;
+                publishedAt: components["schemas"]["Timestamp"];
+                stepCount: number;
+            };
+        };
+        SuiteSummary: {
+            draftCaseCount: number;
+            draftUpdatedAt: components["schemas"]["Timestamp"];
+            hasUnpublishedChanges: boolean;
+            latestPublishedVersion?: {
+                versionNo: number;
+                publishedAt: components["schemas"]["Timestamp"];
+                caseCount: number;
             };
         };
         /**
@@ -12750,6 +13050,14 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Comma-separated resource kinds. Match any selected kind before paging.
+                 */
+                kinds?: string;
+                /**
+                 * @description Current status of each referencing resource.
+                 */
+                status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
             };
             header?: never;
             path: {
@@ -13040,7 +13348,7 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
-                kind?: "LOCAL" | "ELK" | "SSH" | "GIT";
+                kind?: "LOCAL" | "ELK" | "SSH" | "GIT" | "DATABASE";
                 group?: "LOG";
             };
             header?: never;
@@ -13664,6 +13972,110 @@ export interface operations {
             };
         };
     };
+    getRunDatabaseEvidence: {
+        parameters: {
+            query?: {
+                attemptId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Read authorized database evidence and available verification plans
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseEvidencePageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listRunSystemLogs: {
         parameters: {
             query?: {
@@ -13693,6 +14105,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemLogPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyRunDatabaseEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseEvidenceVerify"];
+            };
+        };
+        responses: {
+            /**
+             * @description Verify an approved object for one Run attempt
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseEvidenceSnapshotEnvelope"];
                 };
             };
             /**
@@ -14417,6 +14935,85 @@ export interface operations {
             };
         };
     };
+    downloadAgentAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                sessionId: components["schemas"]["Id"];
+                turnId: components["schemas"]["Id"];
+                attachmentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Private download of the original attachment bytes.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    downloadRequirementOriginal: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Select an original file. Required for revisions imported from multiple files.
+                 */
+                attachmentId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Private download of the original attachment bytes.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     downloadDefectAttachment: {
         parameters: {
             query?: never;
@@ -14536,6 +15133,7 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                parsedOnly?: boolean;
             };
             header?: never;
             path: {
@@ -14644,6 +15242,86 @@ export interface operations {
             };
         };
     };
+    editRequirementMarkdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementMarkdownUpdate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Saved requirement text.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementDocumentEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retryRequirementParsing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementParsingRetry"];
+            };
+        };
+        responses: {
+            /**
+             * @description Queued parsing for this revision.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementDocumentEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listRequirementCaseLinks: {
         parameters: {
             query?: {
@@ -14709,6 +15387,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequirementCaseLinkEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRequirementCaseLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+                linkId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The exact relationship was removed.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyEnvelope"];
                 };
             };
             /**
@@ -15664,6 +16379,7 @@ export interface operations {
                 size?: number;
                 q?: string;
                 archived?: boolean;
+                suiteResourceId?: components["schemas"]["Id"];
                 overlapPolicy?: "QUEUE" | "SKIP" | "REJECT";
                 name?: string;
             };
@@ -22444,6 +23160,10 @@ export interface operations {
         parameters: {
             query?: {
                 unread?: boolean;
+                /**
+                 * @description Match any selected notification type before pagination.
+                 */
+                kinds?: ("WORKSPACE_INVITED" | "AGENT_REPLY" | "RUN_STARTED" | "RUN_FINISHED")[];
                 page?: number;
                 size?: number;
                 q?: string;
@@ -28815,6 +29535,10 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Include the evidence filename and recorded case title for display.
+                 */
+                includeLabels?: boolean;
                 caseExecutionId?: components["schemas"]["Id"];
                 /**
                  * @description Comma-separated AVAILABLE or EXPIRED values. Match any selected evidence state before

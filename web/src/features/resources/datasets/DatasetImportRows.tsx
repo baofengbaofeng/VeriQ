@@ -10,6 +10,7 @@ import { SearchCombobox } from "../../../components/SearchCombobox";
 import { Button } from "../../../components/Button";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import {
+    isIdentifierField,
     TableViewport,
     Table,
     TableStateCell,
@@ -406,8 +407,10 @@ function ImportRowPreview({
                         )}
                         {state.view.rows.map((record) => (
                             <tr key={record.index}>
-                                {columns.map(({ id, value }) => (
-                                    <td key={id}>{String(value(record) ?? "")}</td>
+                                {columns.map(({ id, mapping, value }) => (
+                                    <td key={id} data-vq-identifier={isIdentifierField(mapping?.field) || undefined}>
+                                        {String(value(record) ?? "")}
+                                    </td>
                                 ))}
                             </tr>
                         ))}

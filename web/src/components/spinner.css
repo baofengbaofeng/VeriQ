@@ -2,10 +2,10 @@
     display: grid;
     min-block-size: var(--vq-spinner-height, 112px);
     place-items: center;
-    color: var(--vq-brand, #465fff);
 }
 
 .vq-spinner > svg {
+    color: var(--vq-button-fill, #465fff);
     inline-size: var(--vq-spinner-icon-size, 36px);
     block-size: var(--vq-spinner-icon-size, 36px);
 }

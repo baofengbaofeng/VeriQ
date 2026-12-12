@@ -122,6 +122,19 @@ function defaults(type: string, first?: string) {
  * list. pageKeys constrains UI target candidates. phase distinguishes BEFORE/AFTER/TEMPLATE; scope constrains which
  * page/template versions can be referenced.
  */
+export function BeforeAssertionHint() {
+    useAppLocale();
+    return (
+        <p>
+            {tx(
+                "前置断言先于本步骤监听器安装；网络响应、计数与耗时断言应放在后置阶段。模板同" +
+                    "样受调用阶段约束。 / BEFORE runs before step observers are arm" +
+                    "ed; network assertions belong AFTER. Templates inherit the calling phase.",
+            )}
+        </p>
+    );
+}
+
 export function AssertionEditor({
     name,
     title,
@@ -146,15 +159,7 @@ export function AssertionEditor({
     useAppLocale();
     return (
         <>
-            {phase === "BEFORE" && (
-                <p>
-                    {tx(
-                        "前置断言先于本步骤监听器安装；网络响应、计数与耗时断言应放在后置阶段。模板同" +
-                            "样受调用阶段约束。 / BEFORE runs before step observers are arm" +
-                            "ed; network assertions belong AFTER. Templates inherit the calling phase.",
-                    )}
-                </p>
-            )}
+            {phase === "BEFORE" && <BeforeAssertionHint />}
             <List name={name} title={title} initial={newAssertion}>
                 {(path) => (
                     <AssertionFields
@@ -260,7 +265,7 @@ function DatasetQueryEditor({
     );
 }
 
-function AssertionFields({
+export function AssertionFields({
     path,
     network,
     sourcePages,

@@ -249,12 +249,28 @@ export type CloudOperation =
           data: S["EvidenceSourcesWrite"];
       }
     | {
+          operation: "getRunDatabaseEvidence";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
           operation: "listRunSystemLogs";
           params: {
               workspaceId: string;
               runId: string;
           };
           query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "verifyRunDatabaseEvidence";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          data: S["DatabaseEvidenceVerify"];
       }
     | {
           operation: "collectRunSystemLogs";
@@ -338,6 +354,23 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
+          operation: "downloadAgentAttachment";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+              turnId: string;
+              attachmentId: string;
+          };
+      }
+    | {
+          operation: "downloadRequirementOriginal";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
           operation: "downloadDefectAttachment";
           params: {
               workspaceId: string;
@@ -380,6 +413,22 @@ export type CloudOperation =
               workspaceId: string;
               documentId: string;
           };
+      }
+    | {
+          operation: "editRequirementMarkdown";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          data: S["RequirementMarkdownUpdate"];
+      }
+    | {
+          operation: "retryRequirementParsing";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          data: S["RequirementParsingRetry"];
       }
     | {
           operation: "listRequirementCaseLinks";

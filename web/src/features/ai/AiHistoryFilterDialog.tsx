@@ -11,7 +11,13 @@ import { workspaceApi } from "../workspaces/adapters";
 import type { Generation } from "./adapters";
 import { aiI18n } from "./i18n";
 
-const purposes = ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST"] as const;
+const purposes = [
+    "CASE_DRAFT",
+    "BOUNDARY_SUGGESTION",
+    "FAILURE_ANALYSIS",
+    "CONNECTION_TEST",
+    "REQUIREMENT_PARSE",
+] as const;
 const statuses = ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] as const;
 const costPattern = "[0-9]{1,13}(?:\\.[0-9]{1,6})?";
 const maxCostMicros = 9_223_372_036_854_775_807n;
@@ -66,7 +72,13 @@ export function AiHistoryFilterDialog({
     }
 
     return (
-        <FormDialog open onOpenChange={(open) => !open && onClose()} title={t("filterCalls")} size="large">
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && onClose()}
+            title={t("filterCalls")}
+            description={tx("Narrow the call history by caller, purpose, status, date or cost.")}
+            size="large"
+        >
             <form
                 className="vq-collection-filter-form"
                 onSubmit={(event) => {

@@ -111,7 +111,12 @@ export function cloudAdapters(workspaceId: string) {
         resources,
         reports: reportAdapter,
         ai: new CloudAiAdapter(workspaceId),
-        conversation: new CloudAgentAdapter(workspaceId),
+        conversation: new CloudAgentAdapter(workspaceId, (sessionId, turnId, attachmentId) =>
+            bridge.saveDownload({
+                operation: "downloadAgentAttachment",
+                params: { workspaceId, sessionId, turnId, attachmentId },
+            }),
+        ),
     };
 }
 

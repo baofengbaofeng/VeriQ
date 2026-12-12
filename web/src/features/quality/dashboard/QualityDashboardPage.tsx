@@ -63,24 +63,34 @@ function DashboardWorkspace({ workspaceId, signal }: { workspaceId: string; sign
             : "day";
     const scoped = (path: string) => `${path}?${new URLSearchParams({ workspaceId })}`;
     const timestamp = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short", timeZone });
+    const series = [
+        { field: "runs", label: tx("Dashboard total") },
+        { field: "passed", label: tx("Dashboard passed"), color: "var(--vq-quality-chart-passed)" },
+        { field: "failed", label: tx("Dashboard failed"), color: "var(--vq-quality-chart-failed)" },
+        { field: "unstable", label: tx("Dashboard unstable"), color: "var(--vq-quality-chart-unstable)" },
+    ] as const;
+    const number = new Intl.NumberFormat(language);
+    const totals =
+        data &&
+        series
+            .map(({ field, label }) => {
+                const count = data.runs[field === "runs" ? "total" : field];
+                return `${label} ${number.format(count)}`;
+            })
+            .join(" · ");
     return (
         <div className="vq-quality-dashboard">
             <PageLoading pending={!data && !dashboard.error} initialOnly />
             <AnalyticsChart
                 title={tx("Automated run trend")}
-                description={tx("Online runs by creation date, excluding debug runs.")}
+                description={totals}
                 periodLabel={tx("Reporting period")}
                 period={period}
                 onPeriodChange={setPeriod}
                 unit={unit}
                 points={trend}
                 empty={data?.runs.total === 0}
-                series={[
-                    { field: "runs", label: tx("Dashboard total") },
-                    { field: "passed", label: tx("Dashboard passed"), color: "var(--vq-quality-chart-passed)" },
-                    { field: "failed", label: tx("Dashboard failed"), color: "var(--vq-quality-chart-failed)" },
-                    { field: "unstable", label: tx("Dashboard unstable"), color: "var(--vq-quality-chart-unstable)" },
-                ]}
+                series={series}
                 emptyMessage={tx(
                     data?.runs.total ? "No trend data for this period." : "No online automated runs in this period.",
                 )}

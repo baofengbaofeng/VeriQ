@@ -91,6 +91,8 @@ type ComboboxPresentation = Pick<
     | "required"
     | "portal"
     | "minPopupWidth"
+    | "fitPopupToContent"
+    | "popupBoundary"
     | "singleLineOptions"
     | "placeholder"
     | "toggleLabel"

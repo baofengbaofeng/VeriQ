@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from srv.resources.models import ResourceDraftRow, ResourceRow, ResourceVersionRow
 
 _SEARCH_COLLATION = "utf8mb4_0900_as_cs"
+_SUITE_CASE_PLACEHOLDER = "00000000-0000-4000-8000-000000000000"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ VERSION_OPTION_KINDS = {
     "SUITE",
     "ENVIRONMENT",
 }
+RESOURCE_STATUSES = {"DRAFT", "PUBLISHED", "ARCHIVED"}
 
 
 def version_option_header(
@@ -151,6 +153,74 @@ def _dataset_summaries(rows: Iterable[tuple[Any, ...]]) -> dict[str, dict[str, A
             summary["entryCount"] = entry_count
         result[identifier] = summary
     return result
+
+
+def _ordered_resource_summaries(
+    alias: str, workspace_id: str, resources: list[ResourceRow], kind: str
+) -> dict[str, dict[str, Any]]:
+    """Project counts from the saved draft and the exact current published version of each case or suite."""
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.resources.models import ResourceDraftRow
+
+    suite = kind == "SUITE"
+    count_path = "$.document.cases" if suite else "$.document.steps"
+    version_ids = {
+        row.business_id: row.latest_version_id for row in resources if row.has_latest_version_id
+    }
+    versions = workspace_versions(alias, workspace_id).filter(
+        kind=kind, resource_id__in=version_ids, business_id__in=version_ids.values()
+    )
+    published = {
+        (resource_id, version_id): (revision, version_no, published_at, count)
+        for resource_id, version_id, revision, version_no, published_at, count in versions.annotate(
+            item_count=Coalesce(_length(count_path), 0)
+        ).values_list(
+            "resource_id",
+            "business_id",
+            "draft_revision",
+            "version_no",
+            "published_at",
+            "item_count",
+        )
+    }
+    draft_count = Coalesce(_length(count_path), 0)
+    if suite:
+        # Empty suite templates hold an unselected pinned-version placeholder.
+        placeholders = Func(
+            F("document_json"),
+            Value("all"),
+            Value(_SUITE_CASE_PLACEHOLDER),
+            Value(None),
+            Value("$.document.cases[*].versionId"),
+            function="JSON_SEARCH",
+        )
+        draft_count = draft_count - Coalesce(
+            Func(placeholders, function="JSON_LENGTH", output_field=IntegerField()), 0
+        )
+    drafts = (
+        ResourceDraftRow.objects.using(alias)
+        .filter(workspace_id=workspace_id, resource_id__in=[row.business_id for row in resources])
+        .annotate(item_count=draft_count)
+        .values_list("resource_id", "revision", "updated_at", "item_count")
+    )
+    summaries = {}
+    for resource_id, revision, updated_at, count in drafts:
+        latest = published.get((resource_id, version_ids.get(resource_id)))
+        summary: dict[str, Any] = {
+            ("draftCaseCount" if suite else "draftStepCount"): count,
+            "draftUpdatedAt": stamp(updated_at),
+            "hasUnpublishedChanges": revision > (latest[0] if latest else 1),
+        }
+        if latest:
+            _, version_no, published_at, version_count = latest
+            summary["latestPublishedVersion"] = {
+                "versionNo": version_no,
+                "publishedAt": stamp(published_at),
+                ("caseCount" if suite else "stepCount"): version_count,
+            }
+        summaries[resource_id] = summary
+    return summaries
 
 
 def catalog_summaries(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -378,6 +448,13 @@ def _resource_page(
             _add_summaries(items, "datasetSummary", _datasets(alias, workspace_id, ids))
         elif summary_kinds == ("ELEMENT_CATALOG",):
             _add_summaries(items, "catalogSummary", catalog_summaries(alias, workspace_id, ids))
+        elif summary_kinds in (("CASE",), ("SUITE",)):
+            kind = summary_kinds[0]
+            _add_summaries(
+                items,
+                "suiteSummary" if kind == "SUITE" else "caseSummary",
+                _ordered_resource_summaries(alias, workspace_id, rows, kind),
+            )
     return page.result(items, count)
 
 
@@ -390,7 +467,13 @@ def _add_summaries(
 
 
 def list_resource_dependents(
-    alias: str, workspace_id: str, resource_id: str, page: Page
+    alias: str,
+    workspace_id: str,
+    resource_id: str,
+    page: Page,
+    *,
+    kinds: Iterable[str] = (),
+    status: str | None = None,
 ) -> dict[str, Any]:
     """Reverse-look up dependents from all published versions of the target resource in this workspace.
 
@@ -413,6 +496,10 @@ def list_resource_dependents(
     resources = workspace_resources(alias, workspace_id).filter(
         business_id__in=Subquery(source_resources)
     )
+    if kinds:
+        resources = resources.filter(kind__in=kinds)
+    if status is not None:
+        resources = resources.filter(status=status)
     return _resource_page(alias, workspace_id, resources, page)
 
 

@@ -53,7 +53,7 @@ function Viewport({ children, follow }: { children: ReactElement; follow: boolea
             </ThreadPrimitive.Viewport>
             <Tooltip content={tx("Jump to latest message")}>
                 <ThreadPrimitive.ScrollToBottom
-                    className="vq-workspace-icon vq-agent-jump"
+                    className="vq-btn vq-btn-ghost vq-icon-button vq-agent-jump"
                     aria-label={tx("Jump to latest message")}
                     behavior="instant"
                     onClick={(event) => {

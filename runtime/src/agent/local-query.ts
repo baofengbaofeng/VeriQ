@@ -11,6 +11,7 @@ export type ResourceQuery = PageQuery & {
     excludeKind?: string;
     excludeStatus?: S["ResourceDTO"]["status"];
 };
+export type ResourceDependentsQuery = PageQuery & { kinds?: string; status?: S["ResourceDTO"]["status"] };
 export type HistoryQuery = PageQuery & {
     state?: "RUNNING" | "FINISHED" | "QUARANTINED";
     uploadState?: "PENDING" | "COMPLETE";
@@ -21,7 +22,8 @@ export type ResourceRead =
           collection: "versionOptions";
           query?: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean; resourceId?: string };
       }
-    | { collection: "versions" | "dependents"; resourceId: string; query?: PageQuery | undefined }
+    | { collection: "versions"; resourceId: string; query?: PageQuery | undefined }
+    | { collection: "dependents"; resourceId: string; query?: ResourceDependentsQuery | undefined }
     | { collection: "versionOption"; versionId: string }
     | { collection: "resource" | "draft"; resourceId: string }
     | { collection: "version" | "sourceFiles"; resourceId: string; versionId: string }

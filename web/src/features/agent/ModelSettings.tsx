@@ -156,7 +156,9 @@ function ModelSettingsForm({
     return (
         <div className="vq-agent-dialog-body">
             <AgentError error={settings.error} retry={() => void settings.refetch()} />
-            {current && <p>{tx(current.agentProviderId ? "Uses conversation provider" : "Inherits workspace default")}</p>}
+            {current && (
+                <p>{tx(current.agentProviderId ? "Uses conversation provider" : "Inherits workspace default")}</p>
+            )}
             {current?.errorCode && <p role="status">{agentProblem(current.errorCode)}</p>}
             {!manage && (
                 <dl>
@@ -288,8 +290,17 @@ function AgentModelControlsView({
     }, [readDenied]);
     return (
         <>
-            <ModelSettingsTrigger disabled={readDenied} status={current?.providerStatus} onClick={() => setOpen(true)} />
-            <FormDialog open={open && !readDenied} onOpenChange={setOpen} title={tx("Model settings")}>
+            <ModelSettingsTrigger
+                disabled={readDenied}
+                status={current?.providerStatus}
+                onClick={() => setOpen(true)}
+            />
+            <FormDialog
+                open={open && !readDenied}
+                onOpenChange={setOpen}
+                title={tx("Model settings")}
+                description={tx("Choose which model the Agent uses for this workspace.")}
+            >
                 {open &&
                     !readDenied &&
                     (current ? (
@@ -318,7 +329,11 @@ function AgentModelControlsView({
  * When the read is denied, keep the same top-bar settings button and disable interaction; the caller simultaneously
  * unmounts the workspace's model status and settings form.
  */
-function ModelSettingsTrigger({ disabled, status, onClick }: {
+function ModelSettingsTrigger({
+    disabled,
+    status,
+    onClick,
+}: {
     disabled: boolean;
     status?: SettingsDTO["providerStatus"];
     onClick?: () => void;
@@ -335,7 +350,7 @@ function ModelSettingsTrigger({ disabled, status, onClick }: {
             <svg aria-hidden="true" width="16" height="16">
                 <use href={`${icons}#settings`} />
             </svg>
-            {status && <span className="vq-agent-status" data-status={status}>{tx(labels[status])}</span>}
+            {status && <span className="vq-agent-status">{tx(labels[status])}</span>}
         </Button>
     );
 }

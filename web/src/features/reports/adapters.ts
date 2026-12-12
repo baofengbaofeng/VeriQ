@@ -50,11 +50,11 @@ function reportStreamUnavailable(error: unknown): boolean {
     );
 }
 
-const diagnosticRefreshMs = 5_000;
+const reportRefreshMs = 5_000;
 
-// HTTP/1.1 tabs share a small pool of connections. Keep one live diagnostic stream per origin and let the
-// other diagnostic tabs recheck current access and refresh with finite requests.
-export async function observeDiagnosticReport(
+// HTTP/1.1 tabs share a small pool of connections. Keep one live report stream per origin and let the
+// other report tabs recheck current access and refresh with finite requests.
+export async function observeReportHeader(
     adapter: ReportAdapter,
     runId: string,
     receive: (header: ReportHeader) => void,
@@ -62,7 +62,7 @@ export async function observeDiagnosticReport(
 ) {
     const poll = async () => {
         while (!signal.aborted) {
-            await waitForStreamRetry(diagnosticRefreshMs, signal);
+            await waitForStreamRetry(reportRefreshMs, signal);
             if (signal.aborted) return;
             try {
                 receive(await adapter.header(runId, signal));

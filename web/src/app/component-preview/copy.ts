@@ -60,7 +60,7 @@ const copy = {
     openDrawer: ["打开右推窗", "Open drawer"],
     drawerTitle: ["右推窗预览", "Drawer preview"],
     draft: ["草稿备注", "Draft note"],
-    draftHint: ["填写内容后切换全宽，检查草稿是否保留。", "Enter a note, then switch width to check draft retention."],
+    draftHint: ["拖动右推窗左边缘可以调整宽度。", "Drag the left edge of the drawer to resize it."],
     resetDraft: ["清除草稿", "Clear draft"],
     resetDraftHint: ["清除当前右推窗中的备注？", "Clear the note in this drawer?"],
     simpleTable: ["简单表格", "Simple table"],

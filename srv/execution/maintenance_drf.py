@@ -216,6 +216,9 @@ async def _retire_artifacts(
                 lock_native_installation(alias)
                 authorize_native_maintenance(request, workspace_id, operation)
                 rows = list(pending.order_by("business_id")[:limit])
+                # A migration may still be copying one of these incarnations. Claim it
+                # before releasing the installation lock so it cannot become authoritative.
+                pending.filter(pk__in=[row.pk for row in rows]).update(updated_by=state.actor)
                 stores = {}
                 for backend in {row.storage_backend for row in rows}:
                     store = native_artifact_store(alias, settings, backend, bind_actor=state.actor)

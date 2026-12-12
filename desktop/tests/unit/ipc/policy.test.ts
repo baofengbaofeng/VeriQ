@@ -356,7 +356,11 @@ test("requirement import and defect registration allow the full attachment size"
             attachments: [file],
         },
     };
-    for (const request of [imported, registered]) {
+    const batch = {
+        operation: imported.operation,
+        data: { requestId, key: "batch", files: [imported.data.file, { ...imported.data.file, name: "second.md" }] },
+    };
+    for (const request of [imported, batch, registered]) {
         assert.equal(resolveOperation({ ...request, params: { workspaceId } }, workspaceId).data, request.data);
     }
 });

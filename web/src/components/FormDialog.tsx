@@ -3,7 +3,7 @@
  * while waiting, and on failure the original input and trigger position are preserved.
  */
 import { DialogHeading, DialogCloseButton, DialogSurface, type DialogSize } from "@veriq/ui";
-import { useId, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../i18n/locale";
 import { modalPageFocusFallback, useModalEscape } from "./modal-escape";
@@ -14,6 +14,8 @@ export function FormDialog({
     title,
     description,
     size,
+    className,
+    confirmation = false,
     busy = false,
     onAfterClose,
     children,
@@ -21,14 +23,15 @@ export function FormDialog({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     title: string;
-    description?: string;
+    description: ReactNode;
     size?: DialogSize;
+    className?: string;
+    confirmation?: boolean;
     busy?: boolean;
     onAfterClose?: () => void;
     children: ReactNode;
 }) {
     const trigger = useRef<HTMLElement | null>(null);
-    const descriptionId = useId();
     const content = useRef<HTMLDivElement>(null);
     const dismiss = () => {
         if (!busy) onOpenChange(false);
@@ -43,15 +46,16 @@ export function FormDialog({
         >
             <DialogSurface
                 size={size}
+                className={className}
+                confirmation={confirmation}
                 ref={content}
-                aria-describedby={description ? descriptionId : undefined}
                 onOpenAutoFocus={() => {
                     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
                 }}
                 onEscapeKeyDown={(event) => {
                     if (busy) event.preventDefault();
                 }}
-                onPointerDownOutside={(event) => event.preventDefault()}
+                dismissOnOutsidePress={!busy}
                 onCloseAutoFocus={(event) => {
                     event.preventDefault();
                     // A closed result dialog may focus the main area first. The form returns focus to the entry
@@ -66,10 +70,9 @@ export function FormDialog({
                     onAfterClose?.();
                 }}
             >
-                <DialogHeading title={title}>
+                <DialogHeading title={title} description={description} confirmation={confirmation}>
                     <DialogCloseButton label={tx("Close")} disabled={busy} />
                 </DialogHeading>
-                {description && <Dialog.Description id={descriptionId}>{description}</Dialog.Description>}
                 {children}
             </DialogSurface>
         </Dialog.Root>

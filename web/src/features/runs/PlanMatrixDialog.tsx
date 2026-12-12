@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useQueries } from "@tanstack/react-query";
 import { Fragment } from "react";
@@ -53,7 +54,7 @@ function MatrixName({ id, name }: { id: string; name?: string }) {
     return (
         <Tooltip content={<code>{id}</code>}>
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: make the UUID tooltip reachable by keyboard. */}
-            <span tabIndex={0}>{name || <code>{id.slice(-12)}</code>}</span>
+            <span tabIndex={0}>{name || <UuidText withTooltip={false}>{id}</UuidText>}</span>
         </Tooltip>
     );
 }
@@ -111,6 +112,7 @@ export function PlanMatrixDialog({
             size="extra-wide"
             onOpenChange={(open) => !open && close()}
             title={tx("Preview execution matrix")}
+            description={tx("Review the browser and device combinations for this plan.")}
         >
             {plan && (
                 <PlanMatrixTable

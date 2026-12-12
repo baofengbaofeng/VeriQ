@@ -16,7 +16,8 @@
     list-style: none;
 }
 
-.vq-manual-steps.vq-manual-board {
+.vq-manual-steps.vq-manual-board,
+.vq-manual-detail > .vq-manual-steps {
     padding: 12px;
     background: var(--vq-rail);
     border: 1px solid var(--vq-border);
@@ -92,6 +93,10 @@
     margin: 0 0 6px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.vq-manual-table :is(th, td).vq-manual-step-count {
+    text-align: center;
 }
 
 .vq-manual-table tbody th[scope="row"] {

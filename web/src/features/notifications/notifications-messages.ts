@@ -25,6 +25,7 @@ export const notificationMessages = {
         "This notification or its target is no longer available.",
     ],
     "Notification type": ["通知类型", "Notification type"],
+    "Go to notification target": ["跳转", "Go to"],
     View: ["查看", "View"],
     "View run": ["查看运行", "View run"],
     "View report": ["查看报告", "View report"],

@@ -115,7 +115,7 @@ fieldset.vq-dataset-control-lock {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    margin-block-end: 12px;
+    margin-block-end: calc(12px + var(--vq-section-heading-extra-space, 0px));
 }
 .vq-dataset-field-section > .vq-dataset-field-header h3 {
     margin: 0;
@@ -525,7 +525,9 @@ fieldset.vq-dataset-control-lock {
 .vq-resource-draft-field {
     display: contents;
 }
-.vq-resource-draft-field[data-invalid="true"] > :is(.vq-value, fieldset) :is(input, textarea, [role="combobox"]),
+.vq-resource-draft-field[data-invalid="true"]
+    > :is(.vq-value, .vq-data-table, fieldset)
+    :is(input, textarea, [role="combobox"]),
 .vq-resource-draft-field[data-invalid="true"] > .vq-section .vq-resource-list-heading > button {
     border-color: var(--vq-field-error-color);
 }
@@ -539,6 +541,9 @@ fieldset.vq-dataset-control-lock {
     justify-content: space-between;
     gap: 8px;
     margin-block-end: 12px;
+}
+.vq-resource-list-heading:not(:last-child) {
+    margin-block-end: calc(12px + var(--vq-section-heading-extra-space, 0px));
 }
 .vq-resource-list-heading > h3 {
     margin: 0;

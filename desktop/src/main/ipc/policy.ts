@@ -34,7 +34,7 @@ const attachmentWrites = new Map<string, number>([
     ["submitAgentTurn", attachmentBatchCount],
     ["streamAgentTurn", attachmentBatchCount],
     ["createTestDefect", attachmentBatchCount],
-    ["importRequirementDocument", 1],
+    ["importRequirementDocument", attachmentBatchCount],
 ]);
 const validator = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(validator);

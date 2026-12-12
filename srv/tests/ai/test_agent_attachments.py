@@ -23,6 +23,7 @@ from srv.ai.providers import DraftContext, ProviderGateway
 from srv.core.problem import Problem
 from srv.agent.services.agent_attachments import TEXT_ATTACHMENT_LIMIT, read_attachments
 from srv.core.validation import validate_api
+from srv.resources.services.requirement_parsing_worker import advance_requirement_parsing
 from srv.resources.services.requirements_spreadsheet import extract_spreadsheet
 
 PNG_DATA = (
@@ -191,7 +192,7 @@ def test_excel_requirements_reject_external_and_traversal_parts(target):
 
 async def test_excel_requirements_send_located_values_from_the_selected_revision(site):
     """Import a workbook and ground a model call in its immutable workspace revision."""
-    c, _ = site
+    c, db = site
     workspace = await _scope(c)
     workbook = _requirements_workbook(
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -209,6 +210,7 @@ async def test_excel_requirements_send_located_values_from_the_selected_revision
     )
     assert revision.is_success, revision.text
     document_id = revision.json()["data"]["documentId"]
+    assert await advance_requirement_parsing(db.settings)
     async with emulator() as model:
         path, _, _ = await conversation(c, workspace, model)
         model.output = {"reply": "What is the cutoff for refund eligibility?"}
@@ -251,7 +253,40 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert revision["revision"] == 1
     assert "source" not in revision
     document_id = revision["documentId"]
+    assert revision["parseStatus"] == "PENDING"
+    pending = (await c.get(f"{path}/{document_id}")).json()["data"]
+    assert "markdown" not in pending and "source" not in pending
+    assert (await c.get(path, params={"parsedOnly": "true"})).json()["data"]["total"] == 0
+    assert (await c.post(f"{path}/{document_id}/retry", json={})).status_code == 409
+    assert (
+        await c.patch(
+            f"{path}/{document_id}", json={"expectedRevision": 0, "markdown": "premature"}
+        )
+    ).status_code == 409
+    assert (
+        await c.post(
+            f"{path}/{document_id}/case-links",
+            json={"caseVersionId": str(uuid4()), "location": {"line": 1}},
+        )
+    ).status_code == 409
+    assignment_body = {
+        "requestId": str(uuid4()),
+        "title": "Premature use",
+        "documentId": document_id,
+        "steps": [{"instruction": "Check eligibility", "expected": "A decision"}],
+    }
+    assert (
+        await c.post(f"/api/v1/workspaces/{workspace}/manual-tests", json=assignment_body)
+    ).status_code == 404
+    assert (await c.get(f"/api/v1/workspaces/{workspace}/manual-tests")).json()["data"][
+        "total"
+    ] == 0
+    assert await advance_requirement_parsing(db.settings)
     response = await c.get(f"{path}/{document_id}")
+    assert response.json()["data"]["originalAvailable"] is True
+    original = await c.get(f"{path}/{document_id}/original")
+    assert original.content == base64.b64decode(data["file"]["dataBase64"])
+    assert original.headers["cache-control"] == "private, no-store"
     assert response.json()["data"]["source"] == {
         "lines": [
             {"line": 1, "text": "# Refund conditions"},
@@ -329,6 +364,15 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert (await c.post(path, json=changed)).status_code == 409
     updated = (await c.post(path, json={**changed, "requestId": str(uuid4())})).json()["data"]
     assert updated["revision"] == 2
+    assert (await c.get(f"{path}/{updated['documentId']}/original")).content == base64.b64decode(
+        changed["file"]["dataBase64"]
+    )
+    assert (await c.get(f"{path}/{document_id}/original")).content == original.content
+    assert (
+        await c.get(f"/api/v1/workspaces/{other}/requirement-documents/{document_id}/original")
+    ).status_code == 404
+    assert (await c.get(dashboard_path)).json()["data"]["requirements"] == {"total": 1, "linked": 1}
+    assert await advance_requirement_parsing(db.settings)
     current_coverage = (await c.get(dashboard_path)).json()["data"]["requirements"]
     assert current_coverage == {"total": 1, "linked": 0}
     impact = await c.get(
@@ -338,11 +382,51 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert impact.json()["data"]["items"] == [{**entry, "status": "RETEST"}]
     assert (await c.post(path, json=data)).json()["data"] == revision
     result = (await c.get(path, params={"page": 2, "size": 1, "q": "refund"})).json()["data"]
-    assert result["total"] == 2 and result["items"] == [revision]
+    importer = (await c.get("/api/v1/auth/session")).json()["data"]["user"]
+    assert result["total"] == 2 and result["items"] == [
+        {
+            **revision,
+            "parseStatus": "PARSED",
+            "importedBy": {"id": importer["id"], "displayName": importer["displayName"]},
+            "attachmentCount": 1,
+            "linkedCaseCount": 1,
+        }
+    ]
+    newest = (await c.get(path, params={"size": 1, "q": "refund"})).json()["data"]["items"][0]
+    assert newest["documentId"] == updated["documentId"] and newest["linkedCaseCount"] == 1
+    additional_location = await c.post(
+        f"{path}/{updated['documentId']}/case-links", json={**link_data, "location": {"line": 1}}
+    )
+    assert additional_location.is_success, additional_location.text
+    assert all(item["linkedCaseCount"] == 1 for item in (await c.get(path)).json()["data"]["items"])
     assert (
         await c.get(f"/api/v1/workspaces/{other}/requirement-documents/{document_id}")
     ).status_code == 404
 
+    automatic = (await c.get(f"{path}/{document_id}")).json()["data"]["automaticMarkdown"]
+    edit = {
+        "expectedRevision": 0,
+        "markdown": "# Accepted design\n\nRefund after manager approval.",
+    }
+    for invalid in [
+        {**edit, "markdown": " "},
+        {**edit, "expectedRevision": -1},
+        {**edit, "extra": True},
+    ]:
+        assert (await c.patch(f"{path}/{document_id}", json=invalid)).status_code == 400
+    assert (
+        await c.patch(f"/api/v1/workspaces/{other}/requirement-documents/{document_id}", json=edit)
+    ).status_code == 404
+    edited = await c.patch(f"{path}/{document_id}", json=edit)
+    assert edited.is_success, edited.text
+    snapshot = edited.json()["data"]
+    assert snapshot["automaticMarkdown"] == automatic
+    assert snapshot["markdown"] == snapshot["editedMarkdown"] == edit["markdown"]
+    assert snapshot["editRevision"] == 1
+    assert (
+        await c.patch(f"{path}/{document_id}", json={**edit, "markdown": "stale"})
+    ).status_code == 409
+    assert (await c.get(f"{path}/{document_id}")).json()["data"]["markdown"] == edit["markdown"]
     async with emulator() as model:
         session, _, _ = await conversation(c, workspace, model)
         model.output = {"reply": "Which calendar applies to the cutoff?"}
@@ -356,7 +440,8 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
         parts = model.calls[-1]["body"]["messages"][-1]["content"]
         context = json.loads(parts if isinstance(parts, str) else parts[0]["text"])["context"]
         assert context["requirementDocument"]["documentId"] == document_id
-        assert context["requirementDocument"]["source"]["lines"][1]["line"] == 3
+        assert context["requirementDocument"]["markdown"] == edit["markdown"]
+        assert "source" not in context["requirementDocument"]
         assert (
             await c.post(session, json={**turn, "requirementDocumentId": updated["documentId"]})
         ).status_code == 409
@@ -365,7 +450,7 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
 
 async def test_word_and_xmind_requirements_reuse_the_document_revision_entrypoint(site):
     """Import both Phase 2 source formats through the authenticated Web control operation."""
-    c, _ = site
+    c, db = site
     workspace = await _scope(c)
     path = f"/api/v1/workspaces/{workspace}/requirement-documents"
     fixtures = (
@@ -400,6 +485,7 @@ async def test_word_and_xmind_requirements_reuse_the_document_revision_entrypoin
         assert response.is_success, response.text
         receipt = response.json()["data"]
         assert receipt["sourceFormat"] == expected_format
+        assert await advance_requirement_parsing(db.settings)
         detail = await c.get(path + "/" + receipt["documentId"])
         assert detail.is_success, detail.text
         assert expected_text in detail.json()["data"]["source"]["lines"][0]["text"]
@@ -531,6 +617,21 @@ async def test_attachment_text_and_image_reach_provider_and_replay_is_content_bo
             _decode_upload(model.calls[-1], adapter)["attachments"][0]["content"] == text.decode()
         )
 
+        for item, upload in zip(turn["attachmentDetails"], files, strict=True):
+            download = await c.get(f"{path}/{turn['id']}/attachments/{item['attachmentId']}")
+            assert download.is_success, download.text
+            assert download.content == base64.b64decode(upload["dataBase64"])
+            assert download.headers["cache-control"] == "private, no-store"
+        identifier = turn["attachmentDetails"][0]["attachmentId"]
+        assert (await c.get(f"{path}/{uuid4()}/attachments/{identifier}")).status_code == 404
+        member_id = await new_member(c, workspace, role="EDITOR")
+        members = (await c.get(f"/api/v1/workspaces/{workspace}/members")).json()["data"]["items"]
+        member = next(row for row in members if row["userId"] == member_id)
+        async with client(c, member["email"]) as another:
+            assert (
+                await another.get(f"{path}/{turn['id']}/attachments/{identifier}")
+            ).status_code == 404
+
         history = await c.get(path)
         assert history.json()["data"]["items"] == [turn]
         assert "attachment-only-unique-value" not in history.text and PNG_DATA not in history.text
@@ -647,3 +748,118 @@ async def test_requirement_upload_checks_decoded_size_before_saving(site):
     )
     assert accepted.is_success
     assert accepted.json()["data"]["revision"] == 1
+
+
+async def _import_counts(db, workspace):
+    from srv.operations.models import AuditRow
+    from srv.persistence.django_orm import orm_alias
+    from srv.resources.models import RequirementAttachmentRow, RequirementDocumentRow
+
+    alias = orm_alias(db.settings)
+    documents = RequirementDocumentRow.objects.using(alias).filter(workspace_id=workspace)
+    attachments = RequirementAttachmentRow.objects.using(alias).filter(document__in=documents)
+    audits = AuditRow.objects.using(alias).filter(
+        workspace_id=workspace, action="requirement.imported"
+    )
+    return await documents.acount(), await attachments.acount(), await audits.acount()
+
+
+async def test_requirement_batch_rejection_and_ten_file_boundary(site):
+    """Rejected imports leave the revision, originals and import audit untouched."""
+    c, db = site
+    workspace = await _scope(c)
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    request = {"requestId": str(uuid4()), "key": "batch"}
+    file = _file("policy.md", "text/markdown", b"Rule")
+    for invalid, status in (
+        ({}, 400),
+        ({"title": "   ", "file": file}, 400),
+        ({"title": "T" * 201, "file": file}, 400),
+        ({"title": 7, "file": file}, 400),
+        ({"file": file, "files": [file]}, 400),
+        ({"files": []}, 400),
+        ({"files": [file] * 11}, 400),
+        ({"files": file}, 400),
+        ({"files": [file, {"name": "empty.md"}]}, 400),
+        ({"files": [file, {**file, "extra": True}]}, 400),
+        ({"files": [file, {**file, "dataBase64": "??!!"}]}, 422),
+        ({"files": [file, {**file, "name": "bad.xlsx"}]}, 422),
+        ({"files": [file, _file("extra.md", "text/markdown", b"X" * (24 * 1024))]}, 413),
+    ):
+        rejected = await c.post(path, json={**request, **invalid})
+        assert rejected.status_code == status, rejected.text
+        assert await _import_counts(db, workspace) == (0, 0, 0)
+
+    await new_member(c, workspace)
+    async with client(c, "member@example.com") as viewer:
+        assert (await viewer.post(path, json={**request, "files": [file]})).status_code == 403
+    assert await _import_counts(db, workspace) == (0, 0, 0)
+
+    accepted = await c.post(path, json={**request, "files": [file] * 10})
+    assert accepted.is_success, accepted.text
+    assert accepted.json()["data"]["revision"] == 1
+    assert await _import_counts(db, workspace) == (1, 10, 1)
+    (item,) = (await c.get(path)).json()["data"]["items"]
+    assert (item["attachmentCount"], item["linkedCaseCount"]) == (10, 0)
+
+
+async def test_requirement_batch_downloads_replay_and_source_locations(site):
+    """A mixed batch has one revision with ordered source anchors and independent immutable downloads."""
+    c, db = site
+    workspace = await _scope(c)
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    policy = _file("policy.md", "text/markdown", b"\nRefund term")
+    workbook = _requirements_workbook(
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData><row r="8"><c r="B8" t="inlineStr"><is><t>Maximum refund</t></is></c></row></sheetData></worksheet>'
+    )
+    sheet = _file("values.xlsx", _XLSX, workbook)
+    request = {
+        "requestId": str(uuid4()),
+        "key": "refund",
+        "title": "退款验收条件",
+        "files": [policy, sheet],
+    }
+    created = await c.post(path, json=request)
+    assert created.is_success, created.text
+    revision = created.json()["data"]
+    detail_path = f"{path}/{revision['documentId']}"
+    assert await advance_requirement_parsing(db.settings)
+    detail = (await c.get(detail_path)).json()["data"]
+    assert detail["title"] == revision["title"] == "退款验收条件"
+    by_title = (await c.get(path, params={"q": "验收条件"})).json()["data"]
+    assert by_title["total"] == 1 and by_title["items"][0]["documentId"] == revision["documentId"]
+    assert (await c.post(path, json={**request, "title": "另一条需求"})).status_code == 409
+    assert detail["source"]["lines"] == [
+        {"line": 1, "text": "[1. policy.md] L2 Refund term"},
+        {"line": 2, "text": "[2. values.xlsx] Refund rules!B8 Maximum refund"},
+    ]
+    assert detail["originalAvailable"]
+    assert [item["name"] for item in detail["originals"]] == [policy["name"], sheet["name"]]
+    for item, upload in zip(detail["originals"], request["files"], strict=True):
+        assert set(item) == {"attachmentId", "name"}
+        response = await c.get(
+            detail_path + "/original", params={"attachmentId": item["attachmentId"]}
+        )
+        assert response.is_success, response.text
+        assert response.content == base64.b64decode(upload["dataBase64"])
+        assert response.headers["cache-control"] == "private, no-store"
+    assert (await c.get(detail_path + "/original")).status_code == 422
+    assert (
+        await c.get(detail_path + "/original", params={"attachmentId": "invalid"})
+    ).status_code == 400
+
+    for changed in ([sheet, policy], [policy, {**sheet, "name": "renamed.xlsx"}], [policy]):
+        assert (await c.post(path, json={**request, "files": changed})).status_code == 409
+    assert await _import_counts(db, workspace) == (1, 2, 1)
+    single_request = {"requestId": str(uuid4()), "key": request["key"], "file": policy}
+    newer = (await c.post(path, json=single_request)).json()["data"]
+    assert newer["revision"] == 2
+    assert newer["title"] == policy["name"]
+    replay_as_list = {key: value for key, value in single_request.items() if key != "file"}
+    assert (await c.post(path, json={**replay_as_list, "files": [policy]})).json()["data"] == newer
+    assert (await c.post(path, json=request)).json()["data"] == revision
+    assert await _import_counts(db, workspace) == (2, 3, 2)
+    query = {"attachmentId": detail["originals"][1]["attachmentId"]}
+    assert (await c.get(f"{path}/{newer['documentId']}/original", params=query)).status_code == 404
+    assert (await c.get(detail_path + "/original", params=query)).content == workbook

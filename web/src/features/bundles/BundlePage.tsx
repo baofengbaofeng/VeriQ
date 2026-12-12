@@ -1,3 +1,6 @@
+import { UuidText } from "@veriq/ui";
+import { FilterMultiSelect } from "../../components/CollectionFilterFields";
+import { ResourceSelect, ResourceSelectItem } from "../resources/ResourceSelect";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
 /**
@@ -7,8 +10,8 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useDisplayTimestamp } from "../../i18n/display-time-zone";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 
 import { Auth } from "../accounts/auth-context";
@@ -64,7 +67,8 @@ export function BundleWorkspaceView({
     canDownload: boolean;
     canEdit: boolean;
 }) {
-    const timestamp = useDisplayTimestamp();
+    const controlId = useId();
+    const timestamp = useTableTimestamp();
     const feedback = useOperationFeedback();
     const resources = useMemo(() => new CloudResourceAdapter(workspaceId), [workspaceId]);
     const [kind, setKind] = useState<"CASE" | "SUITE" | "DRAFT">("CASE"),
@@ -212,9 +216,9 @@ export function BundleWorkspaceView({
         ));
     const versionOptions = (rows: Version[]) =>
         rows.map((v) => (
-            <option key={v.id} value={v.id}>
+            <ResourceSelectItem key={v.id} value={v.id}>
                 v{v.versionNo} · {v.id}
-            </option>
+            </ResourceSelectItem>
         ));
     return (
         <section>
@@ -258,25 +262,28 @@ export function BundleWorkspaceView({
                         </select>
                     </label>
                     {kind !== "DRAFT" && (
-                        <label>
+                        <label htmlFor={controlId + "-version"}>
                             {tx("不可变版本 / Published version")}
-                            <select
-                                multiple={kind === "CASE"}
-                                value={kind === "CASE" ? (version ? version.split(",") : []) : version}
-                                onChange={(e) =>
-                                    setVersion(
-                                        kind === "CASE"
-                                            ? Array.from(e.target.selectedOptions)
-                                                  .map((o) => o.value)
-                                                  .filter(Boolean)
-                                                  .join(",")
-                                            : e.target.value,
-                                    )
-                                }
-                            >
-                                <option value="">{tx("请选择 / Select")}</option>
-                                {versionOptions(versionChoices)}
-                            </select>
+                            {kind === "CASE" ? (
+                                <FilterMultiSelect
+                                    id={controlId + "-version"}
+                                    label={tx("不可变版本 / Published version")}
+                                    placeholder={tx("请选择 / Select")}
+                                    choices={versionChoices.map((v) => [v.id, `v${v.versionNo} · ${v.id}`] as const)}
+                                    value={version ? version.split(",") : []}
+                                    onChange={(ids) => setVersion(ids.join(","))}
+                                />
+                            ) : (
+                                <ResourceSelect
+                                    id={controlId + "-version"}
+                                    value={version}
+                                    placeholder={tx("请选择 / Select")}
+                                    onValueChange={setVersion}
+                                >
+                                    <ResourceSelectItem value="">{tx("请选择 / Select")}</ResourceSelectItem>
+                                    {versionOptions(versionChoices)}
+                                </ResourceSelect>
+                            )}
                         </label>
                     )}
                     {kind !== "DRAFT" && (
@@ -319,7 +326,8 @@ export function BundleWorkspaceView({
                             <ul aria-label={tx("Selected case versions")}>
                                 {basket.map((item) => (
                                     <li key={item.version.id}>
-                                        {item.resource.name} · v{item.version.versionNo} · {item.version.id}
+                                        {item.resource.name} · v{item.version.versionNo} ·{" "}
+                                        <UuidText>{item.version.id}</UuidText>
                                         <button
                                             type="button"
                                             className="vq-text-control"
@@ -354,12 +362,17 @@ export function BundleWorkspaceView({
                         </select>
                     </label>
                     <CollectionControls label={tx("环境 / Environment")} view={environmentResources.view} />
-                    <label>
+                    <label htmlFor={controlId + "-environment-version"}>
                         {tx("环境版本 / Environment version")}
-                        <select value={environmentVersion} onChange={(e) => setEnvironmentVersion(e.target.value)}>
-                            <option value="">{tx("请选择 / Select")}</option>
+                        <ResourceSelect
+                            id={controlId + "-environment-version"}
+                            value={environmentVersion}
+                            placeholder={tx("请选择 / Select")}
+                            onValueChange={setEnvironmentVersion}
+                        >
+                            <ResourceSelectItem value="">{tx("请选择 / Select")}</ResourceSelectItem>
                             {versionOptions(environmentChoices)}
-                        </select>
+                        </ResourceSelect>
                     </label>
                     <CollectionControls
                         label={tx("更多环境版本 / More environment versions")}
@@ -395,7 +408,7 @@ export function BundleWorkspaceView({
                     {(bundles.data?.items ?? []).map((b) => (
                         <article key={b.id}>
                             <p>
-                                {b.id} · {b.validationStatus} ·{" "}
+                                <UuidText>{b.id}</UuidText> · {b.validationStatus} ·{" "}
                                 <time dateTime={b.createdAt}>{timestamp(b.createdAt)}</time>
                             </p>
                             <button type="button" disabled={busy} onClick={() => void download(b.id)}>

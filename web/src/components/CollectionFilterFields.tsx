@@ -84,6 +84,7 @@ export function FilterDateRange({
     label = tx("Date range"),
     startLabel = tx("Audit start date"),
     endLabel = tx("Audit end date"),
+    calendarPlacement = "bottom end",
 }: {
     startDate: string;
     endDate: string;
@@ -94,6 +95,7 @@ export function FilterDateRange({
     label?: string;
     startLabel?: string;
     endLabel?: string;
+    calendarPlacement?: ComponentProps<typeof Popover>["placement"];
 }) {
     const { language } = useAppLocale();
     return (
@@ -104,6 +106,7 @@ export function FilterDateRange({
                     <FilterDatePicker
                         label={startLabel}
                         calendarLabel={tx("Select audit start date")}
+                        placement={calendarPlacement}
                         value={startDate ? parseDate(startDate) : null}
                         invalid={invalid}
                         onChange={(date) => onStartChange(date?.toString() ?? "")}
@@ -111,6 +114,7 @@ export function FilterDateRange({
                     <FilterDatePicker
                         label={endLabel}
                         calendarLabel={tx("Select audit end date")}
+                        placement={calendarPlacement}
                         value={endDate ? parseDate(endDate) : null}
                         invalid={invalid}
                         onChange={(date) => onEndChange(date?.toString() ?? "")}
@@ -124,12 +128,14 @@ export function FilterDateRange({
 function FilterDatePicker({
     label,
     calendarLabel,
+    placement,
     value,
     invalid,
     onChange,
 }: {
     label: string;
     calendarLabel: string;
+    placement: ComponentProps<typeof Popover>["placement"];
     value: DateValue | null;
     invalid: boolean;
     onChange: (date: DateValue | null) => void;
@@ -167,7 +173,7 @@ function FilterDatePicker({
             {calendarHost && (
                 <Popover
                     className="vq-audit-calendar"
-                    placement="bottom end"
+                    placement={placement}
                     UNSTABLE_portalContainer={calendarHost}
                     offset={4}
                 >

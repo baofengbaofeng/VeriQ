@@ -505,6 +505,10 @@ class WorkspaceMemberDetail(NativeAPIView):
             and (member.user.disabled or data["status"] != "ACTIVE")
         ):
             raise Problem(409, "OWNER_DISABLED", "OWNER must be an enabled active member")
+        if member.user_id == actor.user_id:
+            raise Problem(
+                409, "SELF_EDIT_FORBIDDEN", "You cannot edit your own Workspace membership"
+            )
         action = "workspace.member_updated"
         if (member.role, member.status) != (data["role"], data["status"]):
             record_workspace_form_receipt(

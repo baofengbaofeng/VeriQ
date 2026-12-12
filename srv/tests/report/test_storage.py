@@ -185,3 +185,84 @@ async def test_adoption_verifies_existing_bytes_and_retired_generation_before_bi
     bound = await bind(adopt=True)
     assert await bind() == bound
     assert (tmp_path / ".veriq-volume").read_text() == bound
+
+
+@pytest.mark.parametrize("site", ["INLINE", "S3"], indirect=True)
+async def test_migrate_live_file_verifies_copy_preserves_identity_and_replays(
+    site, tmp_path, monkeypatch
+):
+    from srv.reports.artifact_migration import migrate_report_artifacts
+    from srv.reports.artifact_orm import bind_native_volume, native_artifact_store
+    from srv.reports.models import ArtifactRow, ArtifactDeletionRow
+    from srv.reports.services.artifact import S3ArtifactStore
+
+    client, database = site
+    config = database.settings.model_copy(update={"artifact_directory": str(tmp_path)})
+    alias = orm_alias(config)
+    await setup(client)
+    await login(client)
+    workspace_id = await create_workspace(client)
+    volume = await run_orm_transaction(
+        alias, lambda: bind_native_volume(alias, tmp_path, "SYSTEM:TEST"), lock_installation=True
+    )
+    store = FileArtifactStore(tmp_path, volume)
+    payload = b"\x00legacy report\xff"
+    digest = sha256(payload).hexdigest()
+    incarnation = str(uuid4())
+    created = now()
+    row = await ArtifactRow.objects.using(alias).acreate(
+        workspace_id=workspace_id,
+        sha256=digest,
+        size_bytes=len(payload),
+        media_type="application/octet-stream",
+        storage_backend="FILE",
+        content=b"",
+        has_storage_incarnation=True,
+        storage_incarnation=incarnation,
+        created_at=created,
+        created_by="SYSTEM:TEST",
+        updated_by="SYSTEM:TEST",
+    )
+    await store.put(workspace_id, digest, payload, incarnation)
+    path = store._path(workspace_id, digest, incarnation)
+    path.write_bytes(b"x" * len(payload))
+    with pytest.raises(ValueError, match="INVALID_ARTIFACT_BYTES"):
+        await migrate_report_artifacts(alias, config, 1)
+    await row.arefresh_from_db()
+    assert row.storage_backend == "FILE"
+    path.write_bytes(payload)
+    if config.attachment_backend == "S3":
+        original = S3ArtifactStore.put
+
+        async def race(self, ws, sha, body, target_id):
+            await original(self, ws, sha, body, target_id)
+            await (
+                ArtifactDeletionRow.objects.using(alias)
+                .filter(business_id=target_id)
+                .aupdate(updated_by="SERVICE:MAINTENANCE")
+            )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(S3ArtifactStore, "put", race)
+            assert (await migrate_report_artifacts(alias, config, 1))["skipped"] == 1
+        await row.arefresh_from_db()
+        assert row.storage_backend == "FILE"
+
+    assert (await migrate_report_artifacts(alias, config, 1))["migrated"] == 1
+    assert (await migrate_report_artifacts(alias, config, 1))["migrated"] == 0
+    await row.arefresh_from_db()
+    assert row.created_at == created and row.storage_backend == config.attachment_backend
+    assert (
+        await ArtifactDeletionRow.objects.using(alias)
+        .filter(storage_backend="FILE", storage_incarnation=incarnation, has_deleted_at=False)
+        .acount()
+        == 1
+    )
+    if row.storage_backend == "S3":
+        destination = native_artifact_store(alias, config, "S3")
+        assert (
+            await destination.read(workspace_id, digest, len(payload), row.storage_incarnation)
+            == payload
+        )
+    else:
+        assert row.has_content and row.content == payload

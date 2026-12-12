@@ -33,6 +33,9 @@ Dependency changes follow the repository's approval and ADR rules.
   filtering that can be completed inside a command menu; when adding a floating layer containing an input or a
   complete form, adapt according to its focus semantics. Use `Tooltip` for short help.
   [Upstream Popover][u-popover] · [Workspace filter][workspace] · [Web Tooltip][tooltip]
+- **Display identifiers in lists.** In repeating record columns, dropdown options, their selected labels and vertical record lists, show only the final 12-character UUID group in monospace. Show the complete identifier in horizontal field/value details, receipts and expanded values. Reveal the original UUID in a shared tooltip on hover or focus. Keep adjacent names, versions and separators. Other ID cells use monospace and retain their original value. Options, searches, exports, copy actions and submissions use full identifiers. Reuse `UuidText` from `@veriq/ui`.
+- When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
+- Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
 - **Display system tables.** Web, Electron, and shared views all reuse `DataTable`, adopting Data Table 3's table
   body, record range, pagination, and current-page download. Organize toolbars into groups according to Basic Table 5
   for search, filtering, and operations. Unpaginated simple tables reuse the `DataTable` frame and themed surface.
@@ -60,8 +63,13 @@ Dependency changes follow the repository's approval and ADR rules.
 
 ## Confirmation, Feedback, and Editing
 
+- **Introduce each dialog.** Supply a localized description to `FormDialog` or `DialogHeading`. Show it directly below the title, before fields, tabs or preview content. Confirmation consequences and operation feedback serve as their own descriptions.
 - **Perform confirmation and operation feedback.** Upstream `Dialog` is an appearance and structure reference. Use
-  the Web-localized `ConfirmDialog` for pre-execution confirmation; see resource archiving. In-progress and final
+  the Web-localized `ConfirmDialog` for pre-execution confirmation. Controlled confirmations use the same
+  `DialogSurface` confirmation variant, directly or through `FormDialog`. Its minimum size is 400 × 185 px
+  with width and height each capped at one third of the corresponding viewport dimension. The cap takes precedence
+  in small windows. Use four ninths of ordinary dialog padding on each side (about 10.67px on desktop). Center a single displayed line
+  and left-align descriptions that wrap. In-progress and final
   results are presented by the shared `OperationFeedbackProvider` in the same Dialog, receiving real business status
   through `useOperationFeedback`. [Operation standards][standards]
   [Upstream Dialog][u-dialog] · [Web confirmation wrapper][locale-ui] · [Shared confirmation][shared-ui]
@@ -74,7 +82,7 @@ Dependency changes follow the repository's approval and ADR rules.
   · [Resource page][resources]
 - **Preserve list context and edit complex content.** Upstream `Sheet`, `SheetContent` provide a drawer structure
   reference. Reuse VeriQ's `Sheet` based on Radix Dialog; see resource editing or dataset duplication. Square corners,
-  width presets, left-edge dragging, and full-width toggling follow VeriQ's shared layout and explicit parameters.
+  width presets and left-edge dragging follow VeriQ's shared layout and explicit parameters.
   [Upstream Sheet][u-sheet] · [Web Sheet][sheet] · [Resource drawer][resources] · [UI standards][standards]
 - **Input, validation, and help.** Upstream `Field`, `Input`, `Textarea`, and `Tooltip`. Reuse Web `Input` and
   `Textarea` for single-line and multi-line input respectively, and use `Field` to associate descriptions and

@@ -460,7 +460,7 @@ class AgentConfirmation:
         Replay verifies the original identity, original intent, and current authorization required
         by the action.
         """
-        if request.get("attachments"):
+        if request.get("attachments") or request.get("requirementAttachmentIds"):
             raise Problem(
                 422, "AGENT_ATTACHMENT_INVALID", "Confirmation does not accept attachments"
             )

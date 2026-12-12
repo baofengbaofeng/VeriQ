@@ -1,9 +1,10 @@
+import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
-import { useDisplayTimeZone, useDisplayTimestamp } from "../../i18n/display-time-zone";
+import { useTableTimestamp, useDisplayTimestamp } from "../../i18n/display-time-zone";
 import { StatusTag, type StatusTone } from "../../components/StatusTag";
-import { IconLink, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { IconLink, RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
  * Report page: lists Runs per Workspace, and once selected loads the report, timeline, evidence, and audit. After
@@ -52,7 +53,7 @@ import { Tooltip } from "../../components/Tooltip";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import {
     CloudReportAdapter,
-    observeDiagnosticReport,
+    observeReportHeader,
     reportAuthentication,
     reportFailureGroups,
     type ReportAdapter,
@@ -62,8 +63,10 @@ import {
     type ReportEvent,
 } from "./adapters";
 import { reportI18n } from "./i18n";
+import { useRequestLifetime } from "../../transport/request-lifetime";
 import { reportAttemptLocation, reportDiagnosticTarget, type ReportDiagnosticTarget } from "./report-location";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { reportDatabaseAccess, ReportDatabaseEvidence, type ReportDatabaseAccess } from "./ReportDatabaseEvidence";
 import { ReportSystemLogs } from "./ReportSystemLogs";
 import { EvidenceNumber, useReportEvidenceActions } from "./ReportEvidenceActions";
 import { DiagnosticAttemptEvents } from "./DiagnosticAttemptEvents";
@@ -104,6 +107,7 @@ export function ReportPage({
     const { selected, signal } = useWorkspace();
     const t = useLabels();
     const [params] = useSearchParams();
+    const { hash } = useLocation();
     const initialRunId = requested ? (params.get("runId") ?? "") : "";
     const diagnosticTarget =
         initialRunId && !reportAdapter && hasWorkspacePermission(workspace, "view")
@@ -141,6 +145,8 @@ export function ReportPage({
                             evidenceWorkspaceId={
                                 !reportAdapter && hasWorkspacePermission(workspace, "view") ? workspace.id : undefined
                             }
+                            databaseAccess={reportDatabaseAccess(workspace)}
+                            showSystemLogs={hash === "#system-logs"}
                             canCollectSystemLogs={!workspace.archived && hasWorkspacePermission(workspace, "execute")}
                             canAskAgent={
                                 !workspace.archived &&
@@ -192,6 +198,7 @@ export function ReportWorkspaceView({
     auditAllowed = true,
     operationAudit,
     evidenceWorkspaceId,
+    databaseAccess,
     canCollectSystemLogs = false,
     canAskAgent = false,
     defectWorkspaceId,
@@ -205,6 +212,7 @@ export function ReportWorkspaceView({
     auditAllowed?: boolean;
     operationAudit?: { identity: string; workspaceId: string };
     evidenceWorkspaceId?: string;
+    databaseAccess?: ReportDatabaseAccess | undefined;
     canCollectSystemLogs?: boolean;
     canAskAgent?: boolean;
     defectWorkspaceId?: string;
@@ -238,6 +246,7 @@ export function ReportWorkspaceView({
                     signal={signal}
                     rawEvidenceAllowed={rawEvidenceAllowed}
                     evidenceWorkspaceId={evidenceWorkspaceId}
+                    databaseAccess={databaseAccess}
                     canCollectSystemLogs={canCollectSystemLogs}
                     canAskAgent={canAskAgent}
                     defectWorkspaceId={defectWorkspaceId}
@@ -267,8 +276,8 @@ function RunHistory({
     initial?: HistoryPosition;
     open: (id: string, position: HistoryPosition) => void;
 }) {
-    const timeZone = useDisplayTimeZone();
-    const { language } = useAppLocale();
+    const formatDate = useTableTimestamp();
+    useAppLocale();
     const recordAudit = useUiAudit();
     const t = useLabels();
     const [filters, setFilters] = useState(initial?.filters ?? emptyReportFilters);
@@ -286,7 +295,6 @@ function RunHistory({
         runView.setSearch("");
         if (!Object.keys(query).length && !runView.search && runView.page === 1) void runs.refetch();
     };
-    const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone });
     return (
         <div className="veriq-reports">
             <PageLoading pending={runs.isPending} initialOnly />
@@ -325,21 +333,21 @@ function RunHistory({
                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
                 <TableViewport as="section" aria-label={t("history")} tabIndex={0}>
                     <Table className="report-history-table" aria-label={t("history")}>
-                        <colgroup>
-                            <col className="report-history-id" />
-                            <col className="report-history-time" />
-                            <col className="report-history-source" />
-                            <col className="report-history-status" />
-                            <col />
-                            <col className="report-history-action" />
-                        </colgroup>
                         <thead>
                             <tr>
                                 <th scope="col">{t("runId")}</th>
-                                <th scope="col">{tx("Created")}</th>
-                                <th scope="col">{t("runSource")}</th>
-                                <th scope="col">{tx("Status")}</th>
-                                <th scope="col">{t("runOutcome")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Created")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("runSource")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("runOutcome")}
+                                </th>
                                 <TableActionHeader scope="col" className="report-history-action" />
                             </tr>
                         </thead>
@@ -357,7 +365,9 @@ function RunHistory({
                             )}
                             {runView.rows.map((run) => (
                                 <tr key={run.id}>
-                                    <td>{run.id}</td>
+                                    <td data-vq-identifier>
+                                        <UuidText>{run.id}</UuidText>
+                                    </td>
                                     <td>
                                         <time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>
                                     </td>
@@ -463,7 +473,8 @@ function WorkspaceAudit({
                     {pages.map((item) => (
                         <li key={item.id}>
                             <time dateTime={item.createdAt}>{timestamp(item.createdAt)}</time> · {item.action} ·{" "}
-                            {item.actorId ?? tx("Service")} · {item.targetId}
+                            <UuidText>{item.actorId ?? tx("Service")}</UuidText> ·{" "}
+                            <UuidText>{item.targetId ?? ""}</UuidText>
                         </li>
                     ))}
                 </ul>
@@ -487,6 +498,8 @@ export function ReportView({
     signal,
     rawEvidenceAllowed = false,
     evidenceWorkspaceId,
+    databaseAccess,
+    showSystemLogs = false,
     canCollectSystemLogs = false,
     canAskAgent = false,
     defectWorkspaceId,
@@ -497,6 +510,8 @@ export function ReportView({
     signal?: AbortSignal;
     rawEvidenceAllowed?: boolean;
     evidenceWorkspaceId?: string;
+    databaseAccess?: ReportDatabaseAccess;
+    showSystemLogs?: boolean;
     canCollectSystemLogs?: boolean;
     canAskAgent?: boolean;
     defectWorkspaceId?: string;
@@ -544,6 +559,7 @@ export function ReportView({
                 >
                     <DiagnosticAttempts
                         key={diagnosticKey}
+                        databaseAccess={databaseAccess}
                         filter={diagnosticTarget}
                         adapter={adapter}
                         runId={runId}
@@ -654,6 +670,8 @@ export function ReportView({
                     </dl>
                 </section>
                 <ReportEvidenceTabs
+                    showSystemLogs={showSystemLogs}
+                    databaseAccess={run.source === "OFFLINE_IMPORT" ? undefined : databaseAccess}
                     adapter={adapter}
                     workspaceId={evidenceWorkspaceId}
                     runId={runId}
@@ -669,7 +687,7 @@ export function ReportView({
         </>
     );
 }
-type EvidenceTab = "attempts" | "system-logs" | "evidence";
+type EvidenceTab = "attempts" | "system-logs" | "evidence" | "data-evidence";
 type AttemptSelection = { caseExecutionId: string; attemptId: string };
 type ReportAttemptScope = {
     adapter: ReportAdapter;
@@ -677,33 +695,35 @@ type ReportAttemptScope = {
     generation: number;
     signal?: AbortSignal;
     rawEvidenceAllowed: boolean;
+    databaseAccess?: ReportDatabaseAccess;
 };
 
 function ReportEvidenceTabs({
     workspaceId,
+    databaseAccess,
+    showSystemLogs,
     canCollect,
     defectWorkspaceId,
     ...scope
 }: ReportAttemptScope & {
     workspaceId?: string;
+    showSystemLogs: boolean;
     canCollect: boolean;
     defectWorkspaceId?: string;
 }) {
     const t = useLabels();
     const prefix = useId();
-    const { hash } = useLocation();
-    const [active, setActive] = useState<EvidenceTab>(
-        workspaceId && hash === "#system-logs" ? "system-logs" : "attempts",
-    );
+    const [active, setActive] = useState<EvidenceTab>(workspaceId && showSystemLogs ? "system-logs" : "attempts");
     const [hasLogPanel, setHasLogPanel] = useState(false);
     const [selection, setSelection] = useState<AttemptSelection>();
     useEffect(() => {
-        if (workspaceId && hash === "#system-logs") setActive("system-logs");
-    }, [workspaceId, hash]);
-    const selected = !hasLogPanel && active === "system-logs" ? "attempts" : active;
+        if (workspaceId && showSystemLogs) setActive("system-logs");
+    }, [workspaceId, showSystemLogs]);
     const tabs: { id: EvidenceTab; label: string }[] = [{ id: "attempts", label: t("attemptsTitle") }];
     if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs") });
-    if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("allEvidence") });
+    if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("fileEvidence") });
+    if (databaseAccess) tabs.push({ id: "data-evidence", label: t("dataEvidence") });
+    const selected = tabs.some((tab) => tab.id === active) ? active : "attempts";
     const logScope = { runId: scope.runId, signal: scope.signal };
     return (
         <section className="report-diagnostic-tables" aria-label={t("diagnosticTables")}>
@@ -742,6 +762,13 @@ function ReportEvidenceTabs({
                         readArtifacts={scope.adapter.runArtifacts}
                         enabled={selected === "evidence"}
                     />
+                </SettingsPanel>
+            )}
+            {databaseAccess && (
+                <SettingsPanel tab="data-evidence" prefix={prefix} selected={selected}>
+                    {selected === "data-evidence" && (
+                        <ReportDatabaseEvidence access={databaseAccess} runId={scope.runId} signal={scope.signal} />
+                    )}
                 </SettingsPanel>
             )}
             {!workspaceId && (
@@ -811,6 +838,7 @@ function ReportArtifactsTable({
                 runId,
                 {
                     ...pageParam,
+                    includeLabels: true,
                     caseExecutionId: caseExecutionId || undefined,
                     states: states.join(",") || undefined,
                     kinds: kinds.join(",") || undefined,
@@ -864,7 +892,7 @@ function ReportArtifactsTable({
                                 }
                                 rowId={(row) => row.id}
                                 rowLabel={(row) => row.title?.trim() || t("unnamedCase")}
-                                rowPrefix={(row) => row.id.split("-").at(-1) ?? row.id}
+                                rowPrefix={(row) => row.id}
                                 rowTooltip={(row) => `${row.id} · ${row.title?.trim() || t("unnamedCase")}`}
                                 onChange={(id) => {
                                     setCaseExecutionId(id);
@@ -926,21 +954,40 @@ function ReportArtifactsTable({
                     <Table aria-label={label} className="report-evidence-table">
                         <thead>
                             <tr>
-                                <th scope="col">{t("artifactId")}</th>
+                                <th scope="col">{t("evidenceName")}</th>
                                 <th scope="col">{t("caseExecutionColumn")}</th>
-                                <th scope="col">{t("attempt")}</th>
-                                <th scope="col">{t("evidenceKind")}</th>
-                                <th scope="col">{t("evidenceKilobytes")}</th>
-                                <th scope="col">{tx("Status")}</th>
+                                <th scope="col" className="vq-table-compact report-attempt-number">
+                                    {t("attempt")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("evidenceKind")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("evidenceKilobytes")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
                                 <TableActionHeader />
                             </tr>
                         </thead>
                         <TableBody columns={columns} loading={evidence.isFetching && !rows.length}>
                             {rows.map((artifact) => (
                                 <tr key={artifact.id}>
-                                    <td>{artifact.id}</td>
-                                    <td>{artifact.caseExecutionId}</td>
-                                    <td>{artifact.attemptNo}</td>
+                                    <td>
+                                        <Tooltip content={artifact.id} disableHoverableContent>
+                                            <span tabIndex={0}>
+                                                {artifact.filename ||
+                                                    reportCode(t, "artifactKind", artifact.kind, t("evidence"))}
+                                            </span>
+                                        </Tooltip>
+                                    </td>
+                                    <td>
+                                        <Tooltip content={artifact.caseExecutionId} disableHoverableContent>
+                                            <span tabIndex={0}>{artifact.caseTitle?.trim() || t("unnamedCase")}</span>
+                                        </Tooltip>
+                                    </td>
+                                    <td className="vq-table-compact report-attempt-number">{artifact.attemptNo}</td>
                                     <td>{reportCode(t, "artifactKind", artifact.kind, t("unknown"))}</td>
                                     <td>{formatEvidenceSize(artifact.sizeBytes, reportI18n.language)}</td>
                                     <td>
@@ -990,6 +1037,7 @@ function DiagnosticAttempts({
     generation,
     signal,
     rawEvidenceAllowed,
+    databaseAccess,
 }: ReportAttemptScope & { filter: ReportDiagnosticTarget }) {
     const t = useLabels();
     const prefix = useId();
@@ -1032,7 +1080,7 @@ function DiagnosticAttempts({
                                 icon: "execution",
                                 label: multipleCases ? (
                                     <span>
-                                        <code className="report-case-uuid">{entry.id.slice(0, 8)}</code> · {name}
+                                        <UuidText>{entry.id}</UuidText> · {name}
                                     </span>
                                 ) : (
                                     name
@@ -1049,6 +1097,7 @@ function DiagnosticAttempts({
                         <SettingsPanel key={attempt.id} selected={current.attempt.id} tab={attempt.id} prefix={prefix}>
                             {attempt.id === current.attempt.id && (
                                 <AttemptDetails
+                                    databaseAccess={databaseAccess}
                                     adapter={adapter}
                                     runId={runId}
                                     attemptId={attempt.id}
@@ -1092,41 +1141,62 @@ function ReportSubscription({
     setError: Dispatch<SetStateAction<string>>;
     setGeneration: Dispatch<SetStateAction<number>>;
 }) {
-    useAppLocale();
-    // Once the first stream snapshot takes over this report generation, cancel the initial read so late snapshots and
-    // their transport-layer authentication errors become invalid; the stream keeps using the view's lifetime signal.
     useEffect(() => {
         const lifetime = new AbortController();
         const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-        const snapshot = new AbortController();
-        const initial = AbortSignal.any([active, snapshot.signal]);
-        if (!diagnostic) {
-            void adapter
-                .header(runId, initial)
-                .then((r) => {
-                    if (!initial.aborted) setReport(r);
-                })
-                .catch((e) => {
-                    if (!initial.aborted) setError(e instanceof Error ? e.message : String(e));
-                });
-        }
-        const receive = (header: ReportHeader) => {
+        const subscription = new AbortController();
+        const live = AbortSignal.any([active, subscription.signal]);
+        let finished = false;
+        let refreshing = false;
+
+        const fail = (error: unknown) => {
             if (active.aborted) return;
-            snapshot.abort();
+            setError(error instanceof Error ? error.message : String(error));
+            setReport(undefined);
+            lifetime.abort();
+        };
+        const apply = (header: ReportHeader) => {
+            finished = header.run.state === "FINISHED";
+            if (finished) subscription.abort();
             setError("");
             if (!diagnostic) setReport(header);
-            setGeneration((g) => g + 1);
         };
-        const observe = diagnostic
-            ? observeDiagnosticReport(adapter, runId, receive, active)
-            : adapter.subscribeHeader(runId, receive, active);
-        void observe.catch((e) => {
-            if (!active.aborted) {
-                setError(e instanceof Error ? e.message : String(e));
-                setReport(undefined);
-                lifetime.abort();
+        const refreshFinished = async () => {
+            if (!finished || refreshing || active.aborted || document.visibilityState !== "visible") return;
+            refreshing = true;
+            try {
+                const header = await adapter.header(runId, active);
+                if (!active.aborted) apply(header);
+            } catch (error) {
+                fail(error);
+            } finally {
+                refreshing = false;
             }
-        });
+        };
+        const start = async () => {
+            const header = await adapter.header(runId, active);
+            if (active.aborted) return;
+            apply(header);
+            if (finished) return;
+
+            const receive = (next: ReportHeader) => {
+                if (live.aborted) return;
+                apply(next);
+                setGeneration((g) => g + 1);
+            };
+            try {
+                if (diagnostic || adapter instanceof CloudReportAdapter) {
+                    await observeReportHeader(adapter, runId, receive, live);
+                } else {
+                    await adapter.subscribeHeader(runId, receive, live);
+                }
+            } catch (error) {
+                if (!live.aborted) throw error;
+            }
+        };
+        document.addEventListener("visibilitychange", refreshFinished, { signal: active });
+        window.addEventListener("focus", refreshFinished, { signal: active });
+        void start().catch(fail);
         return () => lifetime.abort();
     }, [adapter, runId, signal, diagnostic, setReport, setError, setGeneration]);
     return null;
@@ -1204,10 +1274,17 @@ function ReportAttempts({
     const view = { ...cases.view, rows };
     const label = t("attemptsTitle");
     const hasActions = !!workspaceId || !!defectWorkspaceId;
+    const canReportDefect = (entry: ReportCase) =>
+        !!defectWorkspaceId && (entry.outcome === "FAILED" || entry.outcome === "ERROR");
+    const showDefectSlot = rows.some(canReportDefect);
     const columns = 4 + Number(!!workspaceId) + Number(hasActions);
     const counts = new Map((failureGroups.data ?? []).map(({ code, occurrences }) => [code, occurrences]));
     const codeChoices = [...new Set([...counts.keys(), ...failureCodes])].map(
-        (code) => [code, `${code} (${(counts.get(code) ?? 0).toLocaleString(reportI18n.language)})`] as const,
+        (code) =>
+            [
+                code,
+                `${t(`failureReasons.${code}`, { defaultValue: t("unknownFailure") })} (${(counts.get(code) ?? 0).toLocaleString(reportI18n.language)})`,
+            ] as const,
     );
     return (
         <section className="report-attempts" aria-label={label}>
@@ -1274,7 +1351,9 @@ function ReportAttempts({
                         <thead>
                             <tr>
                                 <th scope="col">{t("cases")}</th>
-                                <th scope="col">{tx("Status")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
                                 <th scope="col">{t("environment")}</th>
                                 <th scope="col">{label}</th>
                                 {workspaceId && <th scope="col">{t("diagnostics.column")}</th>}
@@ -1351,7 +1430,9 @@ function ReportAttempts({
                                             <div className="report-attempt-diagnostics">
                                                 {entry.diagnostics?.failureCodes.map((code) => (
                                                     <StatusTag key={code} tone="danger">
-                                                        {code}
+                                                        {t(`failureReasons.${code}`, {
+                                                            defaultValue: t("unknownFailure"),
+                                                        })}
                                                     </StatusTag>
                                                 ))}
                                                 {entry.diagnostics?.retryRecovered && (
@@ -1362,23 +1443,33 @@ function ReportAttempts({
                                     )}
                                     {hasActions && (
                                         <TableActionCell>
-                                            {workspaceId && entry.attempts.length > 0 && (
-                                                <AttemptViewLink
-                                                    label={t("diagnostics.viewAttempts", { id: entry.id })}
-                                                    to={reportAttemptLocation(workspaceId, runId, entry.id)}
-                                                />
-                                            )}
-                                            {defectWorkspaceId &&
-                                                (entry.outcome === "FAILED" || entry.outcome === "ERROR") && (
-                                                    <Link
-                                                        to={`/quality/test-defects?${new URLSearchParams({
-                                                            workspaceId: defectWorkspaceId,
-                                                            caseExecutionId: entry.id,
-                                                        })}`}
-                                                    >
-                                                        {tx("Report defect")}
-                                                    </Link>
+                                            <RowActions>
+                                                {workspaceId && entry.attempts.length > 0 && (
+                                                    <AttemptViewLink
+                                                        label={t("diagnostics.viewAttempts", { id: entry.id })}
+                                                        to={reportAttemptLocation(workspaceId, runId, entry.id)}
+                                                    />
                                                 )}
+                                                {showDefectSlot && (
+                                                    <RowActionSlot>
+                                                        {defectWorkspaceId && canReportDefect(entry) && (
+                                                            <Tooltip content={tx("Report defect")}>
+                                                                <IconLink
+                                                                    aria-label={tx("Report defect")}
+                                                                    to={`/quality/test-defects?${new URLSearchParams({
+                                                                        workspaceId: defectWorkspaceId,
+                                                                        caseExecutionId: entry.id,
+                                                                    })}`}
+                                                                >
+                                                                    <svg width="16" height="16" aria-hidden="true">
+                                                                        <use href={`${icons}#nav-bug`} />
+                                                                    </svg>
+                                                                </IconLink>
+                                                            </Tooltip>
+                                                        )}
+                                                    </RowActionSlot>
+                                                )}
+                                            </RowActions>
                                         </TableActionCell>
                                     )}
                                 </tr>
@@ -1431,7 +1522,9 @@ function ReportCaseCells({
     return (
         <>
             <th scope="row" className="report-case-title">
-                {display ? `${display.title} (${display.caseKey})` : t("caseExecution", { id: entry.id })}
+                <UuidText>
+                    {display ? `${display.title} (${display.caseKey})` : t("caseExecution", { id: entry.id })}
+                </UuidText>
             </th>
             <td>
                 <StatusTag tone={entry.outcome ? runOutcomeTones[entry.outcome] : "neutral"}>
@@ -1528,15 +1621,25 @@ function AttemptTechnicalDetails({ entry, attempt, events }: AttemptSummary & { 
     );
 }
 
-function AttemptDetails({
+type AttemptDetailsProps = ReportAttemptScope & { attemptId: string; presentation: AttemptPresentation };
+
+function AttemptDetails(props: AttemptDetailsProps) {
+    const lifetime = useRequestLifetime(props.signal);
+    return lifetime ? (
+        <ScopedAttemptDetails {...props} key={`${props.attemptId}/${lifetime.generation}`} active={lifetime.signal} />
+    ) : null;
+}
+
+function ScopedAttemptDetails({
     adapter,
     runId,
     attemptId,
     generation,
-    signal,
+    active,
     rawEvidenceAllowed,
+    databaseAccess,
     presentation,
-}: ReportAttemptScope & { attemptId: string; presentation: AttemptPresentation }) {
+}: AttemptDetailsProps & { active: AbortSignal }) {
     const diagnostic = presentation.kind === "diagnostic";
     const t = useLabels(),
         [events, setEvents] = useState<ReportEvent[]>([]),
@@ -1544,12 +1647,6 @@ function AttemptDetails({
         [historyBusy, setHistoryBusy] = useState(true),
         [drawer, setDrawer] = useState<"technical" | "evidence">();
     const summary = presentation.kind === "drawer" ? presentation : presentation.summary;
-    const lifetime = useMemo(() => new AbortController(), []),
-        active = useMemo(
-            () => (signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal),
-            [signal, lifetime],
-        );
-    useEffect(() => () => lifetime.abort(), [lifetime]);
     const readArtifacts = !diagnostic || drawer === "evidence";
     const artifacts = useCollectionPage({
         queryKey: ["workspace", "report-artifacts", adapter, attemptId],
@@ -1618,12 +1715,17 @@ function AttemptDetails({
     const evidenceActions = (artifact: ReportArtifact) =>
         access.actions(artifact, attemptId, reportCode(t, "artifactKind", artifact.kind, t("unknown")));
     const evidenceTable = (
-        <AttemptEvidenceTable
-            view={{ ...artifacts.view, rows: evidenceRows }}
-            loading={artifacts.isFetching}
-            error={artifacts.error}
-            actions={evidenceActions}
-        />
+        <>
+            {databaseAccess && (
+                <ReportDatabaseEvidence access={databaseAccess} runId={runId} attemptId={attemptId} signal={active} />
+            )}
+            <AttemptEvidenceTable
+                view={{ ...artifacts.view, rows: evidenceRows }}
+                loading={artifacts.isFetching}
+                error={artifacts.error}
+                actions={evidenceActions}
+            />
+        </>
     );
     return (
         <section
@@ -1684,15 +1786,15 @@ function AttemptDetails({
             )}
             {error && <p role="alert">{tx(error)}</p>}
             {metadata.error && <p role="alert">{metadata.error.message}</p>}
-            {metadata.isSuccess && !display && (
-                <p>{t(metadata.data.metadataStatus === "REDACTED" ? "unavailable" : "labelsAbsent")}</p>
+            {metadata.isSuccess && !display && metadata.data.metadataStatus !== "REDACTED" && (
+                <p>{t("labelsAbsent")}</p>
             )}
             <DiagnosticAttemptEvents events={events} display={display} busy={historyBusy} />
             {presentation.kind === "diagnostic" ? (
                 <>
                     <Sheet
                         title={t("technical")}
-                        size="wide"
+                        size="narrow"
                         resizable
                         open={drawer === "technical"}
                         onOpenChange={(open) => {
@@ -1712,13 +1814,14 @@ function AttemptDetails({
                     </Sheet>
                     <Sheet
                         title={t("evidence")}
+                        size="narrow"
                         resizable
                         open={drawer === "evidence"}
                         onOpenChange={(open) => {
                             if (!open) setDrawer(undefined);
                         }}
                     >
-                        {drawer === "evidence" && evidenceTable}
+                        {drawer === "evidence" && <div className="report-evidence-drawer">{evidenceTable}</div>}
                     </Sheet>
                 </>
             ) : (
@@ -1764,9 +1867,15 @@ function AttemptEvidenceTable({
                                 <th scope="col" className="vq-table-sequence" aria-label={tx("Line number")}>
                                     #
                                 </th>
-                                <th scope="col">{t("evidenceKind")}</th>
-                                <th scope="col">{t("evidenceKilobytes")}</th>
-                                <th scope="col">{tx("Status")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("evidenceKind")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {t("evidenceKilobytes")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
                                 <TableActionHeader />
                             </tr>
                         </thead>

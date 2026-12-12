@@ -284,3 +284,32 @@ test("agent send refuses invalid UTF-8 and oversized files before submitting", a
     }
     assert.equal(fixture.requests.length, 0);
 });
+
+test("database evidence CLI reads the exact attempt and verifies a named rule through the employee API", async (t) => {
+    const fixture = await employeeCliFixture(t, { data: { outcome: "SUPPORTED" } });
+    const attemptId = "33333333-3333-4333-8333-333333333333";
+    const selection = {
+        attemptId,
+        connectionId: "44444444-4444-4444-8444-444444444444",
+        object: "orders",
+        rule: "paid",
+        requestId: "55555555-5555-4555-8555-555555555555",
+    };
+    const file = join(fixture.configDir, "selection.json");
+    await writeFile(file, JSON.stringify(selection));
+    const read = await employeeCommand(fixture, ["evidence", "database", runId], "--attempt", attemptId);
+    assert.equal(read.code, 0, read.stderr);
+    const verify = await employeeCommand(fixture, ["evidence", "database-verify", runId], "--body-file", file);
+    assert.equal(verify.code, 0, verify.stderr);
+    const base = `/api/v1/workspaces/${workspaceId}/runs/${runId}/database-evidence`;
+    assert.deepEqual(
+        fixture.requests.map(({ method, path }) => [method, path]),
+        [
+            ["GET", base + "?attemptId=" + attemptId],
+            ["POST", base + "/verify"],
+        ],
+    );
+    assert.deepEqual(JSON.parse(fixture.requests[1]!.body!), selection);
+    assert.ok(fixture.requests.every((request) => request.authorization === `Bearer ${token}` && !request.cookie));
+    assert.deepEqual(JSON.parse(verify.stdout), { data: { outcome: "SUPPORTED" } });
+});

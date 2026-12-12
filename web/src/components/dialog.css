@@ -5,6 +5,11 @@
     z-index: 1000;
 }
 
+:root {
+    --vq-dialog-heading-gap: 6px;
+    --vq-dialog-body-gap: 20px;
+}
+
 .vq-dialog {
     position: fixed;
     z-index: 1001;
@@ -12,6 +17,7 @@
     transform: translateX(-50%);
     width: min(540px, 90vw);
     background: var(--vq-surface, var(--vq-text-input-background));
+    --vq-dialog-padding: clamp(16px, 4vw, 24px);
     padding: 28px;
     border-radius: 12px;
     box-shadow: 0 20px 80px rgb(16 24 40 / 40%);
@@ -44,7 +50,7 @@
     --vq-dialog-width: 880px;
 }
 .vq-dialog.vq-workspace-dialog {
-    padding: clamp(16px, 4vw, 24px);
+    padding: var(--vq-dialog-padding);
     border-radius: 16px;
     box-shadow:
         0 12px 24px -4px rgb(16 24 40 / 16%),
@@ -66,6 +72,12 @@
     flex: 1;
     min-inline-size: 0;
 }
+:root .vq-workspace-dialog > :is(.vq-card-heading, h2:not([hidden], .vq-visually-hidden)) {
+    margin-block: 0;
+}
+:root .vq-workspace-dialog > :is(.vq-card-heading, h2:not([hidden], .vq-visually-hidden)) + * {
+    margin-block-start: var(--vq-dialog-heading-gap);
+}
 .vq-workspace-dialog .vq-sheet-close {
     display: grid;
     place-items: center;
@@ -84,6 +96,15 @@
 }
 .vq-workspace-key-hint {
     color: var(--vq-profile-muted, var(--vq-muted, #63767b));
+}
+
+.vq-dialog-intro {
+    margin: 0 0 var(--vq-dialog-body-gap);
+    color: var(--vq-profile-muted, var(--vq-muted));
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: start;
 }
 
 .vq-dialog-description {
@@ -116,10 +137,34 @@
  * the vertical scrollbar so the body remains visually centered while scrollable.
  */
 :root .vq-dialog {
-    padding-inline: clamp(16px, 4vw, 24px);
+    padding-inline: var(--vq-dialog-padding);
     scrollbar-gutter: stable both-edges;
 }
 
+/* Cap each dimension independently, including when the viewport is smaller than the usual minimum. */
+.vq-workspace-dialog[data-vq-confirmation] {
+    --vq-confirmation-max-width: calc(100dvw / 3);
+    --vq-confirmation-max-height: calc(100dvh / 3);
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    align-items: center;
+    width: max-content;
+    min-width: min(400px, var(--vq-confirmation-max-width));
+    max-width: var(--vq-confirmation-max-width);
+    min-height: min(185px, var(--vq-confirmation-max-height));
+    max-height: var(--vq-confirmation-max-height);
+    padding: calc(var(--vq-dialog-padding) * 4 / 9);
+}
+.vq-workspace-dialog[data-vq-confirmation] > .vq-dialog-description {
+    align-self: center;
+    margin-block: var(--vq-dialog-heading-gap);
+}
+.vq-workspace-dialog[data-vq-confirmation] .vq-workspace-form-actions {
+    flex-wrap: wrap;
+    padding-block-start: 0;
+}
 /*
  * Field width caps used on pages must not carry into dialogs; multi-column fields continue to be
  * divided by their grid, and each column fills its available width internally.

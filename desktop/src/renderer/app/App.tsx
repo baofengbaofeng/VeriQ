@@ -14,6 +14,9 @@ import {
     useCollectionPage,
     CollectionControls,
     ReportWorkspaceView,
+    reportDatabaseAccess,
+    EvidenceConnections,
+    tx,
     AiWorkspaceView,
     appI18n,
     canExportWorkspaceTable,
@@ -615,6 +618,7 @@ export function App() {
                                     adapter={adapters.reports}
                                     signal={scope.signal}
                                     rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                                    databaseAccess={reportDatabaseAccess(workspace)}
                                     allowTableExport={canExportWorkspaceTable(workspace)}
                                     auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
                                     {...(workspaceId &&
@@ -925,6 +929,18 @@ export function App() {
                                     <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>
                                 </section>
                             )}
+                            {conversationOwner &&
+                                workspace &&
+                                hasWorkspacePermission(workspace, "manage_workspace") && (
+                                    <section className="panel desktop-task-panel" key={cloudScope}>
+                                        <h2>{tx("Evidence sources")}</h2>
+                                        <EvidenceConnections
+                                            workspaceId={workspace.id}
+                                            archived={workspace.archived}
+                                            signal={scope.signal}
+                                        />
+                                    </section>
+                                )}
                             {conversationOwner &&
                                 workspace?.permissions &&
                                 hasWorkspacePermission(workspace, "manage_role_policy") && (

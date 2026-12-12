@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { traceViewerPreferences } from "@veriq/ui/trace-viewer";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../components/Button";
-import { RowActions } from "../../components/TableActions";
+import { RowActions, RowActionSlot } from "../../components/TableActions";
 import { Tooltip } from "../../components/Tooltip";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -122,21 +122,25 @@ export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolea
             const downloadLabel = t("downloadEvidence", { kind: kindLabel });
             return (
                 <RowActions>
-                    {canPreview && (
-                        <Tooltip
-                            content={<span className="report-evidence-action-tooltip">{previewLabel}</span>}
-                            disableHoverableContent
-                        >
-                            <IconButton
-                                aria-label={previewLabel}
-                                onClick={(event) => openPreview(artifact, attemptId, kindLabel, event.currentTarget)}
+                    <RowActionSlot>
+                        {canPreview && (
+                            <Tooltip
+                                content={<span className="report-evidence-action-tooltip">{previewLabel}</span>}
+                                disableHoverableContent
                             >
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                                    <use href={`${icons}#view`} />
-                                </svg>
-                            </IconButton>
-                        </Tooltip>
-                    )}
+                                <IconButton
+                                    aria-label={previewLabel}
+                                    onClick={(event) =>
+                                        openPreview(artifact, attemptId, kindLabel, event.currentTarget)
+                                    }
+                                >
+                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                        <use href={`${icons}#view`} />
+                                    </svg>
+                                </IconButton>
+                            </Tooltip>
+                        )}
+                    </RowActionSlot>
                     <Tooltip
                         content={<span className="report-evidence-action-tooltip">{downloadLabel}</span>}
                         disableHoverableContent

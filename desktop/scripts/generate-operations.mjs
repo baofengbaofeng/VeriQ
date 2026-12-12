@@ -42,6 +42,7 @@ for (const [path, item] of Object.entries(document.paths)) {
         const agentForm = (operation.parameters ?? []).some(
             (parameter) => parameter.$ref === "#/components/parameters/AgentFormOrigin",
         );
+        const binary = Object.hasOwn(operation.responses?.["200"]?.content ?? {}, "application/octet-stream");
         catalog[name] = {
             path,
             method: method.toUpperCase(),
@@ -53,7 +54,7 @@ for (const [path, item] of Object.entries(document.paths)) {
             kind:
                 name === "streamRunReport" || name === "streamAgentTurn" || name === "subscribeNotificationInbox"
                     ? "stream"
-                    : name === "downloadAttemptArtifact" || name === "getCIJUnit"
+                    : binary || name === "getCIJUnit"
                       ? "binary"
                       : name === "getPublishedCompiledSource"
                         ? "source"

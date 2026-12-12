@@ -109,6 +109,7 @@ export function AgentAttachmentPicker({
  * previews, and real content is read only when the user submits.
  */
 export interface StagedAgentAttachment extends Metadata {
+    mediaType: Upload["mediaType"];
     id: string;
     file: File;
 }
@@ -159,17 +160,20 @@ function AttachmentThumbnail({ file, mediaType }: Pick<StagedAgentAttachment, "f
 }
 
 /**
- * The staged list provides removable local thumbnails, while the history list shows only name and original size and
- * never re-reads, downloads, or resends the original file.
+ * The history list links stored originals to an explicit download action. Drafts remain local until submission.
  */
 export function AgentAttachmentList({
     attachments,
     compactDraft = false,
+    historyPath,
+    saveOriginal,
     remove,
     disabled,
 }: {
     attachments: readonly (Metadata | StagedAgentAttachment | (AgentDraftAttachment & { unavailable: boolean }))[];
     compactDraft?: boolean;
+    historyPath?: string;
+    saveOriginal?: (id: string, trigger: HTMLElement) => void;
     remove?: (id: string) => void;
     disabled?: boolean;
 }) {
@@ -189,6 +193,7 @@ export function AgentAttachmentList({
                 const local = "file" in attachment ? attachment : undefined;
                 const selectionId = "id" in attachment ? attachment.id : undefined;
                 const unavailable = "unavailable" in attachment && attachment.unavailable;
+                const original = "attachmentId" in attachment ? attachment.attachmentId : undefined;
                 const size = attachment.sizeBytes;
                 return (
                     <li key={selectionId ?? index} className="vq-agent-attachment">
@@ -200,7 +205,28 @@ export function AgentAttachmentList({
                                 {attachment.name}
                             </span>
                         </Tooltip>
-                        <small>{size >= 1024 ? `${sizes.format(size / 1024)} KiB` : `${sizes.format(size)} B`}</small>
+                        {size !== undefined && (
+                            <small>
+                                {size >= 1024 ? `${sizes.format(size / 1024)} KiB` : `${sizes.format(size)} B`}
+                            </small>
+                        )}
+                        {historyPath &&
+                            (original ? (
+                                saveOriginal ? (
+                                    <button
+                                        type="button"
+                                        onClick={(event) => saveOriginal(original, event.currentTarget)}
+                                    >
+                                        {tx("Download original")}
+                                    </button>
+                                ) : (
+                                    <a href={`${historyPath}/${original}`} download={attachment.name}>
+                                        {tx("Download original")}
+                                    </a>
+                                )
+                            ) : (
+                                <small>{tx("Original unavailable")}</small>
+                            ))}
                         {unavailable && <small>{tx("Unsupported attachment format")}</small>}
                         {selectionId && remove && (
                             <button
@@ -208,7 +234,8 @@ export function AgentAttachmentList({
                                 disabled={disabled}
                                 aria-label={tx("Remove {{name}}", { name: attachment.name })}
                                 onClick={() => {
-                                    if (compactDraft && attachments.length === draftPreviewCount + 1) setExpanded(false);
+                                    if (compactDraft && attachments.length === draftPreviewCount + 1)
+                                        setExpanded(false);
                                     remove(selectionId);
                                 }}
                             >
@@ -223,7 +250,9 @@ export function AgentAttachmentList({
     return compactDraft ? (
         <div className="vq-agent-draft-attachments">
             <div className="vq-agent-draft-heading">
-                <span>{tx("Attachments")} · {sizes.format(attachments.length)}</span>
+                <span>
+                    {tx("Attachments")} · {sizes.format(attachments.length)}
+                </span>
                 {canExpand && (
                     <button
                         type="button"
@@ -241,11 +270,15 @@ export function AgentAttachmentList({
                                 strokeLinejoin="round"
                             />
                         </svg>
-                        {expanded ? tx("Collapse attachments") : tx("Show all {{total}} attachments", { total: attachments.length })}
+                        {expanded
+                            ? tx("Collapse attachments")
+                            : tx("Show all {{total}} attachments", { total: attachments.length })}
                     </button>
                 )}
             </div>
             {list}
         </div>
-    ) : list;
+    ) : (
+        list
+    );
 }

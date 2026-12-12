@@ -11,10 +11,6 @@
     white-space: nowrap;
 }
 
-.report-history-table {
-    min-width: 47rem;
-}
-
 .report-history-table :is(td, th) {
     padding: 7px 10px;
     white-space: nowrap;
@@ -28,31 +24,17 @@
     --vq-icon-tone: var(--vq-brand-dark);
 }
 
-.report-history-id {
-    width: 27%;
-}
-
-.report-history-time {
-    width: 19%;
-}
-
-.report-history-source {
-    width: 16%;
-}
-
-.report-history-status {
-    width: 15%;
-}
-
-.report-history-action {
-    width: 1%;
-}
-
 .report-history-table :is(td, th).report-history-action {
     padding-inline: 12px;
 }
 
+.vq-system-log-summary {
+    inline-size: 100%;
+}
+
 .vq-system-log-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
     display: block;
     white-space: nowrap;
     user-select: text;

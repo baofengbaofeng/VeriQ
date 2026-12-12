@@ -221,6 +221,11 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
         assert run_evidence["items"] == [
             {**by_id[upload_id], "caseExecutionId": case_id, "attemptNo": 1}
         ]
+    labeled = _data(await client.get(run_files, params={"includeLabels": "true"}))
+    assert [(item["filename"], item["caseTitle"]) for item in labeled["items"]] == [
+        ("report_earlier.html", "Archived cart case"),
+        ("report.html", "Archived cart case"),
+    ]
     report_cases = f"{base}/runs/{run_id}/report/cases"
     options = _data(
         await client.get(report_cases, params={"includeCaseTitles": "true", "q": "archived cart"})

@@ -48,6 +48,7 @@ SERVICE_DATA = (
     "migrations/mysql_initial_tables.sql",
     "migrations/mysql_initial_triggers.sql",
     "migrations/mysql_requirement_documents.sql",
+    "migrations/mysql_requirement_parsing.sql",
     "migrations/mysql_requirement_case_links.sql",
     "migrations/mysql_manual_executions.sql",
     "migrations/mysql_manual_step_results.sql",
@@ -57,6 +58,10 @@ SERVICE_DATA = (
     "migrations/mysql_workspace_evidence_connections.sql",
     "migrations/mysql_run_log_polls.sql",
     "migrations/mysql_defect_attachments.sql",
+    "migrations/mysql_database_evidence.sql",
+    "migrations/mysql_agent_attachments.sql",
+    "migrations/mysql_requirement_attachments.sql",
+    "migrations/mysql_defect_attachment_storage.sql",
     "release/version.json",
 )
 

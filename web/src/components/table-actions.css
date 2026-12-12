@@ -22,6 +22,10 @@ table td.vq-table-action-column {
     margin: 0;
 }
 
+.vq-table-action-slot {
+    visibility: hidden;
+}
+
 .vq-icon-link {
     text-decoration: none;
 }

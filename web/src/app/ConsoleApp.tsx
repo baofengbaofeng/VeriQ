@@ -18,7 +18,6 @@ import { TestDefectsPage } from "../features/quality/defects/TestDefectsPage";
 import { QualityDashboardPage } from "../features/quality/dashboard/QualityDashboardPage";
 import { McpOperationReviewPage, mcpOperationReviewPath } from "../features/mcp/McpOperationReviewPage";
 import { ReportPage } from "../features/reports/ReportPage";
-import { reportDiagnosticTarget } from "../features/reports/report-location";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, Navigate, Outlet, Route, Routes } from "react-router-dom";
@@ -35,6 +34,7 @@ import { WorkspaceSettingsPage } from "./WorkspaceSettingsPage";
 import { RuntimePage } from "../features/runtimes/RuntimePage";
 import { CatalogDetailPage, DatasetDetailPage, ResourceDetailPage } from "../features/resources/ResourceDetailPage";
 import { ResourcePage } from "../features/resources/ResourcePage";
+import { AgentFormPageScope } from "./agent-forms/WebAgentFormHost";
 import { isScopedFormPath } from "./agent-forms/form-destination";
 import { catalogDetailRoute } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
@@ -66,7 +66,7 @@ export function ConsoleApp() {
 function ConsoleSession() {
     const { pathname, search, key: locationKey } = useLocation();
     const routeParams = new URLSearchParams(search);
-    const diagnosticPage = pathname === "/reports" && routeParams.has("runId") && reportDiagnosticTarget(routeParams);
+    const reportDetailPage = pathname === "/reports" && !!routeParams.get("runId");
     useAppLocale();
     const { showFailure } = useOperationFeedback();
     const [user, setUser] = useState<User | null>(null),
@@ -199,9 +199,11 @@ function ConsoleSession() {
                                 resourceListPathForDetail={resourceListPathForDetail}
                             >
                                 <AgentWindowProvider>
-                                    <InboxProvider liveUpdates={diagnosticPage ? "poll" : "stream"}>
+                                    <InboxProvider liveUpdates={reportDetailPage ? "poll" : "stream"}>
                                         <AppShell onLogout={() => void logout()}>
-                                            <Outlet />
+                                            <AgentFormPageScope>
+                                                <Outlet />
+                                            </AgentFormPageScope>
                                         </AppShell>
                                     </InboxProvider>
                                 </AgentWindowProvider>

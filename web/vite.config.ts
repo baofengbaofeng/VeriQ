@@ -30,6 +30,8 @@ export default defineConfig({
     build: { manifest: true },
     server: {
         host: "127.0.0.1",
+        // Match the published HTML response so the first session request can include full versions.
+        headers: { "Accept-CH": "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version" },
         // The fixed port matches the existing browser origin configuration and fails explicitly when the port is
         // occupied, avoiding automatic drift that makes Cookie and Origin checks look like random failures;
         // developers changing the port must also change the backend public_url.

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "../../../components/Button";
+import { SettingsPanel, SettingsTabList } from "../../../components/SettingsTabs";
 import { Spinner } from "../../../components/Spinner";
 import { useDisplayTimestamp } from "../../../i18n/display-time-zone";
 import { tx } from "../../../i18n/locale";
@@ -79,52 +80,67 @@ export function AgentSessionHistory({
                     onChange={(event) => onSearch(event.target.value)}
                 />
             </div>
-            <div className="vq-agent-history-filters">
-                <Button tone="ghost" aria-pressed={!archived} onClick={() => onArchived(false)}>
-                    {tx("Recent conversations")}
-                </Button>
-                <Button tone="ghost" aria-pressed={archived} onClick={() => onArchived(true)}>
-                    {tx("Archived conversations")}
-                </Button>
-            </div>
-            <div className="vq-agent-history-results" aria-busy={busy}>
-                <AgentError error={error} retry={onRetry} />
-                {busy && <Spinner label={tx("Loading VeriQ…")} />}
-                {!busy && !error && rows.length === 0 && (
-                    <p className="vq-agent-empty">{tx("No conversations found")}</p>
-                )}
-                {rows.length > 0 && (
-                    <ul aria-label={tx("Conversations")}>
-                        {rows.map((row) => (
-                            <li key={row.id}>
-                                <Button
-                                    tone="ghost"
-                                    aria-label={row.title}
-                                    aria-current={row.id === selected ? "true" : undefined}
-                                    onClick={() => onChoose(row.id)}
-                                >
-                                    {row.title}
-                                    <time dateTime={row.createdAt}>{timestamp(row.createdAt)}</time>
-                                </Button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {(onMore || onLess) && (
-                    <div className="vq-agent-history-filters">
-                        {onLess && (
-                            <Button tone="ghost" disabled={busy} onClick={onLess}>
-                                {tx("Load less")}
-                            </Button>
-                        )}
-                        {onMore && (
-                            <Button tone="ghost" disabled={busy} onClick={onMore}>
-                                {tx("Load more")}
-                            </Button>
-                        )}
-                    </div>
-                )}
-            </div>
+            <SettingsTabList
+                tabs={[
+                    { id: "recent", label: tx("Recent conversations") },
+                    { id: "archived", label: tx("Archived conversations") },
+                ]}
+                selected={archived ? "archived" : "recent"}
+                label={tx("Session history")}
+                prefix={id}
+                activate={(tab) => onArchived(tab === "archived")}
+            />
+            {(["recent", "archived"] as const).map((tab) => (
+                <SettingsPanel
+                    key={tab}
+                    prefix={id}
+                    tab={tab}
+                    selected={archived ? "archived" : "recent"}
+                    className="vq-agent-history-results"
+                >
+                    {archived === (tab === "archived") && (
+                        <div aria-busy={busy}>
+                            <AgentError error={error} retry={onRetry} />
+                            {busy && <Spinner label={tx("Loading VeriQ…")} />}
+                            {!busy && !error && rows.length === 0 && (
+                                <p className="vq-agent-empty">{tx("No conversations found")}</p>
+                            )}
+                            {rows.length > 0 && (
+                                <ul aria-label={tx("Conversations")}>
+                                    {rows.map((row) => (
+                                        <li key={row.id}>
+                                            <Button
+                                                tone="ghost"
+                                                aria-label={row.title}
+                                                tooltip={row.title}
+                                                aria-current={row.id === selected ? "true" : undefined}
+                                                onClick={() => onChoose(row.id)}
+                                            >
+                                                <span className="vq-agent-history-title">{row.title}</span>
+                                                <time dateTime={row.createdAt}>{timestamp(row.createdAt)}</time>
+                                            </Button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {(onMore || onLess) && (
+                                <div className="vq-agent-history-filters">
+                                    {onLess && (
+                                        <Button tone="ghost" disabled={busy} onClick={onLess}>
+                                            {tx("Load less")}
+                                        </Button>
+                                    )}
+                                    {onMore && (
+                                        <Button tone="ghost" disabled={busy} onClick={onMore}>
+                                            {tx("Load more")}
+                                        </Button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </SettingsPanel>
+            ))}
         </section>
     );
 }

@@ -8,6 +8,7 @@ import {
     tx,
     useAppLocale,
     useCollectionPage,
+    useTableTimestamp,
     type Page,
 } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -48,7 +49,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
     const data = page.isFetchedAfterMount && !page.error ? page.data : undefined;
     const rows = data?.items ?? [];
     const label = tx("Local operation audit");
-    const date = new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" });
+    const timestamp = useTableTimestamp("UTC");
     return (
         <DataTable
             label={label}
@@ -67,10 +68,16 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                     <Table aria-label={label}>
                         <thead>
                             <tr>
-                                <th scope="col">{tx("Time (UTC)")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Time (UTC)")}
+                                </th>
                                 <th scope="col">{tx("Operation")}</th>
-                                <th scope="col">{tx("Outcome")}</th>
-                                <th scope="col">{tx("Delivery")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Outcome")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Delivery")}
+                                </th>
                             </tr>
                         </thead>
                         <TableBody
@@ -81,9 +88,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                             {rows.map((entry) => (
                                 <tr key={entry.id}>
                                     <td>
-                                        <time dateTime={entry.occurredAt}>
-                                            {date.format(new Date(entry.occurredAt))}
-                                        </time>
+                                        <time dateTime={entry.occurredAt}>{timestamp(entry.occurredAt)}</time>
                                     </td>
                                     <td>{entry.action}</td>
                                     <td>{tx(labels[entry.outcome])}</td>

@@ -1,4 +1,7 @@
+import { useId } from "react";
 import {
+    ResourceSelect,
+    ResourceSelectItem,
     CollectionControls,
     useCollectionPage,
     type ResourceAdapter,
@@ -48,6 +51,7 @@ export function VersionPicker({
     testid?: string | undefined;
     required?: boolean;
 }) {
+    const controlId = useId();
     const page = useCollectionPage({
         queryKey: ["workspace", workspaceId, "recording-options", kind],
         queryFn: ({ pageParam, signal }) =>
@@ -57,29 +61,31 @@ export function VersionPicker({
     const items = page.data?.items ?? [];
     return (
         <>
-            <label>
+            <label htmlFor={controlId}>
                 {required && (
                     <span className="field-required" aria-hidden="true">
                         *
                     </span>
                 )}
                 {label}
-                <select
+                <ResourceSelect
+                    id={controlId}
+                    placeholder="选择版本 / Choose version"
                     required={required}
                     value={value}
                     data-testid={testid}
-                    onChange={(e) => onChange(e.target.value)}
+                    onValueChange={onChange}
                 >
-                    <option value="">选择版本 / Choose version</option>
+                    <ResourceSelectItem value="">选择版本 / Choose version</ResourceSelectItem>
                     {value && !items.some((row) => row.id === value) && (
-                        <option value={value}>{retained.data?.name ?? value}</option>
+                        <ResourceSelectItem value={value}>{retained.data?.name ?? value}</ResourceSelectItem>
                     )}
                     {items.map((row) => (
-                        <option value={row.id} key={row.id}>
+                        <ResourceSelectItem value={row.id} key={row.id}>
                             {row.resourceName} · v{row.versionNo}
-                        </option>
+                        </ResourceSelectItem>
                     ))}
-                </select>
+                </ResourceSelect>
             </label>
             <CollectionControls label={label} view={page.view} busy={page.isFetching} />
             {page.error && <p role="alert">{page.error.message}</p>}

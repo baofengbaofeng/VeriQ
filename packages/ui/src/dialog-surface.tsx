@@ -24,35 +24,77 @@ export const DialogSurface = forwardRef<
     ComponentProps<typeof Dialog.Content> & {
         layout?: keyof typeof surfaces;
         size?: DialogSize;
+        confirmation?: boolean;
         overlayClassName?: string;
+        /** Keep a non-cancellable submission visible until it settles. */
+        dismissOnOutsidePress?: boolean;
     }
->(({ layout = "center", size, className, overlayClassName, onOpenAutoFocus, ...props }, ref) => {
-    const { overlay, content } = surfaces[layout];
-    return (
-        <Dialog.Portal>
-            <Dialog.Overlay className={overlayClassName ? `${overlay} ${overlayClassName}` : overlay} />
-            <Dialog.Content
-                {...props}
-                ref={ref}
-                className={className ? `${content} ${className}` : content}
-                data-vq-dialog={layout}
-                data-vq-dialog-size={layout === "center" ? size : undefined}
-                onOpenAutoFocus={(event) => {
-                    onOpenAutoFocus?.(event);
-                    if (!event.defaultPrevented) focusDialogOnOpen(event);
-                }}
-            />
-        </Dialog.Portal>
-    );
-});
+>(
+    (
+        {
+            layout = "center",
+            size,
+            confirmation,
+            className,
+            overlayClassName,
+            dismissOnOutsidePress = true,
+            onPointerDownOutside,
+            onOpenAutoFocus,
+            ...props
+        },
+        ref,
+    ) => {
+        const { overlay, content } = surfaces[layout];
+        return (
+            <Dialog.Portal>
+                <Dialog.Overlay className={overlayClassName ? `${overlay} ${overlayClassName}` : overlay} />
+                <Dialog.Content
+                    {...props}
+                    ref={ref}
+                    className={className ? `${content} ${className}` : content}
+                    data-vq-dialog={layout}
+                    data-vq-confirmation={layout === "center" && confirmation ? "" : undefined}
+                    data-vq-dialog-size={layout === "center" ? size : undefined}
+                    onPointerDownOutside={(event) => {
+                        if (!dismissOnOutsidePress) event.preventDefault();
+                        else onPointerDownOutside?.(event);
+                    }}
+                    onOpenAutoFocus={(event) => {
+                        onOpenAutoFocus?.(event);
+                        if (!event.defaultPrevented) focusDialogOnOpen(event);
+                    }}
+                />
+            </Dialog.Portal>
+        );
+    },
+);
 DialogSurface.displayName = "DialogSurface";
 
-export function DialogHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
+export function DialogHeading({
+    title,
+    description,
+    confirmation = false,
+    children,
+}: {
+    title: ReactNode;
+    description: ReactNode;
+    confirmation?: boolean;
+    children?: ReactNode;
+}) {
     return (
-        <div className="vq-card-heading">
-            <Dialog.Title>{title}</Dialog.Title>
-            {children}
-        </div>
+        <>
+            <div className="vq-card-heading">
+                <Dialog.Title>{title}</Dialog.Title>
+                {children}
+            </div>
+            {confirmation ? (
+                <DialogDescription className="vq-workspace-key-hint">{description}</DialogDescription>
+            ) : (
+                <Dialog.Description asChild>
+                    <div className="vq-dialog-intro">{description}</div>
+                </Dialog.Description>
+            )}
+        </>
     );
 }
 

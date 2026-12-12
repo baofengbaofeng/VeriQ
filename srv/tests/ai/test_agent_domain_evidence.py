@@ -24,7 +24,15 @@ from srv.workspaces.services.access_orm import authorize_workspace_member
 
 
 def test_evidence_tool_arguments_accept_only_exact_business_references():
-    repository, evidence, diagnostics = domain_evidence_tools(agent_response_schema()["$defs"])
+    plans, verify, repository, evidence, diagnostics = domain_evidence_tools(
+        agent_response_schema()["$defs"]
+    )
+    plans.validate_arguments({})
+    verify.validate_arguments(
+        {"attemptId": str(uuid4()), "connectionId": str(uuid4()), "object": "orders"}
+    )
+    with pytest.raises(Problem):
+        verify.validate_arguments({"sql": "select 1"})
     assert repository.permission is Permission.MANAGE_WORKSPACE
     repository.validate_arguments(
         {"repositoryId": str(uuid4()), "path": "src/test.py", "startLine": 5}
@@ -118,7 +126,7 @@ async def test_domain_evidence_reuses_scoped_defect_logs_and_run_retention(site)
         )
     await RunSystemLogRow.objects.using(alias).abulk_create(records)
 
-    _, evidence, diagnostics = domain_evidence_tools(agent_response_schema()["$defs"])
+    *_, evidence, diagnostics = domain_evidence_tools(agent_response_schema()["$defs"])
 
     async def read(tool, arguments, scope=workspace_id):
         tool.validate_arguments(arguments)
@@ -268,3 +276,112 @@ async def test_managed_git_analysis_uses_workspace_secret_and_pins_followup_read
         )
         assert no_git.status_code == 200
         assert tool not in json.dumps(model.calls[-1]["body"]["tools"])
+
+
+async def test_agent_verifies_selected_database_plan_and_hides_withdrawn_history(site, monkeypatch):
+    from emulator import emulator
+    from execution_fixture import CAPABILITIES
+    from test_agent_configuration import _completion_delta, _tool_delta
+    from test_conversational_agent import conversation
+
+    from srv.quality import database_reader
+    from srv.resources.models import ResourceVersionRow
+
+    web, db, scope, runtime, plan = await plan_fixture(site)
+    root = f"/api/v1/workspaces/{scope}"
+    version = await ResourceVersionRow.objects.using(orm_alias(db.settings)).aget(
+        business_id=plan["environmentVersionId"], workspace_id=scope
+    )
+    db.settings.quality_evidence_database_targets = ["MYSQL://127.0.0.1:3306/orders"]
+    form = {
+        "name": "Order events",
+        "kind": "DATABASE",
+        "enabled": True,
+        "secret": "test-only-password",
+        "settings": {
+            "engine": "MYSQL",
+            "host": "127.0.0.1",
+            "port": 3306,
+            "database": "orders",
+            "username": "reader",
+            "environmentId": version.resource_id,
+            "allowExploration": True,
+            "objects": [{"name": "orders", "key": "run_id", "fields": ["state"]}],
+            "rules": [{"name": "paid", "object": "orders", "field": "state", "expected": "paid"}],
+        },
+    }
+    url = root + "/quality/evidence-connections"
+    connected = await web.post(url, json=form)
+    assert connected.status_code == 201, connected.text
+    source = connected.json()["data"]["id"]
+    run = await web.post(
+        root + f"/execution-plans/{plan['id']}/trigger",
+        json={},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    run_id = run.json()["data"]["runId"]
+    claim = await web.post(
+        "/api/v1/runtime/jobs/claim",
+        json={
+            "runnerId": runtime["runnerId"],
+            "clientRequestId": str(uuid4()),
+            "availableSlots": 1,
+            "capabilities": CAPABILITIES,
+        },
+        headers={"Authorization": "Bearer " + runtime["deviceToken"]},
+    )
+    attempt = claim.json()["data"]["attemptId"]
+    reads = []
+
+    async def observe(_settings, _config, secret, obj, key, fields):
+        assert secret == "test-only-password"
+        reads.append((obj, key, fields))
+        return {"rows": [{"state": "pending"}], "truncated": False}
+
+    monkeypatch.setattr(database_reader, "read_database_evidence", observe)
+    async with emulator() as model:
+        turns, _, _ = await conversation(web, scope, model)
+        assert not reads
+        model.stream_responses[:] = [
+            [_tool_delta("list_database_evidence_plans_v1", {}, "plans")],
+            [
+                _tool_delta(
+                    "verify_database_evidence_v1",
+                    {
+                        "connectionId": source,
+                        "attemptId": attempt,
+                        "object": "orders",
+                        "rule": "paid",
+                    },
+                    "verify",
+                )
+            ],
+            [
+                _completion_delta(
+                    {"content": "Order state differs from the configured expectation."}, "stop"
+                )
+            ],
+        ]
+        intent = {"text": "Analyze this order failure", "runId": run_id, "requestId": str(uuid4())}
+        response = await web.post(turns + "/stream", json=intent)
+        lines = response.text.splitlines()
+        assert "event: done" in lines, response.text
+        turn = json.loads(lines[lines.index("event: done") + 1].removeprefix("data: "))
+        assert turn["status"] == "COMPLETED" and [s["status"] for s in turn["steps"]] == [
+            "SUCCEEDED",
+            "SUCCEEDED",
+        ], turn
+        assert len(reads) == 1 and reads[0][:2] == ("orders", run_id)
+        messages = json.dumps(model.calls)
+        assert "INCONSISTENT" in messages and "test-only-password" not in messages
+        assert (await web.get(turns + "/" + turn["id"])).status_code == 200
+        assert (await web.post(turns + "/stream", json=intent)).status_code == 200 and len(
+            reads
+        ) == 1
+        form.pop("secret")
+        updated = await web.put(url + "/" + source, json={**form, "revision": 1, "enabled": False})
+        assert updated.status_code == 200, updated.text
+        assert (await web.get(turns + "/" + turn["id"])).status_code == 404
+        replay = await web.post(turns + "/stream", json=intent)
+        assert "DATABASE_EVIDENCE_WITHDRAWN" in replay.text and "event: done" not in replay.text
+        assert turn["reply"] not in replay.text and len(reads) == 1

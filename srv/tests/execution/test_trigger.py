@@ -58,7 +58,28 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     assert [item["id"] for item in filtered.json()["data"]["items"]] == [plan_id]
     no_matches = await c.get(collection, params={"overlapPolicy": "QUEUE", "q": "New"})
     assert no_matches.json()["data"]["total"] == 0
+    option = await c.get(f"/api/v1/workspaces/{ws}/resource-version-options/{original['suiteVersionId']}")
+    suite_id = option.json()["data"]["resourceId"]
+    using_suite = await c.get(collection, params={"suiteResourceId": suite_id, "size": 1})
+    page = using_suite.json()["data"]
+    assert (
+        page["total"] == 2
+        and page["items"][0]["suiteVersionNo"] == option.json()["data"]["versionNo"]
+    )
+    environment = (
+        await c.get(
+            f"/api/v1/workspaces/{ws}/resource-version-options/{original['environmentVersionId']}"
+        )
+    ).json()["data"]
+    assert page["items"][0]["environmentVersion"] == {
+        "resourceName": environment["resourceName"],
+        "versionNo": environment["versionNo"],
+    }
+    foreign_page = await c.get(collection.replace(ws, foreign), params={"suiteResourceId": suite_id})
+    assert foreign_page.json()["data"]["total"] == 0
     for invalid in (
+        [("suiteResourceId", "invalid")],
+        [("suiteResourceId", suite_id), ("suiteResourceId", suite_id)],
         [("overlapPolicy", "skip")],
         [("overlapPolicy", "QUEUE"), ("overlapPolicy", "SKIP")],
     ):
@@ -72,6 +93,8 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     assert (await c.request("DELETE", detail, json={"revision": 1})).status_code == 409
     assert (await c.request("DELETE", detail, json={"revision": 2})).status_code == 200
     assert (await c.get(detail)).json()["data"]["archived"] is True
+    archived = await c.get(collection, params={"suiteResourceId": suite_id, "archived": "true", "q": "New"})
+    assert [row["id"] for row in archived.json()["data"]["items"]] == [plan_id]
 
 
 async def test_plan_matrix_preview_matches_enqueue_without_writing(site):

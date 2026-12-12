@@ -157,3 +157,31 @@ test("the same draft text across different targets creates distinct retry identi
     assert.notEqual(second.requestId, first.requestId);
     assert.deepEqual(await send("22222222-2222-4222-8222-222222222222"), second);
 });
+
+test("removing a requirement original changes the retry identity and submitted selection", async (context) => {
+    sessionFixture(context);
+    const key = "veriq.agent.retry/requirement-originals";
+    const requirementDocumentId = "11111111-1111-4111-8111-111111111111";
+    const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+    const send = (requirementAttachmentIds: string[]) =>
+        agentSubmission(
+            key,
+            "Design tests",
+            {
+                confirmation: false,
+                context: { domain: "TEST_DESIGN", requirementDocumentId },
+                requirementAttachmentIds,
+            },
+            new AbortController().signal,
+        );
+    const first = await send(ids);
+    assert.deepEqual(first.requirementAttachmentIds, ids);
+    assert.deepEqual(first, await send(ids));
+    const reduced = await send(ids.slice(1));
+    assert.notEqual(reduced.requestId, first.requestId);
+    assert.deepEqual(reduced.requirementAttachmentIds, ids.slice(1));
+    const empty = await send([]);
+    assert.deepEqual(empty.requirementAttachmentIds, []);
+    assert.notEqual(empty.requestId, reduced.requestId);
+    assert.equal(empty.requirementDocumentId, requirementDocumentId);
+});

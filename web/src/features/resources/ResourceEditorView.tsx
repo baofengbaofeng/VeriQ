@@ -47,8 +47,16 @@ import {
     ValidationState,
 } from "./publication";
 import { VersionHistory } from "./VersionHistory";
-import { Impact } from "./GeneratedSources";
-import { clean, pretty, editableRole, ResourceLifetime, usesLocalizedHeading, diagnosticRows } from "./editor-support";
+import { Impact, SuitePlanImpact } from "./GeneratedSources";
+import {
+    clean,
+    pretty,
+    editableRole,
+    ResourceLifetime,
+    usesLocalizedHeading,
+    diagnosticRows,
+    invalidInlineJson,
+} from "./editor-support";
 
 const schemas: Record<ResourceKind, string> = {
     CASE: "CaseDslV1",
@@ -157,6 +165,9 @@ function ScopedResourceEditor({
     const dataset = resource.kind === "DATASET";
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
+    const standaloneSuite = webConsole && standalone && resource.kind === "SUITE";
+    const standaloneCase = webConsole && standalone && resource.kind === "CASE";
+    const orderedEditor = standaloneCase || standaloneSuite;
     const standaloneSourceEditor = standalone;
     const inlineDraftValidation =
         webConsole && standalone && additionalResourceKinds.some((kind) => kind === resource.kind);
@@ -188,6 +199,7 @@ function ScopedResourceEditor({
         [receiptRetry, setReceiptRetry] = useState(0),
         [rename, setRename] = useState(resource.name),
         [archivePrompt, setArchivePrompt] = useState(false);
+    const settingsRow = useRef<HTMLDivElement>(null);
     const archiveButton = useRef<HTMLButtonElement>(null);
     const archiveConfirmed = useRef(false);
     const validationGeneration = useRef(0),
@@ -491,10 +503,44 @@ function ScopedResourceEditor({
     // When the remote draft's source changes, return to a valid data tab; the source button is determined only by
     // the current tab, avoiding the mode left behind when leaving the source view.
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
+    const hasImportTab = !!importDataset;
+    const alignSettingsRow = webConsole && selectedDatasetTab === "settings" && settingsTab === "resource";
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Adding or removing the import tab changes which elements must be observed.
+    useLayoutEffect(() => {
+        if (!alignSettingsRow) return;
+        const row = settingsRow.current;
+        const tab = document.getElementById(`${tabsId}-settings-tab`);
+        const list = tab?.parentElement;
+        if (!row || !tab || !list) return;
+
+        // Use the unscrolled tab edge. On small screens the row still fits inside its form.
+        const align = () => {
+            const width = tab.getBoundingClientRect().right + list.scrollLeft - row.getBoundingClientRect().left;
+            row.style.maxInlineSize = `min(100%, ${Math.max(0, width)}px)`;
+        };
+        align();
+        const observer = new ResizeObserver(align);
+        observer.observe(list);
+        for (const item of list.children) observer.observe(item);
+        return () => {
+            observer.disconnect();
+            row.style.removeProperty("max-inline-size");
+        };
+    }, [alignSettingsRow, tabsId, hasImportTab]);
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
+    const autoValidatePublication = orderedEditor || showJsonDraftActions;
     const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
+    const readOnlyOrderedForm = orderedEditor && selectedDatasetTab === "form" && !writable;
     const showFieldValidation = inlineDraftValidation && selectedDatasetTab === "form";
+    function checkInlineJson() {
+        const invalid = invalidInlineJson(formFields.current);
+        if (!invalid) return true;
+        if (selectedDatasetTab !== "form") activateDatasetTab("form");
+        requestAnimationFrame(() => invalid.scrollIntoView({ block: "center" }));
+        return false;
+    }
     function checkDraftFields() {
+        if (!checkInlineJson()) return false;
         if (!showFieldValidation || !issues.length) return true;
         const paths = new Set(
             issues.map(({ path }) =>
@@ -606,7 +652,7 @@ function ScopedResourceEditor({
                             <div className="vq-dataset-json-tools">
                                 {sourceAction(t("discard"), "undo", discardJson)}
                                 {sourceAction(t("apply"), "log-in", applyJson)}
-                                {sourceAction(t("validate"), "code-check", compileDraft)}
+                                {!orderedEditor && sourceAction(t("validate"), "code-check", compileDraft)}
                             </div>
                         )
                     }
@@ -755,10 +801,10 @@ function ScopedResourceEditor({
     // A single click keeps the write lock between compilation and publishing; closing the waiting dialog can
     // prevent further submissions, while an already-issued publish is still handled by the server.
     function publishDraft(event: MouseEvent<HTMLButtonElement>) {
-        if (!canPublish || busy || publicationRequest.current) return;
+        if (!canPublish || busy || publicationRequest.current || !checkInlineJson()) return;
         const controller = new AbortController();
         publicationRequest.current = controller;
-        const needsValidation = showJsonDraftActions && !currentReceipt;
+        const needsValidation = orderedEditor || (autoValidatePublication && !currentReceipt);
         const feedback = standaloneSourceEditor
             ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
                   trigger: event.currentTarget,
@@ -802,7 +848,7 @@ function ScopedResourceEditor({
     const draftButtons = (
         <>
             <Button
-                tone={showJsonDraftActions ? "secondary" : undefined}
+                tone={showJsonDraftActions || orderedEditor ? "secondary" : undefined}
                 ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
                 disabled={!writable || busy}
                 onClick={(event) => {
@@ -827,12 +873,15 @@ function ScopedResourceEditor({
             >
                 {t("save")}
             </Button>
-            {!showJsonDraftActions && (
+            {!autoValidatePublication && (
                 <Button disabled={!writable || busy} onClick={compileDraft}>
                     {t("validate")}
                 </Button>
             )}
-            <Button disabled={!canPublish || busy || (!showJsonDraftActions && !currentReceipt)} onClick={publishDraft}>
+            <Button
+                disabled={!canPublish || busy || (!autoValidatePublication && !currentReceipt)}
+                onClick={publishDraft}
+            >
                 {t("publish")}
             </Button>
         </>
@@ -866,14 +915,18 @@ function ScopedResourceEditor({
     const draftActions = (
         <>
             {selectedDatasetTab !== "import" &&
-                !((standaloneCatalog && selectedDatasetTab === "form") || showDatasetRowActions) && (
+                !readOnlyOrderedForm &&
+                !(standaloneCatalog && selectedDatasetTab === "form") &&
+                !showDatasetRowActions && (
                     <div
                         className={
                             showJsonDraftActions
                                 ? "vq-actions vq-dataset-json-actions"
                                 : standaloneDatasetSource
                                   ? "vq-actions vq-dataset-draft-actions"
-                                  : "vq-actions"
+                                  : orderedEditor
+                                    ? "vq-actions vq-ordered-draft-actions"
+                                    : "vq-actions"
                         }
                     >
                         {draftButtons}
@@ -897,9 +950,14 @@ function ScopedResourceEditor({
         <fieldset
             ref={formFields}
             className="vq-editor-fields"
-            disabled={busy || (!writable && !v2Dataset && resource.kind !== "ELEMENT_CATALOG")}
+            disabled={busy || (!writable && !standaloneCase && !v2Dataset && resource.kind !== "ELEMENT_CATALOG")}
         >
-            <VersionSelectionScope workspaceId={workspace.id} adapter={adapter} signal={signal}>
+            <VersionSelectionScope
+                workspaceId={workspace.id}
+                adapter={adapter}
+                signal={signal}
+                searchable={standaloneCase}
+            >
                 <ResourceForms
                     key={formLifetime}
                     kind={resource.kind}
@@ -918,6 +976,8 @@ function ScopedResourceEditor({
                     }
                     allowDatasetExport={allowDatasetExport}
                     datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
+                    caseFlow={standaloneCase ? { readOnly: !writable, busy } : undefined}
+                    suiteFlow={standaloneSuite ? { adapter, readOnly: !writable, busy } : undefined}
                     authenticationSettings={
                         hasRouter &&
                         resource.kind === "ENVIRONMENT" &&
@@ -944,7 +1004,7 @@ function ScopedResourceEditor({
         );
     }
     const settings = (
-        <Section title={tx("资源设置 / Resource settings")}>
+        <>
             <form
                 className="vq-field vq-resource-rename-form"
                 onSubmit={(event) => {
@@ -969,7 +1029,7 @@ function ScopedResourceEditor({
                     }, feedback);
                 }}
             >
-                <div className="vq-resource-settings-row">
+                <div className="vq-resource-settings-row" ref={settingsRow}>
                     <input
                         id={renameId}
                         aria-label={t("columnName")}
@@ -999,6 +1059,7 @@ function ScopedResourceEditor({
                 </p>
             </form>
             <FormDialog
+                confirmation
                 open={archivePrompt}
                 onOpenChange={setArchivePrompt}
                 title={resource.status === "ARCHIVED" ? t("restore") : t("archive")}
@@ -1051,7 +1112,7 @@ function ScopedResourceEditor({
                     </Button>
                 </DialogActions>
             </FormDialog>
-        </Section>
+        </>
     );
     const versions = (
         <VersionHistory
@@ -1065,31 +1126,44 @@ function ScopedResourceEditor({
             allowTableExport={allowDatasetExport}
         />
     );
-    const impact = (
-        <Impact
-            resource={resource}
-            adapter={adapter}
-            workspaceId={workspace.id}
-            signal={signal}
-            allowTableExport={allowDatasetExport}
-        />
-    );
+    const impact =
+        standaloneSuite && adapter.suitePlans ? (
+            <SuitePlanImpact
+                resourceId={resource.id}
+                workspaceId={workspace.id}
+                read={adapter.suitePlans}
+                signal={signal}
+                allowTableExport={allowDatasetExport}
+                active={selectedDatasetTab === "settings" && settingsTab === "references"}
+            />
+        ) : (
+            <Impact
+                resource={resource}
+                adapter={adapter}
+                workspaceId={workspace.id}
+                signal={signal}
+                allowTableExport={allowDatasetExport}
+                active={!(dataset || standalone) || (selectedDatasetTab === "settings" && settingsTab === "references")}
+            />
+        );
     return (
         <article
             className="vq-resource-editor"
             data-console={webConsole || undefined}
             data-standalone={standalone || undefined}
         >
-            <div className="vq-actions vq-resource-editor-heading">
-                {!standalone && (
-                    <h2>
-                        {resource.name} · {kindLabel}
-                    </h2>
-                )}
-                <span>
-                    {t("draftRevision", { revision: saved.revision })} · {t(`roles.${workspace.role}`)}
-                </span>
-            </div>
+            {!orderedEditor && (
+                <div className="vq-actions vq-resource-editor-heading">
+                    {!standalone && (
+                        <h2>
+                            {resource.name} · {kindLabel}
+                        </h2>
+                    )}
+                    <span>
+                        {t("draftRevision", { revision: saved.revision })} · {t(`roles.${workspace.role}`)}
+                    </span>
+                </div>
+            )}
             {dataset || standalone ? (
                 <>
                     <SettingsTabList
@@ -1120,7 +1194,7 @@ function ScopedResourceEditor({
                                 ...(importDataset
                                     ? [{ id: "import" as const, label: tx("Dataset import tab"), icon: "upload" }]
                                     : []),
-                                { id: "versions", label: tx("Dataset tab versions"), icon: "reports" },
+                                { id: "versions", label: tx("Dataset tab versions"), icon: "nav-history" },
                                 { id: "settings", label: tx("Settings & references"), icon: "settings" },
                             ] as const
                         }
@@ -1198,9 +1272,13 @@ function ScopedResourceEditor({
                             {mode === "form" ? visualFields : jsonFields}
                         </>,
                     )}
-                    {settings}
+                    <div className="vq-resource-version-sections">
+                        <Section title={tx("资源设置 / Resource settings")}>{settings}</Section>
+                    </div>
                     {versions}
-                    {impact}
+                    <div className="vq-resource-version-sections">
+                        <Section title={tx("引用影响 / Reference impact")}>{impact}</Section>
+                    </div>
                 </>
             )}
         </article>

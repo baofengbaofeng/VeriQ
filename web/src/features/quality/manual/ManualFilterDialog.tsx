@@ -33,7 +33,13 @@ export function ManualFilterDialog({
     const [invalid, setInvalid] = useState(false);
     const assigneeField = tx("Manual test assignee");
     return (
-        <FormDialog open onOpenChange={(open) => !open && close()} title={tx("Filter manual tests")} size="large">
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && close()}
+            title={tx("Filter manual tests")}
+            description={tx("Filter manual tests by assignee, status or date.")}
+            size="large"
+        >
             <form
                 className="vq-collection-filter-form"
                 onSubmit={(event) => {

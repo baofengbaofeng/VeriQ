@@ -5,7 +5,7 @@ One persistent fence coordinates the actual call and reply.
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hashlib import sha256
 from typing import Any
@@ -16,16 +16,26 @@ from jsonschema import ValidationError
 
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
-from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
+from srv.persistence.attachment_storage import attachment_fields, schedule_publication
+from srv.agent.models import AgentAttachmentRow, AgentHistoryTurnRow, AgentSessionRow
 from srv.agent.services.agent_attachments import (
     ATTACHMENT_PROMPT,
     AgentAttachments,
     read_attachments,
 )
+from srv.agent.services.agent_requirement_attachments import (
+    PreparedOriginals,
+    RequirementOriginals,
+    include_selected,
+    selected_ids,
+    selected_originals,
+)
 from srv.agent.services.agent_context import UUID_IN_TEXT
 from srv.agent.services.agent_context_orm import build_native_context
+from srv.agent.services.domain_evidence import require_database_sources
 from srv.agent.services.agent_domains import (
     Domain,
+    DATABASE_RECEIPT,
     ROUTING_SOURCE,
     requires_evidence_view,
     route_domains,
@@ -125,6 +135,13 @@ def visible_turn(
     Still-openable form entry points and historical operation receipts are projected by the
     employee's currently effective role.
     """
+    if (turn.receipt or {}).get(DATABASE_RECEIPT):
+        require_database_sources(alias, workspace.business_id, turn.receipt[DATABASE_RECEIPT])
+        Authorization.require(
+            workspace_actor(owner.user_id, workspace),
+            WorkspaceScope(workspace.business_id),
+            Permission.VIEW_DATABASE_EVIDENCE,
+        )
     return {**turn_data(turn), **visible_form_fields(alias, workspace, owner, turn)}
 
 
@@ -145,6 +162,7 @@ class TurnRequest:
     session_id: str
     body: dict[str, Any]
     mcp_origin: bool
+    originals: PreparedOriginals | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +177,7 @@ class _Intent:
 def _intent(req: dict[str, Any], domains: tuple[Domain, ...], evidence_view: bool) -> _Intent:
     if req.get("expectedProposalId"):
         raise Problem(400, "INVALID_REQUEST", "Only a confirmation can target a proposal")
+    identifiers = selected_ids(req)
     attachments = read_attachments(req.get("attachments"))
     document_id = req.get("requirementDocumentId")
     fingerprint = attachments.fingerprint
@@ -166,6 +185,8 @@ def _intent(req: dict[str, Any], domains: tuple[Domain, ...], evidence_view: boo
         fingerprint = sha256(
             f"requirement:{document_id.lower()}:{fingerprint or ''}".encode()
         ).hexdigest()
+    if "requirementAttachmentIds" in req:
+        fingerprint = sha256(canonical_bytes([fingerprint, list(identifiers)])).hexdigest()
     references = routing_reference(req)
     extra = {
         field: value for field, value in references.items() if field != "requirementDocumentId"
@@ -244,6 +265,7 @@ class _Admission:
         )
         if run_id := intent.references.get("runId"):
             run = get_workspace_run(self.alias, self.workspace.business_id, run_id)
+            context["databaseRunId"] = run.business_id
             selected = {"runId": run.business_id, "state": run.state, "outcome": run.outcome}
             context["runs"] = [
                 selected,
@@ -253,16 +275,31 @@ class _Admission:
             context["defect"] = repair_context(
                 self.alias, self.settings, self.workspace.business_id, defect_id
             )
+            context["databaseRunId"] = context["defect"]["runId"]
         if document_id := self.request.body.get("requirementDocumentId"):
-            context["requirementDocument"] = get_requirement_document(
-                self.alias, self.request.scope.workspace_id, document_id
+            document = get_requirement_document(
+                self.alias, self.request.scope.workspace_id, document_id, for_agent=True
             )
+            if "requirementAttachmentIds" in self.request.body:
+                document.pop("source", None)
+            context["requirementDocument"] = document
         return context
 
     def prepare(self, model: TurnModel, intent: _Intent) -> "_ModelInput":
         """Resolve the provider and construct the redacted prompt before reserving usage."""
         provider = resolve_agent_model(self.alias, self.request.scope.workspace_id, self.settings)
         config = dict(provider.config)
+        originals = self.request.originals
+        if originals and originals.files.images and not config.get("supportsImages"):
+            # Parsed requirement Markdown supplies the image transcription for text-only models.
+            # A separately uploaded image still requires the employee's selected vision model.
+            embedded_count = len(originals.files.images)
+            intent = replace(
+                intent,
+                attachments=replace(
+                    intent.attachments, images=intent.attachments.images[:-embedded_count]
+                ),
+            )
         intent.attachments.require_vision(config)
         key = model_provider_key(self.settings, provider)
         context = self.context(intent)
@@ -295,6 +332,9 @@ class _Admission:
             metadata[ROUTING_SOURCE] = {**intent.references, "domains": list(intent.domains)}
         if self.request.mcp_origin:
             metadata[MCP_CONFIRMATION_SOURCE] = True
+        attachments = intent.attachments.public_metadata(model_input.key) or []
+        for item in attachments:
+            item["attachmentId"] = str(uuid4())
         turn = AgentHistoryTurnRow.objects.using(self.alias).create(
             business_id=turn_id,
             session_id=self.owner.business_id,
@@ -317,12 +357,28 @@ class _Admission:
             has_workspace_capability=False,
             delegation_mode=self.request.body.get("delegationMode", "AUTO"),
             has_delegation_mode=True,
-            attachments=intent.attachments.public_metadata(model_input.key),
+            attachments=attachments or None,
             attachment_fingerprint=intent.fingerprint or "",
             has_attachment_fingerprint=intent.fingerprint is not None,
             created_by=self.actor,
             updated_by=self.actor,
         )
+        for position, (item, original) in enumerate(
+            zip(attachments, intent.attachments.originals, strict=True)
+        ):
+            identifier = str(item["attachmentId"])
+            row = AgentAttachmentRow.objects.using(self.alias).create(
+                turn=turn,
+                position=position,
+                business_id=identifier,
+                name=str(item["name"]),
+                **attachment_fields(
+                    self.settings, self.workspace.business_id, "agent", identifier, original
+                ),
+                created_by=self.actor,
+                updated_by=self.actor,
+            )
+            schedule_publication(self.alias, self.settings, row)
         record_domain_audit(
             self.alias,
             self.actor,
@@ -400,7 +456,7 @@ class _ModelInput:
 
 def admit(
     alias: str, settings: Settings, request: TurnRequest, employee: EmployeeRow, model: TurnModel
-) -> TurnReservation | dict[str, Any]:
+) -> TurnReservation | dict[str, Any] | RequirementOriginals:
     """Check the original authorization, replay identity and budget under the installation lock."""
     employee_id = employee.business_id
     workspace = authorize_workspace_member(
@@ -416,6 +472,22 @@ def admit(
     intent = _intent(request.body, domains, evidence_view)
     admission = _Admission(alias, settings, request, employee, workspace, owner, audit_actor())
     replay = admission.replay(intent)
+    if ids := selected_ids(request.body):
+        originals = selected_originals(
+            alias,
+            request.scope.workspace_id,
+            request.body["requirementDocumentId"],
+            ids,
+            with_payload=replay is None and request.originals is None,
+        )
+        if replay is None:
+            if request.originals is None:
+                return originals
+            if originals.identity != request.originals.identity:
+                raise Problem(409, "REQUIREMENT_SOURCE_CHANGED", "Selected originals changed")
+            intent = replace(
+                intent, attachments=include_selected(intent.attachments, request.originals)
+            )
     if replay is not None:
         return replay
     return admission.reserve(model, intent)
@@ -474,8 +546,19 @@ def require_active_attempt(
 
     This runs inside a tool transaction that already verified the session and domain permissions.
     """
-    if not _attempts(alias, reserved).filter(status="RUNNING").exists():
+    receipts = list(
+        _attempts(alias, reserved).filter(status="RUNNING").values_list("receipt", flat=True)[:1]
+    )
+    if not receipts:
         raise Problem(409, "AGENT_ATTEMPT_CHANGED", "Conversation attempt is no longer active")
+    if (receipts[0] or {}).get(DATABASE_RECEIPT):
+        require_database_sources(alias, scope.workspace_id, receipts[0][DATABASE_RECEIPT])
+        for permission in (
+            Permission.VIEW_DATABASE_EVIDENCE,
+            Permission.QUERY_DATABASE_EVIDENCE,
+            Permission.AUTO_DATABASE_EVIDENCE,
+        ):
+            authorize_workspace_member(alias, reserved.employee_id, scope.workspace_id, permission)
     if reserved.evidence_view:
         authorize_workspace_member(alias, reserved.employee_id, scope.workspace_id, Permission.VIEW)
     _require_provider(alias, settings, scope, reserved)
@@ -586,6 +669,20 @@ def _settlement_access(
                 Permission.EDIT,
                 write=True,
             )
+            if (turn.receipt or {}).get(DATABASE_RECEIPT):
+                require_database_sources(
+                    authority.alias, authority.scope.workspace_id, turn.receipt[DATABASE_RECEIPT]
+                )
+                for permission in (
+                    Permission.VIEW_DATABASE_EVIDENCE,
+                    Permission.QUERY_DATABASE_EVIDENCE,
+                    Permission.AUTO_DATABASE_EVIDENCE,
+                ):
+                    Authorization.require(
+                        workspace_actor(employee.business_id, workspace),
+                        authority.scope,
+                        permission,
+                    )
             if reserved.evidence_view:
                 Authorization.require(
                     workspace_actor(employee.business_id, workspace),
@@ -688,8 +785,8 @@ def finish(
 
 
 def _update_title(alias: str, actor: str, owner: AgentSessionRow, text: str) -> None:
-    previous = owner.title
+    was_locked = owner.title_locked
     update_automatic_title(owner, text)
-    if owner.title != previous:
+    if owner.title_locked and not was_locked:
         owner.updated_by = actor
-        owner.save(using=alias, update_fields=["title", "updated_by"])
+        owner.save(using=alias, update_fields=["title", "title_locked", "updated_by"])

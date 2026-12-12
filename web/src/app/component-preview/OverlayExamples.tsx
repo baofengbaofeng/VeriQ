@@ -130,7 +130,12 @@ export function FormExample({ active }: { active: boolean }) {
                     {savedName}
                 </p>
             )}
-            <FormDialog open={open} onOpenChange={setOpen} title={t("form")}>
+            <FormDialog
+                open={open}
+                onOpenChange={setOpen}
+                title={t("form")}
+                description={tx("Enter a sample name and save it to update the preview.")}
+            >
                 <form
                     className="stack"
                     onSubmit={(event) => {

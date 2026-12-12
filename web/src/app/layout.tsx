@@ -538,18 +538,16 @@ function UserMenu({
                     }}
                     modal={false}
                 >
-                    <Tooltip content={open ? undefined : user.displayName} disableHoverableContent>
-                        <DropdownMenu.Trigger
-                            ref={trigger}
-                            className="vq-user-trigger"
-                            aria-label={collapsed ? user.displayName : undefined}
-                            aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
-                        >
-                            <Avatar name={user.displayName} showTitle={false} />
-                            {!collapsed && <span className="vq-user-name">{user.displayName}</span>}
-                            {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
-                        </DropdownMenu.Trigger>
-                    </Tooltip>
+                    <DropdownMenu.Trigger
+                        ref={trigger}
+                        className="vq-user-trigger"
+                        aria-label={collapsed ? user.displayName : undefined}
+                        aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
+                    >
+                        <Avatar name={user.displayName} showTitle={false} />
+                        {!collapsed && <span className="vq-user-name">{user.displayName}</span>}
+                        {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                    </DropdownMenu.Trigger>
                     <DropdownMenu.Portal>
                         <DropdownMenu.Content
                             className="vq-menu vq-profile-menu"
@@ -596,7 +594,7 @@ function UserMenu({
                                 {tx("Account settings")}
                             </DropdownMenu.Item>
                             <DropdownMenu.Item
-                                className="vq-menu-item vq-menu-notifications"
+                                className="vq-menu-item"
                                 aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
                                 onSelect={() => {
                                     leaving.current = pathname !== "/notifications";
@@ -605,7 +603,11 @@ function UserMenu({
                             >
                                 <Icon name="bell" />
                                 {tx("Notifications")}
-                                {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                                {unreadCount > 0 && (
+                                    <span className="vq-preference-indicator vq-menu-unread" aria-hidden="true">
+                                        <span className="vq-notification-dot" />
+                                    </span>
+                                )}
                             </DropdownMenu.Item>
                             <AccountPreferenceMenu
                                 icon={dark ? "moon" : "sun"}

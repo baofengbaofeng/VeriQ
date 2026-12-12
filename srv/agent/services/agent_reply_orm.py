@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
+from srv.agent.services.agent_attachments import LEGACY_ATTACHMENT_TYPES
 from srv.agent.models import AgentHistoryTurnRow
 from srv.agent.services.agent_capabilities import workspace_form_payload, workspace_form_rule
 from srv.agent.services.agent_context import UUID_IN_TEXT
@@ -55,8 +56,10 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
         if len(legacy_attachments) == 3:
             break
         size = attachment["sizeBytes"]
-        if size <= legacy_bytes_left:
-            legacy_attachments.append(attachment)
+        if size <= legacy_bytes_left and attachment["mediaType"] in LEGACY_ATTACHMENT_TYPES:
+            legacy_attachments.append(
+                {key: value for key, value in attachment.items() if key != "attachmentId"}
+            )
             legacy_bytes_left -= size
     attachment_only = bool(attachments and not row.text and not legacy_attachments)
     return turn_payload(
@@ -69,7 +72,7 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
         thinking=row.reasoning_summary,
         steps=row.steps,
         attachments=legacy_attachments or None,
-        attachmentDetails=attachments if len(legacy_attachments) < len(attachments) else None,
+        attachmentDetails=attachments if attachments != legacy_attachments else None,
         attachmentOnly=True if attachment_only else None,
         text="Sent attachments" if attachment_only else None,
         routing=(row.receipt or {}).get(ROUTING_SOURCE),

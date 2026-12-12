@@ -21,6 +21,7 @@ import "monaco-editor/language/json/monaco.contribution";
  */
 import "monaco-editor/languages/definitions/typescript/register";
 import "monaco-editor/languages/definitions/xml/register";
+import "monaco-editor/languages/definitions/markdown/register";
 import "monaco-editor/language/typescript/monaco.contribution";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
@@ -102,6 +103,7 @@ export function SourceEditor({
     "aria-describedby": fieldHint,
     "aria-invalid": invalid,
     language = "json",
+    wordWrap = "on",
     readOnly = false,
     label = "JSON source",
     automaticTabNavigation = false,
@@ -115,6 +117,7 @@ export function SourceEditor({
     "aria-describedby"?: string;
     "aria-invalid"?: boolean;
     language?: string;
+    wordWrap?: "on" | "off";
     readOnly?: boolean;
     label?: string;
     automaticTabNavigation?: boolean;
@@ -154,7 +157,7 @@ export function SourceEditor({
             ariaLabel: labelRef.current,
             tabSize: 2,
             tabFocusMode: automaticTabNavigation,
-            wordWrap: "on",
+            wordWrap,
             ...(compact && {
                 lineNumbers: "off",
                 folding: false,
@@ -180,7 +183,7 @@ export function SourceEditor({
             model.dispose();
             instance.current = undefined;
         };
-    }, [language, automaticTabNavigation, compact]);
+    }, [language, automaticTabNavigation, compact, wordWrap]);
     useEffect(() => {
         instance.current?.updateOptions({ readOnly });
     }, [readOnly]);

@@ -19,6 +19,7 @@ import {
     type TableHTMLAttributes,
     type TdHTMLAttributes,
 } from "react";
+import { UuidText, compactUuidText } from "@veriq/ui";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
@@ -48,6 +49,11 @@ export type TableExportColumn<Row> = {
     value: (row: Row) => string | number | boolean | null | undefined;
 };
 
+/** Recognize identifier columns in user-defined dataset schemas. */
+export function isIdentifierField(field?: string) {
+    return !!field && (/(?:^|[_ -])(?:id|uuid)$/i.test(field) || /(?:Id|ID|Uuid|UUID)$/.test(field));
+}
+
 const standardPageSizes = [5, 10, 20, 25, 50, 100];
 const NumberedTable = createContext(false);
 
@@ -62,16 +68,26 @@ function withTableRows(
     });
 }
 
-function numberedRows(children: ReactNode) {
+function tableRows(children: ReactNode, numbered: boolean) {
     let rowNumber = 0;
     return withTableRows(children, (row) => {
         const cells = Children.toArray(row.props.children);
         const cell = cells[0];
         // Keep an empty/loading row as one full-width cell, without consuming a row number.
         if (cells.length === 1 && isValidElement<{ colSpan?: number }>(cell) && cell.props.colSpan !== undefined) {
-            return cloneElement(row, {}, cloneElement(cell, { colSpan: cell.props.colSpan + 1 }));
+            return numbered ? cloneElement(row, {}, cloneElement(cell, { colSpan: cell.props.colSpan + 1 })) : row;
         }
-        return cloneElement(row, {}, <td className="vq-table-row-number">{++rowNumber}</td>, row.props.children);
+        const content = Children.map(row.props.children, (cell) => {
+            if (!isValidElement<{ children?: ReactNode }>(cell) || (cell.type !== "td" && cell.type !== "th"))
+                return cell;
+            const value = cell.props.children;
+            // Free-form text such as a system log can mention a UUID verbatim.
+            if (typeof value !== "string" || value.length !== 36 || compactUuidText(value) === value) return cell;
+            return cloneElement(cell, {}, <UuidText>{value}</UuidText>);
+        });
+        return numbered
+            ? cloneElement(row, {}, <td className="vq-table-row-number">{++rowNumber}</td>, content)
+            : cloneElement(row, {}, content);
     });
 }
 
@@ -104,43 +120,42 @@ export function Table({
     }, [numberRows]);
 
     const classes = appearance === "standard" ? ["vq-user-table", className].filter(Boolean).join(" ") : className;
-    const sections = numberRows
-        ? Children.map(children, (section) => {
-              if (!isValidElement<{ children?: ReactNode }>(section)) return section;
-              if (section.type === "colgroup") {
-                  return cloneElement(section, {}, <col className="vq-table-row-number" />, section.props.children);
-              }
-              if (section.type === "tbody") return cloneElement(section, {}, numberedRows(section.props.children));
-              if (section.type !== "thead") return section;
-              let rowCount = 0;
-              withTableRows(section.props.children, (row) => {
-                  rowCount++;
-                  return row;
-              });
-              let first = true;
-              return cloneElement(
-                  section,
-                  {},
-                  withTableRows(section.props.children, (row) => {
-                      if (!first) return row;
-                      first = false;
-                      return cloneElement(
-                          row,
-                          {},
-                          <th
-                              className="vq-table-row-number"
-                              scope="col"
-                              rowSpan={rowCount > 1 ? rowCount : undefined}
-                              aria-label={tx("Line number")}
-                          >
-                              #
-                          </th>,
-                          row.props.children,
-                      );
-                  }),
-              );
-          })
-        : children;
+    const sections = Children.map(children, (section) => {
+        if (!isValidElement<{ children?: ReactNode }>(section)) return section;
+        if (section.type === "tbody") return cloneElement(section, {}, tableRows(section.props.children, numberRows));
+        if (!numberRows) return section;
+        if (section.type === "colgroup") {
+            return cloneElement(section, {}, <col className="vq-table-row-number" />, section.props.children);
+        }
+        if (section.type !== "thead") return section;
+        let rowCount = 0;
+        withTableRows(section.props.children, (row) => {
+            rowCount++;
+            return row;
+        });
+        let first = true;
+        return cloneElement(
+            section,
+            {},
+            withTableRows(section.props.children, (row) => {
+                if (!first) return row;
+                first = false;
+                return cloneElement(
+                    row,
+                    {},
+                    <th
+                        className="vq-table-row-number"
+                        scope="col"
+                        rowSpan={rowCount > 1 ? rowCount : undefined}
+                        aria-label={tx("Line number")}
+                    >
+                        #
+                    </th>,
+                    row.props.children,
+                );
+            }),
+        );
+    });
     return (
         <NumberedTable.Provider value={numberRows}>
             <table
@@ -274,7 +289,17 @@ export function DataTable<Row>({
     busy?: boolean;
 }) {
     const { language } = useAppLocale();
-    if (!view) return <div className="vq-data-table">{children}</div>;
+    if (!view)
+        return (
+            <div className="vq-data-table">
+                {actions && (
+                    <div className="vq-data-table-toolbar">
+                        <div className="vq-data-table-controls">{actions}</div>
+                    </div>
+                )}
+                {children}
+            </div>
+        );
 
     const sizes = [...new Set([...pageSizes, view.pageSize])].sort((a, b) => a - b);
     const format = new Intl.NumberFormat(language);
@@ -372,9 +397,11 @@ export function TableBody({
     columns,
     loading,
     loadingLabel,
+    layout = "records",
     children,
 }: {
     columns: number;
+    layout?: "records" | "fields";
     loading?: boolean;
     loadingLabel?: string;
     children: ReactNode;
@@ -392,7 +419,7 @@ export function TableBody({
             </tbody>
         );
     }
-    return <tbody>{numberRows ? numberedRows(children) : children}</tbody>;
+    return <tbody>{layout === "fields" ? children : tableRows(children, numberRows)}</tbody>;
 }
 
 /**

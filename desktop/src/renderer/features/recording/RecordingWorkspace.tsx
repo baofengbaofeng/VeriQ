@@ -1,4 +1,4 @@
-import { Checkbox } from "@veriq/ui";
+import { Checkbox, UuidText } from "@veriq/ui";
 import { stepPhases } from "../../../shared/recording-draft.js";
 import { desktopEnumLabel } from "../../presentation/desktop-enums";
 import { RecordingVersionScope } from "./RecordingVersionScope";
@@ -8,13 +8,15 @@ import { localTables } from "../../ipc/local-query";
 import { VersionPicker, usePinnedVersion } from "./VersionPicker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+    ResourceSelect,
+    ResourceSelectItem,
     TemporaryTableScope,
     CollectionControls,
     useCollectionPage,
     useOperationFeedback,
     validateRecordingCase,
 } from "@veriq/web/desktop";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocatorV1, PlatformComponents } from "@veriq/contracts";
 import type { AnnotationAction, RecordingEvent, RecordingMode, RecordingNotice } from "../../../shared/recording";
 import { desktopErrorMessage } from "../../../shared/desktop-errors";
@@ -115,6 +117,7 @@ export function RecordingWorkspace(props: Props) {
     );
 }
 function RecordingEditor({ workspaceId, owner, language, openReport, resourceTools }: Props) {
+    const controlId = useId();
     const bridge = window.veriq;
     const { showPending } = useOperationFeedback();
     const pendingWrite = useRef<ReturnType<typeof showPending>>();
@@ -880,14 +883,16 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         settings: (
             <section className="panel recording-settings">
                 <div className="header-actions">
-                    <label>
+                    <label htmlFor={controlId + "-draft"}>
                         本机草稿 / Local draft
-                        <select
+                        <ResourceSelect
+                            id={controlId + "-draft"}
+                            placeholder="选择草稿 / Choose draft"
                             data-testid="recording-draft-select"
                             value={draftSaved ? draft.id : ""}
                             disabled={busy}
-                            onChange={(event) => {
-                                const id = event.target.value;
+                            onValueChange={(selectedValue) => {
+                                const id = selectedValue;
                                 void action(async () => {
                                     const restored = (await bridge.recordingDraft({
                                         workspaceId,
@@ -905,18 +910,18 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                 });
                             }}
                         >
-                            <option value="" disabled>
+                            <ResourceSelectItem value="" disabled>
                                 选择草稿 / Choose draft
-                            </option>
+                            </ResourceSelectItem>
                             {draftSaved && !(draftChoices.data?.items ?? []).some((item) => item.id === draft.id) && (
-                                <option value={draft.id}>{draft.title || draft.id}</option>
+                                <ResourceSelectItem value={draft.id}>{draft.title || draft.id}</ResourceSelectItem>
                             )}
                             {(draftChoices.data?.items ?? []).map((item) => (
-                                <option key={item.id} value={item.id}>
-                                    {item.label || "未命名 / Untitled"} · {item.id.slice(0, 8)}
-                                </option>
+                                <ResourceSelectItem key={item.id} value={item.id}>
+                                    {item.label || "未命名 / Untitled"} · {item.id}
+                                </ResourceSelectItem>
                             ))}
-                        </select>
+                        </ResourceSelect>
                     </label>
                     <CollectionControls
                         view={draftChoices.view}
@@ -1077,33 +1082,35 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         />
                     </label>
                     {draft.kind === "WRITE" && (
-                        <label>
+                        <label htmlFor={controlId + "-checkpoint"}>
                             <span className="field-required" aria-hidden="true">
                                 *
                             </span>
                             持久化检查点 / Persistence checkpoint
-                            <select
+                            <ResourceSelect
+                                id={controlId + "-checkpoint"}
+                                placeholder="选择步骤 / Choose action"
                                 required
                                 value={draft.persistenceCheckpointStepId ?? ""}
-                                onChange={(event) =>
-                                    change((item) => ({ ...item, persistenceCheckpointStepId: event.target.value }))
+                                onValueChange={(selectedValue) =>
+                                    change((item) => ({ ...item, persistenceCheckpointStepId: selectedValue }))
                                 }
                             >
-                                <option value="">选择步骤 / Choose action</option>
+                                <ResourceSelectItem value="">选择步骤 / Choose action</ResourceSelectItem>
                                 {draft.persistenceCheckpointStepId &&
                                     !checkpoints.view.rows.some(
                                         (row) => row.id === draft.persistenceCheckpointStepId,
                                     ) && (
-                                        <option value={draft.persistenceCheckpointStepId}>
+                                        <ResourceSelectItem value={draft.persistenceCheckpointStepId}>
                                             {draft.persistenceCheckpointStepId}
-                                        </option>
+                                        </ResourceSelectItem>
                                     )}
                                 {checkpoints.view.rows.map((row) => (
-                                    <option key={row.id} value={row.id}>
+                                    <ResourceSelectItem key={row.id} value={row.id}>
                                         {row.label}
-                                    </option>
+                                    </ResourceSelectItem>
                                 ))}
-                            </select>
+                            </ResourceSelect>
                         </label>
                     )}
                     {draft.kind === "WRITE" && <ChoiceControls state={checkpoints} label="持久化检查点 / Checkpoint" />}
@@ -1120,31 +1127,33 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                 {targetKinds[selected.kind][language === "zh" ? 0 : 1]}
                                 {selected.candidates[0] && ` · ${locatorLabel(selected.candidates[0].locator)}`}
                             </p>
-                            <label>
+                            <label htmlFor={controlId + "-locator"}>
                                 {language === "zh" ? "元素定位方式" : "Element locator"}
-                                <select
+                                <ResourceSelect
+                                    id={controlId + "-locator"}
+                                    placeholder={language === "zh" ? "自动匹配唯一定位" : "Match unique locator"}
                                     data-testid="recording-tool-locator"
                                     value={locatorIndex}
                                     disabled={busy}
-                                    onChange={(e) => {
-                                        const index = e.target.value;
+                                    onValueChange={(selectedValue) => {
+                                        const index = selectedValue;
                                         selection.current = { target: selected, locatorIndex: index };
                                         setLocatorIndex(index);
                                     }}
                                 >
-                                    <option value="">
+                                    <ResourceSelectItem value="">
                                         {language === "zh" ? "自动匹配唯一定位" : "Match unique locator"}
-                                    </option>
+                                    </ResourceSelectItem>
                                     {locatorIndex &&
                                         !(locatorPage.data?.items ?? []).some((row) => row.id === locatorIndex) && (
-                                            <option value={locatorIndex}>{locatorIndex}</option>
+                                            <ResourceSelectItem value={locatorIndex}>{locatorIndex}</ResourceSelectItem>
                                         )}
                                     {(locatorPage.data?.items ?? []).map((row) => (
-                                        <option key={row.id} value={row.id} disabled={row.disabled}>
+                                        <ResourceSelectItem key={row.id} value={row.id} disabled={!!row.disabled}>
                                             {row.label}
-                                        </option>
+                                        </ResourceSelectItem>
                                     ))}
-                                </select>
+                                </ResourceSelect>
                             </label>
                             <SourceControls page={locatorPage} label="定位候选 / Locator choices" />
                             <div className="recording-context-actions">
@@ -1453,34 +1462,36 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             <option value="webkit">WebKit</option>
                         </select>
                     </label>
-                    <label>
+                    <label htmlFor={controlId + "-runtime"}>
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
                         Runtime
-                        <select
+                        <ResourceSelect
+                            id={controlId + "-runtime"}
+                            placeholder="选择 Runtime / Choose Runtime"
                             required
                             data-testid="recording-runtime"
                             value={draft.runtimeId ?? ""}
-                            onChange={(event) =>
+                            onValueChange={(selectedValue) =>
                                 change((item) => ({
                                     ...item,
-                                    runtimeId: event.target.value,
+                                    runtimeId: selectedValue,
                                 }))
                             }
                         >
-                            <option value="">选择 Runtime / Choose Runtime</option>
+                            <ResourceSelectItem value="">选择 Runtime / Choose Runtime</ResourceSelectItem>
                             {runtimes.map(({ id, name, status }) => (
-                                <option key={id} value={id}>
+                                <ResourceSelectItem key={id} value={id}>
                                     {name} · {desktopEnumLabel(status, language)}
-                                </option>
+                                </ResourceSelectItem>
                             ))}
                             {draft.runtimeId && !runtimes.some(({ id }) => id === draft.runtimeId) && (
-                                <option value={draft.runtimeId}>
+                                <ResourceSelectItem value={draft.runtimeId}>
                                     {runtimeSelection.data?.name ?? draft.runtimeId}
-                                </option>
+                                </ResourceSelectItem>
                             )}
-                        </select>
+                        </ResourceSelect>
                     </label>
                     <CollectionControls label="Runtime" view={runtimePage.view} busy={runtimePage.isFetching} />
                     <label>
@@ -1576,7 +1587,9 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 {build.diagnostics.length > 0 && (
                     <ul className="recording-diagnostics">
                         {diagnosticRows.view.rows.map((row) => (
-                            <li key={row.id}>{row.label}</li>
+                            <li key={row.id}>
+                                <UuidText>{row.label}</UuidText>
+                            </li>
                         ))}
                     </ul>
                 )}

@@ -509,11 +509,34 @@ async def test_references_impact_and_workspace_isolation(site):
     casepath = await create(c, ws, "read", case)
     v, _, snap = await publish(c, db, casepath)
     assert snap["entryCaseVersionIds"] == [v["id"]] and len(snap["assets"]) == 2
-    assert (await c.get(path + "/dependents")).json()["data"]["items"][0]["id"] == v["resourceId"]
+    archived_case = copy.deepcopy(case)
+    archived_case["document"]["caseKey"] = "read-archived"
+    archived_path = await create(c, ws, "read-archived", archived_case)
+    archived, _, _ = await publish(c, db, archived_path)
+    assert (
+        await c.patch(archived_path, json={"name": "read-archived", "archived": True})
+    ).is_success
+    dependents = path + "/dependents"
+    second = (await c.get(dependents, params={"page": 2, "size": 1})).json()["data"]
+    assert second["total"] == 2 and second["items"][0]["id"] == archived["resourceId"]
+    filters = {"kinds": "FLOW,CASE", "status": "ARCHIVED", "q": "read", "size": 1}
+    matching = (await c.get(dependents, params=filters)).json()["data"]
+    assert matching["total"] == 1 and matching["items"][0]["id"] == archived["resourceId"]
+    for change in [{"kinds": "FLOW"}, {"q": "missing"}, {"status": "DRAFT"}]:
+        empty = (await c.get(dependents, params={**filters, **change})).json()["data"]
+        assert empty["total"] == 0 and empty["items"] == []
+    for invalid in [
+        {"kinds": "CASE,UNKNOWN"},
+        {"status": "PUBLISHED,ARCHIVED"},
+        {"kinds": ",".join(["CASE"] * 9)},
+    ]:
+        response = await c.get(dependents, params=invalid)
+        assert response.status_code == 400 and response.json()["code"] == "INVALID_FILTER"
     otherpath = await create(c, ws2, "foreign", case)
     assert (await c.get(otherpath + "/validation-preview")).status_code == 422
     assert (await c.get(path.replace(ws, ws2))).status_code == 404
     assert (await c.get(path.replace(ws, ws2) + "/versions/" + version["id"])).status_code == 404
+    assert (await c.get(dependents.replace(ws, ws2), params=filters)).status_code == 404
     wrong = copy.deepcopy(case)
     wrong["document"]["catalogVersionId"] = v["id"]
     await c.put(casepath + "/draft", json={"revision": 1, "content": wrong})

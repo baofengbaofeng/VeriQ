@@ -1,7 +1,3 @@
-/**
- * The settings page's horizontal navigation and the vertical navigation of the authentication section share a
- * manual-activation rule: arrow keys move focus, and only Enter, Space, or a click reveals the corresponding panel.
- */
 import { SettingsTabList } from "../../components/SettingsTabs";
 import { tx } from "../../i18n/locale";
 

@@ -901,3 +901,50 @@ test("cancelling four pending opens releases their slots before any response hea
     assert.equal(await reopened, handles[0]);
     await host.closeStream(await reopened);
 });
+
+test("native database evidence uses fixed employee API routes and rejects an invalid query or foreign scope", async () => {
+    const observed: { url: string; method?: string; body?: string }[] = [];
+    const host = new HostSession(
+        {
+            fetch: async (input: string | Request, init?: RequestInit) => {
+                observed.push({
+                    url: String(input),
+                    method: init?.method,
+                    body: typeof init?.body === "string" ? init.body : undefined,
+                });
+                return Response.json({ data: { items: [], plans: [] } });
+            },
+            clearStorageData: async () => {},
+        } as Pick<Session, "fetch" | "clearStorageData">,
+        "https://platform.example",
+        undefined,
+        employeeAuthorization(),
+    );
+    host.workspace = { id: workspaceId, key: "qa", name: "QA", role: "OWNER", archived: false };
+    const attemptId = "33333333-3333-4333-8333-333333333333";
+    const params = { workspaceId, runId };
+    const data = { attemptId, connectionId: workspaceId, object: "orders", rule: "paid", requestId: runId };
+    await host.cloud({ operation: "getRunDatabaseEvidence", params, query: { attemptId } });
+    await host.cloud({ operation: "verifyRunDatabaseEvidence", params, data });
+    await assert.rejects(
+        host.cloud({ operation: "getRunDatabaseEvidence", params, query: { attemptId: "unknown" } }),
+        /IPC_PAYLOAD_INVALID/,
+    );
+    await assert.rejects(
+        host.cloud({ operation: "getRunDatabaseEvidence", params: { workspaceId: runId, runId } }),
+        /WORKSPACE/,
+    );
+    await assert.rejects(
+        host.cloud({ operation: "verifyRunDatabaseEvidence", params, data: { ...data, object: "orders()" } }),
+        /IPC_PAYLOAD_INVALID/,
+    );
+    const base = `https://platform.example/api/v1/workspaces/${workspaceId}/runs/${runId}/database-evidence`;
+    assert.deepEqual(
+        observed.map(({ url, method }) => [url, method]),
+        [
+            [base + "?attemptId=" + attemptId, "GET"],
+            [base + "/verify", "POST"],
+        ],
+    );
+    assert.deepEqual(JSON.parse(observed[1]!.body!), data);
+});

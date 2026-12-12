@@ -8,6 +8,7 @@ from uuid import uuid4
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Lower
 
+from srv.accounts.auth.authorization import Permission
 from srv.core.problem import Problem
 from srv.execution.services.run_queries_orm import latest_case_evidence
 from srv.operations.domain_audit_orm import record_domain_audit
@@ -15,6 +16,7 @@ from srv.quality.manual_executions import latest_manual_case_evidence
 from srv.resources.models import RequirementCaseLinkRow, RequirementDocumentRow, ResourceVersionRow
 from srv.resources.services.requirement_documents import get_requirement_document
 from srv.transport.pagination import Page
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 
 def _source_value(document: dict[str, Any], locator: dict[str, Any]) -> str | None:
@@ -185,3 +187,34 @@ def link_requirement_case(
             workspace_id=workspace,
         )
     return _projection(row, version, document)
+
+
+def unlink_requirement_case(
+    alias: str, workspace: str, employee: str, document_id: str, link_id: str
+) -> None:
+    """Remove one source relationship and audit its unique identity in the write transaction."""
+    authorize_workspace_member(alias, employee, workspace, Permission.EDIT, write=True)
+    row = (
+        RequirementCaseLinkRow.objects.using(alias)
+        .select_for_update()
+        .filter(
+            business_id=link_id.lower(),
+            workspace_id=workspace,
+            document_id=document_id.lower(),
+            document__workspace_id=workspace,
+            document__deleted=False,
+            deleted=False,
+        )
+        .first()
+    )
+    if row is None:
+        raise Problem(404, "REQUIREMENT_CASE_LINK_NOT_FOUND", "Requirement case link not found")
+    row.delete(using=alias)
+    record_domain_audit(
+        alias,
+        f"USER:{employee}",
+        "requirement.case_unlinked",
+        row.business_id,
+        actor_id=employee,
+        workspace_id=workspace,
+    )

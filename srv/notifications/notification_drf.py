@@ -42,7 +42,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, boolean_filter
+from srv.transport.pagination import Page, boolean_filter, enums
 from srv.transport.serializers import RequestSerializer
 from srv.transport.stream_transport import NativeStreamResponse
 from srv.workspaces.models import InvitationRow, MemberRow
@@ -232,6 +232,12 @@ class InboxCollection(_InboxView):
         """
         args = DjangoQueryArguments(request.query_params)
         unread = boolean_filter(args, "unread") is True
+        kinds = enums(
+            args,
+            "kinds",
+            {"WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"},
+            multiple=True,
+        )
         page = Page.read(args)
         state = native_state(request)
         state.activity = None
@@ -248,6 +254,8 @@ class InboxCollection(_InboxView):
         scoped = _visible_notices(request).filter(sequence__lte=position)
         unread_notices = scoped.filter(has_read_at=False)
         query = unread_notices if unread else scoped
+        if kinds:
+            query = query.filter(event__kind__in=kinds)
         if page.q:
             query = _search_notices(query, employee, page.q.lower())
         total = query.count()

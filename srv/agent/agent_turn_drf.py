@@ -43,6 +43,7 @@ class _TurnInput(RequestSerializer[Any]):
     requestId = serializers.CharField(trim_whitespace=False)
     expectedProposalId = serializers.CharField(trim_whitespace=False, required=False)
     requirementDocumentId = serializers.CharField(trim_whitespace=False, required=False)
+    requirementAttachmentIds = serializers.ListField(child=serializers.CharField(), required=False)
     domain = serializers.CharField(trim_whitespace=False, required=False)
     runId = serializers.CharField(trim_whitespace=False, required=False)
     defectId = serializers.CharField(trim_whitespace=False, required=False)

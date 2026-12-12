@@ -22,12 +22,8 @@ from srv.transport.stream_transport import NativeStreamResponse
 oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
-async def test_automatic_title_tracks_topics_but_preserves_followup_context(site):
-    """A new conversation updates with two independent topics.
-
-    A brief acknowledgment does not displace the existing topic, and every automatic naming reuses normal
-    model calls.
-    """
+async def test_automatic_title_keeps_the_first_topic(site):
+    """Keep the first substantive topic through acknowledgments and later changes of subject."""
     client, _ = site
     workspace = await _scope(client)
     collection = _agent(workspace) + "/sessions"
@@ -46,7 +42,7 @@ async def test_automatic_title_tracks_topics_but_preserves_followup_context(site
         assert not model.calls
         route = f"{collection}/{session['id']}"
         prompts = ["Configure checkout smoke", "Thanks", "配置会员数据集"]
-        titles = ["Configure checkout smoke", "Configure checkout smoke", "配置会员数据集"]
+        titles = ["Configure checkout smoke"] * len(prompts)
         for prompt, title in zip(prompts, titles, strict=True):
             turn = await submit(client, route + "/turns", prompt)
             assert turn["status"] == "COMPLETED"

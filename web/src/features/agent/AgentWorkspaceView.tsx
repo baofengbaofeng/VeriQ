@@ -660,10 +660,29 @@ function WorkspaceConversation({
                             <strong className="vq-agent-thread-title">{selectedTitle || tx("Conversation")}</strong>
                         </Tooltip>
                         <div className="vq-agent-web-toolbar-actions">
-                            <Button
+                            {!workspace.archived && (
+                                <IconButton
+                                    tone="ghost"
+                                    aria-label={tx("New conversation")}
+                                    tooltip={tx("New conversation")}
+                                    disabled={!configured || creating}
+                                    onClick={() => void createNew()}
+                                >
+                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none">
+                                        <path
+                                            d="M10 4v12M4 10h12"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                            strokeLinecap="round"
+                                        />
+                                    </svg>
+                                </IconButton>
+                            )}
+                            <IconButton
                                 ref={historyButton}
                                 tone="ghost"
                                 aria-label={tx("Session history")}
+                                tooltip={tx("Session history")}
                                 aria-expanded={historyOpen}
                                 aria-controls={historyOpen ? sessionPickerId : undefined}
                                 onClick={(event) => {
@@ -680,26 +699,7 @@ function WorkspaceConversation({
                                         strokeLinejoin="round"
                                     />
                                 </svg>
-                                {tx("History")}
-                            </Button>
-                            {!workspace.archived && (
-                                <Button
-                                    tone="ghost"
-                                    aria-label={tx("New conversation")}
-                                    disabled={!configured || creating}
-                                    onClick={() => void createNew()}
-                                >
-                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none">
-                                        <path
-                                            d="M10 4v12M4 10h12"
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                        />
-                                    </svg>
-                                    {tx("New")}
-                                </Button>
-                            )}
+                            </IconButton>
                             <div className="vq-agent-conversation-actions" ref={setConversationActions} />
                         </div>
                     </div>
@@ -776,6 +776,7 @@ function WorkspaceConversation({
                     if (!open) setRenaming(null);
                 }}
                 title={tx("Rename conversation")}
+                description={tx("Choose a name you can find in your conversation history.")}
                 busy={renamingBusy}
             >
                 <form

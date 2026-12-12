@@ -1,6 +1,6 @@
 import { PageLoading } from "../../components/PageLoading";
 import { Tooltip } from "../../components/Tooltip";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { ActionDialog } from "../../components/ActionDialog";
 import { useCollectionPage } from "../../components/collection-page";
@@ -10,7 +10,7 @@ import { useCollectionPage } from "../../components/collection-page";
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useState, useContext, useLayoutEffect, useRef, useMemo } from "react";
+import { useState, useContext, useLayoutEffect, useRef } from "react";
 import { Navigate } from "react-router-dom";
 import { accountApi, type AccountSessions } from "./adapters";
 import { ApiError } from "../../transport/api";
@@ -67,24 +67,15 @@ const sessionLabel = (session: AccountSession) => tx(session.current ? "This ses
  * only changing the password or revoking all sessions re-probes the current authenticated identity.
  */
 export function Account() {
-    const timeZone = useDisplayTimeZone();
-    const { language } = useAppLocale();
+    const timestamp = useTableTimestamp();
+    useAppLocale();
     const { user, refresh } = useContext(Auth),
         a = useAction();
     const [showPassword, setShowPassword] = useState(false);
     const [revokeOpen, setRevokeOpen] = useState(false);
     const userId = user?.id;
     const owner = useRef<{ userId?: string; request: number; controller: AbortController }>();
-    const formatTime = useMemo(
-        () =>
-            new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
-                timeZone,
-                dateStyle: "short",
-                timeStyle: "medium",
-            }),
-        [language, timeZone],
-    );
-    const timeText = (value?: string) => (value ? formatTime.format(new Date(value)) : undefined);
+    const timeText = (value?: string) => (value ? timestamp(value) : undefined);
     const sessionTime = (value?: string) => (value ? <time dateTime={value}>{timeText(value)}</time> : null);
     const collection = useCollectionPage({
         queryKey: ["account-sessions", userId],
@@ -188,6 +179,7 @@ export function Account() {
                     open={showPassword}
                     onOpenChange={setShowPassword}
                     title={tx("Change password")}
+                    description={tx("After changing your password, sign in again with the new password.")}
                     busy={a.busy}
                 >
                     <form
@@ -271,9 +263,15 @@ export function Account() {
                                         <tr>
                                             <th scope="col">{tx("Session")}</th>
                                             <th scope="col">{tx("Browser / System")}</th>
-                                            <th scope="col">{tx("Recent activity")}</th>
-                                            <th scope="col">{tx("Signed in")}</th>
-                                            <th scope="col">{tx("Expires")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Recent activity")}
+                                            </th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Signed in")}
+                                            </th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Expires")}
+                                            </th>
                                             <TableActionHeader scope="col" className="vq-account-session-action" />
                                         </tr>
                                     </thead>
@@ -354,11 +352,13 @@ export function Account() {
                                                             confirmAfterClose
                                                             onConfirm={(trigger) => revokeSession(session, trigger)}
                                                         >
-                                                            <p>{tx("Revoke session hint")}</p>
-                                                            <p>
-                                                                {sessionDevice(session)} · {tx("Signed in")}{" "}
-                                                                {sessionTime(session.createdAt)}
-                                                            </p>
+                                                            {[
+                                                                sessionDevice(session),
+                                                                `${tx("Signed in")} ${timeText(session.createdAt)}`,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(" · ")}{" "}
+                                                            {tx("Revoke session hint")}
                                                         </ConfirmDialog>
                                                     )}
                                                 </TableActionCell>

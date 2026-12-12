@@ -1,11 +1,18 @@
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
+import { DialogActions } from "@veriq/ui";
+import { FormDialog } from "../../components/FormDialog";
+import { SourceEditor } from "../../components/SourceEditor";
+import { IconButton } from "../../components/Button";
+import { originalLocations } from "./RequirementBody";
 import { Button, Field, Input } from "../../components";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { Notice } from "../../components/ui";
+import { Notice, useAction } from "../../components/ui";
+import { ConfirmDialog } from "../../i18n/locale-ui";
 import { tx } from "../../i18n/locale";
 import { pageQueryString } from "../../lib/page-query";
 import { request } from "../../transport/api";
@@ -22,6 +29,35 @@ const labels: Record<CaseLink["status"], string> = {
     RETEST: "Needs retest",
 };
 
+function OriginalSourcePreview({ source }: { source: NonNullable<Revision["source"]> }) {
+    const [expanded, setExpanded] = useState(false);
+    const hintId = useId();
+    return (
+        <div className="vq-field vq-requirement-source">
+            <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+                <summary aria-describedby={hintId}>{tx("Original source locations")}</summary>
+                {expanded && (
+                    <SourceEditor
+                        label="Original source locations"
+                        aria-describedby={hintId}
+                        language="plaintext"
+                        value={originalLocations(source)}
+                        wordWrap="off"
+                        readOnly
+                        compact
+                        automaticTabNavigation
+                    />
+                )}
+            </details>
+            <small className="vq-field-hint" id={hintId}>
+                {source.lines
+                    ? tx("Check the line number in the original. Scroll sideways for long lines.")
+                    : tx("Check the worksheet and cell address. Scroll sideways for long rows.")}
+            </small>
+        </div>
+    );
+}
+
 /**
  * Show linked published cases and the impact of selecting a newer requirement revision.
  */
@@ -31,21 +67,26 @@ export function RequirementLinks({
     owner,
     writable,
     signal: parent,
+    onLinked,
 }: {
     revision: Revision;
     workspaceId: string;
     owner: string;
     writable: boolean;
     signal?: AbortSignal;
+    onLinked: () => void;
 }) {
     const scoped = useRequestLifetime(parent)?.signal;
     const adapter = useMemo(() => new CloudResourceAdapter(workspaceId), [workspaceId]);
     const id = useId();
     const root = `/workspaces/${workspaceId}/requirement-documents/${revision.documentId}/case-links`;
+    const linkTrigger = useRef<HTMLButtonElement>(null);
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
     const [version, setVersion] = useState("");
     const [invalid, setInvalid] = useState(false);
+    const unlink = useAction();
+    const columnCount = writable ? 6 : 5;
     const { showPending } = useOperationFeedback();
     const links = useCollectionPage({
         queryKey: ["workspace", workspaceId, "requirement-case-links", owner, revision.documentId],
@@ -63,9 +104,31 @@ export function RequirementLinks({
     const rows = data?.items ?? [];
     const lineSource = revision.sourceFormat !== "XLSX";
 
+    function remove(row: CaseLink, trigger: HTMLButtonElement | null) {
+        if (!scoped || scoped.aborted || !writable || !trigger) return;
+        void unlink.submit(
+            async (complete) => {
+                const path = `/workspaces/${workspaceId}/requirement-documents/${row.documentId}/case-links/${row.id}`;
+                await request(path, "DELETE", undefined, scoped);
+                scoped.throwIfAborted();
+                complete("Case version unlinked.");
+                onLinked();
+                if (rows.length === 1 && links.view.page > 1) links.view.setPage(links.view.page - 1);
+                else await links.refetch();
+            },
+            { waitingFrom: trigger, signal: scoped, dismissible: false },
+        );
+    }
+
+    function closeLinkDialog() {
+        setCreating(false);
+        setVersion("");
+        setInvalid(false);
+    }
+
     async function create(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (busy || !scoped || scoped.aborted) return;
+        if (busy || !writable || !scoped || scoped.aborted) return;
         if (!version) {
             setInvalid(true);
             return;
@@ -89,10 +152,14 @@ export function RequirementLinks({
         try {
             await request<CaseLink>(root, "POST", { caseVersionId: version, location }, scoped);
             scoped.throwIfAborted();
-            setCreating(false);
-            setVersion("");
-            void links.refetch();
-            feedback.complete("success", tx("Case version linked."));
+            closeLinkDialog();
+            // New links appear first, but the current page or search can hide them.
+            links.view.setSearch("");
+            if (links.params.page === 1 && !links.params.q) void links.refetch();
+            onLinked();
+            feedback.complete("success", tx("Case version linked."), undefined, () =>
+                linkTrigger.current?.focus({ preventScroll: true }),
+            );
         } catch (error) {
             if (!scoped.aborted)
                 feedback.complete(
@@ -106,23 +173,40 @@ export function RequirementLinks({
     }
 
     return (
-        <section aria-label={title}>
+        <section className="vq-requirement-links" aria-label={title}>
             <DataTable
                 label={title}
                 searchLabel={tx("Search linked cases")}
                 view={{ ...links.view, rows, filteredCount: data?.total }}
                 busy={links.isFetching}
                 beforeDownload={
-                    writable &&
-                    !creating && (
-                        <Button tone="secondary" onClick={() => setCreating(true)}>
-                            {tx("Link case version")}
-                        </Button>
+                    writable && (
+                        <IconButton
+                            ref={linkTrigger}
+                            tone="secondary"
+                            aria-label={tx("Link case version")}
+                            tooltip={tx("Link case version")}
+                            onClick={() => setCreating(true)}
+                        >
+                            <svg
+                                aria-hidden="true"
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            >
+                                <path d="m10 13 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 2 1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" />
+                            </svg>
+                        </IconButton>
                     )
                 }
             >
                 {links.error && <Notice error={links.error.message} />}
-                <TableViewport>
+                <TableViewport pinEdges={false}>
                     <Table appearance="standard" aria-label={title}>
                         <thead>
                             <tr>
@@ -133,12 +217,17 @@ export function RequirementLinks({
                                         </th>
                                     ),
                                 )}
+                                {writable && <TableActionHeader />}
                             </tr>
                         </thead>
-                        <TableBody columns={5} loading={links.isFetching && !data} loadingLabel={tx("Loading VeriQ…")}>
+                        <TableBody
+                            columns={columnCount}
+                            loading={links.isFetching && !data}
+                            loadingLabel={tx("Loading VeriQ…")}
+                        >
                             {data && !rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={5}>{tx("No linked cases.")}</TableStateCell>
+                                    <TableStateCell colSpan={columnCount}>{tx("No linked cases.")}</TableStateCell>
                                 </tr>
                             )}
                             {rows.map((row) => (
@@ -176,6 +265,45 @@ export function RequirementLinks({
                                             </Link>
                                         )}
                                     </td>
+                                    {writable && (
+                                        <TableActionCell>
+                                            <ConfirmDialog
+                                                title="Unlink case version"
+                                                trigger="Unlink case version"
+                                                triggerClassName="vq-icon-button vq-btn-danger"
+                                                triggerIcon={
+                                                    <svg
+                                                        aria-hidden="true"
+                                                        width="16"
+                                                        height="16"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                        stroke="currentColor"
+                                                        strokeWidth="1.6"
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round"
+                                                    >
+                                                        <path d="M3 6h18M9 6V4h6v2M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                                                    </svg>
+                                                }
+                                                confirmClassName="vq-btn-danger"
+                                                confirmLabel={tx("Unlink")}
+                                                disabled={busy || unlink.busy}
+                                                confirmAfterClose
+                                                onConfirm={(trigger) => remove(row, trigger)}
+                                            >
+                                                {tx(
+                                                    "Remove the link to {{name}}? The case and its test results will be kept.",
+                                                    { name: `${row.caseName} · v${row.version}` },
+                                                )}
+                                                {row.documentId !== revision.documentId &&
+                                                    " " +
+                                                        tx(
+                                                            "This link was created in an earlier revision. Removing it also affects revisions that inherit it.",
+                                                        )}
+                                            </ConfirmDialog>
+                                        </TableActionCell>
+                                    )}
                                 </tr>
                             ))}
                         </TableBody>
@@ -183,64 +311,76 @@ export function RequirementLinks({
                 </TableViewport>
             </DataTable>
             {writable && creating && scoped && (
-                <VersionSelectionScope workspaceId={workspaceId} adapter={adapter} signal={scoped}>
-                    <form className="vq-form" onSubmit={(event) => void create(event)}>
-                        {lineSource ? (
-                            <Field
-                                label={tx("Line number")}
-                                htmlFor={`${id}-line`}
-                                required
-                                hint={tx("Use a location from the requirement preview.")}
-                            >
-                                <Input id={`${id}-line`} type="number" name="line" min={1} max={25000} required />
-                            </Field>
-                        ) : (
-                            <>
+                <FormDialog
+                    open
+                    onOpenChange={(next) => {
+                        if (!next) closeLinkDialog();
+                    }}
+                    title={tx("Link case version")}
+                    description={tx("Link a published case version to a location in this requirement revision.")}
+                    size="medium"
+                    busy={busy}
+                >
+                    <VersionSelectionScope workspaceId={workspaceId} adapter={adapter} signal={scoped} searchable>
+                        <form className="vq-form" onSubmit={(event) => void create(event)}>
+                            {revision.source && <OriginalSourcePreview source={revision.source} />}
+                            {lineSource ? (
                                 <Field
-                                    label={tx("Worksheet")}
-                                    htmlFor={`${id}-sheet`}
+                                    label={tx("Line number")}
+                                    htmlFor={`${id}-line`}
                                     required
                                     hint={tx("Use a location from the requirement preview.")}
                                 >
-                                    <Input id={`${id}-sheet`} name="sheet" maxLength={31} required />
+                                    <Input id={`${id}-line`} type="number" name="line" min={1} max={25000} required />
                                 </Field>
-                                <Field
-                                    label={tx("Cell")}
-                                    htmlFor={`${id}-cell`}
-                                    required
-                                    hint={tx("Use a cell reference such as B8.")}
-                                >
-                                    <Input
-                                        id={`${id}-cell`}
-                                        name="cell"
-                                        pattern="[A-Za-z]{1,3}[1-9][0-9]{0,6}"
+                            ) : (
+                                <>
+                                    <Field
+                                        label={tx("Worksheet")}
+                                        htmlFor={`${id}-sheet`}
                                         required
-                                    />
-                                </Field>
-                            </>
-                        )}
-                        <VersionSelection
-                            label={tx("Case version")}
-                            kind="CASE"
-                            value={version}
-                            required
-                            invalid={invalid}
-                            hint={tx("Select a published case version.")}
-                            onChange={(value) => {
-                                setVersion(value);
-                                setInvalid(false);
-                            }}
-                        />
-                        <div className="vq-actions">
-                            <Button tone="secondary" disabled={busy} onClick={() => setCreating(false)}>
-                                {tx("Cancel")}
-                            </Button>
-                            <Button type="submit" disabled={busy}>
-                                {tx("Link case version")}
-                            </Button>
-                        </div>
-                    </form>
-                </VersionSelectionScope>
+                                        hint={tx("Use a location from the requirement preview.")}
+                                    >
+                                        <Input id={`${id}-sheet`} name="sheet" maxLength={31} required />
+                                    </Field>
+                                    <Field
+                                        label={tx("Cell")}
+                                        htmlFor={`${id}-cell`}
+                                        required
+                                        hint={tx("Use a cell reference such as B8.")}
+                                    >
+                                        <Input
+                                            id={`${id}-cell`}
+                                            name="cell"
+                                            pattern="[A-Za-z]{1,3}[1-9][0-9]{0,6}"
+                                            required
+                                        />
+                                    </Field>
+                                </>
+                            )}
+                            <VersionSelection
+                                label={tx("Case version")}
+                                kind="CASE"
+                                value={version}
+                                required
+                                invalid={invalid}
+                                hint={tx("Select a published case version.")}
+                                onChange={(value) => {
+                                    setVersion(value);
+                                    setInvalid(false);
+                                }}
+                            />
+                            <DialogActions>
+                                <Button tone="secondary" disabled={busy} onClick={closeLinkDialog}>
+                                    {tx("Cancel")}
+                                </Button>
+                                <Button type="submit" disabled={busy}>
+                                    {tx("Save")}
+                                </Button>
+                            </DialogActions>
+                        </form>
+                    </VersionSelectionScope>
+                </FormDialog>
             )}
         </section>
     );

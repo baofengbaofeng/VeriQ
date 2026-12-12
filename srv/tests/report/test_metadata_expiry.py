@@ -7,8 +7,6 @@ synthetic execution events and uploaded bytes; report retention and raw-artifact
 import asyncio
 import dataclasses
 import json
-import pathlib
-import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, cast
 
@@ -343,36 +341,18 @@ async def _active_run(site: Site) -> _OnlineRun:
 
 
 @pytest.fixture(name="uploaded_trace")
-async def _uploaded_trace(
-    active_run: _OnlineRun, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> AsyncIterator[AttemptUploadRow]:
-    """Use the real file backend at a process-private temporary path.
-
-    Retain restricted-artifact reads and content verification, and clean up bytes after the test.
-    """
+async def _uploaded_trace(active_run: _OnlineRun) -> AttemptUploadRow:
+    """Upload raw bytes through the Runtime and inspect the authoritative shared storage row."""
     run = active_run
-    with tempfile.TemporaryDirectory(dir=tmp_path) as directory, monkeypatch.context() as scoped:
-        scoped.chdir(directory)
-        digest = await _upload(
-            run.client, run.credential, run.claim, _RAW_TRACE, "trace.zip", "TRACE"
-        )
-        alias = run.alias
-
-        def read_upload():
-            upload = AttemptUploadRow.objects.using(alias).get(
-                workspace_id=run.workspace_id,
-                attempt_id=run.attempt_id,
-                sha256=digest,
-            )
-            artifact = ArtifactRow.objects.using(alias).get(
-                workspace_id=run.workspace_id, sha256=digest
-            )
-            return upload, artifact
-
-        upload, artifact = await run_orm_transaction(alias, read_upload)
-        assert upload.complete
-        assert artifact.storage_backend == "FILE"
-        yield upload
+    digest = await _upload(run.client, run.credential, run.claim, _RAW_TRACE, "trace.zip", "TRACE")
+    upload = await AttemptUploadRow.objects.using(run.alias).aget(
+        workspace_id=run.workspace_id, attempt_id=run.attempt_id, sha256=digest,
+    )
+    artifact = await ArtifactRow.objects.using(run.alias).aget(workspace_id=run.workspace_id, sha256=digest)
+    assert upload.complete and artifact.storage_backend == run.database.settings.attachment_backend
+    if artifact.storage_backend == "INLINE":
+        assert artifact.has_content and artifact.content == _RAW_TRACE
+    return upload
 
 
 async def _expire_attempt(run: _OnlineRun) -> None:
@@ -698,6 +678,7 @@ async def test_raw_evidence_keeps_independent_acl_and_expiry(
         _error(await run.client.get(path), 410, "ARTIFACT_EXPIRED")
 
 
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
 async def test_raw_evidence_reauthorizes_after_external_read(
     active_run: _OnlineRun,
     uploaded_trace: AttemptUploadRow,
@@ -707,14 +688,14 @@ async def test_raw_evidence_reauthorizes_after_external_read(
 
     A production download must re-verify access before writing the success domain audit and sending bytes.
     """
-    from srv.reports.services.artifact import FileArtifactStore
+    from srv.reports.services.artifact import S3ArtifactStore
 
     run = active_run
     actor = (await _account(run.client))["id"]
     path = f"{run.attempt_url}/artifacts/{uploaded_trace.business_id}"
     finished_read = asyncio.Event()
     release_read = asyncio.Event()
-    original = FileArtifactStore.read
+    original = S3ArtifactStore.read
 
     async def blocked_read(store, workspace, digest, size, incarnation=None):
         content = await original(store, workspace, digest, size, incarnation)
@@ -722,7 +703,7 @@ async def test_raw_evidence_reauthorizes_after_external_read(
         await release_read.wait()
         return content
 
-    monkeypatch.setattr(FileArtifactStore, "read", blocked_read)
+    monkeypatch.setattr(S3ArtifactStore, "read", blocked_read)
     alias = run.alias
     member = MemberRow.objects.using(alias).filter(workspace_id=run.workspace_id, user_id=actor)
     pending = asyncio.create_task(run.client.get(path))

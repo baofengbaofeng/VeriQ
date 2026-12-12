@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
 from srv.resources.services.resource_queries import (
+    RESOURCE_STATUSES,
     VERSION_OPTION_KINDS,
     ResourceFilters,
     list_resources,
@@ -18,14 +19,11 @@ from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, na
 from srv.transport.pagination import Page, enums, text_filter
 from srv.workspaces.native_access import authorize_workspace
 
-_STATUSES = {"DRAFT", "PUBLISHED", "ARCHIVED"}
-
 
 class ResourceCollection(NativeAPIView):
     """The catalog filters and counts in the same authorized view.
 
-    Workspace and target page bound resources; dataset and element catalogs compute only summary
-    fields.
+    Resource summaries only cover the authorized workspace and result page.
     """
 
     def get(self, request: Request, workspace_id: str) -> Response:
@@ -40,9 +38,9 @@ class ResourceCollection(NativeAPIView):
         filters = ResourceFilters(
             key=text_filter(args, "key", key=True),
             kinds=tuple(enums(args, "kind", VERSION_OPTION_KINDS)),
-            statuses=tuple(enums(args, "status", _STATUSES)),
+            statuses=tuple(enums(args, "status", RESOURCE_STATUSES)),
             excluded_kinds=tuple(enums(args, "excludeKind", VERSION_OPTION_KINDS, multiple=True)),
-            excluded_statuses=tuple(enums(args, "excludeStatus", _STATUSES, multiple=True)),
+            excluded_statuses=tuple(enums(args, "excludeStatus", RESOURCE_STATUSES, multiple=True)),
         )
         return Response(
             list_resources(native_state(request).alias, workspace_id, page, filters, summaries=True)

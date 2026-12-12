@@ -75,7 +75,7 @@ requested by the user. Web and desktop GUI tests are discovered independently fr
 - Locate controls by role, accessible name, and label. Use Tab, arrow keys, Enter, Space, and Escape to check the
   relevant help, value selection, menu navigation, and topmost floating layer closing, and verify that focus returns
   to the original entry or a reasonable fallback position. For drawers, verify square corners, the selected width
-  preset, left-edge dragging, full-width toggling, and draft preservation. Check viewport coverage and top bar divider
+  preset, left-edge dragging, the absence of a header width switch, and draft preservation. Check viewport coverage and top bar divider
   alignment in both themes and on both sides of the 1920 CSS pixel breakpoint.
   [Drawer width case][drawer] · [Component interaction cases][component-interactions]
 - Under light, dark, and system forced colors, verify with keyboard and pointer the background changes for control

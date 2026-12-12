@@ -30,6 +30,7 @@ from srv.accounts.auth.authorization import (
     WorkspaceScope,
 )
 from srv.accounts.models import EmployeePasswordRow
+from srv.agent.models import FormReceiptRow
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.workspaces.models import InvitationRow, MemberRow
@@ -327,6 +328,19 @@ async def test_self_removal_is_rejected_even_with_another_owner(site, role):
     if role == "OWNER":
         assert (await c.put(route, json={"role": role, "status": "ACTIVE"})).status_code == 200
     async with client(c, "member@example.com") as member:
+        alias = orm_alias(db.settings)
+        updates = AuditRow.objects.using(alias).filter(
+            workspace_id=ws, target_id=uid, action="workspace.member_updated"
+        )
+        receipts = FormReceiptRow.objects.using(alias).filter(
+            target_id=uid, action="workspace.member_updated"
+        )
+        before_receipts = await receipts.acount()
+        before = await updates.acount()
+        edited = await member.put(route, json={"role": "VIEWER", "status": "DISABLED"})
+        assert (edited.status_code, edited.json()["code"]) == (409, "SELF_EDIT_FORBIDDEN")
+        assert await updates.acount() == before
+        assert await receipts.acount() == before_receipts
         response = await member.delete(route)
         assert response.status_code == 409
         assert response.json()["code"] == "SELF_REMOVAL_FORBIDDEN"

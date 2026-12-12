@@ -70,6 +70,9 @@ class Permission(StrEnum):
     MANAGE_ROLE_POLICY = "manage_role_policy"
     READ_AUDIT = "read_audit"
     READ_SECURITY_AUDIT = "read_security_audit"
+    VIEW_DATABASE_EVIDENCE = "view_database_evidence"
+    QUERY_DATABASE_EVIDENCE = "query_database_evidence"
+    AUTO_DATABASE_EVIDENCE = "auto_database_evidence"
 
 
 _ROLES = {
@@ -89,6 +92,9 @@ _ROLES = {
     Permission.MANAGE_ROLE_POLICY: {"OWNER"},
     Permission.READ_AUDIT: {"OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"},
     Permission.READ_SECURITY_AUDIT: {"OWNER"},
+    Permission.VIEW_DATABASE_EVIDENCE: {"OWNER", "ADMIN"},
+    Permission.QUERY_DATABASE_EVIDENCE: {"OWNER", "ADMIN"},
+    Permission.AUTO_DATABASE_EVIDENCE: {"OWNER", "ADMIN"},
 }
 
 

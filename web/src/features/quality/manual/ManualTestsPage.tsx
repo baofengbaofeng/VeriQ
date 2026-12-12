@@ -1,3 +1,4 @@
+import { Tooltip } from "@veriq/ui";
 import { PageLoading } from "../../../components/PageLoading";
 import { Spinner } from "../../../components/Spinner";
 import { useContext, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { useCollectionPage } from "../../../components/collection-page";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { Notice, Panel } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../../i18n/display-time-zone";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { Auth } from "../../accounts/auth-context";
@@ -44,9 +45,18 @@ export function ManualTestsPage() {
     );
 }
 
+function LinkedLabel({ id, label }: { id?: string; label?: string }) {
+    if (!id) return null;
+    return (
+        <Tooltip content={id} disableHoverableContent>
+            <span tabIndex={0}>{label || tx("Linked name unavailable")}</span>
+        </Tooltip>
+    );
+}
+
 function ManualTests({ owner, workspace, signal }: { owner: string; workspace: Workspace; signal: AbortSignal }) {
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
+    useAppLocale();
+    const timestamp = useTableTimestamp();
     const [params, setParams] = useSearchParams();
     const client = useQueryClient();
     const [assignment, setAssignment] = useState<true | ManualTest>();
@@ -153,24 +163,34 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                     <Table appearance="standard" className="vq-manual-table" aria-label={title}>
                         <thead>
                             <tr>
-                                {["Manual test title", "Manual test assignee", "Status", "Assigned at"].map(
-                                    (column) => (
-                                        <th key={column} scope="col">
-                                            {tx(column)}
-                                        </th>
-                                    ),
-                                )}
+                                {[
+                                    "Manual test title",
+                                    "Requirement revision",
+                                    "Published case version",
+                                    "Total steps",
+                                    "Manual test assignee",
+                                    "Status",
+                                    "Assigned at",
+                                ].map((column) => (
+                                    <th
+                                        key={column}
+                                        scope="col"
+                                        className={column === "Total steps" ? "vq-manual-step-count" : undefined}
+                                    >
+                                        {tx(column)}
+                                    </th>
+                                ))}
                                 <TableActionHeader />
                             </tr>
                         </thead>
                         <TableBody
-                            columns={5}
+                            columns={8}
                             loading={list.isFetching && !listData}
                             loadingLabel={tx("Loading VeriQ…")}
                         >
                             {listData && !rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={5}>
+                                    <TableStateCell colSpan={8}>
                                         {tx(hasFilters ? "No matching manual tests." : "No manual tests.")}
                                     </TableStateCell>
                                 </tr>
@@ -178,11 +198,22 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                             {rows.map((test) => (
                                 <tr key={test.id}>
                                     <th scope="row">{test.title}</th>
-                                    <td>{test.assigneeId}</td>
+                                    <td>
+                                        <LinkedLabel id={test.documentId} label={test.documentLabel} />
+                                    </td>
+                                    <td>
+                                        <LinkedLabel id={test.caseVersionId} label={test.caseVersionLabel} />
+                                    </td>
+                                    <td className="vq-table-compact vq-manual-step-count">{test.stepCount}</td>
+                                    <td>
+                                        <LinkedLabel id={test.assigneeId} label={test.assigneeName} />
+                                    </td>
                                     <td>
                                         <ManualStateBadge state={test.state} />
                                     </td>
-                                    <td>{new Date(test.createdAt).toLocaleString(language, { timeZone })}</td>
+                                    <td>
+                                        <time dateTime={test.createdAt}>{timestamp(test.createdAt)}</time>
+                                    </td>
                                     <TableActionCell>
                                         <RowActions>
                                             <IconButton

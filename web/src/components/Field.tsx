@@ -22,6 +22,7 @@ export function Field({
     invalid,
     longHint,
     required,
+    hideLabel,
     children,
 }: {
     label: ReactNode;
@@ -30,6 +31,7 @@ export function Field({
     invalid?: boolean;
     longHint?: string;
     required?: boolean;
+    hideLabel?: boolean;
     children: ReactNode;
 }) {
     useAppLocale();
@@ -61,7 +63,10 @@ export function Field({
     );
     return (
         <div className="vq-field" data-invalid={invalid ? "true" : undefined}>
-            <label htmlFor={htmlFor} className={htmlFor ? undefined : "vq-field-implicit"}>
+            <label
+                htmlFor={htmlFor}
+                className={!htmlFor ? "vq-field-implicit" : hideLabel ? "vq-visually-hidden" : undefined}
+            >
                 {caption}
                 {htmlFor ? null : control}
             </label>

@@ -27,6 +27,7 @@ from srv.mcp_api.queries import (
 )
 from srv.accounts.oauth_orm import resolve_native_oauth
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.quality.database_evidence import database_evidence, verify_database_evidence
 from srv.quality.evidence_connections import connection_page
 from srv.quality.evidence_sources import (
     evidence_source,
@@ -83,7 +84,7 @@ def _connection_inventory() -> OrmReadOperation:
             {
                 **WORKSPACE,
                 **PAGE_FIELDS,
-                "kind": {"enum": ["LOCAL", "ELK", "SSH", "GIT"]},
+                "kind": {"enum": ["LOCAL", "ELK", "SSH", "GIT", "DATABASE"]},
                 "group": {"const": "LOG"},
             },
             ("workspaceId",),
@@ -183,7 +184,15 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
         def read() -> tuple[JsonObject, list[tuple[str, str, str]]]:
             employee, _ = resolve_native_oauth(alias, grant, session_id)
             workspace = authorize_workspace_member(alias, employee.business_id, args["workspaceId"])
-            context = repair_context(alias, settings, workspace.business_id, args["defectId"])
+            context = repair_context(
+                alias,
+                settings,
+                workspace.business_id,
+                args["defectId"],
+                database_visible=workspace_actor(employee.business_id, workspace).allows(
+                    Permission.VIEW_DATABASE_EVIDENCE
+                ),
+            )
             if not workspace_actor(employee.business_id, workspace).allows(
                 Permission.MANAGE_WORKSPACE
             ):
@@ -233,11 +242,72 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
         )
         return result, session_id
 
+    def database_page(alias: str, employee: str, args: JsonObject) -> JsonObject:
+        return database_evidence(
+            alias, args["workspaceId"], args["runId"], employee, settings=settings, attempt_id=args.get("attemptId")
+        )
+
+    async def verify(
+        db: "Database",
+        grant: "OAuthIdentity",
+        session_id: str,
+        args: JsonObject,
+        refresh: Callable[[], Awaitable["OAuthIdentity"]] | None,
+    ) -> tuple[JsonObject, str]:
+
+        alias = orm_alias(db.settings)
+
+        def authorize() -> str:
+            employee, _ = resolve_native_oauth(alias, grant, session_id)
+            return employee.business_id
+
+        async def refresh_original() -> None:
+            nonlocal grant
+            if refresh:
+                grant = await refresh()
+
+        employee = await run_orm_transaction(alias, authorize)
+        snapshot = await verify_database_evidence(
+            alias,
+            settings,
+            args["workspaceId"],
+            args["runId"],
+            employee,
+            args["change"],
+            authorize,
+            refresh=refresh_original,
+        )
+        return snapshot, session_id
+
+    database_page_schema = expanded_schema("DatabaseEvidencePage")
+    snapshot_schema = expanded_schema("DatabaseEvidenceSnapshot")
     collection = expanded_schema("SystemLogCollectionDTO")
     repair_dto = expanded_schema("DefectRepairContextDTO")
     log_fields = expanded_schema("SystemLogPageDTO")["properties"]["items"]["items"]["properties"]
     return [
         _connection_inventory(),
+        OrmReadOperation(
+            operation_id="getRunDatabaseEvidence",
+            input_schema=object_schema(
+                {**WORKSPACE, **run, "attemptId": IDENTIFIER}, ("workspaceId", "runId")
+            ),
+            output_schema=database_page_schema,
+            allowed_output_fields=frozenset(database_page_schema["properties"]),
+            allowed_item_fields=frozenset(snapshot_schema["properties"]),
+            read=database_page,
+            mcp_eligible=True,
+        ),
+        ExternalOperation(
+            operation_id="verifyRunDatabaseEvidence",
+            input_schema=object_schema(
+                {**WORKSPACE, **run, "change": expanded_schema("DatabaseEvidenceVerify")},
+                ("workspaceId", "runId", "change"),
+            ),
+            output_schema=snapshot_schema,
+            allowed_output_fields=frozenset(snapshot_schema["properties"]),
+            perform=verify,
+            mcp_eligible=True,
+        ),
         *_source_operations(settings),
         orm_query_operation(
             "listRunSystemLogs",

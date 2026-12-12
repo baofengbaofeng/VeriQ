@@ -20,6 +20,15 @@
     border: 0;
 }
 
+:root[data-veriq-web] .vq-monaco {
+    background-color: var(--vq-surface);
+}
+
+:root[data-veriq-web] .vq-monaco :is(.monaco-editor, .monaco-diff-editor) {
+    --vscode-editor-background: var(--vq-surface);
+    --vscode-editorGutter-background: var(--vq-surface);
+}
+
 /*
  * Monaco draws its find and command inputs outside the composite control; this synchronizes the
  * text-box appearance with the shared controls while preserving editor diagnostics.

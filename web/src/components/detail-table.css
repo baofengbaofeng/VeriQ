@@ -19,6 +19,17 @@
     font-weight: 600;
     white-space: nowrap;
 }
+.vq-detail-table table td.vq-detail-table-trailing {
+    width: 1%;
+    padding-inline-start: 6px;
+    text-align: end;
+    white-space: nowrap;
+}
 .vq-detail-table {
     --vq-table-row-height: 36px;
+}
+
+.vq-detail-table td [data-vq-identifier] {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }

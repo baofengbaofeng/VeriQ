@@ -46,6 +46,7 @@ export type Receipt = S["ValidationReceiptDTO"];
  */
 export type { Page } from "../../lib/page-query";
 type ResourceQuery = CollectionQuery<"/api/v1/workspaces/{workspaceId}/resources">;
+type ResourceDependentsQuery = CollectionQuery<"/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents">;
 export type ResourceVersionOption = S["ResourceVersionOptionDTO"];
 export type ResourceVersionDetail = S["ResourceVersionSelectionDTO"];
 /**
@@ -72,7 +73,12 @@ export interface ResourceAdapter {
     draft(resourceId: string, signal?: AbortSignal): Promise<Draft>;
     version(resourceId: string, versionId: string, signal?: AbortSignal): Promise<Version>;
     versions(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Version>>;
-    dependents(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Resource>>;
+    dependents(resourceId: string, options?: ResourceDependentsQuery, signal?: AbortSignal): Promise<Page<Resource>>;
+    suitePlans?(
+        id: string,
+        options: PageQuery & { archived?: boolean },
+        signal?: AbortSignal,
+    ): Promise<Page<S["ExecutionPlanDTO"]>>;
     sourcePage(
         resourceId: string,
         versionId: string,
@@ -145,8 +151,15 @@ export class CloudResourceAdapter implements ResourceAdapter {
         request<Version>(this.base(id) + "/versions/" + encodeURIComponent(versionId), "GET", undefined, signal);
     versions = (id: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Page<Version>>(this.base(id) + "/versions" + pageQueryString(options), "GET", undefined, signal);
-    dependents = (id: string, options?: PageQuery, signal?: AbortSignal) =>
+    dependents: ResourceAdapter["dependents"] = (id, options, signal) =>
         request<Page<Resource>>(this.base(id) + "/dependents" + pageQueryString(options), "GET", undefined, signal);
+    suitePlans: NonNullable<ResourceAdapter["suitePlans"]> = (id, options, signal) =>
+        request(
+            `/workspaces/${this.workspaceId}/execution-plans` + pageQueryString({ ...options, suiteResourceId: id }),
+            "GET",
+            undefined,
+            signal,
+        );
     sourcePage: ResourceAdapter["sourcePage"] = (id, versionId, options, signal) =>
         request(
             this.base(id) +

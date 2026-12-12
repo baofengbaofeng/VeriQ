@@ -1,8 +1,11 @@
 import { TableActionCell, RowActions, TableActionHeader } from "../../../components/TableActions";
+import { StatusTag } from "../../../components/StatusTag";
+import { Tooltip } from "../../../components/Tooltip";
 import { IconButton } from "../../../components/Button";
-import { useQueryClient } from "@tanstack/react-query";
+import { UuidText } from "@veriq/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import "./quality-evidence.css";
-import { SettingsPanel, SettingsTabList } from "../../../components/SettingsTabs";
+import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../../components/SettingsTabs";
 import { useId, useState } from "react";
 import { Button, Select, SelectItem } from "../../../components";
 import { useCollectionPage } from "../../../components/collection-page";
@@ -14,6 +17,7 @@ import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { request } from "../../../transport/api";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
+import { CloudResourceAdapter } from "../../resources/adapters";
 import { EvidenceConnectionDialog } from "./EvidenceConnectionDialog";
 import {
     connectionKindLabel,
@@ -24,6 +28,10 @@ import {
     type EvidenceConnectionPage,
     type LogConnectionKind,
 } from "./evidence-connections";
+
+type Section = "logs" | "git" | "database";
+
+const evidenceConnectionListKey = (path: string, section: Section) => ["evidence-connections", path, section] as const;
 
 export function EvidenceConnections({
     workspaceId,
@@ -36,30 +44,53 @@ export function EvidenceConnections({
 }) {
     useAppLocale();
     const prefix = useId();
-    const [selected, setSelected] = useState<"logs" | "git">("logs");
+    const client = useQueryClient();
+    const [selected, setSelected] = useState<Section>("logs");
     const lifetime = useRequestLifetime(signal);
     const path = `/workspaces/${encodeURIComponent(workspaceId)}/quality/evidence-connections`;
     const scope = `${path}/${lifetime?.generation ?? 0}/${archived}`;
     return (
         <div className="vq-workspace-secondary-layout">
-            <SettingsTabList
-                tabs={[
-                    { id: "logs", label: tx("Log connections"), icon: "nav-document" },
-                    { id: "git", label: tx("Git repositories"), icon: "nav-workflow" },
-                ]}
-                selected={selected}
-                activate={setSelected}
-                prefix={prefix}
-                label={tx("Evidence sources")}
-                variant="default"
-            />
-            {(["logs", "git"] as const).map((id) => (
+            <SettingsTabHeader
+                actions={
+                    lifetime?.signal &&
+                    !archived && (
+                        <EvidenceConnectionDialog
+                            key={`${scope}/${selected}`}
+                            path={path}
+                            section={selected}
+                            workspaceId={workspaceId}
+                            signal={lifetime.signal}
+                            onSaved={() =>
+                                void client.invalidateQueries({ queryKey: evidenceConnectionListKey(path, selected) })
+                            }
+                            fallbackId={`${prefix}-${selected}-connections`}
+                        />
+                    )
+                }
+            >
+                <SettingsTabList
+                    tabs={[
+                        { id: "logs", label: tx("Log connections"), icon: "nav-document" },
+                        { id: "git", label: tx("Git repositories"), icon: "nav-workflow" },
+                        { id: "database", label: tx("Database connections"), icon: "nav-database" },
+                    ]}
+                    selected={selected}
+                    activate={setSelected}
+                    prefix={prefix}
+                    label={tx("Evidence sources")}
+                    variant="default"
+                />
+            </SettingsTabHeader>
+            {(["logs", "git", "database"] as const).map((id) => (
                 <SettingsPanel key={id} tab={id} prefix={prefix} selected={selected}>
                     <ConnectionList
                         key={scope}
+                        sectionId={`${prefix}-${id}-connections`}
                         active={selected === id}
                         path={path}
-                        git={id === "git"}
+                        section={id}
+                        workspaceId={workspaceId}
                         archived={archived}
                         signal={lifetime?.signal}
                     />
@@ -70,26 +101,32 @@ export function EvidenceConnections({
 }
 
 function ConnectionList({
+    sectionId,
     path,
-    git = false,
+    section,
+    workspaceId,
     active,
     archived,
     signal,
 }: {
+    sectionId: string;
     path: string;
-    git?: boolean;
+    section: Section;
+    workspaceId: string;
     active: boolean;
     archived: boolean;
     signal?: AbortSignal;
 }) {
     useAppLocale();
-    const heading = useId();
     const client = useQueryClient();
     const action = useAction();
     const [kind, setKind] = useState<LogConnectionKind | "all">("all");
-    const kindQuery = git ? "GIT" : kind === "all" ? undefined : kind;
+    const git = section === "git";
+    const database = section === "database";
+    const fixedKind = git ? "GIT" : database ? "DATABASE" : undefined;
+    const kindQuery = fixedKind ?? (kind === "all" ? undefined : kind);
     const group = !git && !kindQuery ? "LOG" : undefined;
-    const key = ["evidence-connections", path, git ? "git" : "logs"] as const;
+    const key = evidenceConnectionListKey(path, section);
     const connections = useCollectionPage<EvidenceConnectionPage>({
         queryKey: [...key, kindQuery],
         enabled: !!signal && active,
@@ -103,12 +140,11 @@ function ConnectionList({
             ),
     });
 
-    const label = tx(git ? "Git repositories" : "Log connections");
+    const label = tx(git ? "Git repositories" : database ? "Database connections" : "Log connections");
     const rows = signal && connections.isSuccess && connections.isFetchedAfterMount ? connections.data.items : [];
     const view = { ...connections.view, rows };
     const reload = () => void client.invalidateQueries({ queryKey: key });
-    const editable = !!signal && !archived;
-    const columns = 4 + Number(git) + Number(!archived);
+    const columns = 5 + Number(git) + (database ? 2 : 0) + Number(!archived);
     const check = (connection: EvidenceConnection, trigger: HTMLElement) => {
         if (!signal || archived || action.busy) return;
         void action.submit(
@@ -130,29 +166,21 @@ function ConnectionList({
     };
 
     return (
-        <section className="vq-evidence-connections" aria-labelledby={heading}>
-            <div className="vq-evidence-list-heading">
-                <h2 id={heading} tabIndex={-1}>
-                    {label}
-                </h2>
-                {editable && (
-                    <EvidenceConnectionDialog
-                        path={path}
-                        git={git}
-                        signal={signal}
-                        onSaved={reload}
-                        fallbackId={heading}
-                    />
-                )}
-            </div>
+        <section id={sectionId} className="vq-evidence-connections" aria-label={label} tabIndex={-1}>
             <DataTable
                 label={label}
                 view={view}
-                searchLabel={tx(git ? "Search Git repositories" : "Search log connections")}
+                searchLabel={tx(
+                    git
+                        ? "Search Git repositories"
+                        : database
+                          ? "Search database connections"
+                          : "Search log connections",
+                )}
                 busy={connections.isFetching}
                 beforeDownload={
                     <>
-                        {!git && (
+                        {section === "logs" && (
                             <Select
                                 value={kind}
                                 onValueChange={(value) =>
@@ -182,15 +210,25 @@ function ConnectionList({
                     </>
                 }
             >
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the table can scroll horizontally. */}
                 <TableViewport as="section" aria-label={tx("Evidence connection table")} tabIndex={0}>
-                    <Table aria-label={label}>
+                    <Table aria-label={label} className={database ? "vq-directory-table vq-database-connections" : undefined}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Connection name")}</th>
                                 <th scope="col">{tx(git ? "Repository role" : "Connection type")}</th>
+                                <th scope="col">
+                                    {tx(git ? "Repository URL" : database ? "Database endpoint" : "Log details")}
+                                </th>
                                 {git && <th scope="col">{tx("Branch")}</th>}
-                                <th scope="col">{tx("Status")}</th>
+                                {database && (
+                                    <>
+                                        <th scope="col">{tx("环境 / Environment")}</th>
+                                        <th scope="col" className="vq-evidence-object-count">{tx("Evidence object count")}</th>
+                                    </>
+                                )}
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Status")}
+                                </th>
                                 <th scope="col">{tx("Credential")}</th>
                                 {!archived && <TableActionHeader scope="col" />}
                             </tr>
@@ -206,7 +244,7 @@ function ConnectionList({
                                             />
                                         ) : (
                                             tx(
-                                                connections.params.q || kindQuery !== (git ? "GIT" : undefined)
+                                                connections.params.q || kindQuery !== fixedKind
                                                     ? "No matching evidence connections."
                                                     : "No evidence connections.",
                                             )
@@ -216,10 +254,23 @@ function ConnectionList({
                             )}
                             {rows.map((row) => (
                                 <tr key={row.id}>
-                                    <td>{row.name}</td>
+                                    <td>{database ? <ConnectionText value={row.name} /> : row.name}</td>
                                     <td>{connectionCategory(row)}</td>
-                                    {git && <td>{row.kind === "GIT" ? row.settings.branch : null}</td>}
-                                    <td>{tx(row.enabled ? "Enabled" : "Disabled")}</td>
+                                    <td>
+                                        <ConnectionAddress connection={row} />
+                                    </td>
+                                    {row.kind === "GIT" && <td>{row.settings.branch}</td>}
+                                    {row.kind === "DATABASE" && (
+                                        <>
+                                            <td><EnvironmentName workspaceId={workspaceId} id={row.settings.environmentId} signal={signal} /></td>
+                                            <td className="vq-evidence-object-count">{row.settings.objects.length}</td>
+                                        </>
+                                    )}
+                                    <td>
+                                        <StatusTag tone={row.enabled ? "success" : "neutral"}>
+                                            {tx(row.enabled ? "Enabled" : "Disabled")}
+                                        </StatusTag>
+                                    </td>
                                     <td>
                                         {tx(row.credentialConfigured ? "Credential configured" : "No saved credential")}
                                     </td>
@@ -230,20 +281,21 @@ function ConnectionList({
                                                     <EvidenceConnectionDialog
                                                         path={path}
                                                         connection={row}
-                                                        git={git}
+                                                        section={section}
+                                                        workspaceId={workspaceId}
                                                         signal={signal}
                                                         onSaved={reload}
-                                                        fallbackId={heading}
+                                                        fallbackId={sectionId}
                                                     />
                                                     <IconButton
                                                         tone="secondary"
-                                                        aria-label={tx("Check connection {{name}}", { name: row.name })}
-                                                        title={tx("Check connection")}
+                                                        aria-label={tx("Test connection {{name}}", { name: row.name })}
+                                                        title={tx("Test connection")}
                                                         disabled={action.busy}
                                                         onClick={(event) => check(row, event.currentTarget)}
                                                     >
                                                         <svg aria-hidden="true" width="16" height="16">
-                                                            <use href={`${icons}#check`} />
+                                                            <use href={`${icons}#nav-flask`} />
                                                         </svg>
                                                     </IconButton>
                                                 </RowActions>
@@ -261,6 +313,64 @@ function ConnectionList({
 }
 
 function connectionCategory(row: EvidenceConnection) {
+    if (row.kind === "DATABASE") return row.settings.engine;
     if (row.kind !== "GIT") return tx(connectionKindLabel[row.kind]);
     return tx(repositoryRoleLabel[row.settings.role]);
+}
+
+function ConnectionAddress({ connection }: { connection: EvidenceConnection }) {
+    let values: string[];
+    switch (connection.kind) {
+        case "DATABASE": {
+            const { host, port, database } = connection.settings;
+            values = [`${host.includes(":") ? `[${host}]` : host}:${port}/${database}`];
+            break;
+        }
+        case "LOCAL":
+            values = connection.settings.paths;
+            break;
+        case "GIT":
+            values = [connection.settings.url];
+            break;
+        case "ELK": {
+            const { indices, url } = connection.settings;
+            values = indices.map((index) => `${index}@${url}`);
+            break;
+        }
+        case "SSH": {
+            const { paths, host, port } = connection.settings;
+            const hostname = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+            values = paths.map((path) => `${path}@${hostname}:${port}`);
+            break;
+        }
+    }
+    return [...new Set(values)].map((value) => <ConnectionText key={value} value={value} />);
+}
+
+function ConnectionText({ value, id }: { value: string; id?: string }) {
+    return (
+        <Tooltip content={id && id !== value ? `${value} · ${id}` : value}>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the complete text and environment ID. */}
+            <span className="vq-evidence-address" tabIndex={0}>
+                {id === value ? <UuidText withTooltip={false}>{value}</UuidText> : value}
+            </span>
+        </Tooltip>
+    );
+}
+
+function EnvironmentName({ workspaceId, id, signal }: { workspaceId: string; id: string; signal?: AbortSignal }) {
+    const environment = useQuery({
+        queryKey: ["workspace", workspaceId, "evidence-environment-name", id],
+        enabled: !!signal && !signal.aborted,
+        queryFn: async ({ signal: reading }) => {
+            const resource = await new CloudResourceAdapter(workspaceId).resource(
+                id,
+                signal ? AbortSignal.any([signal, reading]) : reading,
+            );
+            return resource.name;
+        },
+        retry: false,
+        gcTime: 0,
+    });
+    return <ConnectionText value={environment.data || id} id={id} />;
 }

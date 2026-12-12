@@ -72,6 +72,7 @@ export function VersionHistory({
     const versionOptions = versions.searching ? [] : versions.rows;
     const items = [...versionOptions];
     const versionNumber = (id: string) => items.find((item) => item.id === id)?.versionNo ?? "…";
+    const versionLabel = (id: string, number: number | string) => `v${number} · ${id}`;
     for (const { data } of details) {
         if (data && !items.some((v) => v.id === data.id))
             items.push({
@@ -126,13 +127,13 @@ export function VersionHistory({
                                     label={
                                         picker.value === picker.emptyValue
                                             ? picker.emptyLabel
-                                            : `v${versionNumber(picker.value)} · ${picker.value}`
+                                            : versionLabel(picker.value, versionNumber(picker.value))
                                     }
                                     options={[
                                         { id: picker.emptyValue, label: picker.emptyLabel },
                                         ...versionOptions.map((item) => ({
                                             id: item.id,
-                                            label: `v${item.versionNo} · ${item.id}`,
+                                            label: versionLabel(item.id, item.versionNo),
                                         })),
                                     ]}
                                     search={versions.search}
@@ -148,7 +149,7 @@ export function VersionHistory({
                                     errorContent={
                                         versionError && <ErrorState error={versionError} retry={versions.retry} />
                                     }
-                                    singleLineOptions={tab === "source"}
+                                    singleLineOptions
                                     placeholder={tx("Search versions")}
                                     toggleLabel={picker.label}
                                     loadingLabel={t("loading")}
@@ -179,7 +180,10 @@ export function VersionHistory({
                         <>
                             {versionControls}
                             {noPublishedVersions && (
-                                <p>{noVersionsLabel}</p>
+                                <div className="vq-version-empty-diff">
+                                    <SourceDiff original="" modified="" />
+                                    <span role="status">{noVersionsLabel}</span>
+                                </div>
                             )}
                             {selected && compared && <SourceDiff original={originalText} modified={comparedText} />}
                         </>
@@ -189,7 +193,7 @@ export function VersionHistory({
                     {active && tab === "source" && (
                         <>
                             {versionControls}
-                            {versionId ? (
+                            {versionId || noPublishedVersions ? (
                                 <GeneratedSources
                                     key={versionId}
                                     resourceId={resource.id}
@@ -200,7 +204,7 @@ export function VersionHistory({
                                     allowTableExport={allowTableExport}
                                 />
                             ) : (
-                                <p>{noPublishedVersions ? noVersionsLabel : t("noSource")}</p>
+                                items.length > 0 && <p>{t("noSource")}</p>
                             )}
                         </>
                     )}

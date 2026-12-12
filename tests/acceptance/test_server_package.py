@@ -244,6 +244,7 @@ def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_
             "migrations/mysql_run_log_polls.sql",
             "migrations/migrations/0008_defect_attachments.py",
             "migrations/mysql_defect_attachments.sql",
+            "migrations/mysql_database_evidence.sql",
             "migrations/mysql_initial_inventory.json",
             "migrations/mysql_initial_tables.sql",
             "migrations/mysql_initial_triggers.sql",

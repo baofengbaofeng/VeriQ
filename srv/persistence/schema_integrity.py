@@ -11,6 +11,15 @@ from typing import TYPE_CHECKING
 from django.db.migrations.loader import MigrationLoader
 
 from srv.config.django_setup import setup_django
+from srv.migrations.attachment_originals import (
+    AGENT_ATTACHMENTS,
+    DEFECT_STORAGE_SIGNATURE,
+    ORIGINALS_RESTORE_SIGNATURES,
+    REQUIREMENT_ATTACHMENTS,
+)
+from srv.migrations.database_evidence import DATABASE_CONNECTION_SIGNATURE, DATABASE_EVIDENCE
+from srv.migrations.defect_attachments import DEFECT_ATTACHMENTS
+from srv.migrations.evidence_connections import WORKSPACE_EVIDENCE_CONNECTIONS
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     AUDITED_TABLE,
@@ -23,6 +32,10 @@ from srv.migrations.release_manifest import (
     MANUAL_AUTO_INCREMENT_SIGNATURES,
     RELEASE_HISTORY,
 )
+from srv.migrations.requirement_batch_originals import BATCH_SIGNATURE
+from srv.migrations.requirement_documents import REQUIREMENTS_TABLE
+from srv.migrations.requirement_parsing import PARSING, PARSING_RESTORED_SIGNATURE
+from srv.migrations.requirement_revision_title import TITLE_SIGNATURE
 from srv.persistence.schema_inspection import (
     SchemaViolation,
     read_signatures,
@@ -138,6 +151,12 @@ def inspect_schema_integrity(
     *,
     release_prefix: int | None = None,
     monitoring_routine: bool = False,
+    connection_alter_pending: bool = False,
+    originals_alter_pending: bool = False,
+    batch_installed: bool = False,
+    batch_alter_pending: bool = False,
+    title_installed: bool = False,
+    title_alter_pending: bool = False,
 ) -> set[SchemaViolation]:
     """Batch-compare the actual database with the release fingerprints, using independent physical-definition.
 
@@ -146,6 +165,16 @@ def inspect_schema_integrity(
     inventory = initial_inventory()
     frozen_tables = dict(inventory["tables"])
     frozen_tables.update(islice(ADDITIONAL_TABLES.items(), release_prefix))
+    if DATABASE_EVIDENCE in frozen_tables:
+        frozen_tables[WORKSPACE_EVIDENCE_CONNECTIONS] = DATABASE_CONNECTION_SIGNATURE
+    originals_installed = AGENT_ATTACHMENTS in frozen_tables
+    if originals_installed:
+        frozen_tables[DEFECT_ATTACHMENTS] = DEFECT_STORAGE_SIGNATURE
+    batch_required = release_prefix is None or batch_installed
+    if batch_required:
+        frozen_tables[REQUIREMENT_ATTACHMENTS] = BATCH_SIGNATURE
+    if release_prefix is None or title_installed:
+        frozen_tables[REQUIREMENTS_TABLE] = TITLE_SIGNATURE
     frozen_triggers = inventory["triggers"]
     with connection.cursor() as cursor:
         issues = schema_session_violations(cursor)
@@ -161,6 +190,24 @@ def inspect_schema_integrity(
         if actual_tables[name] not in (
             frozen_tables[name],
             MANUAL_AUTO_INCREMENT_SIGNATURES.get(name),
+            PARSING_RESTORED_SIGNATURE if name == PARSING else None,
+            (
+                ORIGINALS_RESTORE_SIGNATURES.get(name)
+                if originals_installed and not (batch_required and name == REQUIREMENT_ATTACHMENTS)
+                else None
+            ),
+            TITLE_SIGNATURE if title_alter_pending and name == REQUIREMENTS_TABLE else None,
+            BATCH_SIGNATURE if batch_alter_pending and name == REQUIREMENT_ATTACHMENTS else None,
+            (
+                DEFECT_STORAGE_SIGNATURE
+                if originals_alter_pending and name == DEFECT_ATTACHMENTS
+                else None
+            ),
+            (
+                DATABASE_CONNECTION_SIGNATURE
+                if connection_alter_pending and name == WORKSPACE_EVIDENCE_CONNECTIONS
+                else None
+            ),
         ):
             issues.add(SchemaViolation(name, 8, "physical_definition"))
     issues.update(_compare_triggers(frozen_triggers, actual_triggers))

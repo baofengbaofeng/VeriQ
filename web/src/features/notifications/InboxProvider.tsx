@@ -93,6 +93,8 @@ export function InboxProvider({
     const agentWindow = useAgentWindow();
     const [busySignal, setBusySignal] = useState<AbortSignal>();
     const mutation = useRef<AbortSignal>();
+    const [streaming, setStreaming] = useState(false);
+    const refreshMode = streaming && liveUpdates === "stream" ? "stream" : "poll";
     const overview = useQuery({
         queryKey: [...inboxKey(owner), "overview"],
         queryFn: ({ signal: request }) =>
@@ -101,7 +103,7 @@ export function InboxProvider({
         refetchOnMount: "always",
         refetchInterval: ({ state }) =>
             inboxRefreshInterval(
-                liveUpdates,
+                refreshMode,
                 lifetime,
                 undefined,
                 state.error instanceof ApiError ? state.error.status : undefined,
@@ -119,10 +121,38 @@ export function InboxProvider({
         void cache.invalidateQueries({ queryKey: inboxKey(owner) });
     }, [cache, owner]);
     useEffect(() => {
-        if (liveUpdates !== "stream" || !owner || !signal || !ready) return;
+        if (liveUpdates !== "stream" || !owner || !signal || !ready || !navigator.locks) return;
         const controller = new AbortController();
-        void observeInbox(invalidate, AbortSignal.any([signal, controller.signal]));
-        return () => controller.abort();
+        const active = AbortSignal.any([signal, controller.signal]);
+        const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`veriq:inbox:${owner}`) : null;
+        if (channel)
+            channel.onmessage = () => {
+                if (!active.aborted) invalidate();
+            };
+        // Waiting tabs poll without occupying a socket. The next waiter takes over on navigation or tab close.
+        void navigator.locks
+            .request("veriq:inbox-stream", { signal: active }, async () => {
+                if (active.aborted) return;
+                setStreaming(true);
+                try {
+                    await observeInbox(() => {
+                        if (active.aborted) return;
+                        invalidate();
+                        channel?.postMessage("invalidate");
+                    }, active);
+                } finally {
+                    if (!active.aborted) setStreaming(false);
+                }
+            })
+            .catch(() => {
+                // Lock requests can be unavailable in restricted browsing contexts. Keep the finite polling fallback.
+                if (!active.aborted) setStreaming(false);
+            });
+        return () => {
+            controller.abort();
+            channel?.close();
+            setStreaming(false);
+        };
     }, [owner, signal, ready, invalidate, liveUpdates]);
 
     // Re-read the real state after an operation completes; closing the waiting dialog early only hides the observed
@@ -229,7 +259,7 @@ export function InboxProvider({
         <Inbox.Provider
             value={{
                 owner,
-                liveUpdates,
+                liveUpdates: refreshMode,
                 accessGeneration: access?.generation,
                 signal,
                 busy,

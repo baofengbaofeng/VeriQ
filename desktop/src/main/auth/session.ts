@@ -2,7 +2,7 @@ import { diagnosticFetch } from "@veriq/runtime/diagnostics";
 import type { Session } from "electron";
 import { type NativeAuthorization, OAuthTransportUnavailable } from "./oauth";
 import { createHash } from "node:crypto";
-import type { PlatformComponents } from "@veriq/contracts";
+import { attachmentFileBytes, type PlatformComponents } from "@veriq/contracts";
 import type { CloudOperation } from "../../shared/operations.generated";
 import { parseSchema, resolveOperation, type ResolvedOperation } from "../ipc/policy";
 import { object } from "../../shared/ipc-payload.js";
@@ -230,11 +230,12 @@ export class HostSession {
      * operation, current workspace, and payload limit, so it cannot become an arbitrary download channel.
      */
     async download(operation: CloudOperation): Promise<Uint8Array> {
-        if (operation.operation !== "getCIJUnit") throw new Error("IPC_OPERATION_DENIED");
+        if (operation.operation !== "getCIJUnit" && operation.operation !== "downloadAgentAttachment")
+            throw new Error("IPC_OPERATION_DENIED");
         const lifetime = this.lifetime.signal;
         const response = await this.response(resolveOperation(operation, this.workspace?.id));
         if (!response.ok) throw new Error("DOWNLOAD_DENIED");
-        const bytes = await this.bytes(response, 1024 * 1024);
+        const bytes = await this.bytes(response, operation.operation === "downloadAgentAttachment" ? attachmentFileBytes : 1024 * 1024);
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         return bytes;
     }

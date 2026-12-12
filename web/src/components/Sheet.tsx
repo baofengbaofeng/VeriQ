@@ -3,7 +3,7 @@ import { Tooltip } from "./Tooltip";
  * The right-side Sheet is a drawer panel that slides in from the right, built on Radix Dialog, to carry interactions
  * that need more editing space and avoid narrow dialogs squeezing content. The title and description participate in
  * accessible name computation, and the close button and overlay follow Radix's focus trapping and Escape semantics.
- * Non-full-width tiers can adjust width through a drag handle on the left edge.
+ * Callers can enable width adjustment through a drag handle on the left edge.
  */
 
 import { DialogCloseButton, DialogSurface } from "@veriq/ui";
@@ -13,7 +13,6 @@ import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { tx, useAppLocale } from "../i18n/locale";
 import { useSheetDismissal } from "./sheet-interaction";
 import { useSheetLayout } from "./sheet-layout";
-import icons from "../styles/admin-icons.svg?no-inline";
 
 function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize: (width: number) => void }) {
     const panel = usePanelRef();
@@ -67,10 +66,7 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
 }
 
 /**
- * The caller provides the initial width and accessible title; the right drawer switches between full width and
- * the narrow width and clears this session's width adjustment on close.
- * The body can use a render function to read the full-width state; when resizable is enabled, non-full-width tiers
- * provide a drag handle on the left edge.
+ * The caller provides the initial width and accessible title. Closing the drawer clears the session's width adjustment.
  * The after-close callback is used to open subsequent result dialogs after focus is restored to the entry; a drawer
  * that has unmounted or reopened does not move focus.
  */
@@ -93,8 +89,8 @@ export function Sheet({
     fallbackFocus?: RefObject<HTMLElement>;
     onAfterClose?: () => void;
     headerAction?: ReactNode;
-    children: ReactNode | ((fullWidth: boolean) => ReactNode);
-    size?: "default" | "wide" | "narrow" | "full";
+    children: ReactNode;
+    size?: "default" | "wide" | "narrow";
     resizable?: boolean;
 }) {
     useAppLocale();
@@ -102,13 +98,8 @@ export function Sheet({
     const onDismiss = useSheetDismissal();
     const opener = useRef<HTMLElement | null>(null);
     const [content, setContent] = useState<HTMLDivElement | null>(null);
-    const [sizeOverride, setSizeOverride] = useState<"narrow" | "full">();
     const [width, setWidth] = useState<number | null>(null);
-    const currentSize = sizeOverride ?? size;
-    const fullWidth = currentSize === "full";
-    const push = useSheetLayout(open, content) && !fullWidth;
-    const canResize = resizable && !fullWidth;
-    const sizeLabel = tx(fullWidth ? "Minimum width" : "Full width");
+    const push = useSheetLayout(open, content);
     useLayoutEffect(() => {
         // Save the entry only when the controlled state truly opens, earlier than the auto-focus inside the Portal; a
         // StrictMode replay must not overwrite the original node with a drawer control.
@@ -119,7 +110,6 @@ export function Sheet({
         // that form or editor and return focus to the original entry.
         if (!open && wasOpen.current) {
             setWidth(null);
-            setSizeOverride(undefined);
         }
         wasOpen.current = open;
     }, [open]);
@@ -135,11 +125,11 @@ export function Sheet({
                 onPointerDownOutside={(event) => {
                     if (event.detail.originalEvent.isTrusted) onDismiss();
                 }}
-                className={[currentSize !== "default" && `vq-sheet-${currentSize}`, push && "vq-sheet-push"]
+                className={[size !== "default" && `vq-sheet-${size}`, push && "vq-sheet-push"]
                     .filter(Boolean)
                     .join(" ")}
                 overlayClassName={push ? "vq-sheet-push-overlay" : undefined}
-                style={{ width: canResize ? (width ?? undefined) : undefined }}
+                style={{ width: resizable ? (width ?? undefined) : undefined }}
                 onCloseAutoFocus={(event) => {
                     // The focus scope also simulates unmount in StrictMode; while still open, focus must not be
                     // stolen, and an unmount across workspaces does not return to the old entry.
@@ -155,26 +145,11 @@ export function Sheet({
                     onAfterClose?.();
                 }}
             >
-                {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
+                {resizable && content && <SheetResizer key={size} content={content} onResize={setWidth} />}
                 <div className="vq-sheet-header">
                     <div className="vq-sheet-heading">
                         <Tooltip content={title}>
                             <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
-                        </Tooltip>
-                        <Tooltip content={sizeLabel}>
-                            <button
-                                type="button"
-                                className="vq-sheet-size-toggle"
-                                aria-label={sizeLabel}
-                                onClick={() => {
-                                    setWidth(null);
-                                    setSizeOverride(fullWidth ? "narrow" : "full");
-                                }}
-                            >
-                                <svg aria-hidden="true" width="16" height="16">
-                                    <use href={`${icons}#${fullWidth ? "minimize" : "maximize"}`} />
-                                </svg>
-                            </button>
                         </Tooltip>
                         {headerAction}
                     </div>
@@ -188,7 +163,7 @@ export function Sheet({
                 {description ? (
                     <DialogPrimitive.Description className="vq-sheet-desc">{description}</DialogPrimitive.Description>
                 ) : null}
-                <div className="vq-sheet-body">{typeof children === "function" ? children(fullWidth) : children}</div>
+                <div className="vq-sheet-body">{children}</div>
             </DialogSurface>
         </DialogPrimitive.Root>
     );

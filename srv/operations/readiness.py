@@ -214,7 +214,11 @@ class ReadinessMonitor:
                     return False, None
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        "SELECT IF(has_file_volume_id, file_volume_id, NULL) "
+                        "SELECT CASE WHEN EXISTS (SELECT 1 FROM veriq_artifacts "
+                        "WHERE storage_backend='FILE' AND NOT has_expired_at) "
+                        "OR EXISTS (SELECT 1 FROM veriq_artifact_deletions "
+                        "WHERE storage_backend='FILE' AND NOT has_deleted_at) "
+                        "THEN IF(has_file_volume_id, file_volume_id, '') ELSE NULL END "
                         "FROM veriq_installation WHERE singleton_key=1"
                     )
                     installed = cursor.fetchone()
@@ -249,8 +253,8 @@ class ReadinessMonitor:
     def _storage(self) -> bool:
         if (Path(self.settings.artifact_directory) / ".veriq-restore-incomplete").exists():
             return False
-        if self.settings.artifact_backend == "FILE":
-            return file_probe(self.settings.artifact_directory)
+        if self.settings.attachment_backend == "INLINE":
+            return True
         config = self.settings
         if not config.artifact_s3_bucket or config.readiness_s3_strategy == "disabled":
             return False
@@ -333,6 +337,8 @@ class ReadinessMonitor:
         database = database_task.result() if database_task in done else defaults
         static = static_task.result() if static_task in done else False
         storage = storage_task.result() if storage_task in done else False
+        if self.settings.attachment_backend == "INLINE":
+            storage = storage and database["database"]
         if storage:
             storage = await self._check_file_volume(deadline)
         for task in pending:
@@ -351,7 +357,7 @@ class ReadinessMonitor:
     async def _check_file_volume(self, deadline: float) -> bool:
         """Use only the response budget remaining after the ordinary storage probe."""
         volume_id = self._schema.volume_id if self._schema else None
-        if self.settings.artifact_backend != "FILE" or volume_id is None:
+        if volume_id is None:
             return True
 
         def verify_mount() -> bool:
@@ -359,7 +365,7 @@ class ReadinessMonitor:
                 check_volume(Path(self.settings.artifact_directory), volume_id)
             except Problem:
                 return False
-            return True
+            return file_probe(self.settings.artifact_directory)
 
         try:
             async with asyncio.timeout_at(deadline):

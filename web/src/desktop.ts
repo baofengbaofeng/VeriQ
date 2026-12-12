@@ -5,6 +5,7 @@
  */
 import "./app/register-locales";
 
+export { ResourceSelect, ResourceSelectItem } from "./features/resources/ResourceSelect";
 export { FormDialog } from "./components/FormDialog";
 export { Button } from "./components/Button";
 export { Sheet } from "./components/Sheet";
@@ -22,6 +23,8 @@ export {
     type ResourceAdapter,
     type LocalResourceSnapshot,
 } from "./features/resources/adapters";
+export { reportDatabaseAccess } from "./features/reports/ReportDatabaseEvidence";
+export { EvidenceConnections } from "./features/quality/evidence/EvidenceConnections";
 export { ReportWorkspaceView } from "./features/reports/ReportPage";
 export {
     CloudReportAdapter,
@@ -44,6 +47,7 @@ export { AiWorkspaceView } from "./features/ai/AiPage";
 export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
+export { useTableTimestamp } from "./i18n/display-time-zone";
 export { DataTable, Table, TableBody, TableStateCell, TableViewport } from "./components/table-view";
 export { TableActionCell, TableActionHeader } from "./components/TableActions";
 export { canExportWorkspaceTable, hasWorkspacePermission } from "./features/workspaces/workspace-access";

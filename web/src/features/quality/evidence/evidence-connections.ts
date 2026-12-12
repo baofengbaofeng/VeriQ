@@ -8,6 +8,7 @@ export const connectionKindLabel = {
     ELK: "Elasticsearch",
     SSH: "SSH log files",
     GIT: "Git repository",
+    DATABASE: "Database connection",
 } as const;
 export const repositoryRoleLabel = {
     SOURCE: "Source code repository",

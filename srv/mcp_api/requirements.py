@@ -42,7 +42,9 @@ _FIELDS = _DEFS["RequirementDocumentDTO"]["properties"]
 _METADATA = {
     "documentId": IDENTIFIER,
     "key": _DEFS["Key"],
+    "title": _FIELDS["title"],
     "revision": _FIELDS["revision"],
+    "parseStatus": _FIELDS["parseStatus"],
     "sourceName": _FIELDS["sourceName"],
     "sourceFormat": _FIELDS["sourceFormat"],
     "sha256": _DEFS["Sha256"],
@@ -63,12 +65,18 @@ _LINKS = {
 
 def _list(alias: str, employee: str, workspace: "WorkspaceRow", args: JsonObject) -> JsonObject:
     del employee
-    return list_requirement_documents(alias, workspace.business_id, page_args(args))
+    return list_requirement_documents(
+        alias, workspace.business_id, page_args(args), parsed_only=True
+    )
 
 
 def _get(alias: str, employee: str, workspace: "WorkspaceRow", args: JsonObject) -> JsonObject:
     del employee
-    return get_requirement_document(alias, workspace.business_id, args["documentId"])
+    detail = get_requirement_document(
+        alias, workspace.business_id, args["documentId"], originals=True
+    )
+    del detail["originals"]
+    return detail
 
 
 def _links(alias: str, employee: str, workspace: "WorkspaceRow", args: JsonObject) -> JsonObject:
@@ -143,14 +151,27 @@ def requirement_operations() -> list[RegisteredOperation]:
     """Publish server-paged summaries and exact parsed sources for test design tools."""
     return [
         orm_query_operation(
-            "listRequirementDocuments", _list, inputs=PAGE_FIELDS, outputs=_METADATA, paginated=True
+            "listRequirementDocuments",
+            _list,
+            inputs=PAGE_FIELDS,
+            outputs={
+                **_METADATA,
+                "attachmentCount": _FIELDS["attachmentCount"],
+                "linkedCaseCount": _FIELDS["linkedCaseCount"],
+            },
+            paginated=True,
         ),
         orm_query_operation(
             "getRequirementDocument",
             _get,
             inputs={"documentId": IDENTIFIER},
             required=("documentId",),
-            outputs={**_METADATA, "source": _DEFS["RequirementSource"]},
+            outputs={
+                **_METADATA,
+                "source": _DEFS["RequirementSource"],
+                "markdown": _FIELDS["markdown"],
+                "originalAvailable": _FIELDS["originalAvailable"],
+            },
         ),
         orm_query_operation(
             "listRequirementCaseLinks",

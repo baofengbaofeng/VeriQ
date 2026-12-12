@@ -42,7 +42,7 @@ export function ResourcePage({ fixedKind }: { fixedKind?: ResourceKind }) {
             </section>
         );
     return (
-        <Panel title={t(resourceTitle(fixedKind))}>
+        <Panel title={t(resourceTitle(fixedKind))} hideTitle={!!fixedKind}>
             <WorkspaceStatus />
             {view}
         </Panel>

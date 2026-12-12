@@ -8,7 +8,7 @@ import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
 import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../../i18n/display-time-zone";
 import { ConfirmDialog } from "../../../i18n/locale-ui";
 import { ApiError } from "../../../transport/api";
 import icons from "../../../styles/admin-icons.svg?no-inline";
@@ -50,8 +50,8 @@ export function ManualTestDetail({
     refresh: () => Promise<unknown>;
     onBusyChange: (busy: boolean) => void;
 }) {
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
+    useAppLocale();
+    const timestamp = useTableTimestamp();
     const action = useAction();
     const [editing, setEditing] = useState<number>();
     const step = record.steps.find(({ number }) => number === editing);
@@ -94,16 +94,18 @@ export function ManualTestDetail({
             <DetailTable
                 label={tx("Manual test details")}
                 fields={[
-                    { label: tx("Manual test ID"), value: record.id },
+                    { label: tx("Manual test ID"), identifier: true, value: record.id },
                     { label: tx("Status"), value: <ManualStateBadge state={record.state} /> },
-                    { label: tx("Manual test assignee"), value: record.assigneeId },
+                    { label: tx("Manual test assignee"), identifier: true, value: record.assigneeId },
                     {
                         label: tx("Assigned at"),
-                        value: new Date(record.createdAt).toLocaleString(language, { timeZone }),
+                        value: <time dateTime={record.createdAt}>{timestamp(record.createdAt)}</time>,
                     },
-                    ...(record.documentId ? [{ label: tx("Requirement revision"), value: record.documentId }] : []),
+                    ...(record.documentId
+                        ? [{ label: tx("Requirement revision"), identifier: true, value: record.documentId }]
+                        : []),
                     ...(record.caseVersionId
-                        ? [{ label: tx("Published case version"), value: record.caseVersionId }]
+                        ? [{ label: tx("Published case version"), identifier: true, value: record.caseVersionId }]
                         : []),
                     ...(previousTestId
                         ? [
@@ -157,27 +159,24 @@ export function ManualTestDetail({
                 ))}
             </ol>
             {execute && inProgress && (
-                <>
-                    {!ready && <p>{tx("Record every step or a blocked result before completing the test.")}</p>}
-                    <DialogActions>
-                        <ConfirmDialog
-                            title="Complete this manual test?"
-                            trigger="Complete test"
-                            confirmLabel={tx("Complete test")}
-                            disabled={!ready || action.busy}
-                            confirmAfterClose
-                            onConfirm={(trigger) =>
-                                void save(
-                                    () => api.complete(record.id, { revision: record.revision }, signal),
-                                    "Manual test completed.",
-                                    trigger,
-                                )
-                            }
-                        >
-                            {tx("The saved step results determine the final result. Completed tests are read-only.")}
-                        </ConfirmDialog>
-                    </DialogActions>
-                </>
+                <DialogActions>
+                    <ConfirmDialog
+                        title="Complete this manual test?"
+                        trigger="Complete test"
+                        confirmLabel={tx("Complete test")}
+                        disabled={!ready || action.busy}
+                        confirmAfterClose
+                        onConfirm={(trigger) =>
+                            void save(
+                                () => api.complete(record.id, { revision: record.revision }, signal),
+                                "Manual test completed.",
+                                trigger,
+                            )
+                        }
+                    >
+                        {tx("The saved step results determine the final result. Completed tests are read-only.")}
+                    </ConfirmDialog>
+                </DialogActions>
             )}
             {(assign || defectPath) && (
                 <DialogActions>
@@ -248,6 +247,7 @@ function ManualStepDialog({
             open
             onOpenChange={(open) => !open && close()}
             title={tx("Step {{number}}", { number: step.number })}
+            description={tx("Record the result of this step and what you observed.")}
             busy={busy}
         >
             <form className="vq-manual-form" onSubmit={submit}>

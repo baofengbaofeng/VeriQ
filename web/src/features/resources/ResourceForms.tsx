@@ -17,6 +17,8 @@ import { CatalogElements } from "./catalog/CatalogElements";
 import { CaseEditor } from "./cases/CaseEditor";
 import { AssertionEditor, newAssertion } from "./assertions/AssertionEditor";
 import { EnvironmentFields } from "./environments/EnvironmentFields";
+import { SuiteCases } from "./suites/SuiteCases";
+import type { ResourceAdapter } from "./adapters";
 import {
     Field,
     JsonField,
@@ -178,6 +180,8 @@ export function ResourceForms({
     datasetDraftSource,
     allowDatasetExport = false,
     datasetImportGeneration,
+    caseFlow,
+    suiteFlow,
 }: {
     kind: ResourceKind;
     versions: VersionOption[];
@@ -190,9 +194,12 @@ export function ResourceForms({
     datasetDraftSource?: DatasetDraftSource;
     allowDatasetExport?: boolean;
     datasetImportGeneration?: number;
+    caseFlow?: import("./cases/CaseStepFlow").CaseFlowOptions;
+    suiteFlow?: { adapter: ResourceAdapter; readOnly: boolean; busy: boolean };
 }) {
     useAppLocale();
-    if (kind === "CASE" || kind === "FLOW") return <CaseEditor versions={versions} flow={kind === "FLOW"} />;
+    if (kind === "CASE" || kind === "FLOW")
+        return <CaseEditor versions={versions} flow={kind === "FLOW"} caseFlow={caseFlow} />;
     if (kind === "ENVIRONMENT") return <EnvironmentFields authenticationSettings={authenticationSettings} />;
     if (kind === "ASSERTION")
         return (
@@ -227,7 +234,9 @@ export function ResourceForms({
             />
         );
     if (kind === "SUITE")
-        return (
+        return suiteFlow ? (
+            <SuiteCases {...suiteFlow} />
+        ) : (
             <List
                 name="content.document.cases"
                 title={tx("套件用例 / Suite cases")}

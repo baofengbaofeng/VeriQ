@@ -11,6 +11,11 @@
     inset-inline-end: 10px;
 }
 
+.vq-agent-viewport .vq-agent-jump,
+.vq-agent-viewport .vq-agent-jump:is(:hover, :focus-visible, :active) {
+    background: transparent;
+}
+
 .vq-agent-jump:disabled {
     display: none;
 }

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.db.models import Case, CharField, Q, QuerySet, Value, When
+from django.db.models import Case, CharField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Cast, Lower
+from django.db.models.functions import Cast, JSONObject, Lower
 
 from srv.execution.models import ExecutionPlanRow
 from srv.core.problem import Problem
+from srv.resources.models import ResourceVersionRow
 from srv.transport.pagination import Page
 
 MAX_PLAN_REVISION = 2147483646
@@ -23,6 +24,7 @@ def plan_representation(plan: ExecutionPlanRow) -> dict[str, Any]:
 
     Execution selection and writes use the same frozen fields.
     """
+    environment_version = getattr(plan, "environment_version", None)
     return {
         "id": plan.business_id,
         "workspaceId": plan.workspace_id,
@@ -30,6 +32,8 @@ def plan_representation(plan: ExecutionPlanRow) -> dict[str, Any]:
         "revision": plan.revision,
         "archived": plan.archived,
         **plan.selection,
+        **({"environmentVersion": environment_version} if environment_version is not None else {}),
+        **({"suiteVersionNo": plan.suite_version_no} if hasattr(plan, "suite_version_no") else {}),
     }
 
 
@@ -60,6 +64,7 @@ def plan_page(
     *,
     archived: bool | None = None,
     name: str | None = None,
+    suite_resource_id: str | None = None,
     overlap_policies: list[str] | None = None,
 ) -> tuple[list[ExecutionPlanRow], int]:
     """Count matches using name, archive, overlap policy, and multi-field literal search conditions.
@@ -67,6 +72,35 @@ def plan_page(
     Read the requested page once, ordered by plan business ID.
     """
     plans = workspace_plans(alias, workspace_id)
+    if suite_resource_id is not None:
+        versions = ResourceVersionRow.objects.using(alias).filter(
+            workspace_id=workspace_id, resource_id=suite_resource_id, kind="SUITE"
+        )
+        environment = ResourceVersionRow.objects.using(alias).filter(
+            workspace_id=workspace_id,
+            resource__workspace_id=workspace_id,
+            kind="ENVIRONMENT",
+            business_id=OuterRef("selected_environment_id"),
+        )
+        plans = (
+            plans.alias(
+                selected_suite_id=KeyTextTransform("suiteVersionId", "selection"),
+                selected_environment_id=KeyTextTransform("environmentVersionId", "selection"),
+            )
+            .filter(selected_suite_id__in=versions.values("business_id"))
+            .annotate(
+                suite_version_no=Subquery(
+                    versions.filter(business_id=OuterRef("selected_suite_id")).values("version_no")[
+                        :1
+                    ]
+                ),
+                environment_version=Subquery(
+                    environment.annotate(
+                        summary=JSONObject(resourceName="resource__name", versionNo="version_no")
+                    ).values("summary")[:1]
+                ),
+            )
+        )
     if archived is not None:
         plans = plans.filter(archived=archived)
     if name is not None:

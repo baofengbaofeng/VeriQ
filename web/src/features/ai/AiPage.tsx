@@ -1,6 +1,6 @@
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
-import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
@@ -11,7 +11,7 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useDisplayTimeZone, useTableTimestamp } from "../../i18n/display-time-zone";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,6 +62,14 @@ const callTones = {
 type AiSection = "generation-analysis" | "history";
 type GenerationResult = { record: Generation; error?: never } | { record?: never; error: string };
 type ReviewDrawer = { source: "generation"; open: boolean } | { source: "history"; open: boolean; record: Generation };
+
+function historyPrompt(record: Generation, t: ReturnType<typeof useLabels>): string {
+    if (record.taskId) return t("privateTaskPrompt");
+    if (record.errorCode === "AI_GENERATION_EXPIRED") return t("expiredPrompt");
+    if (record.errorCode === "AI_OUTPUT_WITHHELD") return t("withheldPrompt");
+    const prompt = record.context?.requirement;
+    return (typeof prompt === "string" && prompt.trimStart().split(/\r\n|[\r\n\u2028\u2029]/, 1)[0]) || t("noPrompt");
+}
 
 function GenerationActionLabel({ action }: { action: (typeof generationActions)[number] }) {
     const t = useLabels();
@@ -154,7 +162,7 @@ export function AiWorkspaceView({
     section?: AiSection;
     onOpenCase?: (id: string) => void;
 }) {
-    const { language } = useAppLocale();
+    useAppLocale();
     const timeZone = useDisplayTimeZone();
     const t = useLabels();
     const { signal, providers, rows, busy, error, setError, action } = useProviderDirectory(workspace, adapter, parent);
@@ -217,7 +225,7 @@ export function AiWorkspaceView({
         ...dateRangeInstants(historyFilters.startDate, historyFilters.endDate, timeZone),
     };
     const historyFiltered = Object.values(conditions).some((value) => value !== undefined) || period !== "ALL";
-    const displayedTime = (createdAt: string) => new Date(createdAt).toLocaleString(language, { timeZone });
+    const displayedTime = useTableTimestamp();
     const [invalidInputs, setInvalidInputs] = useState<Partial<Record<keyof RequestInputs, boolean>>>({});
     const clearInputError = (field: keyof RequestInputs) =>
         setInvalidInputs((current) => (current[field] ? { ...current, [field]: false } : current));
@@ -342,7 +350,12 @@ export function AiWorkspaceView({
                     previewRequest();
                 }}
             >
-                <fieldset className="vq-ai-request-group" aria-label={t("requestBasics")} disabled={requestDisabled}>
+                <fieldset
+                    className="vq-ai-request-group"
+                    aria-labelledby={`${requestField}-basics`}
+                    disabled={requestDisabled}
+                >
+                    <h3 id={`${requestField}-basics`}>{t("requestBasics")}</h3>
                     <div className="vq-ai-request-fields">
                         <div className="vq-ai-request-provider">
                             <Field
@@ -415,7 +428,12 @@ export function AiWorkspaceView({
                         />
                     </Field>
                 </fieldset>
-                <fieldset className="vq-ai-request-group" aria-label={t("requestContext")} disabled={requestDisabled}>
+                <fieldset
+                    className="vq-ai-request-group"
+                    aria-labelledby={`${requestField}-references`}
+                    disabled={requestDisabled}
+                >
+                    <h3 id={`${requestField}-references`}>{t("requestContext")}</h3>
                     <AiRequestReferences
                         workspaceId={workspace.id}
                         resources={resources}
@@ -463,18 +481,13 @@ export function AiWorkspaceView({
                 </div>
             </form>
             {(preview || hasResult) && (
-                <section
-                    className="vq-ai-context-preview"
-                    aria-labelledby={preview ? `${requestField}-preview` : undefined}
-                >
+                <section className="vq-ai-context-preview" aria-labelledby={`${requestField}-preview`}>
+                    <h3 id={`${requestField}-preview`}>{t(preview ? "context" : "generationResult")}</h3>
                     {preview && (
-                        <>
-                            <h3 id={`${requestField}-preview`}>{t("context")}</h3>
-                            <div className="vq-ai-request-fields">
-                                <GenerationJson title={t("contextData")} value={preview.context} />
-                                <GenerationJson title={t("contextSources")} value={preview.provenance} />
-                            </div>
-                        </>
+                        <div className="vq-ai-request-fields">
+                            <GenerationJson title={t("contextData")} value={preview.context} />
+                            <GenerationJson title={t("contextSources")} value={preview.provenance} />
+                        </div>
                     )}
                     <div className="vq-ai-context-actions">
                         {preview && (
@@ -591,15 +604,15 @@ export function AiWorkspaceView({
                         busy={history.isFetching || history.isError || signal.aborted}
                         exportColumns={[
                             { label: t("purpose"), value: (call) => t(call.purpose) },
-                            { label: t("status"), value: (call) => t(call.status) },
                             { label: t("caller"), value: caller },
-                            { label: t("time"), value: (call) => displayedTime(call.createdAt) },
+                            { label: t("status"), value: (call) => t(call.status) },
                             {
                                 label: t("cost"),
                                 value: (call) => (call.costState === "UNKNOWN" ? t("unknown") : "USD " + call.costUsd),
                             },
                             { label: t("tokensIn"), value: (call) => call.inputTokens },
                             { label: t("tokensOut"), value: (call) => call.outputTokens },
+                            { label: t("time"), value: (call) => displayedTime(call.createdAt) },
                         ]}
                         beforeDownload={
                             <>
@@ -638,24 +651,25 @@ export function AiWorkspaceView({
                                 <Table appearance="standard" className="vq-ai-history-table" aria-label={t("history")}>
                                     <thead>
                                         <tr>
-                                            <th>{t("purpose")}</th>
-                                            <th>{t("status")}</th>
-                                            <th>{t("caller")}</th>
-                                            <th>{t("time")}</th>
-                                            <th>{t("cost")}</th>
-                                            <th>{t("tokensIn")}</th>
-                                            <th>{t("tokensOut")}</th>
+                                            <th className="vq-table-compact">{t("purpose")}</th>
+                                            <th className="vq-table-compact">{t("caller")}</th>
+                                            <th className="vq-ai-history-prompt">{t("prompt")}</th>
+                                            <th className="vq-table-compact">{t("status")}</th>
+                                            <th className="vq-table-compact">{t("cost")}</th>
+                                            <th className="vq-table-compact">{t("tokensIn")}</th>
+                                            <th className="vq-table-compact">{t("tokensOut")}</th>
+                                            <th className="vq-table-compact">{t("time")}</th>
                                             <TableActionHeader />
                                         </tr>
                                     </thead>
                                     <TableBody
-                                        columns={8}
+                                        columns={9}
                                         loading={history.isFetching && !callView.rows.length}
                                         loadingLabel={t("loading")}
                                     >
                                         {!callView.rows.length && (
                                             <tr>
-                                                <TableStateCell colSpan={8}>
+                                                <TableStateCell colSpan={9}>
                                                     {t(
                                                         callView.search || historyFiltered
                                                             ? "noMatchingCalls"
@@ -668,19 +682,22 @@ export function AiWorkspaceView({
                                             <tr key={g.id}>
                                                 <td>{t(g.purpose)}</td>
                                                 <td>
-                                                    <StatusTag tone={callTones[g.status]}>{t(g.status)}</StatusTag>
-                                                </td>
-                                                <td>
                                                     <Tooltip content={g.taskId ?? g.actorId} disableHoverableContent>
-                                                        <span>{caller(g)}</span>
+                                                        <span className="vq-ai-history-caller">{caller(g)}</span>
                                                     </Tooltip>
                                                 </td>
+                                                <td className="vq-ai-history-prompt">
+                                                    {historyPrompt(g, t)}
+                                                </td>
                                                 <td>
-                                                    <time dateTime={g.createdAt}>{displayedTime(g.createdAt)}</time>
+                                                    <StatusTag tone={callTones[g.status]}>{t(g.status)}</StatusTag>
                                                 </td>
                                                 <td>{g.costState === "UNKNOWN" ? t("unknown") : "USD " + g.costUsd}</td>
                                                 <td>{g.inputTokens}</td>
                                                 <td>{g.outputTokens}</td>
+                                                <td>
+                                                    <time dateTime={g.createdAt}>{displayedTime(g.createdAt)}</time>
+                                                </td>
                                                 <TableActionCell className="vq-ai-history-actions">
                                                     {!g.taskId && (
                                                         <RowActions>
@@ -712,29 +729,31 @@ export function AiWorkspaceView({
                                                                     <use href={`${icons}#view`} />
                                                                 </svg>
                                                             </IconButton>
-                                                            {g.status === "RUNNING" && edit && (
-                                                                <IconButton
-                                                                    tone="danger"
-                                                                    aria-label={t("cancel")}
-                                                                    tooltip={t("cancel")}
-                                                                    disabled={busy}
-                                                                    onClick={() =>
-                                                                        void action(async () => {
-                                                                            await adapter.cancel(g.id, signal);
-                                                                            await refresh();
-                                                                        }, t("CANCELLED"))
-                                                                    }
-                                                                >
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 16 16"
+                                                            <RowActionSlot reserve={edit}>
+                                                                {g.status === "RUNNING" && edit && (
+                                                                    <IconButton
+                                                                        tone="danger"
+                                                                        aria-label={t("cancel")}
+                                                                        tooltip={t("cancel")}
+                                                                        disabled={busy}
+                                                                        onClick={() =>
+                                                                            void action(async () => {
+                                                                                await adapter.cancel(g.id, signal);
+                                                                                await refresh();
+                                                                            }, t("CANCELLED"))
+                                                                        }
                                                                     >
-                                                                        <use href={`${icons}#revoke`} />
-                                                                    </svg>
-                                                                </IconButton>
-                                                            )}
+                                                                        <svg
+                                                                            aria-hidden="true"
+                                                                            width="16"
+                                                                            height="16"
+                                                                            viewBox="0 0 16 16"
+                                                                        >
+                                                                            <use href={`${icons}#revoke`} />
+                                                                        </svg>
+                                                                    </IconButton>
+                                                                )}
+                                                            </RowActionSlot>
                                                         </RowActions>
                                                     )}
                                                 </TableActionCell>
@@ -880,7 +899,7 @@ function GenerationDetail({
     const [key, setResourceKey] = useState("");
     const [name, setName] = useState("");
     const errorCode = generation.errorCode;
-    const errorMessage = errorCode && t(`generationErrors.${errorCode}`, { defaultValue: errorCode });
+    const errorMessage = errorCode && t(`generationErrors.${errorCode}`, { defaultValue: t("generationUnavailable") });
     const diagnosticMessage = errorCode && t(`demoDiagnostics.${errorCode}`, { defaultValue: errorCode });
     const diagnosticNote =
         errorCode && diagnosticMessage !== errorCode ? (
@@ -894,17 +913,7 @@ function GenerationDetail({
         <>
             {generation.status === "SUCCEEDED" && <p>{t("review")}</p>}
             {generation.status === "FAILED" && !errorCode && <p role="alert">{t("generationFailed")}</p>}
-            {errorCode && !diagnosticNote && (
-                <p role="alert">
-                    {errorMessage === errorCode ? (
-                        errorCode
-                    ) : (
-                        <Tooltip content={errorCode} disableHoverableContent>
-                            <span>{errorMessage}</span>
-                        </Tooltip>
-                    )}
-                </p>
-            )}
+            {errorCode && !diagnosticNote && <p role="alert">{errorMessage}</p>}
             {generation.diagnostics ? (
                 <GenerationJson
                     title={t("diagnostics")}

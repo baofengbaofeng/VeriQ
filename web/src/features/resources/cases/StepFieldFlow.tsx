@@ -1,0 +1,209 @@
+import { validateSchema } from "@veriq/contracts";
+import { DialogActions } from "@veriq/ui";
+import { useId, useState, type ReactNode } from "react";
+import {
+    FormProvider,
+    useFieldArray,
+    useForm,
+    useFormContext,
+    type Control,
+    type FieldPath,
+    type FieldValues,
+} from "react-hook-form";
+import { Button } from "../../../components/Button";
+import { FormDialog } from "../../../components/FormDialog";
+import { tx } from "../../../i18n/locale";
+import { OrderedResourceFlow, ResourceFlowCard } from "../OrderedResourceFlow";
+import { clean } from "../editor-support";
+import { DraftFieldTarget, useSet, useValue, type EditorValues } from "../fields";
+
+type RowSchema = "AssertionV1" | "ObserverV1" | "ExtractionV1";
+type ItemForm = { item: object; content: EditorValues["content"] };
+
+function StepFieldEditor<Item extends object>({
+    item,
+    schema,
+    fields,
+    apply,
+    close,
+}: {
+    item: Item;
+    schema: RowSchema;
+    fields: (path: string) => ReactNode;
+    apply: (item: Item) => void;
+    close: () => void;
+}) {
+    const { getValues } = useFormContext<EditorValues>();
+    const form = useForm<ItemForm>({
+        defaultValues: { item: structuredClone(item), content: getValues("content") },
+    });
+    const [invalid, setInvalid] = useState(false);
+    return (
+        <FormProvider {...form}>
+            <form
+                className="vq-case-step-item-form"
+                onChange={() => setInvalid(false)}
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const next = clean(form.getValues("item"));
+                    const issues = validateSchema(schema, next, true);
+                    if (issues.length) {
+                        for (const { path } of issues) {
+                            const fieldPath = path.slice(1).replaceAll("/", ".");
+                            if (fieldPath)
+                                form.setError(`item.${fieldPath}` as FieldPath<ItemForm>, { type: "schema" });
+                        }
+                        setInvalid(true);
+                        return;
+                    }
+                    apply(next as Item);
+                }}
+            >
+                <div className="vq-case-basics vq-case-step-item-fields">{fields("item")}</div>
+                {invalid && (
+                    <p role="alert" className="vq-suite-invalid">
+                        {tx("Case step item invalid")}
+                    </p>
+                )}
+                <DialogActions>
+                    <Button tone="secondary" onClick={close}>
+                        {tx("Cancel")}
+                    </Button>
+                    <Button type="submit">{tx("Save")}</Button>
+                </DialogActions>
+            </form>
+        </FormProvider>
+    );
+}
+
+export function StepFieldFlow<Item extends object>({
+    name,
+    title,
+    hint,
+    schema,
+    create,
+    fields,
+    itemName,
+    summary,
+}: {
+    name: string;
+    title: string;
+    hint?: ReactNode;
+    schema: RowSchema;
+    create: () => Item;
+    fields: (path: string) => ReactNode;
+    itemName: (item: Item) => string;
+    summary: (item: Item) => ReactNode;
+}) {
+    const { control } = useFormContext<EditorValues>();
+    const set = useSet();
+    const items = useValue<Item[] | undefined>(name) ?? [];
+    const array = useFieldArray({ control: control as unknown as Control<FieldValues>, name, keyName: "_formId" });
+    const ids = array.fields.map((row) => row._formId);
+    const heading = useId();
+    const instructions = useId();
+    const [editor, setEditor] = useState<{ id?: string; item: Item }>();
+    const [removeId, setRemoveId] = useState<string>();
+    const editIndex = editor?.id ? ids.indexOf(editor.id) : items.length;
+    const removeIndex = removeId ? ids.indexOf(removeId) : -1;
+    const closeEditor = () => setEditor(undefined);
+
+    function move(from: number, to: number) {
+        if (from >= 0 && to >= 0 && to < items.length && from !== to) array.move(from, to);
+    }
+
+    return (
+        <DraftFieldTarget name={name} group>
+            <section className="vq-section vq-case-step-item-flow" aria-labelledby={heading}>
+                <div className="vq-resource-list-heading">
+                    <h3 id={heading}>{title}</h3>
+                    <Button tone="secondary" onClick={() => setEditor({ item: create() })}>
+                        <span aria-hidden="true">＋</span>
+                        {tx("Case step item create")}
+                    </Button>
+                </div>
+                {hint}
+                <span className="vq-visually-hidden" id={instructions}>
+                    {tx("Case step item reorder")}
+                </span>
+                {ids.length > 0 && (
+                    <OrderedResourceFlow vertical ids={ids} label={title} onMove={move}>
+                        {(card) => {
+                            const item = items[card.index];
+                            if (!item) return null;
+                            const label = itemName(item);
+                            return (
+                                <ResourceFlowCard
+                                    key={card.id}
+                                    {...card}
+                                    readOnly={false}
+                                    unavailable={false}
+                                    instructions={instructions}
+                                    dragLabel={tx("Case step item move", { name: label })}
+                                    editLabel={tx("Case step item edit", { name: label })}
+                                    removeLabel={tx("Case step item remove", { name: label })}
+                                    move={(to) => move(card.index, to)}
+                                    edit={() => setEditor({ id: card.id, item })}
+                                    remove={() => setRemoveId(card.id)}
+                                >
+                                    {summary(item)}
+                                </ResourceFlowCard>
+                            );
+                        }}
+                    </OrderedResourceFlow>
+                )}
+            </section>
+            <FormDialog
+                open={!!editor && editIndex >= 0}
+                onOpenChange={(open) => {
+                    if (!open) closeEditor();
+                }}
+                title={tx(editor?.id ? "Case step item edit" : "Case step item create named", { name: title })}
+                description={tx("Configure this item for the selected test step.")}
+                size="wide"
+            >
+                {editor && editIndex >= 0 && (
+                    <StepFieldEditor
+                        item={editor.item}
+                        schema={schema}
+                        fields={fields}
+                        close={closeEditor}
+                        apply={(item) => {
+                            if (editor.id) set(`${name}.${editIndex}`, item);
+                            else array.append(item as never, { shouldFocus: false });
+                            closeEditor();
+                        }}
+                    />
+                )}
+            </FormDialog>
+            <FormDialog
+                confirmation
+                open={removeIndex >= 0}
+                onOpenChange={(open) => {
+                    if (!open) setRemoveId(undefined);
+                }}
+                title={tx("Case step item remove title")}
+                description={
+                    removeIndex >= 0 ? tx("Case step item removal", { name: itemName(items[removeIndex]!) }) : undefined
+                }
+            >
+                <DialogActions>
+                    <Button tone="secondary" onClick={() => setRemoveId(undefined)}>
+                        {tx("Cancel")}
+                    </Button>
+                    <Button
+                        tone="danger"
+                        onClick={() => {
+                            if (removeIndex < 0) return;
+                            array.remove(removeIndex);
+                            setRemoveId(undefined);
+                        }}
+                    >
+                        {tx("Remove")}
+                    </Button>
+                </DialogActions>
+            </FormDialog>
+        </DraftFieldTarget>
+    );
+}

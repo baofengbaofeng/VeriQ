@@ -3,16 +3,18 @@
 from collections.abc import Callable
 from typing import Any
 
-from django.http import HttpResponse
-from django.utils.http import content_disposition_header
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.accounts.auth.oauth import OAuthVerifier
+from srv.config.settings import Settings
+from srv.transport.attachment_download import AttachmentDownloadView
+from srv.quality.models import DefectAttachmentRow
 from srv.core.problem import Problem
 from srv.core.upload_limits import ATTACHMENT_BATCH_COUNT, attachment_body_bytes
-from srv.quality.defect_attachments import attachment_payload
+from srv.quality.defect_attachments import attachment_row
 from srv.quality.dashboard import (
     DASHBOARD_PERIODS,
     DASHBOARD_WINDOWS,
@@ -206,11 +208,13 @@ class DefectCollection(NativeAPIView):
 class DefectRegistration(NativeAPIView):
     """Register a defect with bounded evidence from a real test result."""
 
+    configuration: Settings | None = None
     body_limit = attachment_body_bytes(ATTACHMENT_BATCH_COUNT)
 
     def post(self, request: Request, workspace_id: str) -> Response:
         """Record the failure source without modifying its original test outcome."""
         authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
+        assert self.configuration is not None
         data = self.body(request, "TestDefectCreate", _DefectCreate)
         return Response(
             create_defect(
@@ -218,6 +222,7 @@ class DefectRegistration(NativeAPIView):
                 workspace_id,
                 native_employee(request).business_id,
                 data,
+                self.configuration,
             )
         )
 
@@ -268,36 +273,25 @@ class DefectDetail(NativeAPIView):
         )
 
 
-class DefectAttachmentDetail(NativeAPIView):
+class DefectAttachmentDetail(AttachmentDownloadView):
     """Return private evidence only after checking its current workspace and defect."""
 
     def get(
         self, request: Request, workspace_id: str, defect_id: str, attachment_id: str
     ) -> Response:
-        """Deliver the original bytes as a download with restrictive response headers."""
-        workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
-        state = native_state(request)
-        alias = state.alias
-        row = defect(alias, workspace.business_id, defect_id)
-        name, payload = attachment_payload(alias, row, attachment_id)
-
-        async def download() -> HttpResponse:
-            return HttpResponse(
-                payload,
-                content_type="application/octet-stream",
-                headers={
-                    "Content-Disposition": content_disposition_header(True, name),
-                    "Cache-Control": "private, no-store",
-                    "X-Content-Type-Options": "nosniff",
-                    "Content-Security-Policy": "default-src 'none'; sandbox",
-                },
+        def lookup() -> DefectAttachmentRow:
+            workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
+            alias = native_state(request).alias
+            return attachment_row(
+                alias, defect(alias, workspace.business_id, defect_id), attachment_id
             )
 
-        state.after_commit = download
-        return Response()
+        return self.download(request, lookup)
 
 
-def quality_views() -> dict[tuple[str, str], Callable[..., Response]]:
+def quality_views(
+    settings: Settings, verifier: OAuthVerifier | None
+) -> dict[tuple[str, str], Callable[..., Response]]:
     """Register quality business operations with the same employee transport policy."""
     return {
         ("manual-tests", "GET"): ManualExecutionCollection.as_view(),
@@ -307,9 +301,11 @@ def quality_views() -> dict[tuple[str, str], Callable[..., Response]]:
         ("manual-test-step", "PUT"): ManualStep.as_view(),
         ("manual-test-complete", "POST"): ManualCompletion.as_view(),
         ("test-defects", "GET"): DefectCollection.as_view(),
-        ("test-defects", "POST"): DefectRegistration.as_view(),
+        ("test-defects", "POST"): DefectRegistration.as_view(configuration=settings),
         ("test-defect-execution-options", "GET"): DefectExecutionOptions.as_view(),
         ("test-defect", "GET"): DefectDetail.as_view(),
         ("test-defect", "PATCH"): DefectDetail.as_view(),
-        ("test-defect-attachment", "GET"): DefectAttachmentDetail.as_view(),
+        ("test-defect-attachment", "GET"): DefectAttachmentDetail.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
     }

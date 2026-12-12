@@ -28,7 +28,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, argument, boolean_filter, enums, text_filter
+from srv.transport.pagination import Page, argument, boolean_filter, enums, identifier_filter, text_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
 
@@ -89,6 +89,7 @@ class PlanCollection(NativeAPIView):
             page,
             archived=boolean_filter(args, "archived"),
             name=text_filter(args, "name"),
+            suite_resource_id=identifier_filter(args, "suiteResourceId"),
             overlap_policies=enums(args, "overlapPolicy", set(OVERLAP_POLICIES)),
         )
         return Response(page.result([plan_representation(plan) for plan in rows], count))

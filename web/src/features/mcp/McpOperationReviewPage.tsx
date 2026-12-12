@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { TableViewport, Table } from "../../components/table-view";
@@ -144,7 +145,7 @@ function ReviewView({ path }: { path: string }) {
                         <ul>
                             {review.referenceIds.map((id) => (
                                 <li key={id}>
-                                    <code>{id}</code>
+                                    <UuidText>{id}</UuidText>
                                 </li>
                             ))}
                         </ul>

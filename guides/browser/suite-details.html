@@ -15,8 +15,10 @@
             <dl>
                 <dt>Suite cases</dt>
                 <dd>
-                    Each entry chooses a Case version. It can also specify a Dataset version, Roles and Browsers.
-                    Browser choices include <code>chromium</code>, <code>firefox</code> and <code>webkit</code>.
+                    The flow displays every case as a card in draft order. It fills each row from left to right and
+                    connects the last card in a row to the first card below. The available width determines the number
+                    of columns. Each card shows the case, dataset, roles, and browsers in a borderless table. Case and
+                    dataset versions align in a dedicated right-hand column.
                 </dd>
                 <dt>Content (JSON)</dt>
                 <dd>
@@ -24,7 +26,10 @@
                     saving.
                 </dd>
                 <dt>Versions and Settings &amp; references</dt>
-                <dd>Review the published suite and its references before changing which cases it contains.</dd>
+                <dd>
+                    Review the published suite in Versions. Before changing its cases, open Reference impact under
+                    Settings &amp; references and filter consumers by kind and status.
+                </dd>
             </dl>
             <h2>Example and steps</h2>
             <p>
@@ -34,17 +39,20 @@
             </p>
             <ol>
                 <li>
-                    Open <strong>Content (Form)</strong> and set the fields under <strong>Suite cases</strong> for the
-                    first entry. Make sure the environment you will select includes the role and your device supports
-                    Chromium.
+                    Open <strong>Content (Form)</strong> and choose <strong>Add case</strong>. In the dialog, choose a
+                    case and its published version. If you choose a dataset, select its published version before
+                    applying. Version menus show the version number and UUID. Role keys and browsers are optional.
+                    Make sure the environment includes the selected role and the device supports Chromium.
                 </li>
                 <li>
-                    Add another entry only when there is another case to include, and explicitly choose its published
-                    version.
+                    Hover over a pinned version to reveal its UUID. Drag a node by its handle or focus the handle and
+                    press the up or down arrow key to reorder it. Use the edit dialog to change a node and confirm
+                    removal when prompted. Connections update automatically as the case order changes. These changes
+                    update the local draft.
                 </li>
                 <li>
-                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
-                    passes, choose <strong>Publish version</strong>. Verify the new suite version under
+                    Choose <strong>Save draft</strong>, then choose <strong>Publish version</strong>. VeriQ compiles and
+                    validates the saved draft before publishing it. Verify the new suite version under
                     <strong>Versions</strong>.
                 </li>
             </ol>
@@ -61,13 +69,13 @@
             <dl>
                 <dt>套件用例</dt>
                 <dd>
-                    每项选择一个用例固定版本，并可指定数据集固定版本、角色和浏览器。浏览器支持
-                    <code>chromium</code>、<code>firefox</code> 和 <code>webkit</code>。
+                    卡片流程按草稿顺序显示全部条目。每行从左到右排列，行末卡片连接下一行的第一张卡片。
+                    列数随内容区宽度调整。卡片内的无边框表格分别显示用例、数据集、角色和浏览器，用例与数据集的固定版本在右侧独立列对齐。
                 </dd>
                 <dt>内容（JSON）</dt>
                 <dd>查看或编辑用例与数据集的具体版本 ID。源码修改必须先应用 JSON，再保存草稿。</dd>
                 <dt>版本和设置与引用</dt>
-                <dd>调整套件包含的用例前，可核对已发布的套件和引用关系。</dd>
+                <dd>在版本中核对已发布的套件。调整用例前，可在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
             </dl>
             <h2>填写示例与操作步骤</h2>
             <p>
@@ -76,14 +84,17 @@
             </p>
             <ol>
                 <li>
-                    打开<strong>内容（表单）</strong>，在<strong>套件用例</strong
-                    >中填写第一项。确认以后选用的环境包含该角色，所用设备支持
-                    Chromium。
+                    打开<strong>内容（表单）</strong>，点击<strong>新增用例</strong>。在弹窗中先选择用例和固定版本，
+                    如选择了数据集，应用前须选定对应的已发布版本。版本菜单显示版本号和 UUID。角色 Key 和浏览器可留空。
+                    确认以后选用的环境包含该角色，所用设备支持 Chromium。
                 </li>
-                <li>需要更多用例时添加一项，并在该项选择要执行的已发布版本。</li>
                 <li>
-                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong
-                    >，在<strong>版本</strong>中核对新发布的套件版本。
+                    悬停固定版本可查看 UUID。拖动节点右侧的手柄排序，也可聚焦手柄后按上、下方向键。
+                    点击编辑图标在弹窗中修改，移除卡片时需要确认。顺序变化后连线自动更新，这些改动先进入当前草稿。
+                </li>
+                <li>
+                    点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。VeriQ 自动编译校验，校验通过后发布。
+                    在<strong>版本</strong>中核对新发布的套件版本。
                 </li>
             </ol>
             <h2>结果与影响</h2>

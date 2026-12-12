@@ -10,6 +10,9 @@ export type WorkspacePermission =
     | "ownership"
     | "manage_role_policy"
     | "read_audit"
+    | "view_database_evidence"
+    | "query_database_evidence"
+    | "auto_database_evidence"
     | "read_security_audit";
 
 export type WorkspaceAccess = {

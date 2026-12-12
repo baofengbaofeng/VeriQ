@@ -9,8 +9,7 @@
     button:not([aria-haspopup="menu"], [aria-haspopup="listbox"], [role="combobox"]),
     input:is([type="button"], [type="reset"], [type="submit"]),
     a.vq-btn,
-    .vq-nav-sub,
-    .vq-dataset-details-link
+    .vq-nav-sub
 ) {
     --vq-current-control-inline-padding: var(--vq-button-inline-padding);
 }
@@ -35,7 +34,6 @@
     .vq-user-search,
     .vq-audit-dates .react-aria-DateInput,
     .vq-audit-calendar .react-aria-CalendarCell,
-    .vq-dataset-details-link,
     input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"], [type="image"]),
     select
 ):not(
@@ -76,6 +74,22 @@
     min-block-size: 0;
     padding: 0;
     line-height: normal;
+}
+
+.vq-file-input {
+    padding: 0;
+    overflow: hidden;
+}
+
+.vq-file-input::file-selector-button {
+    margin-inline-end: 12px;
+    padding: 8px 12px;
+    font: inherit;
+    color: var(--vq-secondary);
+    background: var(--vq-field);
+    border: 0;
+    border-inline-end: 1px solid var(--vq-border);
+    cursor: pointer;
 }
 
 input[type="file"]::file-selector-button {

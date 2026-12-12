@@ -6,17 +6,35 @@
     margin-inline-start: auto;
 }
 
+.vq-defect-filter-form > .vq-field .vq-field-label,
+.vq-defect-filter-form .vq-workspace-combobox :is(.vq-workspace-picker, .vq-workspace-combobox-option) {
+    font-weight: 400;
+}
+
 .vq-test-defect-title {
     display: block;
     font-weight: 400;
 }
 
+.vq-test-defect-details {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.vq-test-defect-details .vq-detail-table table {
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+}
+.vq-test-defect-details .vq-detail-table table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .vq-test-defect-description {
-    white-space: pre;
+    white-space: pre-wrap;
 }
 
 .vq-test-defect-detail-actions {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-end;
     white-space: nowrap;
 }
@@ -33,22 +51,6 @@
 .vq-test-defect-detail-actions > :is(a, button) > span {
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.vq-defect-file-input {
-    padding: 0;
-    overflow: hidden;
-}
-
-.vq-defect-file-input::file-selector-button {
-    margin-inline-end: 12px;
-    padding: 8px 12px;
-    font: inherit;
-    color: var(--vq-secondary);
-    background: var(--vq-field);
-    border: 0;
-    border-inline-end: 1px solid var(--vq-border);
-    cursor: pointer;
 }
 
 .vq-defect-attachment-field {

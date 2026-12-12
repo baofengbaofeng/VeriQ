@@ -727,6 +727,30 @@ td > small {
     text-underline-offset: 3px;
 }
 
+.vq-settings-tab-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    min-inline-size: 0;
+    gap: 8px 16px;
+}
+.vq-settings-tab-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    gap: 8px;
+}
+.vq-settings-tab-actions > .vq-btn {
+    margin: 0;
+}
+.vq-settings-tab-actions:empty {
+    display: none;
+}
+
 .vq-default-tabs {
     display: inline-flex;
     flex-wrap: wrap;

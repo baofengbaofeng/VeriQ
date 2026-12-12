@@ -27,9 +27,11 @@ export default function UsageChart({
         currency: "USD",
         maximumFractionDigits: 6,
     });
+    const totalMicros = points.reduce((sum, point) => sum + Math.round(point.costUsd * 1_000_000), 0);
     return (
         <AnalyticsChart
             title={t("usageTrend")}
+            description={!loading && !error ? t("totalCost", { amount: usd.format(totalMicros / 1_000_000) }) : undefined}
             periodLabel={t("usagePeriod")}
             period={period}
             onPeriodChange={onPeriodChange}

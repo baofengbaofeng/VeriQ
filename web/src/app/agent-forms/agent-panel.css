@@ -54,17 +54,29 @@
     border-block-end: 1px solid var(--vq-border);
 }
 
-.vq-agent-panel-header h2 {
-    margin: 0;
-    margin-inline-end: auto;
+.vq-agent-panel-identity {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 8px;
+    min-inline-size: 0;
+}
+
+.vq-agent-panel-heading {
+    min-inline-size: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.vq-agent-panel-heading h2,
+.vq-agent-panel .vq-agent-intro {
+    margin: 0;
 }
 
 .vq-agent-panel-emblem {
     display: grid;
     place-items: center;
+    flex: none;
     inline-size: 30px;
     block-size: 30px;
     border-radius: 8px;
@@ -74,7 +86,7 @@
 
 .vq-agent-panel-header .vq-agent-model-trigger {
     gap: 6px;
-    background: var(--vq-rail);
+    flex: none;
 }
 
 .vq-agent-panel-actions {

@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { StatusTag, type StatusTone } from "../../components/StatusTag";
@@ -5,7 +6,7 @@ import { DetailTable } from "../../components/DetailTable";
 import { TableActionCell } from "../../components/TableActions";
 import { Tooltip } from "../../components/Tooltip";
 import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
-import { useDisplayTimestamp } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { tx } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import type { ReportDisplay, ReportEvent } from "./adapters";
@@ -137,7 +138,7 @@ export function DiagnosticAttemptEvents({
     busy: boolean;
 }) {
     const { t } = useTranslation("reports", { i18n: reportI18n });
-    const timestamp = useDisplayTimestamp();
+    const timestamp = useTableTimestamp();
     const steps = new Map(display?.steps.map((step) => [step.id, step]));
     const table = (
         <TableViewport pinEdges={false}>
@@ -153,10 +154,16 @@ export function DiagnosticAttemptEvents({
                         <th scope="col" className="vq-table-sequence">
                             {t("eventSequence")}
                         </th>
-                        <th scope="col">{t("eventTime")}</th>
-                        <th scope="col">{t("eventType")}</th>
+                        <th scope="col" className="vq-table-compact">
+                            {t("eventTime")}
+                        </th>
+                        <th scope="col" className="vq-table-compact">
+                            {t("eventType")}
+                        </th>
                         <th scope="col">{t("eventTarget")}</th>
-                        <th scope="col">{tx("Status")}</th>
+                        <th scope="col" className="vq-table-compact">
+                            {tx("Status")}
+                        </th>
                         {fieldColumns.map((column) => (
                             <th
                                 key={column}
@@ -206,7 +213,9 @@ export function DiagnosticAttemptEvents({
                                 </td>
                                 <td>{t(`eventTypes.${event.type}`, { defaultValue: event.type })}</td>
                                 <td>
-                                    {target.join(" · ")}
+                                    <span data-vq-identifier>
+                                        <UuidText>{target.join(" · ")}</UuidText>
+                                    </span>
                                     {redacted && !isAssertion && !isObserver && (
                                         <small className="report-event-note">
                                             {target.length > 0 && " · "}

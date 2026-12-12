@@ -81,7 +81,10 @@ async def test_requirement_case_link_uses_web_approval(oauth_deployment, site):
         },
     )
     assert imported.is_success, imported.text
+    from srv.resources.services.requirement_parsing_worker import advance_requirement_parsing
+
     document = imported.json()["data"]["documentId"]
+    assert await advance_requirement_parsing(db.settings)
     catalog = await published(
         web,
         db,

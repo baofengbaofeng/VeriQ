@@ -55,7 +55,12 @@ async def mirror_evidence(
 
 
 def repair_context(
-    alias: str, settings: "Settings", workspace_id: str, defect_id: str
+    alias: str,
+    settings: "Settings",
+    workspace_id: str,
+    defect_id: str,
+    *,
+    database_visible: bool = False,
 ) -> dict[str, Any]:
     """Keep repair guidance grounded in the original failed case and actual evidence availability."""
     record = defect(alias, workspace_id, defect_id)
@@ -89,6 +94,12 @@ def repair_context(
         and get_workspace_run(alias, workspace_id, run_id).source != "OFFLINE_IMPORT"
     ):
         actions.append("COLLECT_SYSTEM_LOGS")
+    if (
+        run_id
+        and database_visible
+        and connection_rows(alias, workspace_id).filter(enabled=True, kind="DATABASE").exists()
+    ):
+        actions.append("VERIFY_DATABASE_STATE")
     if source or "SOURCE" in roles:
         actions.append("CHECK_SOURCE_REF")
     if knowledge or "KNOWLEDGE" in roles:

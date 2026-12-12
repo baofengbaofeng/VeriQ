@@ -18,6 +18,23 @@ table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
     white-space: nowrap;
 }
 
+/* A narrow preferred width lets native auto layout fit the widest heading or value
+ * and gives surplus space to the remaining columns. Keep detail and editing layouts independent. */
+.vq-table-compact,
+table[data-vq-table]:where(:not(.vq-directory-table)):has(> thead)
+    > tbody
+    > tr
+    > td:where(:not([colspan])):has(> :is(time[datetime], .vq-state):only-child),
+table[data-vq-table] > :is(thead, tbody) > tr > .vq-table-sequence {
+    inline-size: 1px;
+}
+
+.vq-table-summary {
+    max-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /*
  * Let the cell surface show through, including while the row is hovered.
  */
@@ -421,4 +438,32 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 }
 .vq-user-table tbody tr:hover td {
     background: var(--vq-hover);
+}
+
+/* Employee.email and Employee.display_name share the space left by content-sized columns. */
+.vq-directory-table {
+    --vq-directory-email: minmax(0, 254fr);
+    --vq-directory-name: minmax(0, 160fr);
+    display: grid;
+    grid-template-columns: var(--vq-directory-columns);
+}
+.vq-directory-table:has(th.vq-table-action-column) {
+    --vq-directory-action: max-content;
+}
+.vq-directory-table :is(thead, tbody, tr) {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+}
+.vq-directory-table > tbody > tr {
+    height: auto;
+    min-height: var(--vq-table-row-height);
+}
+:root table[data-vq-table].vq-directory-table > :is(thead, tbody) > tr > :is(th, td) {
+    inline-size: auto;
+    box-sizing: border-box;
+    align-content: center;
+}
+.vq-directory-table td[colspan] {
+    grid-column: 1 / -1;
 }

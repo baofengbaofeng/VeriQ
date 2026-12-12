@@ -24,10 +24,6 @@ _TITLE_SMALL_TALK = re.compile(
     r"你好|您好|谢谢(?:你)?|可以|好的?|行|明白了|继续|请继续|确认)",
     re.IGNORECASE,
 )
-_TITLE_FOLLOW_UP = re.compile(
-    r"^(?:(?:and|also|make it|change it|keep the rest)\b|把它|再加[上入]|再补充|其余保持)",
-    re.IGNORECASE,
-)
 
 
 def _initial_session_title(created_at: datetime) -> str:
@@ -37,20 +33,22 @@ def _initial_session_title(created_at: datetime) -> str:
 def update_automatic_title(row: AgentSessionRow, text: str) -> None:
     """In a successful settlement transaction holding the session write guard, extract a topic.
 
-    Short replies and context-dependent follow-ups keep the existing title.
+    Only a creation-time placeholder can receive its first topic. Previously named sessions keep their title.
     """
-    if row.title_locked:
+    if row.title_locked or row.title not in (
+        _LEGACY_SESSION_TITLE,
+        _initial_session_title(row.created_at),
+    ):
         return
-    has_topic = row.title not in (_LEGACY_SESSION_TITLE, _initial_session_title(row.created_at))
     for sentence in _TITLE_FIRST_SENTENCE.split(text):
         candidate = " ".join(sentence.split()).strip(" #*`-.,:;、，；：")
         if (
             not any(character.isalpha() for character in candidate)
             or _TITLE_SMALL_TALK.fullmatch(candidate)
-            or (has_topic and _TITLE_FOLLOW_UP.match(candidate))
             or any(marker in candidate for marker in ("[REDACTED]", "[WITHHELD_REFERENCE]"))
         ):
             continue
+        row.title_locked = True
         row.title = candidate if len(candidate) <= 72 else candidate[:71].rstrip() + "…"
         return
 
@@ -101,12 +99,13 @@ def receipt_dto(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     # Routing imports the session constants while assembling domain operations.
     # pylint: disable-next=import-outside-toplevel
-    from srv.agent.services.agent_domains import ROUTING_SOURCE
+    from srv.agent.services.agent_domains import DATABASE_RECEIPT, ROUTING_SOURCE
 
     return {
         key: value
         for key, value in receipt.items()
-        if key not in {CONFIRMATION_SOURCE, ROUTING_SOURCE, MCP_CONFIRMATION_SOURCE}
+        if key
+        not in {CONFIRMATION_SOURCE, ROUTING_SOURCE, MCP_CONFIRMATION_SOURCE, DATABASE_RECEIPT}
     } or None
 
 

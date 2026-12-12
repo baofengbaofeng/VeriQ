@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 from datetime import timedelta
 from uuid import uuid4
 from hashlib import sha256
@@ -10,9 +11,10 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.execution.models import AttemptRow
 from srv.reports.models import AttemptUploadRow
 from srv.core.clock import now
-from srv.reports.services.artifact import FileArtifactStore
+from srv.reports.services.artifact import S3ArtifactStore
 
 
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
 async def test_live_alias_pins_bytes_and_old_delete_cannot_remove_rehydrated_upload(
     site, monkeypatch
 ):
@@ -113,14 +115,14 @@ async def test_live_alias_pins_bytes_and_old_delete_cannot_remove_rehydrated_upl
     assert (await c.get(live_path)).content == raw
     await terminal(second, 40)
     deleting, release = asyncio.Event(), asyncio.Event()
-    original = FileArtifactStore.retire
+    original = S3ArtifactStore.retire
 
     async def paused(self, *args):
         deleting.set()
         await release.wait()
         return await original(self, *args)
 
-    monkeypatch.setattr(FileArtifactStore, "retire", paused)
+    monkeypatch.setattr(S3ArtifactStore, "retire", paused)
     pending = asyncio.create_task(expire())
     try:
         await asyncio.wait_for(deleting.wait(), 10)

@@ -1,3 +1,4 @@
+import { UuidText, compactUuidText } from "@veriq/ui";
 /**
  * The searchable selector shares the workspace combobox's appearance and keyboard interaction; queries, authorization,
  * and incremental loading are maintained by the caller.
@@ -13,6 +14,7 @@ import {
     type CSSProperties,
     type FocusEventHandler,
     type KeyboardEvent as ReactKeyboardEvent,
+    type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import icons from "../styles/admin-icons.svg?no-inline";
@@ -26,7 +28,7 @@ type Option = {
     label: string;
     columns?: readonly string[];
     prefix?: string;
-    tooltip?: string;
+    tooltip?: string | false;
     disabled?: boolean;
 };
 type MultipleSelection = {
@@ -98,7 +100,9 @@ function SelectionTags({
             {selection.selected.map((item, index) => (
                 <li data-vq-selection-tag key={item.id} aria-hidden={index >= visibleCount || undefined}>
                     <Tooltip content={item.label} disableHoverableContent>
-                        <span>{item.label}</span>
+                        <span>
+                            <UuidText withTooltip={false}>{item.label}</UuidText>
+                        </span>
                     </Tooltip>
                     <button
                         type="button"
@@ -142,10 +146,13 @@ export function SearchCombobox({
     options: results,
     search,
     onSearch,
+    onInputChange,
     onReset,
     onOpenChange,
     portal = false,
     minPopupWidth = 240,
+    fitPopupToContent = false,
+    popupBoundary,
     singleLineOptions = false,
     onChange,
     more,
@@ -169,14 +176,19 @@ export function SearchCombobox({
     id: string;
     value: string;
     label: string;
-    labelTooltip?: string;
+    labelTooltip?: string | false;
     options: Option[];
     search: string;
     onSearch: (value: string) => void;
+    onInputChange?: (value: string) => void;
     onReset: () => void;
     onOpenChange?: (open: boolean) => void;
     portal?: boolean;
     minPopupWidth?: number;
+    /** Size a portalled menu to its options and align its right edge with the trigger. */
+    fitPopupToContent?: boolean;
+    /** Optional horizontal boundary for a portalled popup. */
+    popupBoundary?: RefObject<HTMLElement>;
     singleLineOptions?: boolean;
     onChange: (value: string) => void;
     more?: boolean;
@@ -205,7 +217,7 @@ export function SearchCombobox({
     const [showSelected, setShowSelected] = useState(false);
     const [active, setActive] = useState(-1);
     const [keyboard, setKeyboard] = useState(false);
-    const [bounds, setBounds] = useState({ top: false, height: 256, left: 0, edge: 0, width: 240 });
+    const [bounds, setBounds] = useState({ top: false, height: 256, left: 0, edge: 0, width: 240, maxWidth: 0 });
     const callbacks = useRef({ onOpenChange, onReset });
     callbacks.current = { onOpenChange, onReset };
     const changeOpen = useCallback((next: boolean) => {
@@ -263,20 +275,29 @@ export function SearchCombobox({
             const above = anchor.top - (dialog?.top ?? 0) - 12;
             const below = (dialog?.bottom ?? window.innerHeight) - anchor.bottom - 12;
             const top = above > below && below < 200;
-            const width = Math.min(Math.max(anchor.width, minPopupWidth), window.innerWidth - 24);
+            const boundary = popupBoundary?.current?.getBoundingClientRect();
+            const leftEdge = Math.max(12, boundary?.left ?? 12);
+            const viewportRight = window.innerWidth - 12;
+            const rightEdge = Math.min(viewportRight, boundary?.right ?? viewportRight);
+            const end = Math.min(anchor.right, rightEdge);
+            const maxWidth = Math.max(0, (fitPopupToContent ? end : rightEdge) - leftEdge);
+            const width = Math.min(fitPopupToContent ? anchor.width : Math.max(anchor.width, minPopupWidth), maxWidth);
             setBounds({
                 top,
                 height: Math.max(80, Math.min(360, top ? above : below)),
                 width,
-                left: Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12)) - (reference?.left ?? 0),
+                maxWidth,
+                left: (fitPopupToContent ? end : Math.max(leftEdge, Math.min(anchor.left, rightEdge - width))) -
+                    (reference?.left ?? 0),
                 edge: top
                     ? (reference?.bottom ?? window.innerHeight) - anchor.top + 6
                     : anchor.bottom - (reference?.top ?? 0) + 6,
             });
         }
         position();
-        const observer = isMultiple ? new ResizeObserver(position) : undefined;
+        const observer = isMultiple || popupBoundary ? new ResizeObserver(position) : undefined;
         observer?.observe(host.current);
+        if (popupBoundary?.current) observer?.observe(popupBoundary.current);
         if (portal) {
             window.addEventListener("scroll", position, true);
             window.addEventListener("resize", position);
@@ -300,7 +321,7 @@ export function SearchCombobox({
             window.removeEventListener("scroll", position, true);
             window.removeEventListener("resize", position);
         };
-    }, [open, portal, minPopupWidth, isMultiple, closeMenu]);
+    }, [open, portal, minPopupWidth, fitPopupToContent, popupBoundary, isMultiple, closeMenu]);
     useEffect(() => {
         if (open && keyboard && option)
             document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -339,14 +360,14 @@ export function SearchCombobox({
                 data-option-columns={columnCount ?? undefined}
                 style={columnCount ? ({ "--vq-option-fields": columnCount - 1 } as CSSProperties) : undefined}
             >
-                {options.map((item, index) => (
-                    <Tooltip
-                        key={item.id}
-                        content={item.tooltip ?? item.label}
-                        className="vq-combobox-tooltip"
-                        disableHoverableContent
-                    >
+                {options.map((item, index) => {
+                    const fullLabel =
+                        item.columns?.join(" · ") ?? (item.prefix ? `${item.prefix} · ${item.label}` : item.label);
+                    const showsUuid = compactUuidText(fullLabel) !== fullLabel;
+                    const tooltip = item.tooltip || (showsUuid ? fullLabel : item.label);
+                    const optionRow = (
                         <div
+                            key={item.id}
                             id={`${listId}-${index}`}
                             role="option"
                             tabIndex={-1}
@@ -374,13 +395,20 @@ export function SearchCombobox({
                             {item.columns ? (
                                 item.columns.map((value, column) => (
                                     // biome-ignore lint/suspicious/noArrayIndexKey: Fields have fixed column positions.
-                                    <span key={column}>{value}</span>
+                                    <span key={column}>
+                                        <UuidText withTooltip={false}>{value}</UuidText>
+                                    </span>
                                 ))
                             ) : (
                                 <>
-                                    {item.prefix && <span className="vq-combobox-option-prefix">{item.prefix}</span>}
+                                    {item.prefix && (
+                                        <span className="vq-combobox-option-prefix">
+                                            <UuidText withTooltip={false}>{item.prefix}</UuidText>
+                                        </span>
+                                    )}
                                     <span className="vq-combobox-option-label">
-                                        {item.prefix ? ` · ${item.label}` : item.label}
+                                        {item.prefix && " · "}
+                                        <UuidText withTooltip={false}>{item.label}</UuidText>
                                     </span>
                                 </>
                             )}
@@ -390,8 +418,20 @@ export function SearchCombobox({
                                 </svg>
                             )}
                         </div>
-                    </Tooltip>
-                ))}
+                    );
+                    return item.tooltip === false && !showsUuid ? (
+                        optionRow
+                    ) : (
+                        <Tooltip
+                            key={item.id}
+                            content={tooltip}
+                            className="vq-combobox-tooltip"
+                            disableHoverableContent
+                        >
+                            {optionRow}
+                        </Tooltip>
+                    );
+                })}
             </div>
             {(showSelected || (!busy && !error)) && options.length === 0 && (
                 <div className="vq-workspace-combobox-status">{emptyLabel}</div>
@@ -444,18 +484,19 @@ export function SearchCombobox({
             aria-autocomplete="list"
             aria-activedescendant={open && option ? `${listId}-${active}` : undefined}
             disabled={disabled}
-            value={open ? (showSelected ? "" : search) : label}
+            data-vq-identifier={(!open && !onInputChange && compactUuidText(label) !== label) || undefined}
+            value={onInputChange ? label : !open ? compactUuidText(label) : showSelected ? "" : search}
             placeholder={!open && multiple?.selected.length ? undefined : placeholder}
             autoComplete="off"
-            maxLength={254}
+            maxLength={onInputChange ? undefined : 254}
             onFocus={(event) => {
-                if (!open) event.currentTarget.select();
+                if (!open && !onInputChange) event.currentTarget.select();
                 onFocus?.(event);
             }}
             onClick={() => changeOpen(true)}
             onChange={(event) => {
                 setShowSelected(false);
-                onSearch(event.target.value);
+                (onInputChange ?? onSearch)(event.target.value);
                 setActive(-1);
                 changeOpen(true);
             }}
@@ -501,9 +542,11 @@ export function SearchCombobox({
                         )}
                         {searchInput}
                     </div>
+                ) : labelTooltip === false && compactUuidText(label) === label ? (
+                    searchInput
                 ) : (
                     <Tooltip
-                        content={labelTooltip ?? (label || null)}
+                        content={labelTooltip || label || null}
                         className="vq-combobox-tooltip"
                         disableHoverableContent
                     >
@@ -530,10 +573,13 @@ export function SearchCombobox({
                     ? createPortal(
                           <div
                               className="vq-workspace-combobox vq-agent-combobox vq-combobox-portal"
+                              data-fit-content={fitPopupToContent || undefined}
                               style={{
                                   position: "fixed",
                                   left: bounds.left,
-                                  width: bounds.width,
+                                  width: fitPopupToContent ? "max-content" : bounds.width,
+                                  minWidth: fitPopupToContent ? bounds.width : undefined,
+                                  maxWidth: fitPopupToContent ? bounds.maxWidth : undefined,
                                   [bounds.top ? "bottom" : "top"]: bounds.edge,
                               }}
                           >

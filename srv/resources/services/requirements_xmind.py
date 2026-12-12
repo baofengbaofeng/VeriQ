@@ -10,7 +10,7 @@ from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
 from srv.core.upload_limits import ATTACHMENT_FILE_BYTES
-from srv.resources.services.requirement_archives import BoundedXmlTree, archive_parts
+from srv.resources.services.requirement_archives import BoundedXmlTree, archive_parts, safe_xml
 
 _MAX_DEPTH = 192
 _XML_NS = {"x": "urn:xmind:xmap:xmlns:content:2.0"}
@@ -89,8 +89,7 @@ def _xml_topic(topic: ElementTree.Element) -> dict[str, Any]:
 
 
 def _xml_sheets(content: str) -> Iterator[dict[str, Any]]:
-    parser = ElementTree.XMLParser(target=BoundedXmlTree(_MAX_DEPTH, _limit, _invalid))
-    root = ElementTree.fromstring(content, parser=parser)
+    root = safe_xml(content, BoundedXmlTree(_MAX_DEPTH, _limit, _invalid, max_elements=100_000))
     if root.tag != f"{{{_XML_NS['x']}}}xmap-content":
         raise _invalid()
     for sheet in root.iterfind("x:sheet", _XML_NS):

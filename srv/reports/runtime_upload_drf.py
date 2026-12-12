@@ -279,7 +279,10 @@ class WriteUpload(NativeMachineAPIView):
         async def write() -> None:
             external = None
             if staged.store is not None:
-                if staged.complete:
+                if staged.complete or (
+                    staged.backend == "FILE"
+                    and chunk.offset + len(chunk.content) == upload.size_bytes
+                ):
                     external = await staged.store.read(
                         upload.workspace_id, upload.sha256, upload.size_bytes, staged.incarnation
                     )
@@ -326,8 +329,8 @@ class WriteUpload(NativeMachineAPIView):
                 raise Problem(410, "ARTIFACT_EXPIRED", "Evidence retention has expired")
         raw = upload.metadata_json["kind"] in RAW_KINDS
         active = artifact is not None and not artifact.has_expired_at
-        backend: str = settings.artifact_backend if raw else "INLINE"
-        if artifact is not None and active and (raw or upload.complete):
+        backend: str = settings.attachment_backend if raw else "INLINE"
+        if artifact is not None and active and (upload.complete or raw):
             backend = artifact.storage_backend
         store = native_artifact_store(state.alias, settings, backend, bind_actor=state.actor)
         incarnation = (

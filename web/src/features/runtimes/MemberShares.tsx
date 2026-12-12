@@ -3,6 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useId } from "react";
 import { Avatar } from "../../components/Avatar";
 import { IconButton } from "../../components/Button";
+import { Tooltip } from "../../components/Tooltip";
 import { Spinner } from "../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { CollectionControls, type CollectionView, useCollectionPage } from "../../components/collection-page";
@@ -173,7 +174,12 @@ function MemberGrantTable({
             <TableSearch label={tx("Search workspace members")} value={view.search} onChange={view.setSearch} />
             <DataTable label={label}>
                 <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
-                    <Table className="vq-runtime-member-table" aria-label={label} numberRows={false}>
+                    <Table
+                        appearance="standard"
+                        className="vq-runtime-member-table vq-directory-table vq-directory-sharing"
+                        aria-label={label}
+                        numberRows={false}
+                    >
                         <thead>
                             <tr>
                                 <th scope="col" className="vq-runtime-member-selection">
@@ -196,8 +202,12 @@ function MemberGrantTable({
                                 <th scope="col" className="vq-table-row-number" aria-label={tx("Line number")}>
                                     #
                                 </th>
-                                <th scope="col">{tx("Member display name")}</th>
-                                <th scope="col">{tx("Member email")}</th>
+                                <th scope="col" className="vq-directory-name">
+                                    {tx("Member display name")}
+                                </th>
+                                <th scope="col" className="vq-directory-email">
+                                    {tx("Member email")}
+                                </th>
                                 <TableActionHeader />
                             </tr>
                         </thead>
@@ -222,13 +232,23 @@ function MemberGrantTable({
                                             />
                                         </td>
                                         <td className="vq-table-row-number">{index + 1}</td>
-                                        <td>
+                                        <td className="vq-directory-name">
                                             <span className="vq-runtime-member-name">
                                                 <Avatar name={displayName} size={24} showTitle={false} />
-                                                {displayName}
+                                                <Tooltip content={displayName}>
+                                                    <span tabIndex={0} className="vq-runtime-member-text">
+                                                        {displayName}
+                                                    </span>
+                                                </Tooltip>
                                             </span>
                                         </td>
-                                        <td>{email}</td>
+                                        <td className="vq-directory-email">
+                                            <Tooltip content={email}>
+                                                <span tabIndex={0} className="vq-runtime-member-text">
+                                                    {email}
+                                                </span>
+                                            </Tooltip>
+                                        </td>
                                         <TableActionCell>
                                             <RowActions>
                                                 <IconButton

@@ -6,10 +6,11 @@ from hashlib import sha256
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from django.db.models import F, Q, Window
+from django.db.models import F, Func, IntegerField, Q, Window
 from django.db.models.functions import Lower, RowNumber
 
 from srv.accounts.auth.authorization import Permission
+from srv.accounts.models import EmployeeRow
 from srv.core.clock import stamp
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
@@ -17,6 +18,8 @@ from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.quality.models import ManualExecutionRow, ManualStepResultRow
 from srv.resources.models import RequirementDocumentRow, ResourceVersionRow
+from srv.resources.services.requirement_documents import parsed_documents
+from srv.resources.services.resource_queries import workspace_version_options
 from srv.transport.pagination import (
     Page,
     QueryArguments,
@@ -133,10 +136,51 @@ def list_manual_executions(
         rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
     total = rows.count()
     start = (page.page - 1) * page.size
-    current = (
-        rows.defer("steps_json").order_by("-id")[start : start + page.size] if start < total else []
+    if start >= total:
+        return page.result([], total)
+    current = list(
+        rows.defer("steps_json")
+        .annotate(
+            step_count=Func("steps_json", function="JSON_LENGTH", output_field=IntegerField())
+        )
+        .order_by("-id")[start : start + page.size]
     )
-    return page.result([_summary(row) for row in current], total)
+    names = dict(
+        EmployeeRow.objects.using(alias)
+        .filter(business_id__in={row.assignee_id for row in current})
+        .values_list("business_id", "display_name")
+    )
+    documents = {
+        identifier: f"{key} v{revision} {source}"
+        for identifier, key, revision, source in RequirementDocumentRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace,
+            deleted=False,
+            business_id__in={row.document_id for row in current if row.document_id},
+        )
+        .values_list("business_id", "key", "revision", "source_name")
+    }
+    versions = {
+        identifier: f"{name} v{number}"
+        for identifier, name, number in workspace_version_options(alias, workspace)
+        .filter(
+            kind="CASE",
+            business_id__in={row.case_version_id for row in current if row.case_version_id},
+        )
+        .values_list("business_id", "resource__name", "version_no")
+    }
+    items = []
+    for row in current:
+        item = _summary(row)
+        item["stepCount"] = row.step_count
+        if name := names.get(row.assignee_id):
+            item["assigneeName"] = name
+        if row.document_id in documents:
+            item["documentLabel"] = documents[row.document_id]
+        if row.case_version_id in versions:
+            item["caseVersionLabel"] = versions[row.case_version_id]
+        items.append(item)
+    return page.result(items, total)
 
 
 def latest_manual_case_evidence(
@@ -174,12 +218,7 @@ def _verify_sources(alias: str, workspace: str, version: str | None, document: s
         .exists()
     ):
         raise Problem(404, "CASE_VERSION_NOT_FOUND", "Published case version not found")
-    if (
-        document
-        and not RequirementDocumentRow.objects.using(alias)
-        .filter(workspace_id=workspace, business_id=document, deleted=False)
-        .exists()
-    ):
+    if document and not parsed_documents(alias, workspace).filter(business_id=document).exists():
         raise Problem(404, "REQUIREMENT_DOCUMENT_NOT_FOUND", "Requirement document not found")
 
 

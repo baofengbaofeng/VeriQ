@@ -38,14 +38,18 @@ export function ManualSourceChoices({
     };
     return (
         <>
-            <Field label={tx("Requirement revision")} htmlFor={`${id}-document`}>
+            <Field
+                label={tx("Requirement revision")}
+                htmlFor={`${id}-document`}
+                hint={tx("Manual test requirement revision hint")}
+            >
                 <PagedSearchCombobox
                     {...shared}
                     id={`${id}-document`}
                     queryKey={["workspace", workspaceId, "manual-test-requirements"]}
                     read={(page, requestSignal) =>
                         request<Schemas["RequirementDocumentPageEnvelope"]["data"]>(
-                            paths + pageQueryString(page),
+                            paths + pageQueryString({ ...page, parsedOnly: true }),
                             "GET",
                             undefined,
                             requestSignal,
@@ -60,7 +64,7 @@ export function ManualSourceChoices({
                         )
                     }
                     rowId={(row) => row.documentId}
-                    rowLabel={(row) => `${row.key} v${row.revision} ${row.sourceName}`}
+                    rowLabel={(row) => `${row.key} v${row.revision} ${row.title ?? row.sourceName}`}
                     value={documentId}
                     onChange={setDocumentId}
                     fallbackLabel={documentId}
@@ -69,7 +73,11 @@ export function ManualSourceChoices({
                     emptyLabel={tx("No requirement documents.")}
                 />
             </Field>
-            <Field label={tx("Published case version")} htmlFor={`${id}-case-version`}>
+            <Field
+                label={tx("Published case version")}
+                htmlFor={`${id}-case-version`}
+                hint={tx("Manual test published case version hint")}
+            >
                 <PagedSearchCombobox
                     {...shared}
                     id={`${id}-case-version`}

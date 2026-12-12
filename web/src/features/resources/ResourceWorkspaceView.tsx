@@ -1,5 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { IconLink, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { FormDialog } from "../../components/FormDialog";
@@ -10,11 +10,9 @@ import { TemporaryTableScope } from "../temporary-tables/temporary-table";
 import { ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useReactTable, getCoreRowModel, flexRender, type ColumnDef } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
-import * as Dialog from "@radix-ui/react-dialog";
 import { validateSchema, type ResourceKind } from "@veriq/contracts";
 import { DialogActions, Section } from "@veriq/ui";
 import { type Workspace } from "../workspaces/adapters";
@@ -32,7 +30,7 @@ import {
     type TableExportColumn,
 } from "../../components/table-view";
 import { type ResourceAdapter, type Resource } from "./adapters";
-import { additionalResourceKinds, resourceDetailHref } from "./resource-routes";
+import { resourceDetailHref } from "./resource-routes";
 import { type DatasetListPosition } from "./datasets/dataset-routes";
 import {
     datasetCreationFormats,
@@ -101,7 +99,7 @@ function ResourceWorkspaceContent({
     onListPositionChange,
     openDataset,
 }: ResourceWorkspaceViewProps & { signal: AbortSignal }) {
-    const timeZone = useDisplayTimeZone();
+    const formatTime = useTableTimestamp();
     const { language } = useAppLocale();
     const client = useQueryClient(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
@@ -109,10 +107,13 @@ function ResourceWorkspaceContent({
     const [creating, setCreating] = useState(false);
     const catalog = webConsole && fixedKind === "ELEMENT_CATALOG";
     const datasetToolbar = webConsole && fixedKind === "DATASET";
-    const iconDetails = webConsole && additionalResourceKinds.some((kind) => kind === fixedKind);
     const modernToolbar = webConsole && !!fixedKind;
     const createInDialog = library && modernToolbar;
     const creatingPage = creating && !createInDialog;
+    const suiteList = webConsole && fixedKind === "SUITE" && !creatingPage;
+    const caseList = webConsole && fixedKind === "CASE" && !creatingPage;
+    const managedList = suiteList || caseList;
+    const validateCreateFields = catalog || caseList;
     const heading = useRef<HTMLHeadingElement>(null);
     const newResource = useRef<HTMLButtonElement>(null);
     const copyDatasetButton = useRef<HTMLButtonElement>(null);
@@ -153,7 +154,7 @@ function ResourceWorkspaceContent({
     const nameFieldId = useId();
     const kindFieldId = useId();
     const formatFieldId = useId();
-    const [invalidCatalogFields, setInvalidCatalogFields] = useState({ key: false, name: false });
+    const [invalidCreateFields, setInvalidCreateFields] = useState({ key: false, name: false });
     const kindFilterId = useId();
     const statusFilterId = useId();
     const [filterKind, setFilterKind] = useState<ResourceKind | "">(""),
@@ -262,13 +263,11 @@ function ResourceWorkspaceContent({
             lastSaved: {
                 label: t("datasetList.lastSaved"),
                 value: ({ datasetSummary }: Resource) =>
-                    datasetSummary
-                        ? new Date(datasetSummary.lastSavedAt).toLocaleString(locale, { timeZone })
-                        : undefined,
+                    datasetSummary ? formatTime(datasetSummary.lastSavedAt) : undefined,
             },
             pending: t("datasetList.pending"),
         };
-    }, [language, t, timeZone]);
+    }, [language, t, formatTime]);
     const catalogColumns = useMemo(() => {
         const locale = language === "zh" ? "zh-CN" : "en";
         const number = new Intl.NumberFormat(locale);
@@ -290,12 +289,60 @@ function ResourceWorkspaceContent({
             lastSaved: {
                 label: t("catalogList.lastSaved"),
                 value: ({ catalogSummary }: Resource) =>
-                    catalogSummary
-                        ? new Date(catalogSummary.lastSavedAt).toLocaleString(locale, { timeZone })
-                        : undefined,
+                    catalogSummary ? formatTime(catalogSummary.lastSavedAt) : undefined,
             },
         };
-    }, [language, t, timeZone]);
+    }, [language, t, formatTime]);
+    const orderedColumns = useMemo(() => {
+        const locale = language === "zh" ? "zh-CN" : "en";
+        const number = new Intl.NumberFormat(locale);
+        const summary = (resource: Resource) => (caseList ? resource.caseSummary : resource.suiteSummary);
+        return {
+            summary,
+            draftCount: {
+                label: caseList ? tx("Case draft step count") : t("suiteList.draftCaseCount"),
+                value: (resource: Resource) => {
+                    const count = caseList
+                        ? resource.caseSummary?.draftStepCount
+                        : resource.suiteSummary?.draftCaseCount;
+                    return count === undefined ? undefined : number.format(count);
+                },
+            },
+            latestVersion: {
+                label: t("suiteList.latestVersion"),
+                value: (resource: Resource) => {
+                    const version = summary(resource)?.latestPublishedVersion;
+                    return version ? `v${version.versionNo}` : undefined;
+                },
+            },
+            draftUpdatedAt: {
+                label: t("suiteList.draftUpdatedAt"),
+                value: (resource: Resource) => {
+                    const value = summary(resource)?.draftUpdatedAt;
+                    return value ? formatTime(value) : undefined;
+                },
+            },
+            unpublishedChanges: {
+                label: t("orderedList.unpublishedChanges"),
+                value: (resource: Resource) => {
+                    const changes = summary(resource)?.hasUnpublishedChanges;
+                    return changes === undefined ? undefined : t(changes ? "orderedList.yes" : "orderedList.no");
+                },
+            },
+            versionHint: (
+                version: { publishedAt: string; stepCount: number } | { publishedAt: string; caseCount: number },
+            ) =>
+                "stepCount" in version
+                    ? tx("Case version summary", {
+                          publishedAt: formatTime(version.publishedAt),
+                          count: number.format(version.stepCount),
+                      })
+                    : t("suiteList.versionHint", {
+                          publishedAt: formatTime(version.publishedAt),
+                          caseCount: number.format(version.caseCount),
+                      }),
+        };
+    }, [caseList, language, t, formatTime]);
     const columns = useMemo<ColumnDef<Resource>[]>(() => {
         const firstKey = library ? "name" : "key";
         const secondKey = library ? "key" : "name";
@@ -369,6 +416,27 @@ function ResourceWorkspaceContent({
                     cell: ({ row }) => datasetColumns.size.value(row.original),
                 },
             );
+        if (managedList)
+            cols.push(
+                {
+                    id: caseList ? "draftStepCount" : "suiteDraftCaseCount",
+                    header: orderedColumns.draftCount.label,
+                    cell: ({ row }) => orderedColumns.draftCount.value(row.original),
+                },
+                {
+                    id: caseList ? "caseLatestVersion" : "suiteLatestVersion",
+                    header: orderedColumns.latestVersion.label,
+                    cell: ({ row }) => {
+                        const version = orderedColumns.summary(row.original)?.latestPublishedVersion;
+                        if (!version) return null;
+                        return (
+                            <Tooltip content={orderedColumns.versionHint(version)}>
+                                <span tabIndex={0}>{orderedColumns.latestVersion.value(row.original)}</span>
+                            </Tooltip>
+                        );
+                    },
+                },
+            );
         cols.push({
             header: t("columnStatus"),
             accessorKey: "status",
@@ -386,6 +454,12 @@ function ResourceWorkspaceContent({
                     info.row.original.status
                 ),
         });
+        if (managedList)
+            cols.push({
+                id: "hasUnpublishedChanges",
+                header: orderedColumns.unpublishedChanges.label,
+                cell: ({ row }) => orderedColumns.unpublishedChanges.value(row.original),
+            });
         if (datasetToolbar)
             cols.push({
                 id: "datasetLastSaved",
@@ -394,6 +468,17 @@ function ResourceWorkspaceContent({
                     const text = datasetColumns.lastSaved.value(row.original);
                     const savedAt = row.original.datasetSummary?.lastSavedAt;
                     return savedAt ? <time dateTime={savedAt}>{text}</time> : text;
+                },
+            });
+        if (managedList)
+            cols.push({
+                id: caseList ? "caseDraftUpdatedAt" : "suiteDraftUpdatedAt",
+                header: orderedColumns.draftUpdatedAt.label,
+                cell: ({ row }) => {
+                    const updatedAt = orderedColumns.summary(row.original)?.draftUpdatedAt;
+                    return updatedAt ? (
+                        <time dateTime={updatedAt}>{orderedColumns.draftUpdatedAt.value(row.original)}</time>
+                    ) : null;
                 },
             });
         if (catalog)
@@ -419,30 +504,26 @@ function ResourceWorkspaceContent({
                 cell: ({ row }) => {
                     const resource = row.original;
                     if (openDataset) {
-                        const label = t("detailsLabel", { name: resource.name, key: resource.key });
-                        if (iconDetails)
-                            return (
-                                <Tooltip content={tx("Details")}>
-                                    <IconLink
-                                        to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
-                                        state={listPosition}
-                                        aria-label={label}
-                                    >
-                                        <svg aria-hidden="true" width="16" height="16">
-                                            <use href={`${adminIcons}#view`} />
-                                        </svg>
-                                    </IconLink>
-                                </Tooltip>
-                            );
+                        const editable =
+                            !adapter.readOnly &&
+                            resource.status !== "ARCHIVED" &&
+                            editableRole(workspace, resource.kind);
+                        const label = t(editable ? "manageResourceLabel" : "detailsLabel", {
+                            name: resource.name,
+                            key: resource.key,
+                        });
                         return (
-                            <Link
-                                className="vq-dataset-details-link"
-                                to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
-                                state={listPosition}
-                                aria-label={label}
-                            >
-                                {tx("Details")}
-                            </Link>
+                            <Tooltip content={editable ? t("manageResource") : tx("Details")}>
+                                <IconLink
+                                    to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
+                                    state={listPosition}
+                                    aria-label={label}
+                                >
+                                    <svg aria-hidden="true" width="16" height="16">
+                                        <use href={`${adminIcons}#${editable ? "settings" : "view"}`} />
+                                    </svg>
+                                </IconLink>
+                            </Tooltip>
                         );
                     }
                     return (
@@ -468,10 +549,14 @@ function ResourceWorkspaceContent({
         datasetColumns,
         datasetToolbar,
         fixedKind,
-        iconDetails,
+        adapter.readOnly,
+        workspace,
         library,
         listPosition,
         openDataset,
+        orderedColumns,
+        caseList,
+        managedList,
         t,
         webConsole,
     ]);
@@ -541,7 +626,16 @@ function ResourceWorkspaceContent({
                                         h.column.id === "actions" ? (
                                             <TableActionHeader key={h.id} />
                                         ) : (
-                                            <th key={h.id} scope="col">
+                                            <th
+                                                key={h.id}
+                                                scope="col"
+                                                data-column-id={h.column.id}
+                                                className={
+                                                    ["name", "key", "catalogModifiedBy"].includes(h.column.id)
+                                                        ? undefined
+                                                        : "vq-table-compact"
+                                                }
+                                            >
                                                 {flexRender(h.column.columnDef.header, h.getContext())}
                                             </th>
                                         ),
@@ -566,7 +660,7 @@ function ResourceWorkspaceContent({
                                     {row.getVisibleCells().map((cell) => {
                                         const Cell = cell.column.id === "actions" ? TableActionCell : "td";
                                         return (
-                                            <Cell key={cell.id}>
+                                            <Cell key={cell.id} data-column-id={cell.column.id}>
                                                 {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                             </Cell>
                                         );
@@ -589,17 +683,20 @@ function ResourceWorkspaceContent({
         });
     if (catalog) exportColumns.push(catalogColumns.elements, catalogColumns.references);
     if (datasetToolbar) exportColumns.push(datasetColumns.format, datasetColumns.size);
+    if (managedList) exportColumns.push(orderedColumns.draftCount, orderedColumns.latestVersion);
     exportColumns.push({
         label: t("columnStatus"),
-        value: ({ status, datasetSummary }) => {
+        value: (resource) => {
+            const { status, datasetSummary } = resource;
             const label = webConsole || library ? t(`statuses.${status}`) : status;
-            return datasetToolbar && datasetSummary?.hasUnpublishedChanges
-                ? `${label} · ${datasetColumns.pending}`
-                : label;
+            if (datasetToolbar && datasetSummary?.hasUnpublishedChanges) return `${label} · ${datasetColumns.pending}`;
+            return label;
         },
     });
+    if (managedList) exportColumns.push(orderedColumns.unpublishedChanges);
     if (catalog) exportColumns.push(catalogColumns.modifiedBy, catalogColumns.lastSaved);
     if (datasetToolbar) exportColumns.push(datasetColumns.lastSaved);
+    if (managedList) exportColumns.push(orderedColumns.draftUpdatedAt);
     const kindField = (
         <Field htmlFor={kindFieldId} label={tx("类型 / Kind")} required>
             <ResourceSelect
@@ -646,7 +743,7 @@ function ResourceWorkspaceContent({
             htmlFor={nameFieldId}
             label={t("columnName")}
             hint={catalog ? tx("Catalog name hint") : t(datasetToolbar ? "datasetNameHint" : "nameHint")}
-            invalid={catalog && invalidCatalogFields.name}
+            invalid={validateCreateFields && invalidCreateFields.name}
             required
         >
             <input
@@ -656,7 +753,7 @@ function ResourceWorkspaceContent({
                 pattern={nonBlankTextPattern(160)}
                 disabled={createInDialog && busy}
                 value={name}
-                onFocus={() => setInvalidCatalogFields((current) => ({ ...current, name: false }))}
+                onFocus={() => setInvalidCreateFields((current) => ({ ...current, name: false }))}
                 onChange={(e) => setName(e.target.value)}
             />
         </Field>
@@ -675,7 +772,7 @@ function ResourceWorkspaceContent({
                         : undefined
             }
             longHint={createInDialog ? undefined : tx("Resource key format")}
-            invalid={catalog && invalidCatalogFields.key}
+            invalid={validateCreateFields && invalidCreateFields.key}
             required
         >
             <input
@@ -687,7 +784,7 @@ function ResourceWorkspaceContent({
                     catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]{0,159}` : String.raw`[A-Za-z_][A-Za-z0-9_\-]{0,159}`
                 }
                 value={key}
-                onFocus={() => setInvalidCatalogFields((current) => ({ ...current, key: false }))}
+                onFocus={() => setInvalidCreateFields((current) => ({ ...current, key: false }))}
                 onChange={(e) => setKey(e.target.value)}
             />
         </Field>
@@ -702,7 +799,7 @@ function ResourceWorkspaceContent({
         </Button>
     );
     const resetCreateFields = () => {
-        setInvalidCatalogFields({ key: false, name: false });
+        setInvalidCreateFields({ key: false, name: false });
         setKey("");
         setName("");
         setDatasetFormat(defaultDatasetCreationFormat);
@@ -745,16 +842,16 @@ function ResourceWorkspaceContent({
                       : "vq-create"
             }
             aria-busy={createInDialog && busy ? true : undefined}
-            noValidate={catalog}
+            noValidate={validateCreateFields}
             onSubmit={(e) => {
                 e.preventDefault();
                 if (createRequest.current || !canWrite(createKind)) return;
-                if (catalog) {
+                if (validateCreateFields) {
                     const invalid = {
                         key: !!validateSchema("Key", key).length,
                         name: !name.trim() || Array.from(name).length > 160,
                     };
-                    setInvalidCatalogFields(invalid);
+                    setInvalidCreateFields(invalid);
                     if (invalid.key || invalid.name) return;
                 }
                 const pending =
@@ -817,11 +914,9 @@ function ResourceWorkspaceContent({
                     {datasetFormatField}
                     {keyField}
                     <DialogActions>
-                        <Dialog.Close asChild>
-                            <Button tone="secondary" size="regular" disabled={busy}>
-                                {tx("Cancel")}
-                            </Button>
-                        </Dialog.Close>
+                        <Button tone="secondary" size="regular" disabled={busy} onClick={leave}>
+                            {tx("Cancel")}
+                        </Button>
                         {submit}
                     </DialogActions>
                 </>
@@ -865,6 +960,20 @@ function ResourceWorkspaceContent({
           ? t(`newByKind.${fixedKind}`)
           : tx("New resource");
     const createTitle = usesLocalizedHeading(fixedKind) ? createLabel : tx("New resource");
+    const createSurfaceProps = {
+        open: creating,
+        title: createLabel,
+        onOpenChange: (open: boolean) => {
+            if (!open && !createRequest.current) leave();
+        },
+        onAfterClose: () => {
+            if (signal.aborted) return;
+            newResource.current?.focus({ preventScroll: true });
+            const resource = createdDataset.current;
+            createdDataset.current = null;
+            if (resource) announceDraft(resource, createKind, newResource, t("created"));
+        },
+    };
     const createButton = !adapter.readOnly && (
         <Button
             ref={newResource}
@@ -937,8 +1046,16 @@ function ResourceWorkspaceContent({
             {webConsole && <PageLoading pending={resources.isPending} initialOnly />}
             {library ? (
                 <>
-                    <div className="vq-page-heading">
-                        <h1 ref={heading} tabIndex={-1}>
+                    <div
+                        className={
+                            modernToolbar && !creatingPage ? "vq-page-heading vq-create-actions" : "vq-page-heading"
+                        }
+                    >
+                        <h1
+                            ref={heading}
+                            tabIndex={-1}
+                            className={modernToolbar && !creatingPage ? "vq-visually-hidden" : undefined}
+                        >
                             {creatingPage ? createTitle : title}
                         </h1>
                         {creatingPage && workspaceControls && (
@@ -977,21 +1094,9 @@ function ResourceWorkspaceContent({
             )}
             {createInDialog && (
                 <FormDialog
-                    open={creating}
-                    title={createLabel}
+                    {...createSurfaceProps}
+                    description={tx("Name the resource to create its first draft.")}
                     busy={busy}
-                    onOpenChange={(open) => {
-                        if (!open) leave();
-                    }}
-                    onAfterClose={() => {
-                        if (signal.aborted) return;
-                        newResource.current?.focus({ preventScroll: true });
-                        // The create dialog first releases modal focus, then shows the operation result; after
-                        // confirmation, the current entry opens the just-created draft in the correct workspace.
-                        const resource = createdDataset.current;
-                        createdDataset.current = null;
-                        if (resource) announceDraft(resource, createKind, newResource, t("created"));
-                    }}
                 >
                     {form}
                 </FormDialog>
@@ -1000,6 +1105,7 @@ function ResourceWorkspaceContent({
                 <FormDialog
                     open={canCopyDataset && copying}
                     title={t("copyDataset")}
+                    description={tx("Choose the source for the new dataset copy.")}
                     busy={copyBusy}
                     onOpenChange={(open) => {
                         if (!open && !copyRequest.current) setCopying(false);

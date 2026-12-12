@@ -2,11 +2,20 @@
 
 from collections.abc import Callable
 from xml.etree import ElementTree
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+
+from defusedxml.ElementTree import DefusedXMLParser  # type: ignore[import-untyped]
 
 from srv.core.problem import Problem
 
 MAX_PART_BYTES = 2 * 1024 * 1024
+
+
+class NoExtractedText(Problem):
+    """A structurally readable source contained no text in the supported visible elements."""
+
+    def __init__(self) -> None:
+        super().__init__(422, "REQUIREMENT_SOURCE_INVALID", "Source contains no extractable text")
 
 
 def archive_parts(
@@ -23,6 +32,15 @@ def archive_parts(
     parts = {entry.filename: entry for entry in entries}
     if len(parts) != len(entries):
         raise invalid()
+    for entry in entries:
+        name = entry.orig_filename
+        if (
+            any(char in name for char in ("\x00", "\\", ":"))
+            or {"", ".", ".."}.intersection(name.removesuffix("/").split("/"))
+            or entry.flag_bits & 1
+            or entry.compress_type not in {ZIP_STORED, ZIP_DEFLATED}
+        ):
+            raise invalid()
     return parts
 
 
@@ -61,3 +79,15 @@ class BoundedXmlTree(ElementTree.TreeBuilder):
     def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
         """Reject document type declarations using the importing format's error."""
         raise self._invalid()
+
+
+def safe_xml(raw: bytes | str, target: BoundedXmlTree) -> ElementTree.Element:
+    """Parse an untrusted package part without DTDs, entities or external references."""
+    parser = DefusedXMLParser(
+        target=target, forbid_dtd=True, forbid_entities=True, forbid_external=True
+    )
+    parser.feed(raw)
+    root = parser.close()
+    if not isinstance(root, ElementTree.Element):
+        raise ValueError("Expected an XML root element")
+    return root

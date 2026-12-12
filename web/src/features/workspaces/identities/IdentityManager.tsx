@@ -1,6 +1,7 @@
-import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { UuidText } from "@veriq/ui";
+import { useTableTimestamp } from "../../../i18n/display-time-zone";
 import { Spinner } from "../../../components/Spinner";
-import { TableActionCell, RowActions, TableActionHeader } from "../../../components/TableActions";
+import { TableActionCell, RowActions, RowActionSlot, TableActionHeader } from "../../../components/TableActions";
 import { StatusTag } from "../../../components/StatusTag";
 import { IconButton } from "../../../components/Button";
 import { hasWorkspacePermission } from "../workspace-access";
@@ -23,7 +24,7 @@ import {
     type AuthAdapterConfigV1,
     type BrowserSsoAuthConfigV1,
 } from "@veriq/contracts";
-import { DialogHeading, DialogDescription, DialogActions, DialogSurface, Button, Section } from "@veriq/ui";
+import { DialogHeading, DialogActions, DialogSurface, Button, Section } from "@veriq/ui";
 import { Button as DialogButton, Field, Select, SelectItem } from "../../../components";
 import { ApiError } from "../../../transport/api";
 import { type Workspace } from "../adapters";
@@ -78,6 +79,14 @@ const browserSsoFields = [
     { name: "submitName", label: "Submit button name" },
 ] as const;
 
+function versionStatusLabel(revoked: boolean) {
+    return revoked ? tx("REVOKED") : tx("Identity version: Active");
+}
+
+function VersionStatus({ revoked }: { revoked: boolean }) {
+    return <StatusTag tone={revoked ? "neutral" : "accent"}>{versionStatusLabel(revoked)}</StatusTag>;
+}
+
 /**
  * Version details display their row's fixed version read-only, reusing the dialog's focus trap and post-close focus
  * restoration to avoid confusion with the revoke action on the same row.
@@ -106,9 +115,15 @@ function VersionDetailsDialog({
                 className="vq-identity-details-dialog"
                 size={kind === "credential" ? "medium" : "large"}
                 data-version-kind={kind}
-                aria-describedby={undefined}
             >
-                <DialogHeading title={title} />
+                <DialogHeading
+                    title={title}
+                    description={
+                        kind === "credential"
+                            ? tx("Review the reference and status of this credential version.")
+                            : tx("Review the configuration of this authentication adapter version.")
+                    }
+                />
                 <div className="vq-workspace-dialog-body">{children}</div>
                 <DialogActions>
                     <Dialog.Close asChild>
@@ -126,12 +141,21 @@ function VersionDetailsDialog({
  * Details include the protocol fields the adapter actually applies; token-mode configuration is already fully
  * listed in the table, while login-API and browser modes show their fields separately.
  */
-function AdapterDetails({ configuration, versionId }: Pick<AdapterSummary, "configuration" | "versionId">) {
-    if (configuration.kind === "HTTP_BEARER") return null;
+function AdapterDetails({
+    configuration,
+    versionId,
+}: {
+    configuration: Exclude<AdapterSummary["configuration"], { kind: "HTTP_BEARER" }>;
+    versionId: string;
+}) {
     const title = tx("Authentication adapter details");
     const fields = [
         { label: tx("类型 / Type"), value: configuration.kind },
-        { label: tx("Version ID"), value: <code>{versionId}</code> },
+        {
+            label: tx("Version ID"),
+            identifier: true,
+            value: <code>{versionId}</code>,
+        },
         { label: tx("身份路径 / Identity path"), value: <code>{configuration.identityPath}</code> },
         { label: tx("Identity field path"), value: <code>{configuration.identityPointer}</code> },
         ...(configuration.kind === "HTTP_SESSION"
@@ -158,24 +182,26 @@ function AdapterDetails({ configuration, versionId }: Pick<AdapterSummary, "conf
  */
 function CredentialDetails({
     version: { secretRef, versionId, allowedIdentityIds, revoked, createdAt },
-    dateFormat,
 }: {
     version: CredentialSummary;
-    dateFormat: Intl.DateTimeFormat;
 }) {
-    const status = revoked ? "REVOKED" : "ACTIVE";
+    const timestamp = useTableTimestamp();
     const title = tx("Credential version details");
     const fields = [
         { label: tx("引用 Key / Secret ref"), value: <code>{secretRef}</code> },
-        { label: tx("Version ID"), value: <code>{versionId}</code> },
+        {
+            label: tx("Version ID"),
+            identifier: true,
+            value: <code>{versionId}</code>,
+        },
         { label: tx("Allowed identities"), value: allowedIdentityIds.join(", ") },
         {
             label: tx("Status"),
-            value: <StatusTag tone={status === "ACTIVE" ? "accent" : "neutral"}>{status}</StatusTag>,
+            value: <VersionStatus revoked={revoked} />,
         },
         {
             label: tx("Created"),
-            value: <time dateTime={createdAt}>{dateFormat.format(new Date(createdAt))}</time>,
+            value: <time dateTime={createdAt}>{timestamp(createdAt)}</time>,
         },
     ];
     return (
@@ -260,6 +286,7 @@ function RevokeVersionButton({
                 </IconButton>
             </Dialog.Trigger>
             <DialogSurface
+                confirmation
                 onCloseAutoFocus={(event) => {
                     if (completed.current || trigger.current?.disabled) {
                         event.preventDefault();
@@ -273,14 +300,15 @@ function RevokeVersionButton({
                     }
                 }}
             >
-                <DialogHeading title={tx(credential ? "Revoke credential version" : "Revoke adapter version")} />
-                <DialogDescription className="vq-workspace-key-hint">
-                    {tx(
+                <DialogHeading
+                    title={tx(credential ? "Revoke credential version" : "Revoke adapter version")}
+                    description={tx(
                         credential
                             ? "After revocation, the Runtime can no longer use this version."
                             : "Execution environments cannot use this version after revocation.",
                     )}
-                </DialogDescription>
+                    confirmation
+                />
                 <DialogActions>
                     <Dialog.Close asChild>
                         <DialogButton size="regular" tone="secondary" disabled={pending}>
@@ -318,7 +346,6 @@ function AdapterVersionCells({
     revoke?: () => Promise<void>;
     refresh: () => Promise<void>;
 }) {
-    const status = revoked ? "REVOKED" : "ACTIVE";
     return (
         <>
             <td>{configuration.kind}</td>
@@ -329,14 +356,20 @@ function AdapterVersionCells({
                 <code>{configuration.identityPointer}</code>
             </td>
             <td>
-                <code className="vq-user-id">{versionId}</code>
+                <code className="vq-user-id" data-vq-identifier>
+                    <UuidText>{versionId}</UuidText>
+                </code>
             </td>
             <td>
-                <StatusTag tone={status === "ACTIVE" ? "accent" : "neutral"}>{status}</StatusTag>
+                <VersionStatus revoked={revoked} />
             </td>
             <TableActionCell>
                 <RowActions>
-                    <AdapterDetails configuration={configuration} versionId={versionId} />
+                    <RowActionSlot reserve={!!revoke}>
+                        {configuration.kind !== "HTTP_BEARER" && (
+                            <AdapterDetails configuration={configuration} versionId={versionId} />
+                        )}
+                    </RowActionSlot>
                     {revoke && (
                         <RevokeVersionButton
                             kind="adapter"
@@ -440,17 +473,7 @@ function IdentityForms({
     scope: AbortSignal;
     readOnly: boolean;
 }) {
-    const timeZone = useDisplayTimeZone();
-    const { language } = useAppLocale();
-    const credentialDateFormat = useMemo(
-        () =>
-            new Intl.DateTimeFormat(language, {
-                dateStyle: "medium",
-                timeStyle: "medium",
-                timeZone,
-            }),
-        [language, timeZone],
-    );
+    useAppLocale();
     const tabPrefix = useId();
     const [tab, setTab] = useState<(typeof identityTabs)[number]["id"]>("adapters");
     const authTypeId = useId();
@@ -580,15 +603,7 @@ function IdentityForms({
         authKind = auth.watch("kind");
     return (
         <section className="vq-identity-manager">
-            <p>
-                {readOnly
-                    ? tx("Archived Workspaces are read-only.")
-                    : tx(
-                          "创建新的固定版本；原文不会回显。修改环境引用后需重新校验发布 / Create immuta" +
-                              "ble versions; values are never returned. Republis" +
-                              "h environments after changing references.",
-                      )}
-            </p>
+            {readOnly && <p>{tx("Archived Workspaces are read-only.")}</p>}
             <SettingsTabList
                 tabs={identityTabs.map((section) => ({ ...section, label: tx(section.label) }))}
                 selected={tab}
@@ -680,7 +695,7 @@ function IdentityForms({
                                     value: ({ configuration }) => configuration.identityPointer,
                                 },
                                 { label: tx("Version ID"), value: ({ versionId }) => versionId },
-                                { label: tx("Status"), value: ({ revoked }) => (revoked ? "REVOKED" : "ACTIVE") },
+                                { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
                             ]}
                         >
                             <TableViewport>
@@ -691,7 +706,9 @@ function IdentityForms({
                                             <th scope="col">{tx("身份路径 / Identity path")}</th>
                                             <th scope="col">{tx("Identity field path")}</th>
                                             <th scope="col">{tx("Version ID")}</th>
-                                            <th scope="col">{tx("Status")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Status")}
+                                            </th>
                                             <TableActionHeader />
                                         </tr>
                                     </thead>
@@ -970,7 +987,7 @@ function IdentityForms({
                                     label: tx("Allowed identities"),
                                     value: ({ allowedIdentityIds }) => allowedIdentityIds.join(", "),
                                 },
-                                { label: tx("Status"), value: ({ revoked }) => (revoked ? "REVOKED" : "ACTIVE") },
+                                { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
                             ]}
                         >
                             <TableViewport>
@@ -980,7 +997,9 @@ function IdentityForms({
                                             <th scope="col">{tx("引用 Key / Secret ref")}</th>
                                             <th scope="col">{tx("Version ID")}</th>
                                             <th scope="col">{tx("Allowed identities")}</th>
-                                            <th scope="col">{tx("Status")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Status")}
+                                            </th>
                                             <TableActionHeader />
                                         </tr>
                                     </thead>
@@ -1001,27 +1020,25 @@ function IdentityForms({
                                         )}
                                         {credentialTable.rows.map((version) => {
                                             const { secretRef, versionId, allowedIdentityIds, revoked } = version;
-                                            const status = revoked ? "REVOKED" : "ACTIVE";
                                             return (
                                                 <tr key={versionId} tabIndex={-1}>
                                                     <td>
                                                         <code>{secretRef}</code>
                                                     </td>
                                                     <td>
-                                                        <code className="vq-user-id">{versionId}</code>
+                                                        <code className="vq-user-id" data-vq-identifier>
+                                                            <UuidText>{versionId}</UuidText>
+                                                        </code>
                                                     </td>
-                                                    <td>{allowedIdentityIds.join(", ")}</td>
+                                                    <td data-vq-identifier>
+                                                        <UuidText>{allowedIdentityIds.join(", ")}</UuidText>
+                                                    </td>
                                                     <td>
-                                                        <StatusTag tone={status === "ACTIVE" ? "accent" : "neutral"}>
-                                                            {status}
-                                                        </StatusTag>
+                                                        <VersionStatus revoked={revoked} />
                                                     </td>
                                                     <TableActionCell>
                                                         <RowActions>
-                                                            <CredentialDetails
-                                                                version={version}
-                                                                dateFormat={credentialDateFormat}
-                                                            />
+                                                            <CredentialDetails version={version} />
                                                             {!readOnly && (
                                                                 <RevokeVersionButton
                                                                     kind="credential"

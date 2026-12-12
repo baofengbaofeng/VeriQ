@@ -10,13 +10,14 @@ import asyncio
 import json
 import os
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from django.db import DatabaseError, connections, transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
@@ -384,15 +385,13 @@ def _backup(
     with maintenance_connection(alias, freeze=True) as connection:
         metadata = installed_tables(connection)
         require_quiescent(connection)
-        _verify_backup_volume(connection, artifact_root)
+        requires_volume = _verify_backup_volume(connection, artifact_root)
         tables = _archive_tables(connection, metadata, destination, check_cancelled)
         material = _archive_materials(settings, destination, configuration_path)
-        if artifact_root.exists():
-            if (artifact_root / ".veriq-restore-incomplete").exists():
-                raise ValueError("RESTORE_INCOMPLETE")
+        if (artifact_root / ".veriq-restore-incomplete").exists():
+            raise ValueError("RESTORE_INCOMPLETE")
+        if requires_volume:
             copy_tree(artifact_root, destination / "file-artifacts")
-        elif settings.artifact_backend == "FILE":
-            raise ValueError("ARTIFACT_ROOT_MISSING")
         s3_objects, tombstones = _archive_s3(connection, settings, destination, check_cancelled)
         site = load_published_site(settings)
         manifest = {
@@ -419,16 +418,20 @@ def _backup(
     return file_digest(destination / "manifest.json")
 
 
-def _verify_backup_volume(connection: BaseDatabaseWrapper, artifact_root: Path) -> None:
+def _verify_backup_volume(connection: BaseDatabaseWrapper, artifact_root: Path) -> bool:
     """Verify the configured artifact volume belongs to this installation before reading its bytes."""
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT file_volume_id, has_file_volume_id FROM veriq_installation WHERE singleton_key=1"
+            "SELECT IF(has_file_volume_id, file_volume_id, '') FROM veriq_installation "
+            "WHERE singleton_key=1 AND (EXISTS (SELECT 1 FROM veriq_artifacts "
+            "WHERE storage_backend='FILE' AND NOT has_expired_at) OR EXISTS "
+            "(SELECT 1 FROM veriq_artifact_deletions WHERE storage_backend='FILE' AND NOT has_deleted_at))"
         )
         row = cursor.fetchone()
-    volume = row[0] if row and row[1] else None
-    if volume:
-        check_volume(artifact_root, volume)
+    if row is None:
+        return False
+    check_volume(artifact_root, row[0])
+    return True
 
 
 def _archive_tables(
@@ -508,6 +511,34 @@ def _archive_materials(
     return material
 
 
+# Only server-generated immutable keys may become paths inside a backup.
+_ORIGINAL_TABLES = {
+    "veriq_agent_attachments": "agent",
+    "veriq_requirement_attachments": "requirement",
+    "veriq_defect_attachments": "defect",
+}
+
+
+def _original_s3_objects(connection: BaseDatabaseWrapper) -> Generator[dict[str, Any], None, None]:
+    for table, domain in _ORIGINAL_TABLES.items():
+        statement = (
+            f"SELECT business_id, bucket, object_key, sha256, size_bytes FROM {table} "
+            "WHERE storage_backend='S3'"
+        )
+        with closing(snapshot_rows(connection, statement)) as rows:
+            for row in rows:
+                parts = row["object_key"].split("/")
+                if (
+                    len(parts) != 4
+                    or parts[0] != "attachments"
+                    or parts[2] != domain
+                    or str(UUID(parts[1])) != parts[1]
+                    or parts[3] != str(UUID(row["business_id"]))
+                ):
+                    raise ValueError("BACKUP_ORIGINAL_OBJECT_KEY_INVALID")
+                yield row
+
+
 def _archive_s3(
     connection: BaseDatabaseWrapper,
     settings: Settings,
@@ -538,6 +569,27 @@ def _archive_s3(
                     _read_archived_object(
                         client, cast(str, settings.artifact_s3_bucket), object_key, row
                     ),
+                )
+                s3_objects.append(
+                    {
+                        "key": object_key,
+                        "file": file,
+                        "sha256": row["sha256"],
+                        "size": row["size_bytes"],
+                    }
+                )
+        with closing(_original_s3_objects(connection)) as originals:
+            for row in originals:
+                check_cancelled()
+                if client is None:
+                    client = s3_client(
+                        settings.model_copy(update={"artifact_s3_bucket": row["bucket"]})
+                    )
+                object_key = row["object_key"]
+                file = "s3-artifacts/" + object_key
+                private_file(
+                    destination / file,
+                    _read_archived_object(client, row["bucket"], object_key, row),
                 )
                 s3_objects.append(
                     {
@@ -731,7 +783,7 @@ def _restore(
     check_cancelled()
     client: mypy_boto3_s3.client.S3Client | None = None
     try:
-        if manifest["s3Objects"] or manifest["s3Tombstones"] or settings.artifact_backend == "S3":
+        if manifest["s3Objects"] or manifest["s3Tombstones"] or settings.attachment_backend == "S3":
             if not policy.allow_s3_inventory:
                 raise ValueError("RESTORE_S3_LIST_PERMISSION_CONFIRMATION_REQUIRED")
             client = s3_client(settings)
@@ -765,6 +817,7 @@ def _restore(
                     metadata,
                     check_cancelled,
                 )
+                _restore_original_buckets(connection, settings.artifact_s3_bucket)
                 _write_restore_materials(material_targets, check_cancelled)
                 check_cancelled()
             check_cancelled()
@@ -773,6 +826,23 @@ def _restore(
     finally:
         if client:
             client.close()
+
+
+def _restore_original_buckets(connection: BaseDatabaseWrapper, target_bucket: str | None) -> None:
+    """Point restored originals only at the destination, including uploads pending at backup time."""
+    with connection.cursor() as cursor:
+        for table in _ORIGINAL_TABLES:
+            if target_bucket:
+                cursor.execute(
+                    f"UPDATE {table} SET bucket=%s, updated_at=updated_at "
+                    "WHERE storage_backend IN ('S3','PENDING') AND bucket<>%s",
+                    (target_bucket, target_bucket),
+                )
+            else:
+                cursor.execute(
+                    f"UPDATE {table} SET bucket='',object_key='',storage_backend='DB',updated_at=updated_at "
+                    "WHERE storage_backend='PENDING'"
+                )
 
 
 def _write_restore_materials(

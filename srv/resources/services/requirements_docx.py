@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from io import BytesIO
 from xml.etree import ElementTree
-from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
@@ -11,7 +11,9 @@ from srv.core.upload_limits import ATTACHMENT_FILE_BYTES
 from srv.resources.services.requirement_archives import (
     MAX_PART_BYTES,
     BoundedXmlTree,
+    NoExtractedText,
     archive_parts,
+    safe_xml,
 )
 
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -54,24 +56,13 @@ def _read_document(raw: bytes) -> ElementTree.Element:
     if len(raw) > ATTACHMENT_FILE_BYTES:
         raise _limit()
     with ZipFile(BytesIO(raw)) as archive:
-        for entry in archive_parts(archive, _limit, _invalid).values():
-            name = entry.orig_filename
-            if (
-                any(char in name for char in ("\x00", "\\", ":"))
-                or {"", ".", ".."}.intersection(name.removesuffix("/").split("/"))
-                or entry.flag_bits & 1
-                or entry.compress_type not in {ZIP_STORED, ZIP_DEFLATED}
-            ):
-                raise _invalid()
+        archive_parts(archive, _limit, _invalid)
 
         # Open only the body part and cap decompression even if the ZIP size metadata is wrong.
         with archive.open(_DOCUMENT) as part:
             xml = part.read(MAX_PART_BYTES + 1)
-    return ElementTree.fromstring(
-        xml,
-        parser=ElementTree.XMLParser(
-            target=BoundedXmlTree(_MAX_XML_DEPTH, _limit, _invalid, max_elements=_MAX_XML_ELEMENTS)
-        ),
+    return safe_xml(
+        xml, BoundedXmlTree(_MAX_XML_DEPTH, _limit, _invalid, max_elements=_MAX_XML_ELEMENTS)
     )
 
 
@@ -169,5 +160,5 @@ def extract_docx(raw: bytes, max_text_bytes: int) -> list[dict[str, str | int]]:
     ):
         raise _invalid() from None
     if not lines:
-        raise _invalid()
+        raise NoExtractedText()
     return lines

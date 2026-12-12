@@ -34,6 +34,8 @@ from srv.resources.services.resource import (
     read_resource_write,
 )
 from srv.resources.services.resource_queries import (
+    RESOURCE_STATUSES,
+    VERSION_OPTION_KINDS,
     draft_representation,
     get_workspace_version,
     list_resource_dependents,
@@ -51,7 +53,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page
+from srv.transport.pagination import Page, enums
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
 
@@ -359,13 +361,25 @@ class ResourceDependents(NativeAPIView):
         """First authenticate the target resource scope.
 
         Then find source resources in the database along target versions and reverse dependencies,
-        counting and paging within the authorized set.
+        applying kind, current status and search filters before counting and paging.
         """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
-        page = Page.read(DjangoQueryArguments(request.query_params))
+        args = DjangoQueryArguments(request.query_params)
+        page = Page.read(args)
+        kinds = enums(args, "kinds", VERSION_OPTION_KINDS, multiple=True)
+        if len(kinds) > len(VERSION_OPTION_KINDS):
+            raise Problem(400, "INVALID_FILTER", "Invalid kinds filter")
+        status = next(iter(enums(args, "status", RESOURCE_STATUSES)), None)
         return Response(
-            list_resource_dependents(native_state(request).alias, workspace_id, resource_id, page)
+            list_resource_dependents(
+                native_state(request).alias,
+                workspace_id,
+                resource_id,
+                page,
+                kinds=kinds,
+                status=status,
+            )
         )
 
 

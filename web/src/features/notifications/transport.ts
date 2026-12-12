@@ -14,9 +14,9 @@ const path = "/notifications";
  * number and filter conditions submitted by the current UI.
  */
 export const notificationApi = {
-    list: (size: number, unread: boolean, signal: AbortSignal, page = 1, q?: string) =>
+    list: (size: number, unread: boolean, signal: AbortSignal, page = 1, q?: string, kinds?: readonly string[]) =>
         request<InboxPage>(
-            path + pageQueryString({ size, unread: unread || undefined, page, q }),
+            path + pageQueryString({ size, unread: unread || undefined, page, q, kinds: kinds?.join(",") }),
             "GET",
             undefined,
             signal,

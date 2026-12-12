@@ -244,7 +244,13 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 unresolved = generation.status === "RUNNING";
                 if (unresolved) return;
                 if (generation.status === "SUCCEEDED") feedback.complete("success", t("connectionSucceeded"));
-                else feedback.complete("failure", generation.errorCode ?? t("connectionFailed"));
+                else
+                    feedback.complete(
+                        "failure",
+                        generation.errorCode
+                            ? t(`generationErrors.${generation.errorCode}`, { defaultValue: t("connectionFailed") })
+                            : t("connectionFailed"),
+                    );
                 void refreshProviders();
             } catch (error) {
                 if (!requestSignal.aborted) {
@@ -295,7 +301,6 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
 
     return (
         <div className="vq-ai">
-            <p>{t("estimate")}</p>
             {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
             {(error || providers.error) && <p role="alert">{error || providers.error?.message}</p>}
             {providers.error && (
@@ -315,6 +320,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     title={
                         editing && editingProvider ? `${t("editProvider")} · ${editingProvider.name}` : t("newProvider")
                     }
+                    description={tx("Configure the model connection, pricing and spending limits.")}
                     busy={busy}
                 >
                     <div className="vq-ai vq-ai-provider-dialog">
@@ -505,9 +511,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 </FormDialog>
             )}
 
-            <section>
+            <section className="vq-ai-provider-list">
                 <header className="vq-workspace-table-heading">
-                    <h3>{t("providers")}</h3>
                     {manage && (
                         <Button
                             type="button"
@@ -594,7 +599,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                         <th>{t("adapter")}</th>
                                         <th>{t("model")}</th>
                                         <th>{t("endpoint")}</th>
-                                        <th>{t("status")}</th>
+                                        <th className="vq-table-compact">{t("status")}</th>
                                         <th>{t("budget")}</th>
                                         {manage && <TableActionHeader className="vq-ai-provider-edit-column" />}
                                     </tr>

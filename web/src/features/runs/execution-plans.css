@@ -157,6 +157,59 @@ form.vq-plan-section {
     justify-self: start;
 }
 
+.vq-plan-account-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: 1px;
+    min-inline-size: 0;
+    overflow: hidden;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+
+.vq-plan-account-tabs > button[role="tab"] {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: 8px;
+    margin: 0;
+    padding-block: 10px;
+    border: 0;
+    border-radius: 0;
+    background: var(--vq-surface);
+    color: var(--vq-muted);
+    box-shadow: 0 0 0 1px var(--vq-border);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.vq-plan-account-tab-label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vq-plan-account-tabs > button[role="tab"] > svg {
+    flex: none;
+    color: var(--vq-brand-text);
+}
+
+.vq-plan-account-tabs > button[role="tab"]:hover {
+    background: var(--vq-hover);
+}
+
+.vq-plan-account-tabs > button[aria-selected="true"] {
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand-text);
+}
+
+.vq-plan-account-tabs > button[role="tab"]:focus-visible {
+    outline: 2px solid var(--vq-brand-text);
+    outline-offset: -2px;
+}
+
 .vq-plan-actions {
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -175,18 +228,13 @@ form.vq-plan-section {
     inline-size: 1%;
 }
 
-.vq-plan-table :is(th, td).vq-plan-numeric {
+.vq-plan-table :is(th, td).vq-plan-numeric,
+.vq-service-account-table :is(th, td).vq-plan-numeric {
     text-align: center;
 }
 
 .vq-service-account-table {
     min-inline-size: 22rem;
-}
-
-.vq-token-table th:nth-child(3),
-.vq-token-table th:nth-child(4),
-.vq-token-table th:nth-child(7) {
-    min-width: 8rem;
 }
 
 .vq-token-delivery {

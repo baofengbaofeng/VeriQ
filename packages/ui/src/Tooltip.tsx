@@ -1,17 +1,11 @@
-/**
- * The tooltip builds on Radix Tooltip to provide accessible hover/focus explanations: the trigger keeps the real child
- * element, and the bubble is rendered through a Portal to avoid being clipped by a container. It is used for the "?"
- * icon of long-copy operation hints; short hints are shown inline directly and do not go through this component.
- */
-
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import * as Popper from "@radix-ui/react-popper";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
-/**
- * Tooltip public props: content is the hint body, children is the trigger, and side controls the direction in which the
- * bubble appears relative to the trigger, defaulting to the top. delayDuration keeps its default to avoid frequent
- * popups on accidental touches.
- */
+const useTooltipScope = TooltipPrimitive.createTooltipScope();
+const usePopperScope = Popper.createPopperScope();
+
+/** The trigger owns focus and accessibility. The positioning anchor follows the pointer during hover. */
 export function Tooltip({
     content,
     children,
@@ -25,21 +19,52 @@ export function Tooltip({
     disableHoverableContent?: boolean;
     className?: string;
 }) {
+    const scope = useTooltipScope(undefined);
+    const popperScope = usePopperScope(scope.__scopeTooltip);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const pointer = useRef<DOMRect | null>(null);
+    const anchor = useRef({
+        get contextElement() {
+            return trigger.current ?? undefined;
+        },
+        getBoundingClientRect: () => pointer.current ?? trigger.current?.getBoundingClientRect() ?? new DOMRect(),
+    });
+
     return (
-        <TooltipPrimitive.Provider>
-            <TooltipPrimitive.Root disableHoverableContent={disableHoverableContent}>
-                <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Provider {...scope} delayDuration={300}>
+            <TooltipPrimitive.Root {...scope} disableHoverableContent={disableHoverableContent}>
+                <TooltipPrimitive.Trigger
+                    {...scope}
+                    asChild
+                    ref={trigger}
+                    onPointerMove={(event) => {
+                        if (event.pointerType !== "touch")
+                            pointer.current = new DOMRect(event.clientX, event.clientY, 0, 0);
+                    }}
+                    onFocus={() => {
+                        pointer.current = null;
+                    }}
+                >
+                    {children}
+                </TooltipPrimitive.Trigger>
                 {content != null && (
-                    <TooltipPrimitive.Portal>
-                        <TooltipPrimitive.Content
-                            className={className ? `vq-tooltip ${className}` : "vq-tooltip"}
-                            side={side}
-                            sideOffset={6}
-                        >
-                            {content}
-                            <TooltipPrimitive.Arrow className="vq-tooltip-arrow" width={12} height={6} />
-                        </TooltipPrimitive.Content>
-                    </TooltipPrimitive.Portal>
+                    <>
+                        {/* Register before the portal opens so its first placement uses the pointer. */}
+                        <Popper.Anchor {...popperScope} virtualRef={anchor} />
+                        <TooltipPrimitive.Portal {...scope}>
+                            <TooltipPrimitive.Content
+                                {...scope}
+                                className={className ? `vq-tooltip ${className}` : "vq-tooltip"}
+                                side={side}
+                                sideOffset={6}
+                                collisionPadding={6}
+                                updatePositionStrategy="always"
+                            >
+                                {content}
+                                <TooltipPrimitive.Arrow {...scope} className="vq-tooltip-arrow" width={12} height={6} />
+                            </TooltipPrimitive.Content>
+                        </TooltipPrimitive.Portal>
+                    </>
                 )}
             </TooltipPrimitive.Root>
         </TooltipPrimitive.Provider>

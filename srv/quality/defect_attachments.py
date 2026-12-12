@@ -8,6 +8,8 @@ from typing import Any
 from unicodedata import category
 from uuid import uuid4
 
+from srv.config.settings import Settings
+from srv.persistence.attachment_storage import attachment_fields, schedule_publication
 from srv.core.problem import Problem
 from srv.core.upload_limits import ATTACHMENT_BATCH_COUNT, ATTACHMENT_FILE_BYTES
 from srv.quality.models import DefectAttachmentRow, TestDefectRow
@@ -59,19 +61,22 @@ def read_attachments(value: object) -> list[DefectAttachment]:
 
 
 def save_attachments(
-    alias: str, defect: TestDefectRow, files: list[DefectAttachment], actor: str
+    alias: str, defect: TestDefectRow, files: list[DefectAttachment], actor: str, settings: Settings
 ) -> None:
     """Write each payload in the registration transaction without building a combined database packet."""
     for attachment in files:
-        DefectAttachmentRow.objects.using(alias).create(
-            business_id=str(uuid4()),
+        identifier = str(uuid4())
+        row = DefectAttachmentRow.objects.using(alias).create(
+            business_id=identifier,
             defect_id=defect.id,
             name=attachment.name,
-            size_bytes=len(attachment.payload),
-            payload=attachment.payload,
+            **attachment_fields(
+                settings, defect.workspace_id, "defect", identifier, attachment.payload
+            ),
             created_by=actor,
             updated_by=actor,
         )
+        schedule_publication(alias, settings, row)
 
 
 def attachment_metadata(alias: str, defect: TestDefectRow) -> list[dict[str, Any]]:
@@ -85,15 +90,13 @@ def attachment_metadata(alias: str, defect: TestDefectRow) -> list[dict[str, Any
     return [{"id": identifier, "name": name, "sizeBytes": size} for identifier, name, size in rows]
 
 
-def attachment_payload(alias: str, defect: TestDefectRow, identifier: str) -> tuple[str, bytes]:
+def attachment_row(alias: str, defect: TestDefectRow, identifier: str) -> DefectAttachmentRow:
     """Return bytes only when the attachment belongs to the already authorized defect."""
     row = (
         DefectAttachmentRow.objects.using(alias)
         .filter(defect_id=defect.id, business_id=identifier.lower(), deleted=False)
-        .values_list("name", "payload")
         .first()
     )
     if row is None:
         raise Problem(404, "DEFECT_ATTACHMENT_NOT_FOUND", "Defect attachment not found")
-    name, payload = row
-    return name, bytes(payload)
+    return row

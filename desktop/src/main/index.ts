@@ -420,7 +420,8 @@ async function confirm(message: string) {
     if (!window) throw new Error("WINDOW_UNAVAILABLE");
     const answer = await dialog.showMessageBox(window, {
         type: "warning",
-        message,
+        message: "确认操作 / Confirm action",
+        detail: message,
         buttons: ["取消 / Cancel", "确认 / Confirm"],
         defaultId: 0,
         cancelId: 0,
@@ -822,9 +823,10 @@ function installBridge() {
                 });
             case "saveDownload": {
                 const resolved = resolveOperation(input, host.workspace?.id);
-                if (object(input).operation !== "getCIJUnit" || resolved.kind !== "binary")
+                const name = object(input).operation;
+                if ((name !== "getCIJUnit" && name !== "downloadAgentAttachment") || resolved.kind !== "binary")
                     throw new Error("IPC_OPERATION_DENIED");
-                const destination = await dialog.showSaveDialog(senderWindow, { defaultPath: "veriq-junit.xml" });
+                const destination = await dialog.showSaveDialog(senderWindow, { defaultPath: name === "getCIJUnit" ? "veriq-junit.xml" : "attachment" });
                 if (!destination.canceled && destination.filePath) {
                     const bytes = await host.download(input as CloudOperation);
                     await writeFile(destination.filePath, bytes, { mode: 0o600 });
@@ -1148,16 +1150,18 @@ async function main() {
                 type: "info",
                 title: "VeriQ",
                 message: `VeriQ ${app.getVersion()}`,
-                detail: JSON.stringify(
-                    {
-                        ...status.diagnostics,
-                        agentNode: status.agent?.node,
-                        agentAvailable: !!status.agent,
-                        offlineBrowser: status.agent?.browser,
-                    },
-                    null,
-                    4,
-                ),
+                detail:
+                    "查看当前设备的运行和连接状态。 / Review the device’s runtime and connection status.\n\n" +
+                    JSON.stringify(
+                        {
+                            ...status.diagnostics,
+                            agentNode: status.agent?.node,
+                            agentAvailable: !!status.agent,
+                            offlineBrowser: status.agent?.browser,
+                        },
+                        null,
+                        4,
+                    ),
             });
         },
         report: reportLifecycleError,

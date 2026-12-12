@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 import httpx
 
@@ -16,9 +16,13 @@ from srv.accounts.auth.authorization import Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentHistoryTurnRow
 from srv.agent.services import agent_model_turn_orm
+from srv.agent.services.domain_evidence import database_source_revisions
 from srv.agent.services.agent_attachments import ATTACHMENT_PROMPT
 from srv.agent.services.agent_confirmation_orm import AgentConfirmation
 from srv.agent.services.agent_domains import (
+    DATABASE_RECEIPT,
+    DATABASE_TOOLS,
+    DATABASE_VERIFY_TOOL,
     REPOSITORY_TOOL,
     Domain,
     domain_context,
@@ -28,6 +32,7 @@ from srv.agent.services.agent_domains import (
     route_domains,
 )
 from srv.agent.services.agent_model_turn_orm import TurnReservation
+from srv.agent.services.agent_requirement_attachments import RequirementOriginals, read_selected
 from srv.agent.services.agent_reply_stream import (
     ReplyStreamRedactor,
     guard_agent_stream,
@@ -58,7 +63,7 @@ from srv.ai.providers import (
 )
 from srv.ai.services.output_policy import sanitize
 from srv.config.settings import Settings
-from srv.core.contracts import _schema
+from srv.core.contracts import _schema, canonical_bytes
 from srv.core.problem import Problem
 from srv.operations.audit_context import audit_actor
 from srv.persistence.db import (
@@ -218,6 +223,7 @@ class _RoutedStream:
         self.access = _RoundAccess(service, scope, admission)
         self.route = route
         self.output = _StreamOutput()
+        self.database_requests: set[str] = set()
         self.repository_revisions: dict[str, str] = {}
         self.reply_redactor = ReplyStreamRedactor({admission.key})
         self.context = admission.context
@@ -266,6 +272,8 @@ class _RoutedStream:
                 )
             else:
                 step["summary"] = self.access.service.step_summary(tool.result_kind, result)
+            if tool.name in {"get_run_report_v1", "diagnose_run_v1"} and "statistics" in result:
+                step["execution"] = result["statistics"]
             self.output.steps.append(step)
             if not await self.publish(
                 "step",
@@ -325,12 +333,72 @@ class _RoutedStream:
                 alias, workspace, employee, self.context, self.access.service.settings, protected
             )
 
+        def prepare_tool() -> dict[str, Any]:
+            call = authorized_context()
+            if tool.name in DATABASE_TOOLS:
+                call = replace(call, context=self.access.admission.context)
+            result = tool.handler(call, arguments)
+            if tool.name in DATABASE_TOOLS:
+                authorize_workspace_member(
+                    alias,
+                    call.employee.business_id,
+                    call.workspace.business_id,
+                    Permission.QUERY_DATABASE_EVIDENCE,
+                )
+                turn = (
+                    AgentHistoryTurnRow.objects.using(alias)
+                    .select_for_update()
+                    .get(business_id=self.access.admission.id)
+                )
+                revisions = dict((turn.receipt or {}).get(DATABASE_RECEIPT, {}))
+                if tool.name == DATABASE_VERIFY_TOOL:
+                    source = arguments["connectionId"]
+                    current = database_source_revisions(alias, call.workspace.business_id)
+                    if source not in current:
+                        raise Problem(
+                            409, "DATABASE_SCOPE_UNAVAILABLE", "Database source unavailable"
+                        )
+                    revisions[source] = current[source]
+                else:
+                    revisions.update(
+                        (plan["connectionId"], plan["connectionRevision"])
+                        for plan in result["plans"]
+                    )
+                turn.receipt = {**(turn.receipt or {}), DATABASE_RECEIPT: revisions}
+                turn.save(using=alias, update_fields=["receipt"])
+            return result
+
         result = await run_orm_transaction(
             alias,
-            lambda: tool.handler(authorized_context(), arguments),
-            lock_installation=prepares,
+            prepare_tool,
+            lock_installation=prepares or tool.name in DATABASE_TOOLS,
             read_committed=True,
         )
+        if tool.name == DATABASE_VERIFY_TOOL:
+            from srv.quality.database_evidence import verify_database_evidence
+
+            request_id = str(
+                uuid5(UUID(self.access.admission.id), canonical_bytes(arguments).hex())
+            )
+            if request_id not in self.database_requests and len(self.database_requests) >= 3:
+                raise Problem(429, "DATABASE_EVIDENCE_LIMIT", "Database verification limit reached")
+            self.database_requests.add(request_id)
+            snapshot = await verify_database_evidence(
+                alias,
+                self.access.service.settings,
+                self.access.scope.workspace_id,
+                result["runId"],
+                self.access.admission.employee_id,
+                {**arguments, "requestId": request_id},
+                lambda: authorized_context(),
+                refresh=self.access.service.refresh_identity,
+                automatic=True,
+                case_execution_id=result["caseExecutionId"],
+            )
+            return {
+                key: snapshot[key]
+                for key in ("snapshotId", "createdAt", "outcome", "rule", "rows", "truncated")
+            }
         if tool.name != REPOSITORY_TOOL:
             return result
         connection = result["connection"]
@@ -535,21 +603,29 @@ class ConversationalAgent:
         The installation record is then locked and the current employee and session rechecked before
         reserving one model call.
         """
-        if self.refresh_identity:
-            await self.refresh_identity()
         alias = orm_alias(self.db.settings)
-        return await run_orm_transaction(
-            alias,
-            lambda: agent_model_turn_orm.admit(
+        request = agent_model_turn_orm.TurnRequest(scope, session_id, req, self.mcp_origin)
+
+        async def admit(
+            current: agent_model_turn_orm.TurnRequest,
+        ) -> TurnReservation | dict[str, Any] | RequirementOriginals:
+            if self.refresh_identity:
+                await self.refresh_identity()
+            return await run_orm_transaction(
                 alias,
-                self.settings,
-                agent_model_turn_orm.TurnRequest(scope, session_id, req, self.mcp_origin),
-                self.native_identity(alias),
-                model,
-            ),
-            lock_installation=True,
-            read_committed=True,
-        )
+                lambda: agent_model_turn_orm.admit(
+                    alias, self.settings, current, self.native_identity(alias), model
+                ),
+                lock_installation=True,
+                read_committed=True,
+            )
+
+        result = await admit(request)
+        if isinstance(result, RequirementOriginals):
+            prepared = await asyncio.to_thread(read_selected, self.settings, result)
+            result = await admit(replace(request, originals=prepared))
+            assert not isinstance(result, RequirementOriginals)
+        return result
 
     async def authorize_attempt(self, scope: WorkspaceScope, reserved: TurnReservation) -> None:
         """Before a network send or delta push, recheck identity in a short transaction.
@@ -704,6 +780,9 @@ class ConversationalAgent:
         catalog = dict(_tool_catalog())
         if not requests_repository_evidence(req["text"]):
             catalog.pop(REPOSITORY_TOOL, None)
+        if not (req.get("runId") or req.get("defectId")):
+            for name in DATABASE_TOOLS:
+                catalog.pop(name, None)
         catalogs = [domain_tools(catalog, domain) for domain in domains]
         tools = {name: tool for catalog in catalogs for name, tool in catalog.items()}
         reserved_system = SYSTEM

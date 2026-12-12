@@ -1,6 +1,6 @@
 """Validate conversation uploads and carry user-selected materials only for the current turn.
 
-History keeps metadata and replay fingerprints, never attachment content.
+History exposes metadata and replay fingerprints. Original bytes belong to private turn attachment rows.
 """
 
 import base64
@@ -44,6 +44,7 @@ _SUFFIXES = {
     "image/png": (".png",),
     "image/jpeg": (".jpg", ".jpeg"),
 }
+LEGACY_ATTACHMENT_TYPES = frozenset(_SUFFIXES)
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _JPEG_FRAMES = frozenset({0xC0, 0xC1, 0xC2})
 
@@ -59,6 +60,7 @@ class AgentAttachments:
     metadata: list[dict[str, str | int]]
     materials: list[dict[str, str]]
     images: tuple[ModelImage, ...]
+    originals: tuple[bytes, ...]
     fingerprint: str | None
 
     def require_vision(self, config: dict[str, Any]) -> None:
@@ -194,6 +196,7 @@ def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
     materials: list[dict[str, str]] = []
     images: list[ModelImage] = []
     hashes: list[str] = []
+    originals: list[bytes] = []
     files = files or []
     if len(files) > ATTACHMENT_BATCH_COUNT:
         raise _limit()
@@ -240,7 +243,8 @@ def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
         metadata.append({"name": name, "mediaType": media_type, "sizeBytes": len(data)})
         materials.append(material)
         hashes.append(sha256(data).hexdigest())
+        originals.append(data)
     # File hashes are only for replay comparison, not part of the product receipt; names, types,
     # and order must also match the original request.
     fingerprint = sha256(canonical_bytes([metadata, hashes])).hexdigest() if metadata else None
-    return AgentAttachments(metadata, materials, tuple(images), fingerprint)
+    return AgentAttachments(metadata, materials, tuple(images), tuple(originals), fingerprint)

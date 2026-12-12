@@ -1,4 +1,6 @@
+import { UuidText } from "@veriq/ui";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { Tooltip } from "../../components/Tooltip";
 import { IconButton } from "../../components/Button";
 import { DialogActions, DialogHeading, DialogSurface } from "@veriq/ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "./workspace-access";
@@ -24,6 +26,17 @@ type Member = PlatformComponents["schemas"]["MemberDTO"];
 type ActionMember = Pick<Member, "email" | "userId" | "role" | "status" | "userDisabled">;
 type Management = { ws: Workspace; refresh: () => Promise<void> };
 const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
+
+export function MemberTextCell({ value, kind }: { value: string; kind: "email" | "id" | "name" }) {
+    return (
+        <td className={`vq-member-${kind}`} data-vq-identifier={kind === "id" || undefined}>
+            <Tooltip content={value}>
+                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can reveal the full value. */}
+                <span tabIndex={0}>{kind === "id" ? <UuidText withTooltip={false}>{value}</UuidText> : value}</span>
+            </Tooltip>
+        </td>
+    );
+}
 
 export function MemberActions({ ws, member, refresh }: Management & { member: ActionMember }) {
     useAppLocale();
@@ -55,20 +68,34 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                 }}
             >
                 <Dialog.Trigger asChild>
-                    <IconButton tone="secondary" aria-label={tx("Edit membership")} tooltip={tx("Edit membership")}>
+                    <IconButton
+                        tone="secondary"
+                        disabled={self}
+                        aria-label={tx("Edit membership")}
+                        tooltip={tx("Edit membership")}
+                    >
                         <svg aria-hidden="true" width="16" height="16">
                             <use href={`${icons}#edit`} />
                         </svg>
                     </IconButton>
                 </Dialog.Trigger>
                 <DialogSurface>
-                    <DialogHeading title={tx("Edit membership")} />
-                    <Dialog.Description>{member.email}</Dialog.Description>
+                    <DialogHeading
+                        title={tx("Edit membership")}
+                        description={tx("Set the workspace role and access status for {{email}}.", {
+                            email: member.email,
+                        })}
+                    />
                     <form
                         className="stack"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            if (action.busy || signal?.aborted || (role === member.role && status === member.status))
+                            if (
+                                self ||
+                                action.busy ||
+                                signal?.aborted ||
+                                (role === member.role && status === member.status)
+                            )
                                 return;
                             void action.submit(async (complete) => {
                                 await workspaceApi.updateMember(ws.id, member.userId, { role, status }, signal);
@@ -207,14 +234,14 @@ export function MemberRoster({ ws, refresh }: Management) {
                 </Button>
             ) : (
                 <TableViewport>
-                    <Table appearance="standard" className="vq-workspace-table">
+                    <Table appearance="standard" className="vq-workspace-table vq-directory-table vq-directory-roster">
                         <caption className="vq-visually-hidden">{tx("Members")}</caption>
                         <thead>
                             <tr>
-                                <th>{tx("Email")}</th>
-                                <th>{tx("Display name")}</th>
-                                <th>{tx("Role")}</th>
-                                <th>{tx("Membership status")}</th>
+                                <th className="vq-directory-email">{tx("Email")}</th>
+                                <th className="vq-directory-name">{tx("Display name")}</th>
+                                <th className="vq-table-compact">{tx("Role")}</th>
+                                <th className="vq-table-compact">{tx("Membership status")}</th>
                                 {manage && <TableActionHeader className="vq-workspace-actions-column" />}
                             </tr>
                         </thead>
@@ -225,8 +252,8 @@ export function MemberRoster({ ws, refresh }: Management) {
                         >
                             {view.rows.map((row) => (
                                 <tr key={row.userId}>
-                                    <td>{row.email}</td>
-                                    <td>{row.displayName}</td>
+                                    <MemberTextCell kind="email" value={row.email} />
+                                    <MemberTextCell kind="name" value={row.displayName} />
                                     <td>{tx(row.role)}</td>
                                     <td>{tx(row.status === "ACTIVE" ? "Active" : "Disabled")}</td>
                                     {manage && (

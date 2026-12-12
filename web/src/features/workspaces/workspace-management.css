@@ -13,14 +13,10 @@
     gap: 8px;
 }
 
-/*
- * On the settings page the section heading and add entry align side by side; a dedicated heading container
- * and spacing let the pagination and filter tools lay out separately.
- */
 .vq-workspace-table-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
     margin-block: 12px;
 }
@@ -30,13 +26,8 @@
     margin: 0;
 }
 
-.vq-workspace-settings .vq-workspace-table-heading h3 {
-    margin: 0;
-}
-
 /*
- * The member and invitation tables keep the original field order; account, identifier, and role stay
- * on one line, while long values and the actions column are reached by scrolling inside the table.
+ * Keep the member directory on one line. Long names and email addresses reveal their full value in a tooltip.
  */
 .vq-workspace-table.vq-user-table :is(th, td) {
     padding: 8px 12px;
@@ -59,6 +50,24 @@
 
 .vq-workspace-table :is(th, td).vq-workspace-actions-column {
     text-align: end;
+}
+
+.vq-workspace-table .vq-member-id {
+    color: var(--vq-muted);
+}
+
+.vq-workspace-table:not(.vq-directory-table) .vq-member-id {
+    width: 1px;
+}
+
+.vq-workspace-table:not(.vq-directory-table) .vq-member-email {
+    max-width: 0;
+}
+
+.vq-workspace-table :is(.vq-member-email, .vq-member-id, .vq-member-name) > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .vq-workspace-table .vq-workspace-invitation-actions-column {
@@ -244,7 +253,6 @@
     justify-content: flex-end;
     flex-wrap: nowrap;
     margin-block-start: 12px;
-    padding-inline-end: calc(var(--vq-workspace-overview-padding) + var(--vq-workspace-overview-border));
 }
 
 .vq-workspace-overview-readonly {
@@ -300,4 +308,14 @@
 }
 .vq-workspace-secondary-layout > [role="tabpanel"] {
     min-width: 0;
+}
+
+.vq-directory-roster {
+    --vq-directory-columns: max-content var(--vq-directory-email) var(--vq-directory-name) repeat(2, max-content)
+        var(--vq-directory-action,);
+}
+
+.vq-directory-accounts {
+    --vq-directory-columns: repeat(2, max-content) var(--vq-directory-email) var(--vq-directory-name)
+        repeat(4, max-content) var(--vq-directory-action,);
 }

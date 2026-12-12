@@ -250,3 +250,82 @@ async def test_elk_authentication_preserves_legacy_and_requires_new_recipient_se
         disabled_auth.status_code == 200
         and not disabled_auth.json()["data"]["credentialConfigured"]
     )
+
+
+async def test_database_connections_bind_environment_fields_recipient_and_revision(site):
+    """Bypass the browser and compare connection state and successful domain audit after rejection."""
+    from srv.operations.models import AuditRow
+    from srv.tests.resources.test_publish import create
+
+    web, db = site
+    await setup(web)
+    await login(web)
+    scope = await workspace(web, "database-evidence")
+    other = await workspace(web, "outside-database-evidence")
+    from pathlib import Path
+    import json
+
+    env = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "fixtures/sample-workspace/assets/environment.json"
+        ).read_bytes()
+    )
+    resource = (await create(web, scope, "test-environment", env)).rsplit("/", 1)[1]
+    outside = (await create(web, other, "other-environment", env)).rsplit("/", 1)[1]
+    db.settings.quality_evidence_database_targets = ["MYSQL://db.example:3306/orders"]
+    root = f"/api/v1/workspaces/{scope}/quality/evidence-connections"
+    audit = AuditRow.objects.using(orm_alias(db.settings)).filter(
+        workspace_id=scope, action__startswith="workspace.evidence_connection."
+    )
+    obj = {
+        "name": "payments",
+        "key": "runId",
+        "fields": ["status", "email"],
+        "maskedFields": ["email"],
+    }
+    rule = {"name": "Paid", "object": "payments", "field": "status", "expected": "paid"}
+    settings = {
+        "engine": "MYSQL",
+        "host": "db.example",
+        "port": 3306,
+        "database": "orders",
+        "username": "report_reader",
+        "environmentId": resource,
+        "objects": [obj],
+        "rules": [rule],
+        "allowExploration": False,
+    }
+    body = {"name": "Staging database", "kind": "DATABASE", "enabled": True, "settings": settings}
+    saved = await web.post(root, json={**body, "secret": "synthetic evidence password"})
+    assert saved.status_code == 201, saved.text
+    data = saved.json()["data"]
+    assert data["credentialConfigured"] and "synthetic evidence password" not in saved.text
+    for change, status in [
+        ({"host": "other.example"}, 400),
+        ({"port": "3306"}, 400),
+        ({"sql": "SELECT 1"}, 400),
+        ({"environmentId": outside}, 404),
+        ({"rules": [{**rule, "field": "email"}]}, 400),
+        ({"objects": [{**obj, "key": "runId()"}]}, 400),
+        ({"objects": [{**obj, "tenantField": "tenant"}]}, 400),
+        ({"objects": [{**obj, "maskedFields": ["unknown"]}]}, 400),
+        ({"rules": [{**rule, "object": "other"}]}, 400),
+        ({"username": "new_reader"}, 400),
+    ]:
+        denied = await web.put(
+            f"{root}/{data['id']}", json={**body, "revision": 1, "settings": {**settings, **change}}
+        )
+        assert denied.status_code == status, denied.text
+    assert (await web.get(root, params={"kind": "DATABASE"})).json()["data"]["items"] == [data]
+    assert await audit.acount() == 1
+    item = f"{root}/{data['id']}"
+    rotated = {
+        **body,
+        "settings": {**settings, "username": "new_reader"},
+        "revision": 1,
+        "secret": "new password",
+    }
+    assert (await web.put(item, json=rotated)).status_code == 200
+    assert (await web.put(item, json=rotated)).status_code == 409
+    assert await audit.acount() == 2

@@ -6,14 +6,20 @@ Forms and history receipts are assembled by current workspace domain permissions
 from collections.abc import Callable
 from typing import Any
 
-from django.db.models import CharField, Q, QuerySet
+from django.db.models import BooleanField, CharField, F, Func, JSONField, Q, QuerySet, Value
 from django.db.models.functions import Cast, Lower
 from django.db.models.lookups import Contains
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from srv.accounts.auth.authorization import Permission
+from srv.agent.services.domain_evidence import database_source_revisions
+from srv.agent.services.agent_domains import DATABASE_RECEIPT
 from srv.agent.agent_session_drf import owned_agent_session
-from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
+from srv.accounts.auth.oauth import OAuthVerifier
+from srv.config.settings import Settings
+from srv.transport.attachment_download import AttachmentDownloadView
+from srv.agent.models import AgentAttachmentRow, AgentHistoryTurnRow, AgentSessionRow
 from srv.agent.services.agent_capabilities import workspace_form_payload, workspace_form_rule
 from srv.agent.services.agent_reply_orm import turn_data
 from srv.agent.services.agent_turn_queries_orm import expire_turn, form_receipts_by_turn
@@ -67,6 +73,29 @@ def _visible_turns(
     return list(output.values())
 
 
+def _visible_evidence(request: Request, workspace_id: str) -> Q:
+    visible = Q(receipt__isnull=True) | ~Q(receipt__has_key=DATABASE_RECEIPT)
+    try:
+        authorize_workspace(request, workspace_id, Permission.VIEW_DATABASE_EVIDENCE)
+    except Problem as problem:
+        if problem.status != 403:
+            raise
+    else:
+        # The private receipt maps source IDs to revisions. Filter withdrawn evidence before search and paging.
+        active = Value(
+            database_source_revisions(native_state(request).alias, workspace_id),
+            output_field=JSONField(),
+        )
+        current = Func(
+            active,
+            F(f"receipt__{DATABASE_RECEIPT}"),
+            function="JSON_CONTAINS",
+            output_field=BooleanField(),
+        )
+        visible |= Q(current)
+    return visible
+
+
 class AgentTurnHistory(NativeAPIView):
     """History queries and model settlement share the installation lock.
 
@@ -96,6 +125,7 @@ class AgentTurnHistory(NativeAPIView):
             "created_by",
             "updated_by",
         )
+        query = query.filter(_visible_evidence(request, workspace_id))
         if turn_id is not None:
             row = query.filter(business_id=turn_id.lower()).first()
             if row is None:
@@ -119,10 +149,46 @@ class AgentTurnHistory(NativeAPIView):
         return Response(page.result(_visible_turns(request, session, rows), total))
 
 
-def agent_history_views() -> dict[tuple[str, str], Callable[..., Response]]:
+class AgentAttachmentDownload(AttachmentDownloadView):
+    """Deliver an original from a specific visible turn of the employee's private session."""
+
+    def get(
+        self, request: Request, workspace_id: str, session_id: str, turn_id: str, attachment_id: str
+    ) -> Response:
+        """Require the same current visibility as the owning turn on each authorization check."""
+
+        def lookup() -> AgentAttachmentRow:
+            owner = owned_agent_session(request, workspace_id, session_id)
+            alias = native_state(request).alias
+            turns = _turns(alias, owner).filter(
+                _visible_evidence(request, workspace_id), business_id=turn_id.lower()
+            )
+            row = (
+                AgentAttachmentRow.objects.using(alias)
+                .filter(turn__in=turns, business_id=attachment_id.lower(), deleted=False)
+                .first()
+            )
+            if row is None:
+                raise Problem(
+                    404, "AGENT_ATTACHMENT_NOT_FOUND", "Conversation attachment not found"
+                )
+            return row
+
+        return self.download(request, lookup)
+
+
+def agent_history_views(
+    settings: Settings, verifier: OAuthVerifier | None
+) -> dict[tuple[str, str], Callable[..., Response]]:
     """Bind turn details and the history directory to the same production read view.
 
     Nested workspace and session parameters and the unified settlement boundary are preserved.
     """
     view = AgentTurnHistory.as_view()
-    return {("agent-turn", "GET"): view, ("agent-turns", "GET"): view}
+    return {
+        ("agent-turn", "GET"): view,
+        ("agent-turns", "GET"): view,
+        ("agent-turn-attachment", "GET"): AgentAttachmentDownload.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
+    }

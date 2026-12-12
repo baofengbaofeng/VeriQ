@@ -11,6 +11,7 @@ from django.db.models.functions import Lower
 
 from srv.core.clock import stamp
 from srv.core.contracts import canonical_bytes
+from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.execution.models import CaseExecutionRow
 from srv.execution.services.run_queries_orm import get_workspace_case_execution
@@ -236,7 +237,7 @@ def _check_original_execution(
 
 
 def create_defect(
-    alias: str, workspace: str, employee: str, data: dict[str, Any]
+    alias: str, workspace: str, employee: str, data: dict[str, Any], settings: Settings
 ) -> dict[str, Any]:
     """Capture a real failed source without changing the original execution record."""
     manual = data.get("manualExecutionId", "").lower() or None
@@ -281,7 +282,7 @@ def create_defect(
         created_by=actor,
         updated_by=actor,
     )
-    save_attachments(alias, row, files, actor)
+    save_attachments(alias, row, files, actor, settings)
     record_domain_audit(
         alias, actor, "test_defect.created", identifier, actor_id=employee, workspace_id=workspace
     )

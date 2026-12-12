@@ -4,6 +4,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from srv.migrations.assertion_resource_kind import ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING
+from srv.migrations.attachment_originals import (
+    ORIGINALS_NAME,
+    ORIGINALS_PENDING,
+    ORIGINALS_SIGNATURES,
+)
+from srv.migrations.database_evidence import (
+    DATABASE_EVIDENCE_NAME,
+    DATABASE_EVIDENCE_PENDING,
+    DATABASE_EVIDENCE_SIGNATURES,
+)
 from srv.migrations.defect_attachments import (
     DEFECT_ATTACHMENTS_NAME,
     DEFECT_ATTACHMENTS_PENDING,
@@ -23,11 +33,14 @@ from srv.migrations.quality_evidence import (
     QUALITY_EVIDENCE_PENDING,
     QUALITY_EVIDENCE_SIGNATURES,
 )
+from srv.migrations.requirement_batch_originals import BATCH_NAME, BATCH_PENDING
 from srv.migrations.requirement_documents import (
     REQUIREMENTS_NAME,
     REQUIREMENTS_PENDING,
     REQUIREMENTS_SIGNATURES,
 )
+from srv.migrations.requirement_parsing import PARSING_NAME, PARSING_PENDING, PARSING_SIGNATURES
+from srv.migrations.requirement_revision_title import TITLE_NAME, TITLE_PENDING
 from srv.migrations.run_log_polls import (
     RUN_LOG_POLLS_NAME,
     RUN_LOG_POLLS_PENDING,
@@ -57,6 +70,11 @@ ADDITIONS = (
         DEFECT_ATTACHMENTS_NAME, DEFECT_ATTACHMENTS_PENDING, DEFECT_ATTACHMENTS_SIGNATURES
     ),
     SchemaAddition(PROVIDER_OUTPUT_NAME, PROVIDER_OUTPUT_PENDING, {}),
+    SchemaAddition(DATABASE_EVIDENCE_NAME, DATABASE_EVIDENCE_PENDING, DATABASE_EVIDENCE_SIGNATURES),
+    SchemaAddition(ORIGINALS_NAME, ORIGINALS_PENDING, ORIGINALS_SIGNATURES),
+    SchemaAddition(BATCH_NAME, BATCH_PENDING, {}),
+    SchemaAddition(TITLE_NAME, TITLE_PENDING, {}),
+    SchemaAddition(PARSING_NAME, PARSING_PENDING, PARSING_SIGNATURES),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

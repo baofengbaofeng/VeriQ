@@ -12,7 +12,12 @@ from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
-from srv.resources.services.requirement_archives import archive_parts
+from srv.resources.services.requirement_archives import (
+    BoundedXmlTree,
+    NoExtractedText,
+    archive_parts,
+    safe_xml,
+)
 
 EXCEL_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _SHEET_NS = {
@@ -40,10 +45,7 @@ def _limit() -> Problem:
 
 
 def _xml(archive: ZipFile, part: str) -> ElementTree.Element:
-    raw = archive.read(part).decode("utf-8-sig")
-    if "<!DOCTYPE" in raw or "<!ENTITY" in raw:
-        raise _invalid()
-    return ElementTree.fromstring(raw)
+    return safe_xml(archive.read(part), BoundedXmlTree(128, _limit, _invalid, max_elements=100_000))
 
 
 def _part_path(target: str, mode: str) -> str:
@@ -154,12 +156,15 @@ def _workbook(archive: ZipFile, budget: int) -> list[dict[str, str | Rows]]:
         )
         if part_id is None:
             raise _invalid()
-        if part_id in sheets:
-            rows, budget = _worksheet(archive, sheets[part_id], ns, strings, budget)
-            if rows:
-                result.append({"sheet": sheet.attrib["name"], "rows": rows})
-    if not result:
+        if part_id not in sheets:
+            continue  # Non-worksheet sheets (e.g. chartsheets) carry no cell evidence.
+        rows, budget = _worksheet(archive, sheets[part_id], ns, strings, budget)
+        if rows:
+            result.append({"sheet": sheet.attrib["name"], "rows": rows})
+    if not sheets:
         raise _invalid()
+    if not result:
+        raise NoExtractedText()
     return result
 
 

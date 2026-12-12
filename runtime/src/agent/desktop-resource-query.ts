@@ -1,7 +1,7 @@
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { localPageQuery, projectPage } from "../host/page-query.ts";
 import { commandObject } from "./command-input.ts";
-import type { ResourceRead, PageQuery, ResourceQuery } from "./local-query.ts";
+import type { ResourceDependentsQuery, ResourceRead, ResourceQuery } from "./local-query.ts";
 type S = PlatformComponents["schemas"];
 
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -72,16 +72,19 @@ export function queryResources(source: Source, read: ResourceRead) {
         if (field !== "query" && validateSchema("Id", Reflect.get(read, field)).length)
             throw new Error("IPC_PAYLOAD_INVALID");
     }
-    const query: ResourceQuery & { excludeArchived?: boolean; resourceId?: string; exactPath?: string } =
+    const query: ResourceQuery &
+        ResourceDependentsQuery & { excludeArchived?: boolean; resourceId?: string; exactPath?: string } =
         "query" in read ? (read.query ?? {}) : {};
     const extra =
         collection === "resources"
             ? ["kind", "status", "excludeKind", "excludeStatus", "key"]
-            : collection === "versionOptions"
-              ? ["kind", "excludeArchived", "resourceId"]
-              : collection === "sourcePage"
-                ? ["exactPath"]
-                : [];
+            : collection === "dependents"
+              ? ["kinds", "status"]
+              : collection === "versionOptions"
+                ? ["kind", "excludeArchived", "resourceId"]
+                : collection === "sourcePage"
+                  ? ["exactPath"]
+                  : [];
     const page = localPageQuery(query, extra);
     if (query.resourceId !== undefined && validateSchema("Id", query.resourceId).length)
         throw new Error("INVALID_FILTER");
@@ -93,8 +96,11 @@ export function queryResources(source: Source, read: ResourceRead) {
     if (query.excludeArchived !== undefined && typeof query.excludeArchived !== "boolean")
         throw new Error("INVALID_FILTER");
     if (query.excludeKind !== undefined && typeof query.excludeKind !== "string") throw new Error("INVALID_FILTER");
+    if (query.kinds !== undefined && typeof query.kinds !== "string") throw new Error("INVALID_FILTER");
     const excluded = query.excludeKind?.split(",") ?? [];
-    for (const kind of [query.kind, ...excluded])
+    const kinds = query.kinds?.split(",") ?? [];
+    if (kinds.length > 8) throw new Error("INVALID_FILTER");
+    for (const kind of [query.kind, ...excluded, ...kinds])
         if (kind !== undefined && validateSchema("ResourceKind", kind).length) throw new Error("INVALID_FILTER");
     for (const status of [query.status, query.excludeStatus])
         if (status !== undefined && !["DRAFT", "PUBLISHED", "ARCHIVED"].includes(status))
@@ -192,7 +198,12 @@ export function queryResources(source: Source, read: ResourceRead) {
                         .filter((v) => references(v.content).some((id) => targets.has(id)))
                         .map((v) => v.resourceId),
                 );
-                rows = rows.filter((r) => dependents.has(r.id));
+                rows = rows.filter(
+                    (r) =>
+                        dependents.has(r.id) &&
+                        (!kinds.length || kinds.includes(r.kind)) &&
+                        (!query.status || r.status === query.status),
+                );
             } else
                 rows = rows.filter(
                     (r) =>

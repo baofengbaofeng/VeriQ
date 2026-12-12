@@ -47,13 +47,20 @@
     display: grid;
     width: 90px;
     height: 90px;
-    margin: 4px auto 16px;
+    margin: 16px auto;
     place-items: center;
     border-radius: 50%;
     background: var(--vq-result-halo);
     color: var(--vq-result-mark);
 }
+.vq-operation-heading {
+    margin: 0;
+    padding-inline-end: 32px;
+    font-weight: 600;
+    text-align: start;
+}
 .vq-operation-message {
+    margin-block: var(--vq-dialog-heading-gap) var(--vq-dialog-body-gap);
     color: var(--vq-secondary, #344054);
 }
 .vq-operation-details {

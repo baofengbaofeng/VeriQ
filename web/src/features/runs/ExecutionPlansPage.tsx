@@ -1,8 +1,9 @@
+import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { StatusTag } from "../../components/StatusTag";
-import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useAgentWindow } from "../agent/agent-window";
 import { Checkbox, DialogActions } from "@veriq/ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
@@ -73,7 +74,14 @@ const addIcon = (
         <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
 );
-const emptyPlanErrors = { roles: false, variables: false, browsers: false, runtimes: false };
+const emptyPlanErrors = {
+    suite: false,
+    environment: false,
+    roles: false,
+    variables: false,
+    browsers: false,
+    runtimes: false,
+};
 
 /**
  * Execution plans accept only workspaces already authorized in the current directory; the page is keyed by user
@@ -87,7 +95,7 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
     const { selected, signal } = useWorkspace();
     const [params] = useSearchParams();
     if (!user) return <Navigate to="/login" />;
-    if (tokenForm) {
+    if (tokenForm || (params.get("fromAgentForm") === "1" && params.get("tab") === "accounts")) {
         if (!workspace || !signal) return null;
         if (workspace.archived || !hasWorkspacePermission(workspace, "manage_workspace")) return null;
         return <PlanTokenForm key={user.id + selected} workspaceId={workspace.id} signal={signal} />;
@@ -118,16 +126,19 @@ function VersionSelector({
     workspace,
     kind,
     value,
+    invalid,
     onChange,
     signal,
 }: {
     workspace: string;
     kind: "SUITE" | "ENVIRONMENT";
     value: string;
+    invalid: boolean;
     onChange: (value: string) => void;
     signal: AbortSignal;
 }) {
     useAppLocale();
+    const row = useRef<HTMLDivElement>(null);
     const adapter = useMemo(() => new CloudResourceAdapter(workspace), [workspace]);
     const [resourceChoice, setResourceChoice] = useState<string>();
     const pinned = useQuery({
@@ -144,12 +155,20 @@ function VersionSelector({
     const versionLabel = tx(isSuite ? "Suite version" : "Environment version");
     const resourcePrompt = tx("选择资源 / Select resource");
     const versionPrompt = tx("选择已发布版本 / Select published version");
+    const versionInvalid = invalid && !value;
     return (
-        <div className="vq-plan-version-row">
-            <Field label={resourceLabel} hint={tx("Choose a resource to see its versions.")} htmlFor={resourceId}>
+        <div className="vq-plan-version-row" ref={row}>
+            <Field
+                label={resourceLabel}
+                hint={tx("Choose a resource to see its versions.")}
+                htmlFor={resourceId}
+                invalid={versionInvalid && !resource}
+                required
+            >
                 <PagedSearchCombobox
                     id={resourceId}
                     portal
+                    required
                     queryKey={["workspace", workspace, "plan-resources", kind]}
                     read={(params, q) => adapter.list({ ...params, kind, excludeStatus: "ARCHIVED" }, q)}
                     readSelected={adapter.resource}
@@ -171,12 +190,19 @@ function VersionSelector({
                     }}
                 />
             </Field>
-            <Field label={versionLabel} hint={tx("Use a published version.")} htmlFor={versionId} required>
+            <Field
+                label={versionLabel}
+                hint={tx("Use a published version.")}
+                htmlFor={versionId}
+                invalid={versionInvalid}
+                required
+            >
                 <PagedSearchCombobox<S["ResourceVersionOptionDTO"]>
                     key={resource}
                     id={versionId}
                     portal
                     minPopupWidth={360}
+                    popupBoundary={row}
                     singleLineOptions
                     queryKey={["workspace", workspace, "plan-versions", resource]}
                     read={(params, q) => adapter.versionOptions({ ...params, kind, resourceId: resource }, q)}
@@ -195,7 +221,10 @@ function VersionSelector({
                     fallbackLabel={selectedVersion ? `v${selectedVersion.versionNo}` : value || versionPrompt}
                     emptyLabel={tx("No published versions available.")}
                     emptyOption={value ? { label: versionPrompt, when: "unfiltered-with-results" } : undefined}
-                    onChange={onChange}
+                    onChange={(id) => {
+                        setResourceChoice(resource);
+                        onChange(id);
+                    }}
                 />
             </Field>
             {pinned.error && <p role="alert">{pinned.error.message}</p>}
@@ -367,7 +396,9 @@ function PlanDeviceTable({
                                                 }
                                             />
                                         </td>
-                                        <td>{name}</td>
+                                        <td data-vq-identifier={!device?.name || undefined}>
+                                            {device?.name ? name : <UuidText>{id}</UuidText>}
+                                        </td>
                                         <td>{description.join(" · ")}</td>
                                         <td>{device && tx(`Trust: ${device.trustStatus}`)}</td>
                                     </tr>
@@ -556,6 +587,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         [policy, setPolicy] = useState<Write["overlapPolicy"]>("QUEUE"),
         [retries, setRetries] = useState("0"),
         [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
+    const missingVersions = { suite: !suite, environment: !environment };
     const triggerKey = useRef<{ plan: string; key: string }>();
     const plans = usePlanList(workspace.id, signal, {
         archived: planStatus ? planStatus === "archived" : undefined,
@@ -712,64 +744,80 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             attachments: [],
         });
     };
-    const planActions = (p: Plan) => (
+    const planActions = (p: Plan, reserveSlots = false) => (
         <>
-            {canEdit && !p.archived && (
+            {canEdit && (
                 <>
-                    <IconButton
-                        tone="secondary"
-                        aria-label={tx("编辑 / Edit")}
-                        tooltip={tx("编辑 / Edit")}
-                        disabled={busy}
-                        onClick={() => {
-                            closePlanDetail();
-                            edit(p);
-                        }}
-                    >
-                        <svg aria-hidden="true" width="16" height="16">
-                            <use href={`${icons}#edit`} />
-                        </svg>
-                    </IconButton>
-                    {archiveAction(p)}
+                    <RowActionSlot reserve={reserveSlots}>
+                        {!p.archived && (
+                            <IconButton
+                                tone="secondary"
+                                aria-label={tx("编辑 / Edit")}
+                                tooltip={tx("编辑 / Edit")}
+                                disabled={busy}
+                                onClick={() => {
+                                    closePlanDetail();
+                                    edit(p);
+                                }}
+                            >
+                                <svg aria-hidden="true" width="16" height="16">
+                                    <use href={`${icons}#edit`} />
+                                </svg>
+                            </IconButton>
+                        )}
+                    </RowActionSlot>
+                    <RowActionSlot reserve={reserveSlots}>{!p.archived && archiveAction(p)}</RowActionSlot>
                     {agentWindow && (
-                        <IconButton
-                            onClick={() => discussPlan(p)}
-                            aria-label={tx("Discuss with Agent")}
-                            tooltip={tx("Discuss with Agent")}
-                        >
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                                <use href={`${icons}#robot`} />
-                            </svg>
-                        </IconButton>
+                        <RowActionSlot reserve={reserveSlots}>
+                            {!p.archived && (
+                                <IconButton
+                                    onClick={() => discussPlan(p)}
+                                    aria-label={tx("Discuss with Agent")}
+                                    tooltip={tx("Discuss with Agent")}
+                                >
+                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                        <use href={`${icons}#robot`} />
+                                    </svg>
+                                </IconButton>
+                            )}
+                        </RowActionSlot>
                     )}
                 </>
             )}
-            {canExecute && !p.archived && (
+            {canExecute && (
                 <>
-                    <IconButton
-                        tone="secondary"
-                        aria-label={tx("Preview execution matrix")}
-                        tooltip={tx("Preview execution matrix")}
-                        disabled={busy}
-                        onClick={() => {
-                            closePlanDetail();
-                            setPreviewPlan(p);
-                        }}
-                    >
-                        <svg aria-hidden="true" width="16" height="16">
-                            <use href={`${icons}#table`} />
-                        </svg>
-                    </IconButton>
-                    <IconButton
-                        aria-label={tx("触发 / Trigger")}
-                        tooltip={tx("触发 / Trigger")}
-                        disabled={busy}
-                        onClick={(event) => void trigger(p, event.currentTarget)}
-                    >
-                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                            <use href={`${icons}#execution`} />
-                        </svg>
-                    </IconButton>
+                    <RowActionSlot reserve={reserveSlots}>
+                        {!p.archived && (
+                            <IconButton
+                                tone="secondary"
+                                aria-label={tx("Preview execution matrix")}
+                                tooltip={tx("Preview execution matrix")}
+                                disabled={busy}
+                                onClick={() => {
+                                    closePlanDetail();
+                                    setPreviewPlan(p);
+                                }}
+                            >
+                                <svg aria-hidden="true" width="16" height="16">
+                                    <use href={`${icons}#table`} />
+                                </svg>
+                            </IconButton>
+                        )}
+                    </RowActionSlot>
+                    <RowActionSlot reserve={reserveSlots}>
+                        {!p.archived && (
+                            <IconButton
+                                aria-label={tx("触发 / Trigger")}
+                                tooltip={tx("触发 / Trigger")}
+                                disabled={busy}
+                                onClick={(event) => void trigger(p, event.currentTarget)}
+                            >
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                    <use href={`${icons}#execution`} />
+                                </svg>
+                            </IconButton>
+                        )}
+                    </RowActionSlot>
                 </>
             )}
         </>
@@ -881,11 +929,15 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     <thead>
                                         <tr>
                                             <th scope="col">{tx("Plan name")}</th>
-                                            <th scope="col">{tx("Overlap policy")}</th>
-                                            <th scope="col" className="vq-plan-numeric">
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Overlap policy")}
+                                            </th>
+                                            <th scope="col" className="vq-plan-numeric vq-table-compact">
                                                 {tx("Revision")}
                                             </th>
-                                            <th scope="col">{tx("Status")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Status")}
+                                            </th>
                                             <TableActionHeader scope="col" />
                                         </tr>
                                     </thead>
@@ -926,7 +978,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                 <use href={`${icons}#view`} />
                                                             </svg>
                                                         </IconButton>
-                                                        {planActions(p)}
+                                                        {planActions(p, true)}
                                                     </RowActions>
                                                 </TableActionCell>
                                             </tr>
@@ -941,6 +993,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                     open={!!detailPlan}
                     onOpenChange={(open) => !open && closePlanDetail()}
                     title={detailPlan?.name ?? tx("View plan")}
+                    description={tx("Review the resources and execution settings used by this plan.")}
                     size="large"
                 >
                     {detailPlan && (
@@ -956,11 +1009,20 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             </StatusTag>
                                         ),
                                     },
-                                    { label: tx("Plan ID"), value: <code>{detailPlan.id}</code> },
+                                    {
+                                        label: tx("Plan ID"),
+                                        identifier: true,
+                                        value: <code>{detailPlan.id}</code>,
+                                    },
                                     { label: tx("Revision"), value: detailPlan.revision },
-                                    { label: tx("Suite version"), value: <code>{detailPlan.suiteVersionId}</code> },
+                                    {
+                                        label: tx("Suite version"),
+                                        identifier: true,
+                                        value: <code>{detailPlan.suiteVersionId}</code>,
+                                    },
                                     {
                                         label: tx("Environment version"),
+                                        identifier: true,
                                         value: <code>{detailPlan.environmentVersionId}</code>,
                                     },
                                     { label: tx("Plan roles"), value: detailPlan.roleKeys.join(", ") },
@@ -970,7 +1032,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         value: (
                                             <div className="vq-plan-device-ids">
                                                 {detailPlan.runtimeIds.map((id) => (
-                                                    <code key={id}>{id}</code>
+                                                    <UuidText key={id}>{id}</UuidText>
                                                 ))}
                                             </div>
                                         ),
@@ -1005,6 +1067,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         open={receiptOpen}
                         onOpenChange={setReceiptOpen}
                         title={tx("Trigger status")}
+                        description={tx("Check the result of this plan trigger.")}
                         busy={busy}
                         size="large"
                     >
@@ -1013,7 +1076,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         <DetailTable
                             label={tx("Trigger status")}
                             fields={[
-                                { label: tx("Run ID"), value: <code>{receipt.runId}</code> },
+                                {
+                                    label: tx("Run ID"),
+                                    identifier: true,
+                                    value: <code>{receipt.runId}</code>,
+                                },
                                 { label: tx("Status"), value: tx(`Decision: ${receipt.decision}`) },
                                 ...(status.data
                                     ? [
@@ -1091,6 +1158,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         <form
                             className="vq-plan-section vq-plan-editor"
                             aria-label={tx("Execution plan form")}
+                            onInvalid={() => setPlanErrors((current) => ({ ...current, ...missingVersions }))}
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 const roleKeys = roles
@@ -1099,6 +1167,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     .filter(Boolean);
                                 const parsedVariables = parseInputJson(variables);
                                 const invalid = {
+                                    ...missingVersions,
                                     roles:
                                         roleKeys.length < 1 ||
                                         roleKeys.length > 32 ||
@@ -1109,7 +1178,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     runtimes: runtimeIds.length === 0,
                                 };
                                 setPlanErrors(invalid);
-                                if (!suite || !environment || Object.values(invalid).some(Boolean)) return;
+                                if (Object.values(invalid).some(Boolean)) return;
                                 void act(
                                     async (complete) => {
                                         const body: Write = {
@@ -1162,14 +1231,22 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                 workspace={workspace.id}
                                 kind="SUITE"
                                 value={suite}
-                                onChange={setSuite}
+                                invalid={planErrors.suite}
+                                onChange={(version) => {
+                                    setSuite(version);
+                                    if (version) clearPlanError("suite");
+                                }}
                                 signal={signal}
                             />
                             <VersionSelector
                                 workspace={workspace.id}
                                 kind="ENVIRONMENT"
                                 value={environment}
-                                onChange={setEnvironment}
+                                invalid={planErrors.environment}
+                                onChange={(version) => {
+                                    setEnvironment(version);
+                                    if (version) clearPlanError("environment");
+                                }}
                                 signal={signal}
                             />
                             <Field
@@ -1342,7 +1419,9 @@ function TokenReference({ id, label }: { id: string; label: string }) {
     return (
         <Tooltip content={<code>{id}</code>}>
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the full identifier is available on focus. */}
-            <span tabIndex={0}>{label}</span>
+            <span tabIndex={0}>
+                <UuidText withTooltip={false}>{label}</UuidText>
+            </span>
         </Tooltip>
     );
 }
@@ -1368,7 +1447,7 @@ function ServiceAccounts({
     activate: (tab: "tokens") => void;
     prefix: string;
 }) {
-    const timeZone = useDisplayTimeZone();
+    const formatDate = useTableTimestamp();
     const { language } = useAppLocale();
     const base = `/workspaces/${workspace}/service-accounts`,
         cache = useQueryClient();
@@ -1453,12 +1532,19 @@ function ServiceAccounts({
             ),
         enabled: !!account && tab === "tokens",
     });
-    const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone });
     const formatCount = new Intl.NumberFormat(language);
     const addedColumns = [
         {
-            label: tx("Service account created at"),
-            value: (row: S["ServiceAccountDTO"]) => row.createdAt && formatDate(row.createdAt),
+            label: tx("Active token count"),
+            className: "vq-plan-numeric",
+            value: (row: S["ServiceAccountDTO"]) =>
+                row.activeTokenCount === undefined ? undefined : formatCount.format(row.activeTokenCount),
+        },
+        {
+            label: tx("Owned registered device count"),
+            className: "vq-plan-numeric",
+            value: (row: S["ServiceAccountDTO"]) =>
+                row.registeredDeviceCount === undefined ? undefined : formatCount.format(row.registeredDeviceCount),
         },
         {
             label: tx("Service account creator"),
@@ -1466,24 +1552,20 @@ function ServiceAccounts({
                 row.createdBy?.kind === "SYSTEM" ? tx("Service account created by system") : row.createdBy?.displayName,
         },
         {
+            label: tx("Service account created at"),
+            value: (row: S["ServiceAccountDTO"]) => row.createdAt && formatDate(row.createdAt),
+            dateTime: (row: S["ServiceAccountDTO"]) => row.createdAt,
+        },
+        {
             label: tx("Last token issued at"),
             value: (row: S["ServiceAccountDTO"]) => row.lastIssuedAt && formatDate(row.lastIssuedAt),
-        },
-        {
-            label: tx("Active token count"),
-            value: (row: S["ServiceAccountDTO"]) =>
-                row.activeTokenCount === undefined ? undefined : formatCount.format(row.activeTokenCount),
-        },
-        {
-            label: tx("Owned registered device count"),
-            value: (row: S["ServiceAccountDTO"]) =>
-                row.registeredDeviceCount === undefined ? undefined : formatCount.format(row.registeredDeviceCount),
+            dateTime: (row: S["ServiceAccountDTO"]) => row.lastIssuedAt,
         },
     ];
     const accountColumns = [
         { label: tx("Service account name"), value: (row: S["ServiceAccountDTO"]) => row.name },
-        { label: tx("Status"), value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled") },
         ...(executionOnly ? [] : addedColumns),
+        { label: tx("Status"), value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled") },
     ];
     // Search and download share the token metadata projection already displayed by the UI; the secret delivered
     // once at issuance never enters the table data.
@@ -1503,6 +1585,58 @@ function ServiceAccounts({
     const visibleTokens = tokens.data?.items;
     const tokenPlanNames = useTokenPlanNames(workspace, visibleTokens, signal, tab === "tokens");
     const tokenView = { ...tokens.view, rows: visibleTokens ?? [] };
+    const tokenActions = canManageSelected && (
+        <>
+            <Button
+                ref={issueTokenTrigger}
+                size="regular"
+                disabled={busy}
+                onClick={() => {
+                    setIssueErrors({ operations: false, plans: false });
+                    setIssueOpen(true);
+                }}
+            >
+                {addIcon}
+                {tx("签发令牌 / Issue token")}
+            </Button>
+            <ConfirmDialog
+                title="Disable this service account?"
+                trigger={
+                    <Button tone="danger" disabled={busy}>
+                        {tx("禁用账号 / Disable account")}
+                    </Button>
+                }
+                confirmClassName="vq-btn-danger"
+                confirmAfterClose
+                onConfirm={(button) =>
+                    button &&
+                    void act(
+                        async (complete) => {
+                            await request(base + "/" + account + "/disable", "POST", {}, signal);
+                            if (!signal.aborted) {
+                                setAccount("");
+                                complete("Service account disabled; its devices can no longer authenticate.");
+                            }
+                            await Promise.all([
+                                cache.invalidateQueries({
+                                    queryKey: ["workspace", workspace, "service-accounts"],
+                                }),
+                                cache.invalidateQueries({
+                                    queryKey: ["workspace", workspace, "token-account-options"],
+                                }),
+                                cache.invalidateQueries({
+                                    queryKey: ["workspace", workspace, "account"],
+                                }),
+                            ]);
+                        },
+                        { waitingFrom: button, signal },
+                    )
+                }
+            >
+                {tx("Devices under this account will no longer authenticate.")}
+            </ConfirmDialog>
+        </>
+    );
     const act = (action: Parameters<typeof submit>[0], options?: Parameters<typeof submit>[1]) => {
         setDelivery(undefined);
         return submit(action, options);
@@ -1546,6 +1680,7 @@ function ServiceAccounts({
                 open={createOpen}
                 onOpenChange={setCreateOpen}
                 title={tx("创建账号 / Create account")}
+                description={tx("Create a service account for issuing execution plan tokens.")}
                 busy={busy}
             >
                 <form
@@ -1633,8 +1768,8 @@ function ServiceAccounts({
                             <Table className="vq-service-account-table" aria-label={accountsLabel}>
                                 <thead>
                                     <tr>
-                                        {accountColumns.map(({ label }) => (
-                                            <th scope="col" key={label}>
+                                        {accountColumns.map(({ label, className }) => (
+                                            <th scope="col" key={label} className={className}>
                                                 {label}
                                             </th>
                                         ))}
@@ -1660,15 +1795,24 @@ function ServiceAccounts({
                                     {accounts.data?.items.map((row) => (
                                         <tr key={row.id}>
                                             <th scope="row">{row.name}</th>
+                                            {!executionOnly &&
+                                                addedColumns.map(({ label, value, dateTime, className }) => {
+                                                    const instant = dateTime?.(row);
+                                                    return (
+                                                        <td key={label} className={className}>
+                                                            {instant ? (
+                                                                <time dateTime={instant}>{value(row)}</time>
+                                                            ) : (
+                                                                value(row)
+                                                            )}
+                                                        </td>
+                                                    );
+                                                })}
                                             <td>
                                                 <StatusTag tone={row.disabled ? "neutral" : "success"}>
                                                     {tx(row.disabled ? "Disabled" : "Enabled")}
                                                 </StatusTag>
                                             </td>
-                                            {!executionOnly &&
-                                                addedColumns.map(({ label, value }) => (
-                                                    <td key={label}>{value(row)}</td>
-                                                ))}
                                             <TableActionCell>
                                                 <IconButton
                                                     tone="secondary"
@@ -1726,11 +1870,18 @@ function ServiceAccounts({
                     {!!tokenAccountRows.length && (
                         <>
                             <SettingsTabList
-                                tabs={tokenAccountRows.map((row) => ({
-                                    id: row.id,
-                                    icon: "key",
-                                    label: row.name + (row.disabled ? tx(" (disabled)") : ""),
-                                }))}
+                                tabs={tokenAccountRows.map((row) => {
+                                    const label = row.name + (row.disabled ? tx(" (disabled)") : "");
+                                    return {
+                                        id: row.id,
+                                        icon: "key",
+                                        label: (
+                                            <Tooltip content={label}>
+                                                <span className="vq-plan-account-tab-label">{label}</span>
+                                            </Tooltip>
+                                        ),
+                                    };
+                                })}
                                 selected={account}
                                 activate={(id) => {
                                     if (busy || id === account) return;
@@ -1739,7 +1890,7 @@ function ServiceAccounts({
                                 }}
                                 prefix={tokenAccountPrefix}
                                 label={accountsLabel}
-                                variant="default"
+                                className="vq-plan-account-tabs"
                             />
                             {tokenAccounts.more && (
                                 <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>
@@ -1758,62 +1909,7 @@ function ServiceAccounts({
                     ))}
                 {currentAccount && (
                     <SettingsPanel tab={account} selected={account} prefix={tokenAccountPrefix}>
-                        <div className="vq-plan-actions">
-                            {canManageSelected && (
-                                <Button
-                                    ref={issueTokenTrigger}
-                                    size="regular"
-                                    disabled={busy}
-                                    onClick={() => {
-                                        setIssueErrors({ operations: false, plans: false });
-                                        setIssueOpen(true);
-                                    }}
-                                >
-                                    {addIcon}
-                                    {tx("签发令牌 / Issue token")}
-                                </Button>
-                            )}
-                            {canManageSelected && (
-                                <ConfirmDialog
-                                    title="Disable this service account?"
-                                    trigger={
-                                        <Button tone="danger" disabled={busy}>
-                                            {tx("禁用账号 / Disable account")}
-                                        </Button>
-                                    }
-                                    confirmClassName="vq-btn-danger"
-                                    confirmAfterClose
-                                    onConfirm={(button) =>
-                                        button &&
-                                        void act(
-                                            async (complete) => {
-                                                await request(base + "/" + account + "/disable", "POST", {}, signal);
-                                                if (!signal.aborted) {
-                                                    setAccount("");
-                                                    complete(
-                                                        "Service account disabled; its devices can no longer authenticate.",
-                                                    );
-                                                }
-                                                await Promise.all([
-                                                    cache.invalidateQueries({
-                                                        queryKey: ["workspace", workspace, "service-accounts"],
-                                                    }),
-                                                    cache.invalidateQueries({
-                                                        queryKey: ["workspace", workspace, "token-account-options"],
-                                                    }),
-                                                    cache.invalidateQueries({
-                                                        queryKey: ["workspace", workspace, "account"],
-                                                    }),
-                                                ]);
-                                            },
-                                            { waitingFrom: button, signal },
-                                        )
-                                    }
-                                >
-                                    {tx("Devices under this account will no longer authenticate.")}
-                                </ConfirmDialog>
-                            )}
-                        </div>
+                        {tokenActions && <div className="vq-plan-actions">{tokenActions}</div>}
                         <Sheet
                             title={tx("签发令牌 / Issue token")}
                             open={issueOpen}
@@ -1968,9 +2064,9 @@ function ServiceAccounts({
                                     if (!open) setDelivery(undefined);
                                 }}
                                 title={tx("One-time token")}
+                                description={tx("仅显示一次，请保存到 CI 秘密变量。 / Shown once; save in CI secrets.")}
                             >
                                 <section className="vq-token-delivery" aria-label={tx("One-time token")}>
-                                    <p>{tx("仅显示一次，请保存到 CI 秘密变量。 / Shown once; save in CI secrets.")}</p>
                                     <OneTimeTokenField
                                         token={delivery.secret}
                                         label={tx("One-time token")}
@@ -2050,11 +2146,17 @@ function ServiceAccounts({
                                         <thead>
                                             <tr>
                                                 <th scope="col">{tx("Token ID")}</th>
-                                                <th scope="col">{tx("Token purpose")}</th>
-                                                <th scope="col">{tx("Token expiry")}</th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Token purpose")}
+                                                </th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Token expiry")}
+                                                </th>
                                                 <th scope="col">{tx("操作 / Operations")}</th>
                                                 <th scope="col">{tx("授权计划 / Allowed plans")}</th>
-                                                <th scope="col">{tx("Status")}</th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Status")}
+                                                </th>
                                                 <TableActionHeader scope="col" />
                                             </tr>
                                         </thead>
@@ -2076,11 +2178,11 @@ function ServiceAccounts({
                                             )}
                                             {tokenView.rows.map((token) => (
                                                 <tr key={token.id}>
-                                                    <th scope="row">
+                                                    <th scope="row" data-vq-identifier>
                                                         <TokenReference
                                                             id={token.id}
                                                             label={tx("Token reference", {
-                                                                reference: token.id.slice(-12),
+                                                                reference: token.id,
                                                             })}
                                                         />
                                                     </th>
@@ -2099,7 +2201,7 @@ function ServiceAccounts({
                                                                     label={
                                                                         tokenPlanNames?.get(id) ??
                                                                         tx("Plan reference", {
-                                                                            reference: id.slice(-12),
+                                                                            reference: id,
                                                                         })
                                                                     }
                                                                 />

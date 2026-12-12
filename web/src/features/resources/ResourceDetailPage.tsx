@@ -50,7 +50,7 @@ export function DatasetDetailPage({
     if (!user) return <Navigate to="/login" />;
     if (!datasetIdPattern.test(datasetId))
         return (
-            <Panel title={detailTitle}>
+            <Panel title={detailTitle} hideTitle={kind === "CASE"}>
                 <p role="alert">
                     {tx(
                         resourceKind
@@ -64,7 +64,7 @@ export function DatasetDetailPage({
         );
     if (!workspace || workspace.id !== requested)
         return (
-            <Panel title={detailTitle}>
+            <Panel title={detailTitle} hideTitle={kind === "CASE"}>
                 <WorkspaceStatus />
             </Panel>
         );
@@ -127,12 +127,17 @@ function DatasetDetail({
         error instanceof ResourceDetailIdentityError ||
         (error instanceof ApiError && [401, 403, 404].includes(error.status));
     const feedback = error && <ErrorState error={error} retry={() => void header.refetch()} />;
+    const heading = resource && !denied ? resource.name : tx(resourcePages[kind].detail);
     return (
-        <section className="panel">
+        <section className={kind === "CASE" ? "panel vq-case-detail" : "panel"}>
             <div className="vq-resources" data-console>
-                <div className="vq-page-heading">
-                    <h1 tabIndex={-1}>{resource && !denied ? resource.name : tx(resourcePages[kind].detail)}</h1>
-                </div>
+                {kind === "CASE" || kind === "SUITE" ? (
+                    <h1 className="vq-visually-hidden">{heading}</h1>
+                ) : (
+                    <div className="vq-page-heading">
+                        <h1 tabIndex={-1}>{heading}</h1>
+                    </div>
+                )}
                 {!resource || denied ? (
                     (feedback ?? <PageLoading />)
                 ) : (

@@ -17,7 +17,7 @@ export function registerQualityEvidence(program: Command, signal: AbortSignal): 
     const connection = `${connections}/{connectionId}` as const;
 
     workspaceListOptions(group.command("connections").description("Page evidence connections"), "Search names")
-        .option("--kind <kind>", "LOCAL, ELK, SSH or GIT")
+        .option("--kind <kind>", "LOCAL, ELK, SSH, GIT or DATABASE")
         .action(async (options: WorkspaceListOptions & { kind?: string }) => {
             const query = workspaceQuery(options);
             if (options.kind) query.set("kind", options.kind);
@@ -63,6 +63,27 @@ export function registerQualityEvidence(program: Command, signal: AbortSignal): 
             });
             await request(options, { method: "PUT", path: sources, body: bytes.toString("utf8") });
         });
+    const database = "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence";
+    workspaceOptions(group.command("database <run-id>").description("List database snapshots and verification plans"))
+        .option("--attempt <id>", "Limit results to one execution attempt")
+        .action(async (runId: string, options: WorkspaceOptions & { attempt?: string }) =>
+            request(options, {
+                method: "GET",
+                path: database,
+                params: { runId },
+                query: new URLSearchParams(options.attempt ? { attemptId: options.attempt } : {}),
+            }),
+        );
+    workspaceOptions(group.command("database-verify <run-id>").description("Verify a configured database plan"))
+        .requiredOption("--body-file <path>", "JSON verification plan selection and request ID")
+        .action(async (runId: string, options: WorkspaceOptions & { bodyFile: string }) =>
+            request(options, {
+                method: "POST",
+                path: `${database}/verify`,
+                params: { runId },
+                body: await connectionBody(options.bodyFile),
+            }),
+        );
     workspaceListOptions(
         group.command("logs <run-id>").description("Read retained system logs"),
         "Search log records",

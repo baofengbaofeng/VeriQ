@@ -49,7 +49,7 @@ export function FormReceipts({ items }: { items: Receipt[] }) {
                         {item.revision != null && (zh ? ` · 修订 ${item.revision}` : ` · revision ${item.revision}`)}
                         <details>
                             <summary>{zh ? "操作详情" : "Operation details"}</summary>
-                            <code>{item.targetId}</code>
+                            <span data-vq-identifier>{item.targetId}</span>
                             {" · "}
                             <time dateTime={item.createdAt}>
                                 {new Date(item.createdAt).toLocaleString(language, { timeZone })}

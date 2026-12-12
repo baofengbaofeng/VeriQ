@@ -243,16 +243,24 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                 />
             )}
             <FormDialog
+                confirmation
                 open={removing !== undefined && !readOnly}
                 onOpenChange={(open) => {
                     if (!open) setRemoving(undefined);
                 }}
                 title={tx("Remove entry")}
-                description={tx("Remove request entry prompt")}
+                description={
+                    <>
+                        {tx("Remove request entry prompt")}
+                        {removing !== undefined && (
+                            <>
+                                <br />
+                                <code>{pairs[removing]?.name}</code>
+                            </>
+                        )}
+                    </>
+                }
             >
-                <p className="vq-catalog-removal-key">
-                    <code>{removing === undefined ? "" : pairs[removing]?.name}</code>
-                </p>
                 <DialogActions>
                     <Button tone="secondary" onClick={() => setRemoving(undefined)}>
                         {tx("Cancel")}
@@ -302,6 +310,7 @@ function RequestEntryDialog({
                 if (!open) close();
             }}
             title={title}
+            description={tx("Set the value to use for this request entry.")}
         >
             <form
                 className="vq-workspace-form"

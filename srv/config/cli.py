@@ -357,13 +357,20 @@ async def _database_command(args: argparse.Namespace, settings: Settings, db: Da
     if args.command == "serve-mcp":
         await _serve_mcp(settings, db)
         return
-    if args.command == "bind-file-volume" or (
-        args.command == "serve" and settings.artifact_backend == "FILE"
-    ):
-        await _bind_volume(settings, adopt=args.command == "bind-file-volume")
-        if args.command == "bind-file-volume":
-            print("Verified the registered FILE artifact volume.")
-            return
+    if args.command == "bind-file-volume":
+        await _bind_volume(settings, adopt=True)
+        print("Verified the registered FILE artifact volume.")
+        return
+    if args.command == "migrate-report-artifacts":
+        alias = orm_alias(settings)
+        # Bind unmanaged models only after the registry is initialized.
+        # pylint: disable-next=import-outside-toplevel
+        from srv.reports.artifact_migration import migrate_report_artifacts
+
+        print(
+            json.dumps(await migrate_report_artifacts(alias, settings, args.limit, args.after_id))
+        )
+        return
     if args.command in {"backup", "restore", "rekey"}:
         await _storage_command(args, settings, db)
     elif args.command == "doctor":
@@ -440,12 +447,16 @@ async def _serve_web(db: Database, settings: Settings) -> None:
     application = asgi.make_asgi_app(settings, db)
     # The collector imports ORM models and needs the registry initialized by the ASGI factory.
     # pylint: disable-next=import-outside-toplevel
+    from srv.persistence.attachment_worker import serve_attachment_worker
     from srv.quality.system_log_worker import serve_system_log_worker
+    from srv.resources.services.requirement_parsing_worker import serve_requirement_parsing
 
     server = asgi.control_server(application, settings.host, settings.port)
     workers = [
         asyncio.create_task(agent_tasks.serve_agent_tasks(db, settings)),
         asyncio.create_task(serve_system_log_worker(settings)),
+        asyncio.create_task(serve_attachment_worker(settings)),
+        asyncio.create_task(serve_requirement_parsing(settings)),
     ]
     transport = asyncio.create_task(server.serve())
     stop = asyncio.Event()
@@ -508,6 +519,12 @@ def _argument_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "bind-file-volume", help="Verify historical FILE evidence and bind its original volume"
     )
+    migrate_artifacts = sub.add_parser(
+        "migrate-report-artifacts",
+        help="Copy a batch of historical FILE report evidence to shared storage",
+    )
+    migrate_artifacts.add_argument("--limit", type=int, default=50)
+    migrate_artifacts.add_argument("--after-id", type=int, default=0)
     worker = sub.add_parser("compile-worker", help="Process trusted server-side validation jobs")
     worker.add_argument("--once", action="store_true", help="Process at most one validation job")
     agent_worker = sub.add_parser(

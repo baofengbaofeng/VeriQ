@@ -16,21 +16,18 @@
     white-space: nowrap;
 }
 
-/*
- * * Standalone detail uses real links to preserve browser navigation behavior; inline links keep the compact
- * * action hit height, brand color, and hover underline.
- */
-.vq-dataset-details-link {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: 28px;
-    color: var(--vq-brand);
-    font-weight: 550;
-    text-decoration: none;
+.vq-resources[data-console] .vq-resource-table-scroll :is(
+    [data-column-id="draftStepCount"],
+    [data-column-id="caseLatestVersion"],
+    [data-column-id="suiteDraftCaseCount"],
+    [data-column-id="hasUnpublishedChanges"],
+    [data-column-id="suiteLatestVersion"]
+) {
+    text-align: center;
 }
 
-.vq-dataset-details-link:hover {
-    text-decoration: underline;
+.vq-resource-table-scroll table[data-vq-table] > tbody > tr > td.vq-suite-impact-version {
+    text-align: center;
 }
 
 /*
@@ -116,7 +113,7 @@
  * shifting horizontally when a long form switches to full-screen source.
  * The scroll behavior is set on the body so result dialogs can still use the shared body scroll lock.
  */
-body:has(.vq-resource-editor[data-standalone]) {
+body:has(.vq-content .vq-resource-editor[data-standalone]) {
     overflow-y: scroll;
 }
 /*
@@ -183,7 +180,8 @@ body:has(.vq-resource-editor[data-standalone]) {
     background: var(--vq-hover);
 }
 .vq-dataset-json-actions,
-.vq-dataset-draft-actions {
+.vq-dataset-draft-actions,
+.vq-ordered-draft-actions {
     justify-content: flex-end;
 }
 
@@ -269,13 +267,6 @@ body:has(.vq-resource-editor[data-standalone]) {
     margin: 0;
 }
 
-.vq-catalog-removal-key {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
 /*
  * Version comparison uses an equal-width two-column layout with each column's label beside its selector;
  * longer version names truncate inside their options so they do not stretch the columns.
@@ -287,7 +278,25 @@ body:has(.vq-resource-editor[data-standalone]) {
     min-width: 0;
     align-items: center;
     gap: 16px;
-    margin-block: 12px;
+    margin-block: 0 12px;
+}
+.vq-resource-source-panel .vq-version-comparison {
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-resource-diff-panel .vq-monaco {
+    block-size: max(14rem, 65dvh);
+}
+.vq-version-empty-diff {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-version-empty-diff > * {
+    grid-area: 1 / 1;
+}
+.vq-version-empty-diff > [role="status"] {
+    place-self: center;
+    position: relative;
+    pointer-events: none;
 }
 .vq-version-comparison > .vq-field {
     display: grid;
@@ -307,6 +316,25 @@ body:has(.vq-resource-editor[data-standalone]) {
     white-space: nowrap;
 }
 
+.vq-resource-version-sections {
+    display: grid;
+    gap: 24px;
+}
+
+.vq-resource-editor > .vq-resource-version-sections {
+    margin-block-start: 18px;
+}
+
+.vq-resource-version-sections > .vq-section {
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.vq-resource-settings-panel {
+    container: resource-settings / inline-size;
+}
+
 .vq-resource-settings-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -316,6 +344,12 @@ body:has(.vq-resource-editor[data-standalone]) {
 
 .vq-resource-settings-layout > [role="tabpanel"] {
     min-width: 0;
+}
+
+@container resource-settings (max-width: 36rem) {
+    .vq-resource-settings-row {
+        flex-wrap: wrap;
+    }
 }
 
 .vq-generated-source-viewer {
@@ -337,8 +371,12 @@ body:has(.vq-resource-editor[data-standalone]) {
     margin: 0;
 }
 
-.vq-resource-rename-form {
+.vq-resource-editor .vq-resource-rename-form {
     margin: 0;
+    padding: 12px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
 }
 .vq-resource-settings-row {
     display: flex;
@@ -357,4 +395,264 @@ body:has(.vq-resource-editor[data-standalone]) {
     width: auto;
     margin: 0;
     white-space: nowrap;
+}
+
+.vq-case-step-form,
+.vq-case-settings-fields {
+    display: grid;
+    min-inline-size: 0;
+    gap: 16px;
+}
+.vq-case-settings-fields,
+.vq-case-step-fields {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.vq-sheet-body:has(> .vq-case-step-form) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    scrollbar-gutter: auto;
+}
+.vq-sheet-body > .vq-case-step-form {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 0;
+    margin: 0;
+}
+.vq-sheet .vq-case-step-content {
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: auto;
+    scrollbar-gutter: stable both-edges;
+    padding-block-end: 12px;
+}
+.vq-sheet .vq-case-step-footer {
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--vq-border);
+}
+.vq-sheet .vq-case-step-footer > .vq-suite-invalid {
+    margin: 0 0 8px;
+}
+.vq-sheet .vq-case-step-footer > .vq-workspace-form-actions {
+    margin: 0;
+    padding: 0;
+}
+.vq-sheet :is(.vq-case-step-fields, .vq-case-step-fields .vq-fields) {
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-sheet .vq-case-step-fields > .vq-section,
+.vq-sheet .vq-case-step-fields > .vq-resource-draft-field > .vq-section {
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-case-step-id-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+}
+.vq-case-step-id-row > .vq-choice {
+    margin-block-start: calc(1.5em + var(--vq-control-height, 36px) / 2 - 4px);
+}
+.vq-case-step-item-flow .vq-suite-flow {
+    margin-block-start: 8px;
+}
+.vq-case-step-item-form {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+}
+.vq-case-step-item-fields {
+    min-inline-size: 0;
+    padding: 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-case-step-item-fields > :is(p, small),
+.vq-case-step-item-fields > .vq-resource-draft-field > .vq-value {
+    grid-column: 1 / -1;
+}
+.vq-case-step-item-fields > label:not(.vq-check) {
+    display: grid;
+}
+@media (max-width: 560px) {
+    .vq-case-basics.vq-case-step-item-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+:root .vq-case-detail {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.vq-case-detail :is(.vq-case-settings-fields, .vq-case-checkpoint) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.vq-case-settings-fields {
+    gap: 16px;
+}
+.vq-case-settings-fields > .vq-section {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.vq-case-detail :is(.vq-case-settings-fields > .vq-section, .vq-case-steps),
+.vq-resource-diff-panel,
+.vq-resource-source-panel,
+.vq-suite-draft-flow {
+    min-inline-size: 0;
+    padding: 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-case-detail :is(.vq-case-settings-fields > .vq-section, .vq-case-steps) {
+    padding-block-start: 0;
+}
+.vq-case-detail .vq-case-settings-fields > .vq-section > h3,
+.vq-case-detail .vq-case-steps > .vq-suite-toolbar {
+    margin-inline: -16px;
+    padding: 12px 16px;
+    border-block-end: 1px solid var(--vq-border);
+}
+.vq-case-basics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    align-items: start;
+}
+.vq-case-resource-grid {
+    display: grid;
+    min-inline-size: 0;
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vq-case-section-hint {
+    margin: 0 0 12px;
+    color: var(--vq-muted);
+}
+.vq-case-declaration-table {
+    table-layout: fixed;
+    min-inline-size: 28rem;
+}
+.vq-case-declaration-table .vq-select-trigger {
+    inline-size: 100%;
+}
+.vq-case-declaration-action-column {
+    inline-size: 56px;
+}
+.vq-case-declaration-type-column {
+    inline-size: 120px;
+}
+.vq-case-declaration-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+:root .vq-case-declaration-table > tfoot > tr > td {
+    padding-block: 8px;
+    border-block-start: 1px solid var(--vq-border);
+    border-block-end: 0;
+    vertical-align: top;
+}
+.vq-case-declaration-table .vq-field-hint {
+    white-space: normal;
+}
+.vq-case-fixture-bindings :is(td, .vq-case-fixture-field-value) > .vq-value {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+}
+.vq-case-fixture-boolean,
+.vq-case-fixture-boolean > label {
+    display: flex;
+    align-items: center;
+}
+.vq-case-fixture-boolean {
+    min-block-size: var(--vq-control-height, 36px);
+    gap: 16px;
+}
+.vq-case-fixture-boolean > label {
+    gap: 6px;
+    margin: 0;
+    font-weight: 400;
+}
+:root .vq-case-fixture-bindings tfoot > tr:has(> td > .vq-field > .vq-value > .vq-case-fixture-boolean) > td {
+    vertical-align: middle;
+}
+:root .vq-case-fixture-bindings .vq-case-declaration-table > tfoot > tr > .vq-table-action-column {
+    vertical-align: middle;
+}
+.vq-fixture-member-table {
+    table-layout: fixed;
+    min-inline-size: 21rem;
+    border: 0;
+}
+.vq-fixture-member-name {
+    inline-size: 92px;
+}
+.vq-fixture-member-type {
+    inline-size: 88px;
+}
+.vq-fixture-member-action {
+    inline-size: 40px;
+}
+:root .vq-case-fixture-bindings .vq-fixture-member-table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    vertical-align: middle;
+}
+.vq-fixture-member-table th[scope="row"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 400;
+}
+.vq-case-steps .vq-suite-toolbar,
+.vq-case-step-actions {
+    align-items: flex-start;
+}
+.vq-case-steps .vq-suite-toolbar h2 {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--vq-control-height, 36px);
+    gap: 4px;
+}
+.vq-case-step-actions {
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    flex-wrap: nowrap;
+}
+.vq-case-checkpoint {
+    min-inline-size: 0;
+    margin: 0;
+}
+.vq-case-checkpoint .vq-field {
+    grid-template-columns: max-content minmax(0, 12rem);
+    align-items: center;
+    column-gap: 8px;
+}
+.vq-case-checkpoint .vq-select-trigger {
+    inline-size: 100%;
+}
+.vq-case-checkpoint .vq-select-trigger > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-select-content.vq-case-checkpoint-menu {
+    max-block-size: min(320px, var(--radix-select-content-available-height, 320px));
 }

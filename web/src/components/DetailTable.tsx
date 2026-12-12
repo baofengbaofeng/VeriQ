@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import type { ReactNode } from "react";
 import { tx, useAppLocale } from "../i18n/locale";
 import { TableViewport, Table, DataTable, TableBody } from "./table-view";
@@ -6,9 +7,11 @@ import "./detail-table.css";
 export function DetailTable({
     label,
     fields,
+    trailingColumn = false,
 }: {
     label: string;
-    fields: readonly { label: string; value: ReactNode }[];
+    fields: readonly { label: string; value: ReactNode; trailing?: ReactNode; identifier?: boolean }[];
+    trailingColumn?: boolean;
 }) {
     useAppLocale();
     return (
@@ -17,11 +20,18 @@ export function DetailTable({
                 <TableViewport pinEdges={false}>
                     <Table numberRows={false}>
                         <caption className="vq-visually-hidden">{label}</caption>
-                        <TableBody columns={2}>
-                            {fields.map(({ label, value }) => (
+                        <TableBody layout="fields" columns={trailingColumn ? 3 : 2}>
+                            {fields.map(({ label, value, trailing, identifier }) => (
                                 <tr key={label}>
                                     <th scope="row">{tx("Detail field label", { label })}</th>
-                                    <td>{value}</td>
+                                    <td data-vq-identifier={identifier || undefined}>
+                                        {typeof value === "string" ? (
+                                            <UuidText abbreviate={false}>{value}</UuidText>
+                                        ) : (
+                                            value
+                                        )}
+                                    </td>
+                                    {trailingColumn && <td className="vq-detail-table-trailing">{trailing}</td>}
                                 </tr>
                             ))}
                         </TableBody>

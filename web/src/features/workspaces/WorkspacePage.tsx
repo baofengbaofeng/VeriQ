@@ -1,10 +1,10 @@
 import { PageLoading } from "../../components/PageLoading";
 import { Tooltip } from "../../components/Tooltip";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
-import { Checkbox, DialogHeading, DialogCloseButton, DialogDescription, DialogActions, DialogSurface } from "@veriq/ui";
+import { Checkbox, DialogHeading, DialogCloseButton, DialogActions, DialogSurface } from "@veriq/ui";
 import { useCollectionPage } from "../../components/collection-page";
 /**
  * Workspace management page: create/rename/archive spaces, and manage member roles, invitations, and invitation
@@ -31,29 +31,19 @@ import { Field, Notice, Panel, useAction, values } from "../../components/ui";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { useWorkspaceDirectory, WorkspaceStatus } from "./WorkspaceDirectory";
 import { useWorkspace } from "./WorkspaceContext";
-import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../components/SettingsTabs";
 import { WorkspaceIdentityManager } from "./identities/IdentityManager";
 import { SettingsTabs, visibleSettingsTabs, type SettingsTab } from "./SettingsTabs";
-import { EvidenceSourcesSettings } from "../quality/evidence/EvidenceSourcesSettings";
+import { EvidenceConnections } from "../quality/evidence/EvidenceConnections";
 import { RolePolicy } from "./RolePolicy";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "./workspace-access";
-import { MemberActions, MemberRoster } from "./MemberActions";
+import { MemberActions, MemberRoster, MemberTextCell } from "./MemberActions";
 import { TableFilters } from "../../components/TableFilters";
 import "./workspace-management.css";
 const invitationRevokeClass = "vq-icon-button vq-workspace-revoke-trigger";
 
 const message = (error: Error | null) =>
     error instanceof ApiError ? error.message : error ? "Unable to load Workspace data. Please retry." : "";
-
-/**
- * Workspace information and the member and invitation tables share the selected display time zone; table
- * downloads reuse the same conversion so original records can be cross-checked.
- */
-function useWorkspaceTimestamp() {
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
-    return (value: string) => new Date(value).toLocaleString(language, { timeZone });
-}
 
 /**
  * When a background query fails temporarily, already-read results can still be viewed; when the service explicitly
@@ -116,8 +106,7 @@ export function WorkspacePage({ pinned, renderAiProviders }: PageProps) {
         );
     }
     return (
-        <Panel title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}>
-            <p>{tx("One project is one Workspace. Membership controls access to its resources.")}</p>
+        <Panel title={tx("Workspaces")} hideTitle>
             <WorkspaceStatus />
             {workspace && (
                 <WorkspaceDetail
@@ -224,7 +213,7 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
             <RolePolicy workspaceId={id} identity={identity} signal={signal} archived={ws.archived} onSaved={refresh} />
         ),
         "evidence-sources": tab === "evidence-sources" && canManageEvidence && (
-            <EvidenceSourcesSettings workspaceId={id} archived={ws.archived} signal={signal} />
+            <EvidenceConnections workspaceId={id} archived={ws.archived} signal={signal} />
         ),
     };
     return (
@@ -273,7 +262,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const recordAudit = useUiAudit();
     const { signal } = useWorkspace(),
         a = useAction();
-    const workspaceTimestamp = useWorkspaceTimestamp();
+    const workspaceTimestamp = useTableTimestamp();
     const { id } = ws;
     const canManage = hasWorkspacePermission(ws, "manage_workspace") && !ws.archived;
     const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
@@ -375,12 +364,9 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         }
                     }}
                 >
-                    <DialogHeading title={tx("Rename Workspace")}>
+                    <DialogHeading title={tx("Rename Workspace")} description={tx("Rename Workspace hint")}>
                         <DialogCloseButton label={tx("Close")} />
                     </DialogHeading>
-                    <Dialog.Description className="vq-visually-hidden">
-                        {tx("Rename Workspace hint")}
-                    </Dialog.Description>
                     <form
                         className="vq-workspace-form vq-workspace-compact-form"
                         onSubmit={(event) => {
@@ -465,13 +451,14 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         )}
                     </div>
                 )}
-                <DialogSurface>
-                    <DialogHeading title={tx("Archive Workspace")}>
+                <DialogSurface confirmation>
+                    <DialogHeading
+                        title={tx("Archive Workspace")}
+                        description={tx("Archive Workspace hint")}
+                        confirmation
+                    >
                         <DialogCloseButton label={tx("Close")} />
                     </DialogHeading>
-                    <DialogDescription className="vq-workspace-key-hint">
-                        {tx("Archive Workspace hint")}
-                    </DialogDescription>
                     <DialogActions>
                         <Dialog.Close asChild>
                             <Button size="regular" tone="secondary">
@@ -549,7 +536,7 @@ function WorkspaceMembers({
     const [membership, setMembership] = useState("");
     const [disabled, setDisabled] = useState("");
     const [systemAdmin, setSystemAdmin] = useState("");
-    const workspaceTimestamp = useWorkspaceTimestamp();
+    const workspaceTimestamp = useTableTimestamp();
     const [memberPageSize, setMemberPageSize] = useState(10);
     const [page, setPage] = useState(1);
     const users = useQuery({
@@ -627,17 +614,44 @@ function WorkspaceMembers({
     return (
         <div className={canManage ? "vq-workspace-secondary-layout" : undefined}>
             {canManage && (
-                <SettingsTabList
-                    tabs={[
-                        { id: "members", label: tx("Members"), icon: "account" },
-                        { id: "invitations", label: tx("Invitations"), icon: "log-in" },
-                    ]}
-                    selected={selected}
-                    activate={setSection}
-                    prefix={prefix}
-                    label={tx("Members")}
-                    variant="default"
-                />
+                <SettingsTabHeader
+                    actions={
+                        selected === "invitations" && (
+                            <Button
+                                ref={inviteTrigger}
+                                type="button"
+                                size="regular"
+                                aria-label={tx("Invite a member")}
+                                tooltip={tx("Invite a member")}
+                                aria-haspopup="dialog"
+                                disabled={invitationAccessDenied}
+                                onClick={() => setInviteOpen(true)}
+                            >
+                                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path
+                                        d="M10 4v12M4 10h12"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                    />
+                                </svg>
+                                {tx("Invite a member")}
+                            </Button>
+                        )
+                    }
+                >
+                    <SettingsTabList
+                        tabs={[
+                            { id: "members", label: tx("Members"), icon: "account" },
+                            { id: "invitations", label: tx("Invitations"), icon: "log-in" },
+                        ]}
+                        selected={selected}
+                        activate={setSection}
+                        prefix={prefix}
+                        label={tx("Members")}
+                        variant="default"
+                    />
+                </SettingsTabHeader>
             )}
             <div
                 hidden={selected !== "members"}
@@ -753,17 +767,17 @@ function WorkspaceMembers({
                         />
                         {(memberRows || users.isPending) && (
                             <TableViewport>
-                                <Table appearance="standard" className="vq-workspace-table">
+                                <Table appearance="standard" className="vq-workspace-table vq-directory-table vq-directory-accounts">
                                     <caption className="vq-visually-hidden">{tx("Members")}</caption>
                                     <thead>
                                         <tr>
                                             <th>{tx("ID")}</th>
-                                            <th>{tx("Email")}</th>
-                                            <th>{tx("Display name")}</th>
-                                            <th>{tx("Account status")}</th>
-                                            <th>{tx("System administrator")}</th>
-                                            <th>{tx("Created")}</th>
-                                            <th>{tx("Membership")}</th>
+                                            <th className="vq-directory-email">{tx("Email")}</th>
+                                            <th className="vq-directory-name">{tx("Display name")}</th>
+                                            <th className="vq-table-compact">{tx("Account status")}</th>
+                                            <th className="vq-table-compact">{tx("System administrator")}</th>
+                                            <th className="vq-table-compact">{tx("Created")}</th>
+                                            <th className="vq-table-compact">{tx("Membership")}</th>
                                             {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
                                         </tr>
                                     </thead>
@@ -781,16 +795,24 @@ function WorkspaceMembers({
                                         )}
                                         {memberRows?.map((user) => (
                                             <tr key={user.id}>
-                                                <td className="vq-user-id">{user.id}</td>
-                                                <td className="vq-user-email">{user.email}</td>
-                                                <td>{user.displayName}</td>
+                                                <MemberTextCell kind="id" value={user.id} />
+                                                <MemberTextCell kind="email" value={user.email} />
+                                                <MemberTextCell kind="name" value={user.displayName} />
                                                 <td>
                                                     <StatusTag tone={user.disabled ? "neutral" : "success"}>
                                                         {user.disabled ? tx("Disabled") : tx("Active")}
                                                     </StatusTag>
                                                 </td>
-                                                <td>{user.systemAdmin ? tx("Yes") : tx("No")}</td>
-                                                <td>{workspaceTimestamp(user.createdAt)}</td>
+                                                <td>
+                                                    <StatusTag tone={user.systemAdmin ? "success" : "neutral"}>
+                                                        {tx(user.systemAdmin ? "Yes" : "No")}
+                                                    </StatusTag>
+                                                </td>
+                                                <td>
+                                                    <time dateTime={user.createdAt}>
+                                                        {workspaceTimestamp(user.createdAt)}
+                                                    </time>
+                                                </td>
                                                 <td>
                                                     {user.role ? tx(user.role) : tx("Non-member")}
                                                     {user.role && !user.isMember && <> · {tx("Disabled")}</>}
@@ -949,12 +971,12 @@ function WorkspaceMembers({
                                 inviteTrigger.current?.focus();
                             }}
                         >
-                            <DialogHeading title={tx("Invitation link")}>
+                            <DialogHeading
+                                title={tx("Invitation link")}
+                                description={`${tx(deliveryMessage)} ${tx("Share this link privately with the invited user.")}`}
+                            >
                                 <DialogCloseButton label={tx("Close")} />
                             </DialogHeading>
-                            <DialogDescription className="vq-workspace-key-hint">
-                                {tx(deliveryMessage)} {tx("Share this link privately with the invited user.")}
-                            </DialogDescription>
                             <Input
                                 className="vq-invite-link"
                                 aria-label={tx("Invitation link")}
@@ -983,29 +1005,6 @@ function WorkspaceMembers({
                             </DialogActions>
                         </DialogSurface>
                     </Dialog.Root>
-                    <header className="vq-workspace-table-heading">
-                        <h3>{tx("Invitations")}</h3>
-                        <Button
-                            ref={inviteTrigger}
-                            type="button"
-                            size="regular"
-                            aria-label={tx("Invite a member")}
-                            tooltip={tx("Invite a member")}
-                            aria-haspopup="dialog"
-                            disabled={invitationAccessDenied}
-                            onClick={() => setInviteOpen(true)}
-                        >
-                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
-                                <path
-                                    d="M10 4v12M4 10h12"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                            {tx("Invite a member")}
-                        </Button>
-                    </header>
                     <DataTable
                         label={tx("Invitations")}
                         view={invitationAccessDenied ? { ...inviteView, rows: [], filteredCount: 0 } : inviteView}
@@ -1070,10 +1069,10 @@ function WorkspaceMembers({
                                         <tr>
                                             <th>{tx("ID")}</th>
                                             <th>{tx("Email")}</th>
-                                            <th>{tx("Role")}</th>
-                                            <th>{tx("Status")}</th>
-                                            <th>{tx("Created")}</th>
-                                            <th>{tx("Expires")}</th>
+                                            <th className="vq-table-compact">{tx("Role")}</th>
+                                            <th className="vq-table-compact">{tx("Status")}</th>
+                                            <th className="vq-table-compact">{tx("Created")}</th>
+                                            <th className="vq-table-compact">{tx("Expires")}</th>
                                             <TableActionHeader
                                                 scope="col"
                                                 className="vq-workspace-invitation-actions-column"
@@ -1098,16 +1097,24 @@ function WorkspaceMembers({
                                         )}
                                         {inviteView.rows.map((invite) => (
                                             <tr key={invite.id}>
-                                                <td className="vq-user-id">{invite.id}</td>
-                                                <td>{invite.email}</td>
+                                                <MemberTextCell kind="id" value={invite.id} />
+                                                <MemberTextCell kind="email" value={invite.email} />
                                                 <td>{tx(invite.role)}</td>
                                                 <td>
                                                     <StatusTag tone={invitationStatusTones[invite.status]}>
                                                         {tx(invite.status)}
                                                     </StatusTag>
                                                 </td>
-                                                <td>{workspaceTimestamp(invite.createdAt)}</td>
-                                                <td>{workspaceTimestamp(invite.expiresAt)}</td>
+                                                <td>
+                                                    <time dateTime={invite.createdAt}>
+                                                        {workspaceTimestamp(invite.createdAt)}
+                                                    </time>
+                                                </td>
+                                                <td>
+                                                    <time dateTime={invite.expiresAt}>
+                                                        {workspaceTimestamp(invite.expiresAt)}
+                                                    </time>
+                                                </td>
                                                 <TableActionCell className="vq-workspace-invitation-actions-column">
                                                     {invite.status === "PENDING" && (
                                                         <ConfirmDialog

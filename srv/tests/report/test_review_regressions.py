@@ -24,7 +24,7 @@ from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.reports.artifact_orm import read_native_artifact, store_native_artifact
 from srv.reports.models import ArtifactPublicationRow, ArtifactRow, AttemptUploadRow
-from srv.reports.services.artifact import FileArtifactStore, S3ArtifactStore, key
+from srv.reports.services.artifact import S3ArtifactStore, key
 
 
 async def active(site):
@@ -80,6 +80,7 @@ async def test_online_run_evidence_filters_retained_upload_kinds(site):
     result = await c.get(
         path,
         params={
+            "includeLabels": "true",
             "caseExecutionId": job.case_execution_id,
             "states": "AVAILABLE,EXPIRED",
             "kinds": "LOG,TRACE",
@@ -88,11 +89,12 @@ async def test_online_run_evidence_filters_retained_upload_kinds(site):
     )
     assert result.status_code == 200, result.text
     data = result.json()["data"]
+    assert data["items"][0]["filename"] == "test.log"
     assert data["total"] == 1
     assert [(item["kind"], item["state"]) for item in data["items"]] == [("LOG", "AVAILABLE")]
 
 
-@pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
 async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_bytes(
     site, monkeypatch
 ):
@@ -115,7 +117,6 @@ async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_byte
     assert response.status_code == 201
     created = response.json()["data"]
     entered, resume = asyncio.Event(), asyncio.Event()
-    original = FileArtifactStore.put
     physical = []
     original_s3 = S3ArtifactStore.put
 
@@ -123,11 +124,10 @@ async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_byte
         physical.append((store, workspace_id, sha, incarnation))
         entered.set()
         await resume.wait()
-        return await (original if isinstance(store, FileArtifactStore) else original_s3)(
+        return await original_s3(
             store, workspace_id, sha, content, incarnation
         )
 
-    monkeypatch.setattr(FileArtifactStore, "put", before_publish)
     monkeypatch.setattr(S3ArtifactStore, "put", before_publish)
     pending = asyncio.create_task(
         c.put(
@@ -151,16 +151,13 @@ async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_byte
         assert result.status_code == 409
         await expire()
         store, workspace_id, sha, incarnation = physical[0]
-        if isinstance(store, FileArtifactStore):
-            assert store._path(workspace_id, sha, incarnation).read_bytes() == b""
-        else:
-            retired = await asyncio.to_thread(
-                store.client.get_object,
-                Bucket=store.bucket,
-                Key=key(workspace_id, sha, incarnation),
-            )
-            assert retired["Body"].read() == b""
-            retired["Body"].close()
+        retired = await asyncio.to_thread(
+            store.client.get_object,
+            Bucket=store.bucket,
+            Key=key(workspace_id, sha, incarnation),
+        )
+        assert retired["Body"].read() == b""
+        retired["Body"].close()
         with pytest.raises(ValueError):
             await store.read(workspace_id, sha, len(raw), incarnation)
         alias = orm_alias(db.settings)
@@ -439,7 +436,7 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
     assert (await c.get(case_url, params=filters)).status_code == 410
 
 
-@pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
 @pytest.mark.parametrize("published", [False, True])
 async def test_r1_persisted_interrupted_publication_recovers_without_request_cleanup(
     site, monkeypatch, published
@@ -462,17 +459,16 @@ async def test_r1_persisted_interrupted_publication_recovers_without_request_cle
             headers=auth(credential),
         )
     ).json()["data"]
-    methods = {FileArtifactStore: FileArtifactStore.put, S3ArtifactStore: S3ArtifactStore.put}
+    original = S3ArtifactStore.put
     observed = []
 
     async def interrupted(store, workspace_id, sha, content, incarnation=None):
         observed.append((store, incarnation))
         if published:
-            await methods[type(store)](store, workspace_id, sha, content, incarnation)
+            await original(store, workspace_id, sha, content, incarnation)
         raise OSError("synthetic interrupted storage operation")
 
-    for cls in methods:
-        monkeypatch.setattr(cls, "put", interrupted)
+    monkeypatch.setattr(S3ArtifactStore, "put", interrupted)
     result = await c.put(
         created["uploadUrl"] + "?offset=0",
         content=raw,
@@ -512,18 +508,16 @@ async def test_r1_persisted_interrupted_publication_recovers_without_request_cle
 
     await run_orm_transaction(alias, assert_retired)
     with pytest.raises(ValueError):
-        await methods[type(store)](store, ws, digest, raw, incarnation)
+        await original(store, ws, digest, raw, incarnation)
     await expire()
-    if isinstance(store, FileArtifactStore):
-        assert store._path(ws, digest, incarnation).read_bytes() == b""
-    else:
-        retired = await asyncio.to_thread(
-            store.client.get_object, Bucket=store.bucket, Key=key(ws, digest, incarnation)
-        )
-        assert retired["Body"].read() == b""
-        retired["Body"].close()
+    retired = await asyncio.to_thread(
+        store.client.get_object, Bucket=store.bucket, Key=key(ws, digest, incarnation)
+    )
+    assert retired["Body"].read() == b""
+    retired["Body"].close()
 
 
+@pytest.mark.parametrize("site", ["S3"], indirect=True)
 async def test_r1_empty_evidence_cannot_read_through_a_retired_publication(site):
     c, db, ws, _, credential, claim, _, _ = await active(site)
     digest = await upload(c, credential, claim, b"", "empty.bin", "DOWNLOAD")

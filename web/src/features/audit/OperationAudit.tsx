@@ -6,7 +6,7 @@ import { Auth } from "../accounts/auth-context";
 import { useCollectionPage } from "../../components/collection-page";
 import { AnalyticsChart, Button, Tooltip } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useDisplayTimeZone, useTableTimestamp } from "../../i18n/display-time-zone";
 import { dateRangeInstants } from "../../components/collection-dates";
 import { type CollectionPeriod } from "../../components/collection-periods";
 import { getSystemAudit, getWorkspaceAudit } from "../../generated/control-client";
@@ -39,7 +39,7 @@ function AuditIdentifierCell({ name, identifier }: { name?: string | null; ident
     const uuid = identifier && auditUuid.test(identifier) ? identifier : null;
     const label = name || (uuid ? tx("Audit name unavailable") : identifier);
     return (
-        <td>
+        <td data-vq-identifier={(!name && !uuid && !!identifier) || undefined}>
             {uuid ? (
                 <Tooltip content={uuid} disableHoverableContent>
                     <span>{label}</span>
@@ -149,7 +149,7 @@ export function OperationAudit({
     );
     const columns = auditColumns.length;
     const title = tx("Operation audit");
-    const displayedTime = (value: string) => new Date(value).toLocaleString(language, { timeZone });
+    const displayedTime = useTableTimestamp();
     const choosePeriod = (period: CollectionPeriod) => {
         setFilters((current) => ({
             ...current,

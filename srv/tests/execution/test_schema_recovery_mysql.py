@@ -57,6 +57,9 @@ _SOURCE_NEXT_IDS = {
     "veriq_users": 22000,
     "veriq_run_log_polls": 27000,
     "veriq_defect_attachments": 28000,
+    "veriq_agent_attachments": 28001,
+    "veriq_requirement_attachments": 28002,
+    "veriq_requirement_parsing": 28003,
     "veriq_runtime_user_owners": 23000,
 }
 _TARGET_USER_NEXT_ID = 24000
@@ -69,6 +72,11 @@ _LOG_HASH = sha256(b"isolated redacted event").hexdigest()
 _MANUAL_EXECUTION = "b8214b30-0d64-4a2a-9e60-429883e71a2e"
 _MANUAL_DEFECT = "95dc4fe8-1412-4ad3-b1be-10b0cf316540"
 _DEFECT_ATTACHMENT = "afb363aa-fe63-49e5-b855-9530b179ba19"
+_PENDING_ATTACHMENT = "ee988ce7-69cc-4251-9a25-eb58da713416"
+_PENDING_KEY = f"attachments/{_WORKSPACE}/agent/{_PENDING_ATTACHMENT}"
+_REQUIREMENT_ATTACHMENT = "e6b18fee-a363-4da0-91a7-87391f8f4e61"
+_REQUIREMENT_KEY = f"attachments/{_WORKSPACE}/requirement/{_REQUIREMENT_ATTACHMENT}"
+_REQUIREMENT_BYTES = b"# Requirement original"
 _DEFECT_BYTES = b"attachment\x00\xff"
 _MANUAL_NEXT_IDS = {
     "veriq_manual_executions": 19001,
@@ -227,6 +235,37 @@ def _seed_snapshot(connection):
                 _AGENT_SESSION,
                 _JSON_NULL_TURN,
             ],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_agent_attachments "
+            "(business_id,turn_id,position,name,size_bytes,payload,sha256,storage_backend,bucket,object_key) "
+            "SELECT %s,id,0,'pending.txt',7,'pending',SHA2('pending',256),'PENDING',%s,%s "
+            "FROM veriq_agent_turns WHERE business_id=%s",
+            [_PENDING_ATTACHMENT, _SOURCE_BUCKET, _PENDING_KEY, _SQL_NULL_TURN],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_requirement_documents "
+            "(business_id,workspace_id,`key`,revision,source_name,source_format,content_hash,source_fragments) "
+            "VALUES (%s,%s,'recovery',1,'source.md','MARKDOWN',%s,JSON_ARRAY())",
+            [_REQUIREMENT_ATTACHMENT, _WORKSPACE, sha256(_REQUIREMENT_BYTES).hexdigest()],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_requirement_attachments "
+            "(business_id,document_id,name,size_bytes,payload,sha256,storage_backend,bucket,object_key) "
+            "VALUES (%s,LAST_INSERT_ID(),'source.md',%s,X'',%s,'S3',%s,%s)",
+            [
+                _REQUIREMENT_ATTACHMENT,
+                len(_REQUIREMENT_BYTES),
+                sha256(_REQUIREMENT_BYTES).hexdigest(),
+                _SOURCE_BUCKET,
+                _REQUIREMENT_KEY,
+            ],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_requirement_parsing "
+            "(workspace_id,document_id,state,automatic_text,manual_text,edit_revision) "
+            "VALUES (%s,%s,'SUCCEEDED','parsed','edited',2)",
+            [_WORKSPACE, _REQUIREMENT_ATTACHMENT],
         )
 
 
@@ -390,6 +429,7 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         }
         for key, contents in (
             (_LIVE_KEY, _LIVE_BYTES),
+            (_REQUIREMENT_KEY, _REQUIREMENT_BYTES),
             (_EXPIRED_KEY, _EXPIRED_BYTES),
             (_TOMBSTONE_KEY, b""),
         ):
@@ -407,7 +447,7 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         assert {
             name: manifest["tables"][name]["nextId"] for name in _MANUAL_NEXT_IDS
         } == _MANUAL_NEXT_IDS
-        assert [entry["key"] for entry in manifest["s3Objects"]] == [_LIVE_KEY]
+        assert {entry["key"] for entry in manifest["s3Objects"]} == {_LIVE_KEY, _REQUIREMENT_KEY}
         assert manifest["s3Tombstones"] == [_TOMBSTONE_KEY]
 
         # Recreate a clean target in the same explicitly isolated database, verifying the framework's own
@@ -545,6 +585,9 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
                 installed_next_ids["veriq_defect_attachments"]
                 == _SOURCE_NEXT_IDS["veriq_defect_attachments"]
             )
+            assert installed_next_ids["veriq_agent_attachments"] == 28001
+            assert installed_next_ids["veriq_requirement_attachments"] == 28002
+            assert installed_next_ids["veriq_requirement_parsing"] == 28003
             assert {name: installed_next_ids[name] for name in _MANUAL_NEXT_IDS} == _MANUAL_NEXT_IDS
             assert (
                 installed_next_ids["veriq_runtime_user_owners"]
@@ -560,6 +603,16 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
                 )
                 cursor.execute("SELECT @@SESSION.foreign_key_checks")
                 assert cursor.fetchone() == (1,)
+                cursor.execute(
+                    "SELECT storage_backend,bucket,object_key,payload FROM veriq_agent_attachments"
+                )
+                assert cursor.fetchone() == ("PENDING", _TARGET_BUCKET, _PENDING_KEY, b"pending")
+                cursor.execute(
+                    "SELECT storage_backend,bucket,object_key,payload FROM veriq_requirement_attachments"
+                )
+                assert cursor.fetchone() == ("S3", _TARGET_BUCKET, _REQUIREMENT_KEY, b"")
+                cursor.execute("SELECT workspace_id,document_id,state,automatic_text,manual_text,edit_revision FROM veriq_requirement_parsing")
+                assert cursor.fetchone() == (_WORKSPACE, _REQUIREMENT_ATTACHMENT, "SUCCEEDED", "parsed", "edited", 2)
                 cursor.execute("SELECT role_policy FROM veriq_workspaces")
                 recovered_policy = json.loads(cursor.fetchone()[0])
                 assert RolePolicy.load(recovered_policy).version == 2
@@ -621,9 +674,14 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         await run_orm_connection(alias, check_restored)
         assert {item["Key"] for item in s3.list_objects_v2(Bucket=_TARGET_BUCKET)["Contents"]} == {
             _LIVE_KEY,
+            _REQUIREMENT_KEY,
             _TOMBSTONE_KEY,
         }
-        for key, expected in ((_LIVE_KEY, _LIVE_BYTES), (_TOMBSTONE_KEY, b"")):
+        for key, expected in (
+            (_LIVE_KEY, _LIVE_BYTES),
+            (_TOMBSTONE_KEY, b""),
+            (_REQUIREMENT_KEY, _REQUIREMENT_BYTES),
+        ):
             body = s3.get_object(Bucket=_TARGET_BUCKET, Key=key)["Body"]
             try:
                 assert body.read() == expected

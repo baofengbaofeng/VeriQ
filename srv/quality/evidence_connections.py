@@ -14,7 +14,8 @@ from srv.core.problem import Problem
 from srv.credentials.crypto import EncryptedValue
 from srv.credentials.service import EVIDENCE_CONNECTION_PURPOSE, configured_keyring
 from srv.operations.domain_audit_orm import record_domain_audit
-from srv.quality import configured_log_reader, repository_checkout
+from srv.quality import configured_log_reader, database_reader, repository_checkout
+from srv.quality.database_configuration import validate_database_policy
 from srv.quality.models import EvidenceConnectionRow
 from srv.quality.system_log_sources import SystemLogSourceError
 from srv.transport.pagination import Page
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from srv.config.settings import Settings
 
 LOG_KINDS = frozenset({"LOCAL", "ELK", "SSH"})
-KINDS = LOG_KINDS | {"GIT"}
+KINDS = LOG_KINDS | {"GIT", "DATABASE"}
 _MAX_CONNECTIONS = 32
 _TOKEN = re.compile(r"[!-~]{1,4096}")
 _KEY = re.compile(
@@ -82,6 +83,9 @@ def connection_page(
 
 def _destination(kind: str, config: dict[str, Any]) -> tuple[Any, ...]:
     """Permit retaining an existing secret only for the same credential recipient and identity."""
+    if kind == "DATABASE":
+        fields = ("engine", "host", "port", "database", "username", "authDatabase", "replicaSet")
+        return (kind, *(config.get(key) for key in fields))
     if kind == "SSH":
         return (kind, config["host"], config["port"], config["username"])
     if kind == "GIT":
@@ -93,7 +97,9 @@ def _destination(kind: str, config: dict[str, Any]) -> tuple[Any, ...]:
 
 def _validate_destination(settings: "Settings", kind: str, config: dict[str, Any]) -> None:
     try:
-        if kind == "GIT":
+        if kind == "DATABASE":
+            database_reader.validate_database_destination(settings, config)
+        elif kind == "GIT":
             repository_checkout.validate_repository_destination(
                 config,
                 https_origins=settings.quality_evidence_https_origins,
@@ -121,7 +127,7 @@ def _credential_changes(
     config = change["settings"]
     auth = config.get("auth")
     ssh_key = row.kind == "SSH" or auth == "SSH_KEY"
-    required = ssh_key or auth in {"HTTPS_TOKEN", "API_KEY", "BASIC"}
+    required = row.kind == "DATABASE" or ssh_key or auth in {"HTTPS_TOKEN", "API_KEY", "BASIC"}
     forbidden = row.kind == "LOCAL" or auth == "NONE"
     retain = (
         "secret" not in change
@@ -137,11 +143,12 @@ def _credential_changes(
                 400, "EVIDENCE_CONNECTION_CREDENTIAL_REQUIRED", "Enter this connection's credential"
             )
         return {"credential_version": None, "key_id": None, "nonce": None, "ciphertext": None}
-    valid = (
-        configured_log_reader.valid_elk_credential(config, secret)
-        if row.kind == "ELK"
-        else bool((_KEY if ssh_key else _TOKEN).fullmatch(secret))
-    )
+    if row.kind == "DATABASE":
+        valid = bool(secret.strip()) and len(secret) <= 4096 and "\x00" not in secret
+    elif row.kind == "ELK":
+        valid = configured_log_reader.valid_elk_credential(config, secret)
+    else:
+        valid = bool((_KEY if ssh_key else _TOKEN).fullmatch(secret))
     if forbidden or not valid:
         raise Problem(
             400, "EVIDENCE_CONNECTION_CREDENTIAL_INVALID", "Invalid connection credential"
@@ -214,6 +221,8 @@ def write_connection(
         and "secret" not in change
     )
     if not disabling:
+        if row.kind == "DATABASE":
+            validate_database_policy(alias, workspace, config)
         _validate_destination(settings, row.kind, config)
     values = _credential_changes(settings, row, change)
     row.name = name
@@ -340,6 +349,15 @@ def log_read_policy(settings: "Settings") -> LogReadPolicy:
 
 async def check_connection(settings: "Settings", connection: Connection) -> dict[str, str]:
     """Verify access to the configured repository or log source."""
+    if connection.kind == "DATABASE":
+        try:
+            return await database_reader.check_database_connection(
+                settings, connection.configuration, connection.secret
+            )
+        except ValueError:
+            raise Problem(
+                502, "DATABASE_EVIDENCE_UNAVAILABLE", "Cannot read the configured database"
+            ) from None
     if connection.kind == "GIT":
         result = await repository_evidence(settings, connection)
         return {"status": "OK", "commit": result["commit"]}

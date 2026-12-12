@@ -1,3 +1,4 @@
+import { UuidText } from "@veriq/ui";
 import { useState } from "react";
 import {
     DataTable,
@@ -117,8 +118,8 @@ export function LocalHistory({ history, label, cancelLabel, emptyLabel, language
                             {historyPage.data?.items.map((item) => (
                                 <tr key={item.id}>
                                     <td>
-                                        <button type="button" onClick={() => selectRun(item.id)}>
-                                            {item.id}
+                                        <button type="button" data-vq-identifier onClick={() => selectRun(item.id)}>
+                                            <UuidText>{item.id}</UuidText>
                                         </button>
                                     </td>
                                     <td>{desktopStateLabel(item.state)}</td>

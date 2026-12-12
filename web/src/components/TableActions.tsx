@@ -1,4 +1,4 @@
-import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
+import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
 import { Link, type LinkProps } from "react-router-dom";
 import { tx, useAppLocale } from "../i18n/locale";
 import "./table-actions.css";
@@ -31,6 +31,14 @@ export function TableActionCell({ className, ...props }: TdHTMLAttributes<HTMLTa
  */
 export function RowActions({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
     return <div {...props} className={withClass("vq-table-row-actions", className)} />;
+}
+
+/** Reserve the position of a row-specific icon without adding a focusable or actionable control. */
+export function RowActionSlot({ children, reserve = true }: { children: ReactNode; reserve?: boolean }) {
+    return (
+        children ||
+        (reserve ? <span aria-hidden="true" className="vq-btn vq-icon-button vq-table-action-slot" /> : null)
+    );
 }
 
 /**

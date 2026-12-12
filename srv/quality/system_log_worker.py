@@ -16,7 +16,12 @@ from srv.execution.models import RunRow
 from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transaction
 from srv.persistence.optional_values import ABSENT_TIME
 from srv.quality.evidence_connections import LOG_KINDS
-from srv.quality.models import EvidenceConnectionRow, RunLogPollRow, RunSystemLogRow
+from srv.quality.models import (
+    DatabaseEvidenceRow,
+    EvidenceConnectionRow,
+    RunLogPollRow,
+    RunSystemLogRow,
+)
 from srv.quality.system_logs import (
     LogCollections,
     fetch_collections,
@@ -237,6 +242,12 @@ def _prune(alias: str, settings: "Settings") -> bool:
         logs.order_by("created_at", "id").values_list("id", flat=True)[:_PRUNE_BATCH]
     )
     logs.filter(id__in=identifiers).delete()
+    expired_runs = RunRow.objects.using(alias).filter(state="FINISHED", created_at__lt=threshold)
+    expired = DatabaseEvidenceRow.objects.using(alias).filter(
+        Q(created_at__lt=threshold) | Q(run_id__in=expired_runs.values("business_id"))
+    )
+    snapshots = list(expired.order_by("id").values_list("id", flat=True)[:_PRUNE_BATCH])
+    expired.filter(id__in=snapshots).delete()
     now = database_utc(alias)
     active_ids = RunRow.objects.using(alias).filter(state="RUNNING").values("business_id")
     terminal = (
@@ -246,7 +257,7 @@ def _prune(alias: str, settings: "Settings") -> bool:
     )
     finished = list(terminal.order_by("id").values_list("id", flat=True)[:_PRUNE_BATCH])
     terminal.filter(id__in=finished).delete()
-    return max(len(identifiers), len(finished)) == _PRUNE_BATCH
+    return max(len(identifiers), len(snapshots), len(finished)) == _PRUNE_BATCH
 
 
 async def _prune_expired(alias: str, settings: "Settings") -> None:

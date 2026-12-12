@@ -10,6 +10,7 @@ import {
     formLabel,
     hasWorkspacePermission,
     ReportWorkspaceView,
+    reportDatabaseAccess,
     ResourceWorkspaceView,
     scopeAgentFormSignal,
     type Workspace,
@@ -154,6 +155,7 @@ export function DesktopAgentForms({
                             signal={form.signal}
                             initialAuditOpen={form.reference.capability === "WORKSPACE_AUDIT"}
                             rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                            databaseAccess={reportDatabaseAccess(workspace)}
                             allowTableExport={canExportWorkspaceTable(workspace)}
                         />
                     )}

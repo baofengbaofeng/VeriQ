@@ -1,22 +1,50 @@
-.vq-evidence-connections,
-.vq-evidence-legacy {
-    margin-block-start: 20px;
+.vq-evidence-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
 }
 
-.vq-evidence-list-heading {
+.vq-evidence-form-footer {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-block-end: 8px;
 }
 
-.vq-evidence-list-heading h2 {
-    margin: 0;
+.vq-evidence-form-footer .vq-workspace-form-actions {
+    padding-top: 0;
+    white-space: nowrap;
+}
+
+.vq-evidence-key-input {
+    position: relative;
+    min-width: 0;
+}
+
+.vq-evidence-key-input textarea {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    padding-inline-end: 40px;
+}
+
+.vq-evidence-key-input .vq-icon-button {
+    position: absolute;
+    inset-inline-end: 6px;
+    inset-block-end: 6px;
+}
+
+.vq-evidence-address {
+    display: block;
+    max-inline-size: clamp(12rem, 28vw, 32rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .vq-evidence-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
     min-inline-size: 0;
     border: 0;
     padding: 0;
@@ -24,6 +52,7 @@
 }
 
 .vq-evidence-checkbox {
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -31,26 +60,6 @@
 
 .vq-evidence-private-key {
     -webkit-text-security: disc;
-}
-
-.vq-evidence-form {
-    display: grid;
-    gap: 12px;
-    margin-block: 12px;
-}
-
-.vq-evidence-repository {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-    gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-}
-
-.vq-evidence-repository legend {
-    padding-inline: 4px;
-    font-weight: 600;
 }
 
 .vq-repair-context {
@@ -69,4 +78,48 @@
     padding: 8px;
     background: var(--vq-field);
     white-space: pre-wrap;
+}
+
+.vq-database-policy-form,
+.vq-database-policy-table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    gap: 16px;
+}
+
+.vq-database-policy-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+}
+
+.vq-database-policy-form > .vq-workspace-form-actions {
+    grid-column: 1 / -1;
+}
+
+.vq-database-policy-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.vq-database-policy-heading .vq-icon-button.vq-btn-ghost {
+    background: transparent;
+}
+
+/* Flexible tracks follow the limits for connection name, host:port/database, and environment name. */
+.vq-database-connections {
+    --vq-directory-columns: max-content minmax(12ch, 200fr) max-content minmax(16ch, 325fr)
+        minmax(12ch, 160fr) repeat(3, max-content) var(--vq-directory-action,);
+}
+
+.vq-database-connections .vq-evidence-address {
+    max-inline-size: 100%;
+}
+
+.vq-database-connections .vq-evidence-object-count {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
 }

@@ -110,3 +110,52 @@ def test_approval_alias_retains_required_handoff_fields(field):
     alias["outputFields"] = [key for key in original["outputFields"] if key != field]
     with pytest.raises(ValueError, match="required output"):
         load_catalog([alias], operations)
+
+
+def test_database_evidence_manifest_binds_exact_read_and_verification_contracts():
+    """Discover both tools through production manifests and validate nested inputs and redacted receipts."""
+    from jsonschema import Draft202012Validator
+    from srv.mcp_api.registrations import builtin_operations
+
+    settings = Settings(
+        database_url="mysql://local:local@127.0.0.1:1/veriq",
+        public_url="https://veriq.example.com",
+        master_key="a" * 64,
+        signing_key="b" * 64,
+    )
+    tools = load_catalog(manifest_entries(), builtin_operations(settings))
+    read = tools["get_run_database_evidence"]
+    verify = tools["verify_run_database_evidence"]
+    assert (
+        read.operation.operation_id == "getRunDatabaseEvidence" and read.operation.effect == "query"
+    )
+    assert (
+        verify.operation.operation_id == "verifyRunDatabaseEvidence"
+        and verify.operation.effect == "async"
+    )
+    ident = "11111111-1111-4111-8111-111111111111"
+    target = {"workspaceId": ident, "runId": ident}
+    change = {"attemptId": ident, "object": "orders", "connectionId": ident, "requestId": ident}
+    assert Draft202012Validator(read.input_schema).is_valid({**target, "attemptId": ident})
+    input_check = Draft202012Validator(verify.input_schema)
+    assert input_check.is_valid({**target, "change": change})
+    assert not input_check.is_valid({**target, "change": {**change, "query": "orders"}})
+    snapshot = {
+        "object": "orders",
+        "connectionId": ident,
+        "attemptId": ident,
+        "connectionRevision": 1,
+        "runId": ident,
+        "snapshotId": ident,
+        "rule": None,
+        "rows": [{"email": "[REDACTED]"}],
+        "truncated": False,
+        "outcome": "OBSERVATION",
+        "createdAt": "2026-12-09T12:00:00Z",
+    }
+    result = read.project({"items": [{**snapshot, "credential": "private"}], "plans": []})
+    assert result == {"items": [snapshot], "plans": []}
+    assert Draft202012Validator(read.output_schema).is_valid({"requestId": ident, "data": result})
+    assert Draft202012Validator(verify.output_schema).is_valid(
+        {"requestId": ident, "data": verify.project(snapshot)}
+    )

@@ -1,6 +1,224 @@
+.vq-data-table table[data-vq-table] > :is(thead, tbody) > tr > .vq-requirement-count {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
 .vq-requirement-source {
-    max-height: min(50vh, 32rem);
+    min-inline-size: 0;
+}
+
+.vq-requirement-source summary {
+    font-weight: 600;
+}
+
+.vq-requirement-source .vq-monaco.vq-monaco-compact {
+    max-block-size: min(25vh, 16rem);
+    margin-block-start: 8px;
+    border: 1px solid var(--vq-border);
+}
+
+.vq-requirement-files {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vq-requirement-filename {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vq-requirement-selection {
+    box-sizing: border-box;
+    inline-size: 100%;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+
+.vq-requirement-selection > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+}
+
+.vq-requirement-selection > li + li {
+    border-block-start: 1px solid var(--vq-border);
+}
+
+.vq-requirement-file-icon {
+    color: var(--vq-muted);
+}
+
+.vq-requirement-count-trigger {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.vq-requirement-originals-popover {
+    z-index: 110;
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 24px);
+    max-block-size: min(60vh, 24rem);
     overflow: auto;
-    white-space: pre-wrap;
+    padding: 8px 12px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    color: var(--vq-text);
+    background: var(--vq-surface);
+    box-shadow: var(--vq-overlay-shadow, 0 4px 12px rgb(16 24 40 / 12%));
+}
+
+.vq-requirement-originals-popover li {
+    padding-block: 3px;
+    white-space: nowrap;
+}
+
+.vq-requirement-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    min-inline-size: 0;
+}
+
+.vq-workspace-dialog.vq-requirement-dialog {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    block-size: min(640px, 75dvh);
+    overflow: hidden;
+}
+
+.vq-requirement-dialog > .vq-dialog-intro {
+    display: none;
+}
+
+.vq-requirement-dialog > .vq-card-heading > h2 {
     overflow-wrap: anywhere;
+    max-block-size: 20dvh;
+    overflow-y: auto;
+}
+
+.vq-requirement-dialog > :is(.vq-requirement-markdown, .vq-requirement-edit) {
+    min-block-size: 0;
+    margin-block-start: 16px;
+}
+
+.vq-requirement-edit {
+    display: flex;
+    flex-direction: column;
+}
+
+.vq-requirement-edit > .vq-monaco-field {
+    flex: 1;
+    min-block-size: 0;
+}
+
+.vq-requirement-edit .vq-monaco {
+    height: 100%;
+    margin: 0;
+}
+
+.vq-requirement-edit > section {
+    max-block-size: 45%;
+    overflow: auto;
+}
+
+.vq-requirement-markdown {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    min-inline-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.vq-requirement-excerpt {
+    margin: 0;
+    white-space: pre-line;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}
+
+.vq-requirement-excerpt .vq-icon-button {
+    margin-inline-start: 2px;
+    vertical-align: middle;
+    background: transparent;
+}
+
+.vq-requirement-markdown :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
+    margin: 0 0 0.7em;
+}
+
+.vq-requirement-markdown :is(h1, h2, h3, h4, h5, h6) {
+    font-weight: 600;
+}
+
+.vq-requirement-markdown :is(ul, ol) {
+    padding-inline-start: 1.5em;
+}
+
+.vq-requirement-markdown ul {
+    list-style: disc;
+}
+
+.vq-requirement-markdown ol {
+    list-style: decimal;
+}
+
+.vq-requirement-markdown :is(pre, blockquote) {
+    padding: 8px 12px;
+    background: var(--vq-hover);
+    overflow-x: auto;
+}
+
+.vq-requirement-markdown table {
+    border-collapse: collapse;
+}
+
+.vq-requirement-markdown :is(th, td) {
+    padding: 4px 8px;
+    border: 1px solid var(--vq-border);
+}
+
+.vq-requirement-downloads {
+    margin-block-start: 6px;
+}
+
+.vq-requirement-links {
+    min-inline-size: 0;
+}
+
+/* Keep long case names scrollable in the narrow drawer while the action stays in reach. */
+.vq-requirement-links .table-scroll .vq-table-action-column {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: var(--vq-pinned-cell-layer);
+    background: var(--vq-pinned-cell-background);
+}
+
+.vq-requirement-links .vq-data-table-toolbar,
+.vq-requirement-links .vq-data-table-controls {
+    flex-wrap: nowrap;
+}
+
+.vq-requirement-links .vq-data-table-size,
+.vq-requirement-links .vq-data-table-controls > .vq-icon-button {
+    flex: none;
+}
+
+.vq-requirement-links .vq-user-search input {
+    text-overflow: ellipsis;
+}
+
+.vq-requirement-actions {
+    justify-content: flex-end;
 }

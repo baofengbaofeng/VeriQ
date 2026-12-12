@@ -85,10 +85,6 @@ export const accountsMessages: Record<string, readonly [string, string]> = {
         "需要系统管理员权限。",
         "System administrator permission is required.",
     ],
-    "Create accounts, manage access and issue one-time password reset links.": [
-        "创建账号、管理访问权限并签发一次性密码重置链接。",
-        "Create accounts, manage access and issue one-time password reset links.",
-    ],
     "Create user": ["创建用户", "Create user"],
     "Email used to sign in": ["用户使用此邮箱登录。", "The user signs in with this email address."],
     "Name shown to other members": ["此名称对其他成员可见。", "Other members see this name."],

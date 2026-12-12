@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 from rest_framework import serializers
 from rest_framework.request import Request
@@ -12,6 +13,7 @@ from srv.accounts.auth.oauth import OAuthVerifier
 from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.persistence.django_orm import run_orm_transaction
+from srv.quality.database_evidence import database_evidence, verify_database_evidence
 from srv.quality.evidence_connections import (
     KINDS,
     ConnectionTarget,
@@ -269,6 +271,83 @@ class CollectRunSystemLogs(_EvidenceView):
         return response
 
 
+class _DatabaseVerify(RequestSerializer[Any]):
+    connectionId = serializers.CharField(trim_whitespace=False)
+    attemptId = serializers.CharField(trim_whitespace=False)
+    requestId = serializers.CharField(trim_whitespace=False)
+    object = serializers.CharField(trim_whitespace=False)
+    rule = serializers.CharField(trim_whitespace=False, required=False)
+
+
+class RunDatabaseEvidence(_EvidenceView):
+    """Read approved evidence for one authorized run."""
+
+    def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """Return retained snapshots and available query plans."""
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW_DATABASE_EVIDENCE)
+        args = request.query_params
+        if set(args) - {"attemptId"} or len(args.getlist("attemptId")) > 1:
+            raise Problem(400, "INVALID_FILTER", "Invalid evidence attempt filter")
+        attempt = args.get("attemptId")
+        if attempt is not None:
+            try:
+                if str(UUID(attempt)) != attempt.lower():
+                    raise ValueError
+            except ValueError:
+                raise Problem(
+                    400, "INVALID_FILTER", "Invalid evidence attempt identifier"
+                ) from None
+        return Response(
+            database_evidence(
+                native_state(request).alias,
+                workspace.business_id,
+                run_id.lower(),
+                native_employee(request).business_id,
+                settings=self.installation,
+                attempt_id=attempt.lower() if attempt else None,
+            )
+        )
+
+
+class VerifyRunDatabaseEvidence(_EvidenceView):
+    """Execute a named rule or a bounded observation after authorization."""
+
+    lock_installation_on_write = False
+
+    def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """Commit a snapshot only if the session and source policy still allow it."""
+        workspace = authorize_workspace(
+            request, workspace_id, Permission.QUERY_DATABASE_EVIDENCE, write=True
+        )
+        change = self.body(request, "DatabaseEvidenceVerify", _DatabaseVerify)
+        state = native_state(request)
+        employee = native_employee(request).business_id
+        response = Response()
+
+        def authorize() -> None:
+            current, _ = EmployeeAuthentication().authenticate(request)
+            if current.business_id != employee:
+                raise Problem(401, "AUTHENTICATION_REQUIRED", "Employee session changed")
+            authorize_workspace(
+                request, workspace.business_id, Permission.QUERY_DATABASE_EVIDENCE, write=True
+            )
+
+        async def verify() -> None:
+            response.data = await verify_database_evidence(
+                state.alias,
+                self.installation,
+                workspace.business_id,
+                run_id.lower(),
+                employee,
+                change,
+                authorize,
+                refresh=lambda: self.refresh_oauth(request),
+            )
+
+        state.after_commit = verify
+        return response
+
+
 class DefectRepairContext(_EvidenceView):
     """Resolve evidence for a workspace defect."""
 
@@ -276,7 +355,15 @@ class DefectRepairContext(_EvidenceView):
         """Return defect evidence and authorized repository excerpts."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         state = native_state(request)
-        current = repair_context(state.alias, self.installation, workspace.business_id, defect_id)
+        current = repair_context(
+            state.alias,
+            self.installation,
+            workspace.business_id,
+            defect_id,
+            database_visible=workspace_actor(
+                native_employee(request).business_id, workspace
+            ).allows(Permission.VIEW_DATABASE_EVIDENCE),
+        )
         response = Response(current)
         if not workspace_actor(native_employee(request).business_id, workspace).allows(
             Permission.MANAGE_WORKSPACE
@@ -290,7 +377,13 @@ class DefectRepairContext(_EvidenceView):
             EmployeeAuthentication().authenticate(request)
             current_workspace = authorize_workspace(request, workspace.business_id, Permission.VIEW)
             current = repair_context(
-                state.alias, self.installation, current_workspace.business_id, defect_id
+                state.alias,
+                self.installation,
+                current_workspace.business_id,
+                defect_id,
+                database_visible=workspace_actor(
+                    native_employee(request).business_id, current_workspace
+                ).allows(Permission.VIEW_DATABASE_EVIDENCE),
             )
             if not workspace_actor(native_employee(request).business_id, current_workspace).allows(
                 Permission.MANAGE_WORKSPACE
@@ -325,6 +418,10 @@ def evidence_views(
         ("evidence-connections", "POST"): connections,
         ("evidence-connection", "PUT"): EvidenceConnection.as_view(configuration=settings),
         ("evidence-connection-check", "POST"): EvidenceConnectionCheck.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
+        ("run-database-evidence", "GET"): RunDatabaseEvidence.as_view(configuration=settings),
+        ("verify-run-database-evidence", "POST"): VerifyRunDatabaseEvidence.as_view(
             configuration=settings, oauth_verifier=verifier
         ),
         ("run-system-logs", "GET"): RunSystemLogs.as_view(configuration=settings),

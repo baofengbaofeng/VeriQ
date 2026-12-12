@@ -44,17 +44,19 @@ export function ResourceSelectItem({ value, ...props }: ComponentProps<typeof Se
  */
 export function ResourceSelectField({
     label,
+    hideLabel,
     hint,
     invalid,
     ...props
 }: ComponentProps<typeof ResourceSelect> & {
     label: ReactNode;
+    hideLabel?: boolean;
     hint?: string;
     invalid?: boolean;
 }) {
     const id = useId();
     return (
-        <Field label={label} htmlFor={id} required={props.required} hint={hint} invalid={invalid}>
+        <Field label={label} htmlFor={id} hideLabel={hideLabel} required={props.required} hint={hint} invalid={invalid}>
             <ResourceSelect {...props} id={id} />
         </Field>
     );

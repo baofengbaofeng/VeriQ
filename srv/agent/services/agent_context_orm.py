@@ -13,6 +13,7 @@ from django.db.models.lookups import GreaterThan
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
 from srv.agent.services.agent_context import UUID_IN_TEXT, _visible_selection, safe_plan
+from srv.agent.services.agent_domains import DATABASE_RECEIPT
 from srv.agent.services.agent_sessions import receipt_dto
 from srv.agent.services.agent_turn_queries_orm import authorized_form_receipts
 from srv.core.clock import now
@@ -170,6 +171,8 @@ def _context_history(
     recent = list(
         AgentHistoryTurnRow.objects.using(alias)
         .filter(session_id=owner.business_id, status="COMPLETED")
+        # Fresh verification is scoped to this turn and the current connection revision.
+        .filter(Q(receipt__isnull=True) | ~Q(receipt__has_key=DATABASE_RECEIPT))
         .only(
             "business_id",
             "status",

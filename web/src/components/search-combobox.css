@@ -439,3 +439,11 @@
     position: static;
     min-width: 100%;
 }
+
+.vq-combobox-portal[data-fit-content] {
+    transform: translateX(-100%);
+}
+
+.vq-combobox-portal[data-fit-content] .vq-workspace-combobox-popup {
+    max-width: 100%;
+}

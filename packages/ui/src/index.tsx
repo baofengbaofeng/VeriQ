@@ -6,9 +6,10 @@
 import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { cva } from "class-variance-authority";
-import { DialogActions, DialogDescription, DialogHeading, DialogSurface } from "./dialog-surface";
+import { DialogActions, DialogHeading, DialogSurface } from "./dialog-surface";
 import { Tooltip } from "./Tooltip";
 export { Tooltip };
+export { UuidText, compactUuidText } from "./UuidText";
 export { Checkbox, Radio } from "./choice-controls";
 export { HelpIcon } from "./help-icon";
 export {
@@ -97,6 +98,7 @@ export function ConfirmDialog({
                 )}
             </Dialog.Trigger>
             <DialogSurface
+                confirmation
                 onCloseAutoFocus={(event) => {
                     if (!pendingConfirmation.current) return;
                     pendingConfirmation.current = false;
@@ -107,8 +109,7 @@ export function ConfirmDialog({
                     onConfirm(button);
                 }}
             >
-                <DialogHeading title={title} />
-                <DialogDescription className="vq-workspace-key-hint">{children}</DialogDescription>
+                <DialogHeading title={title} description={children} confirmation />
                 <DialogActions>
                     <Dialog.Close asChild>
                         <Button tone="secondary">{cancelLabel}</Button>
