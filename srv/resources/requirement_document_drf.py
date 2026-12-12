@@ -31,7 +31,13 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, boolean_filter, identifier_filter
+from srv.transport.pagination import (
+    Page,
+    boolean_filter,
+    enums,
+    identifier_filter,
+    identifiers_filter,
+)
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
 
@@ -75,6 +81,10 @@ class RequirementDocuments(NativeAPIView):
                 workspace_id,
                 Page.read(query),
                 parsed_only=bool(boolean_filter(query, "parsedOnly")),
+                parse_statuses=tuple(
+                    enums(query, "parseStatuses", {"PENDING", "PARSED", "FAILED"}, multiple=True)
+                ),
+                submitter_ids=identifiers_filter(query, "submitterIds"),
             )
         )
 

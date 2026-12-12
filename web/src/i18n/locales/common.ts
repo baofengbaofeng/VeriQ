@@ -80,6 +80,11 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "核对工作表名称和单元格地址，长行可横向滚动查看。",
         "Check the worksheet and cell address. Scroll sideways for long rows.",
     ],
+    "Filter requirements": ["筛选需求文档", "Filter requirements"],
+    "Select one or more parsing statuses or submitters to narrow the list.": [
+        "按解析状态和需求提报人筛选，两项均可多选。",
+        "Select one or more parsing statuses or submitters to narrow the list.",
+    ],
     "Requirement submitter": ["需求提报人", "Requirement submitter"],
     "Attachment count": ["附件数", "Attachment count"],
     "Linked case count": ["关联用例数", "Linked case count"],

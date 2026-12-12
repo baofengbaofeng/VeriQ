@@ -38,12 +38,16 @@ def _metadata(row: RequirementDocumentRow) -> dict[str, Any]:
     }
 
 
+_PUBLIC_STATES = {
+    "PENDING": "PENDING",
+    "RUNNING": "PENDING",
+    "FAILED": "FAILED",
+    "SUCCEEDED": "PARSED",
+}
+
+
 def _public_state(state: str | None) -> str:
-    if state in ("PENDING", "RUNNING"):
-        return "PENDING"
-    if state == "FAILED":
-        return "FAILED"
-    return "PARSED"
+    return _PUBLIC_STATES.get(state or "SUCCEEDED", "PARSED")
 
 
 def parsed_documents(alias: str, workspace: str) -> QuerySet[RequirementDocumentRow]:
@@ -59,7 +63,13 @@ def parsed_documents(alias: str, workspace: str) -> QuerySet[RequirementDocument
 
 
 def list_requirement_documents(
-    alias: str, workspace: str, page: Page, *, parsed_only: bool = False
+    alias: str,
+    workspace: str,
+    page: Page,
+    *,
+    parsed_only: bool = False,
+    parse_statuses: tuple[str, ...] = (),
+    submitter_ids: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Read the requested revision page, searching only within the authorized workspace."""
     records = (
@@ -69,6 +79,18 @@ def list_requirement_documents(
             workspace_id=workspace, deleted=False
         )
     )
+    if submitter_ids:
+        records = records.filter(created_by__in=[f"USER:{user.lower()}" for user in submitter_ids])
+    if parse_statuses:
+        matching = [key for key, status in _PUBLIC_STATES.items() if status in parse_statuses]
+        parsing = RequirementParsingRow.objects.using(alias).filter(
+            workspace_id=workspace, document_id=OuterRef("business_id"), deleted=False
+        )
+        # Revisions imported before the parsing worker have no state row and are parsed.
+        if "PARSED" in parse_statuses:
+            records = records.filter(~Exists(parsing.exclude(state__in=matching)))
+        else:
+            records = records.filter(Exists(parsing.filter(state__in=matching)))
     if page.q:
         needle = page.q.lower()
         records = records.alias(

@@ -15134,6 +15134,14 @@ export interface operations {
                 size?: number;
                 q?: string;
                 parsedOnly?: boolean;
+                /**
+                 * @description Match any public parsing status, subject to parsedOnly.
+                 */
+                parseStatuses?: ("PENDING" | "PARSED" | "FAILED")[];
+                /**
+                 * @description Match any employee who submitted the revision.
+                 */
+                submitterIds?: components["schemas"]["Id"][];
             };
             header?: never;
             path: {

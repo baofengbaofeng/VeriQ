@@ -863,3 +863,76 @@ async def test_requirement_batch_downloads_replay_and_source_locations(site):
     query = {"attachmentId": detail["originals"][1]["attachmentId"]}
     assert (await c.get(f"{path}/{newer['documentId']}/original", params=query)).status_code == 404
     assert (await c.get(detail_path + "/original", params=query)).content == workbook
+
+
+async def test_requirement_filters_before_paging(site):
+    """Intersect revision submitters and public parsing states with search and parsed-only selection."""
+    from datetime import timedelta
+    from django.utils.timezone import now
+    from srv.persistence.django_orm import orm_alias
+    from srv.resources.models import RequirementParsingRow
+
+    c, db = site
+    workspace = await _scope(c)
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    owner = (await c.get("/api/v1/auth/session")).json()["data"]["user"]["id"]
+    editor = await new_member(c, workspace, role="EDITOR")
+
+    async def submit(session, key):
+        response = await session.post(
+            path,
+            json={
+                "requestId": str(uuid4()),
+                "key": key,
+                "file": _file("policy.md", "text/markdown", b"# Refund conditions"),
+            },
+        )
+        assert response.is_success, response.text
+        return response.json()["data"]["documentId"]
+
+    legacy = await submit(c, "refund-old")
+    pending = await submit(c, "refund-open")
+    async with client(c, "member@example.com") as other:
+        failed = await submit(other, "refund-error")
+        running = await submit(other, "refund-running")
+        await submit(other, "shipping")
+    states = RequirementParsingRow.objects.using(orm_alias(db.settings)).filter(
+        workspace_id=workspace
+    )
+    await states.filter(document_id=legacy).aupdate(deleted=True)
+    await states.filter(document_id=failed).aupdate(state="FAILED", error_code="INVALID_SOURCE")
+    await states.filter(document_id=running).aupdate(
+        state="RUNNING", lease_token=str(uuid4()), lease_until=now() + timedelta(minutes=1)
+    )
+
+    async def read(**params):
+        response = await c.get(path, params=params)
+        assert response.is_success, response.text
+        return response.json()["data"]
+
+    options = {
+        "q": "refund",
+        "parseStatuses": "PENDING,FAILED",
+        "submitterIds": f"{owner},{editor}",
+    }
+    rows = await read(**options, size=1, page=2)
+    assert rows["total"] == 3 and rows["items"][0]["documentId"] == failed
+    rows = await read(**{**options, "submitterIds": editor})
+    assert [item["documentId"] for item in rows["items"]] == [running, failed]
+    rows = await read(submitterIds=owner, parseStatuses="PENDING")
+    assert [item["documentId"] for item in rows["items"]] == [pending]
+    assert (await read(**options, parsedOnly="true"))["total"] == 0
+    rows = await read(parseStatuses="PARSED")
+    assert [item["documentId"] for item in rows["items"]] == [legacy]
+    assert (await read(parseStatuses="PARSED,FAILED"))["total"] == 2
+    assert (await read(submitterIds=str(uuid4())))["total"] == 0
+    before = await _import_counts(db, workspace)
+    for invalid in [
+        {"submitterIds": "bad"},
+        {"submitterIds": ",".join([owner] * 101)},
+        {"parseStatuses": "PENDING,RUNNING"},
+        {"parseStatuses": ""},
+        {"parseStatuses": ["PENDING", "FAILED"]},
+    ]:
+        assert (await c.get(path, params=invalid)).status_code == 400
+    assert await _import_counts(db, workspace) == before
