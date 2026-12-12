@@ -866,6 +866,20 @@
             },
             "parsedOnly": {
                 "type": "boolean"
+            },
+            "parseStatuses": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["PENDING", "PARSED", "FAILED"]
+                }
+            },
+            "submitterIds": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                    "$ref": "#/components/schemas/Id"
+                }
             }
         },
         "request": null,
@@ -940,6 +954,15 @@
         "ids": ["workspaceId", "documentId"],
         "queries": {},
         "request": "RequirementCaseLinkWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "deleteRequirementCaseLink": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links/{linkId}",
+        "method": "DELETE",
+        "ids": ["workspaceId", "documentId", "linkId"],
+        "queries": {},
+        "request": null,
         "idempotency": false,
         "kind": "json"
     },

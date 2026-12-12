@@ -10622,7 +10622,18 @@
                     "maxLength": 180
                 },
                 "mediaType": {
-                    "$ref": "#/$defs/AgentAttachmentMediaType"
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/AgentAttachmentMediaType"
+                        },
+                        {
+                            "enum": [
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/x-xmind"
+                            ]
+                        }
+                    ]
                 },
                 "sizeBytes": {
                     "type": "integer",
@@ -11065,6 +11076,16 @@
                 "requirementDocumentId": {
                     "$ref": "#/$defs/Id"
                 },
+                "requirementAttachmentIds": {
+                    "type": "array",
+                    "minItems": 0,
+                    "maxItems": 10,
+                    "uniqueItems": true,
+                    "items": {
+                        "$ref": "#/$defs/Id"
+                    },
+                    "description": "Ordered originals selected from this exact requirement revision, read only for the submitted private turn."
+                },
                 "domain": {
                     "$ref": "#/$defs/AgentDomain"
                 },
@@ -11093,6 +11114,9 @@
             },
             "required": ["requestId", "text"],
             "additionalProperties": false,
+            "dependentRequired": {
+                "requirementAttachmentIds": ["requirementDocumentId"]
+            },
             "if": {
                 "properties": {
                     "text": {
@@ -11101,10 +11125,23 @@
                 }
             },
             "then": {
-                "properties": {
-                    "attachments": true
-                },
-                "required": ["attachments"]
+                "anyOf": [
+                    {
+                        "required": ["attachments"],
+                        "properties": {
+                            "attachments": true
+                        }
+                    },
+                    {
+                        "required": ["requirementAttachmentIds"],
+                        "properties": {
+                            "requirementAttachmentIds": {
+                                "type": "array",
+                                "minItems": 1
+                            }
+                        }
+                    }
+                ]
             }
         },
         "AgentPlanPreview": {

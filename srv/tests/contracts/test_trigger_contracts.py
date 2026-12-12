@@ -107,6 +107,7 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
         if parameter["in"] == "query"
     }
     audit_filters = {"page", "size", "q", "actorId", "source", "outcome", "from", "to"}
+    audit_filters.update({"actorIds", "sources", "outcomes", "period", "fromAt", "toAt"})
     assert audit_query == audit_filters
     history_query = {
         parameter["name"]
@@ -116,18 +117,24 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
     assert history_query == {"after"}
     generation_query = paths[workspace + "/ai/generations"]["get"]["parameters"]
     generation_usage_query = paths[workspace + "/ai/generations/usage"]["get"]["parameters"]
-    assert {p["name"] for p in generation_query if p["in"] == "query"} == {
+    generation_filters = {
         "period",
+        "q",
+        "status",
+        "statuses",
+        "purpose",
+        "caller",
+        "actorId",
+        "fromAt",
+        "toAt",
+        "costMin",
+        "costMax",
+    }
+    assert {p["name"] for p in generation_query if p["in"] == "query"} == generation_filters | {
         "page",
         "size",
-        "q",
-        "status",
     }
-    assert {p["name"] for p in generation_usage_query if p["in"] == "query"} == {
-        "period",
-        "q",
-        "status",
-    }
+    assert {p["name"] for p in generation_usage_query if p["in"] == "query"} == generation_filters
     for path, operations in paths.items():
         if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
             queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}

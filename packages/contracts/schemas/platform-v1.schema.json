@@ -10570,8 +10570,8 @@
             },
             "then": {
                 "anyOf": [
-                    { "required": ["attachments"] },
-                    { "required": ["requirementAttachmentIds"], "properties": { "requirementAttachmentIds": { "minItems": 1 } } }
+                    { "required": ["attachments"], "properties": { "attachments": true } },
+                    { "required": ["requirementAttachmentIds"], "properties": { "requirementAttachmentIds": { "type": "array", "minItems": 1 } } }
                 ]
             }
         },

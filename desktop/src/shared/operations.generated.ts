@@ -447,6 +447,14 @@ export type CloudOperation =
           data: S["RequirementCaseLinkWrite"];
       }
     | {
+          operation: "deleteRequirementCaseLink";
+          params: {
+              workspaceId: string;
+              documentId: string;
+              linkId: string;
+          };
+      }
+    | {
           operation: "listAgentSessions";
           params: {
               workspaceId: string;
