@@ -4,6 +4,16 @@
  * translate request parameters, technical identifiers, or user-created business names.
  */
 export const commonMessages: Record<string, readonly [string, string]> = {
+    "Original order": ["原始顺序", "Original order"],
+    Sort: ["排序", "Sort"],
+    Ascending: ["正序", "Ascending"],
+    Descending: ["倒序", "Descending"],
+    "No sorting": ["取消排序", "No sorting"],
+    "Default sorting": ["恢复默认排序", "Default sorting"],
+    "Preference sync failed": [
+        "偏好同步失败，请检查连接后重试",
+        "Could not sync preferences. Check your connection and retry.",
+    ],
     "Loading chart": ["正在加载图表", "Loading chart"],
     "Loading page": ["正在加载", "Loading"],
     "Date range": ["日期范围", "Date range"],

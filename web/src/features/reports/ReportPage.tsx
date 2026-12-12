@@ -284,6 +284,10 @@ function RunHistory({
     const [filterOpen, setFilterOpen] = useState(false);
     const query = reportFilterQuery(filters);
     const runs = useCollectionPage({
+        sorting: {
+            table: "runs",
+            fields: { createdAt: tx("Created"), source: t("runSource"), state: tx("Status"), outcome: t("runOutcome") },
+        },
         queryKey: ["workspace", "reports", adapter, query],
         initial,
         queryFn: ({ pageParam, signal: querySignal }) =>
@@ -831,6 +835,15 @@ function ReportArtifactsTable({
     const [kinds, setKinds] = useState<string[]>([]);
     const access = useReportEvidenceActions(adapter, enabled && rawEvidenceAllowed, signal);
     const evidence = useCollectionPage({
+        sorting: {
+            table: "runArtifacts",
+            fields: {
+                attempt: t("attempt"),
+                kind: t("evidenceKind"),
+                sizeBytes: t("evidenceKilobytes"),
+                createdAt: tx("Created"),
+            },
+        },
         queryKey: ["workspace", "run-report-artifacts", adapter, runId, caseExecutionId, states, kinds],
         enabled,
         queryFn: ({ pageParam, signal: current }) =>
@@ -1245,6 +1258,14 @@ function ReportAttempts({
             reportFailureGroups(workspaceId!, runId, signal ? AbortSignal.any([signal, current]) : current),
     });
     const cases = useCollectionPage({
+        sorting: {
+            table: "cases",
+            fields: {
+                state: tx("Status"),
+                outcome: t("runOutcome"),
+                ...(!adapter.readOnly && { createdAt: tx("Created") }),
+            },
+        },
         queryKey: ["workspace", "report-cases", adapter, runId, status, diagnosticKinds, failureCodes, !!workspaceId],
         queryFn: ({ pageParam, signal: current }) =>
             adapter.cases(
@@ -1649,6 +1670,14 @@ function ScopedAttemptDetails({
     const summary = presentation.kind === "drawer" ? presentation : presentation.summary;
     const readArtifacts = !diagnostic || drawer === "evidence";
     const artifacts = useCollectionPage({
+        sorting: {
+            table: "artifacts",
+            fields: {
+                kind: t("evidenceKind"),
+                sizeBytes: t("evidenceKilobytes"),
+                ...(!adapter.readOnly && { createdAt: tx("Created") }),
+            },
+        },
         queryKey: ["workspace", "report-artifacts", adapter, attemptId],
         enabled: readArtifacts,
         queryFn: ({ pageParam, signal }) => adapter.artifacts(attemptId, pageParam, AbortSignal.any([signal, active])),

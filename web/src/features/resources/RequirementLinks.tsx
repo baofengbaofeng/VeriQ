@@ -89,6 +89,7 @@ export function RequirementLinks({
     const columnCount = writable ? 6 : 5;
     const { showPending } = useOperationFeedback();
     const links = useCollectionPage({
+        sorting: { table: "links", fields: { version: tx("Case version"), createdAt: tx("Created") } },
         queryKey: ["workspace", workspaceId, "requirement-case-links", owner, revision.documentId],
         enabled: !!scoped,
         queryFn: ({ pageParam, signal }) =>
@@ -153,7 +154,7 @@ export function RequirementLinks({
             await request<CaseLink>(root, "POST", { caseVersionId: version, location }, scoped);
             scoped.throwIfAborted();
             closeLinkDialog();
-            // New links appear first, but the current page or search can hide them.
+            // Refresh the first page in the current sort order without a search constraint.
             links.view.setSearch("");
             if (links.params.page === 1 && !links.params.q) void links.refetch();
             onLinked();
@@ -179,7 +180,7 @@ export function RequirementLinks({
                 searchLabel={tx("Search linked cases")}
                 view={{ ...links.view, rows, filteredCount: data?.total }}
                 busy={links.isFetching}
-                beforeDownload={
+                actions={
                     writable && (
                         <IconButton
                             ref={linkTrigger}

@@ -31,7 +31,7 @@
   and data cells. Leave missing values blank and show meaningful values such as zero. Long values stay on one line and
   expand their columns. Use the table viewport for horizontal scrolling.
 - Toolbars use Basic Table 5's grouping. On the left, place only the page size; on the right, place the
-  always-visible standalone search box, filter, see all, and download, in that order. The download icon and text are
+  always-visible standalone search box, filter, see all, sort, and download, in that order. The download icon and text are
   vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
   permissions. Tables without business filters omit the filter button. Existing create and row actions follow their
   own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
@@ -51,7 +51,12 @@
   the side that fits, or overlap the parent if neither side has enough room. Keep text on one line until it reaches the
   full viewport limit, then wrap it so all text stays visible.
   The shared menu shows the selected count for every nonempty multiselect category and marks the selected options.
-- Pagination, search, filtering, and sorting for all lists, selectors, and temporary previews are performed by a
+- Use the shared Sort menu for paginated tables. Show ordered field choices with ascending and descending submenus,
+  a way to remove each term, and a separate reset to the default. Sort before paging and return to page one.
+  On complete unpaged tables, use the shared sortable header buttons with arrow icons and aria-sort.
+  Offer stored dates, states and quantities. Exclude text and calculated fields. Default to creation time descending.
+  Keep the source order for data without creation timestamps. Preserve row identities during editing.
+- Pagination, search, filtering and sorting for paged lists, selectors and temporary previews are performed by a
   trusted backend; the frontend only submits conditions and renders the current page. HTTP, IPC, and temporary
   queries use `page` and `size` uniformly, with API defaults `1` and `25` and a maximum `size` of `100`. The
   shared table initially requests 10 rows. Do not fetch
@@ -168,7 +173,7 @@
   row width. In the collapsed sidebar, center the avatar above Help and retain the sidebar background on hover and
   while the account menu is open.
   Theme, language, and time zone share the same submenu pattern. The time-zone submenu keeps a search field above
-  its scrollable options.
+  its scrollable options. Store these settings and sorting by table in the authenticated employee's preferences.
   [Web styles][web-styles] · [Desktop styles][desktop-styles]
 - Tabs use the Line Variant. Horizontal tabs mark the active tab with a brand-color underline.
 - Opening a page leaves focus where the user put it. Dialogs, drawers, and operation feedback anchor keyboard

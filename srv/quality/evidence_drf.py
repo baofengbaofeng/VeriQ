@@ -131,7 +131,7 @@ class EvidenceConnections(_EvidenceView):
             connection_page(
                 native_state(request).alias,
                 workspace.business_id,
-                Page.read(query),
+                Page.read(query, "connections"),
                 kind=kinds[0] if kinds else None,
                 logs=bool(enums(query, "group", {"LOG"})),
             )
@@ -214,7 +214,7 @@ class RunSystemLogs(_EvidenceView):
         """Return a page of authorized run log events."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "logs")
         levels = args.get_query_arguments("levels", strip=False)
         if len(levels) > 100 or any(
             not 1 <= len(level) <= 16 or level != level.strip() for level in levels

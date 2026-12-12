@@ -194,7 +194,7 @@ class _Credentials(_IssuingCredential):
         """List credential versions under the workspace environment management policy."""
         authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "credentials")
         scoped = CredentialVersionRow.objects.using(native_state(request).alias).filter(
             workspace_id=workspace_id
         )
@@ -231,7 +231,7 @@ class _Credentials(_IssuingCredential):
             rows, total = _window(
                 versions,
                 page,
-                ("business_id",),
+                page.ordering(),
                 "secret_ref",
                 "business_id",
                 "allowed_identity_ids",
@@ -288,7 +288,7 @@ class _AuthAdapters(NativeAPIView):
         """List authentication adapter versions authorized for the workspace."""
         authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "adapters")
         adapters = AuthAdapterRow.objects.using(native_state(request).alias).filter(
             workspace_id=workspace_id
         )
@@ -309,7 +309,7 @@ class _AuthAdapters(NativeAPIView):
         rows, total = _window(
             adapters,
             page,
-            ("business_id",),
+            page.ordering(),
             "business_id",
             "adapter_kind",
             "identity_path",

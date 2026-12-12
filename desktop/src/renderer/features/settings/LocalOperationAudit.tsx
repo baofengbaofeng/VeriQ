@@ -36,6 +36,10 @@ export function LocalOperationAudit({ identity, signal }: { identity: string; si
 function LocalAuditTable({ identity, signal }: { identity: string; signal: AbortSignal }) {
     const { language } = useAppLocale();
     const page = useCollectionPage({
+        sorting: {
+            table: "localAudit",
+            fields: { createdAt: tx("Time (UTC)"), outcome: tx("Outcome"), delivered: tx("Delivery") },
+        },
         queryKey: ["desktop-operation-audit", identity],
         queryFn: ({ pageParam, signal: requestSignal }) =>
             readLocal<Page<Entry>>(

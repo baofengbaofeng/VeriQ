@@ -1,3 +1,4 @@
+import { useLocalSort } from "../../components/table-sort";
 import { StatusTag } from "../../components/StatusTag";
 import { IconLink, RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useId, useState } from "react";
@@ -59,6 +60,7 @@ function ExampleTable({
 }) {
     const t = usePreviewCopy();
     const labels = useExampleLabels();
+    const local = useLocalSort("preview", rows, { status: (row) => row.status });
     const columns = onOpen ? 6 : 3;
     return (
         <TableViewport as="section" aria-label={t("tableViewport")} tabIndex={0}>
@@ -71,9 +73,13 @@ function ExampleTable({
                     <tr>
                         <th scope="col">ID</th>
                         <th scope="col">{tx("Name")}</th>
-                        <th scope="col" className="vq-table-compact">
-                            {tx("Status")}
-                        </th>
+                        {onOpen ? (
+                            <th scope="col" className="vq-table-compact">
+                                {tx("Status")}
+                            </th>
+                        ) : (
+                            local.header("status", tx("Status"))
+                        )}
                         {onOpen && (
                             <>
                                 <th scope="col">{t("sampleEnvironment")}</th>
@@ -85,7 +91,7 @@ function ExampleTable({
                 </thead>
                 <TableBody columns={columns} loading={loading}>
                     {rows.length ? (
-                        rows.map((row) => (
+                        (onOpen ? rows : local.ordered).map((row) => (
                             <tr key={row.id}>
                                 <td data-vq-identifier>{row.id}</td>
                                 <td>{labels.name(row)}</td>
@@ -181,6 +187,7 @@ export function SearchableTableExample() {
     const feedback = useOperationFeedback();
     const [status, setStatus] = useState<Status>("");
     const query = useCollectionPage({
+        sorting: { table: "preview", fields: { status: tx("Status") } },
         queryKey: ["component-preview", status],
         queryFn: ({ pageParam, signal }) => readExamples(pageParam, signal, status),
         refetchOnWindowFocus: false,

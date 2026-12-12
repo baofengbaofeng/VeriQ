@@ -106,7 +106,7 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
         for parameter in paths[workspace + "/audit"]["get"]["parameters"]
         if parameter["in"] == "query"
     }
-    audit_filters = {"page", "size", "q", "actorId", "source", "outcome", "from", "to"}
+    audit_filters = {"sort", "page", "size", "q", "actorId", "source", "outcome", "from", "to"}
     audit_filters.update({"actorIds", "sources", "outcomes", "period", "fromAt", "toAt"})
     assert audit_query == audit_filters
     history_query = {
@@ -131,6 +131,7 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
         "costMax",
     }
     assert {p["name"] for p in generation_query if p["in"] == "query"} == generation_filters | {
+        "sort",
         "page",
         "size",
     }
@@ -238,3 +239,13 @@ def test_reconcile_accepts_known_scope_and_legacy_omission(scope):
     if scope is not None:
         body["processStopScope"] = scope
     validate_api("ReconcileRequest", body)
+
+
+def test_preference_tables_match_the_request_contract():
+    """Every persistent table has an explicit, nonempty sorting policy."""
+    from srv.transport.sorting import PREFERENCE_FIELDS
+
+    schema = api_document()["components"]["schemas"]["PreferencePatch"]
+    tables = schema["properties"]["tableSort"]["properties"]["table"]["enum"]
+    assert set(tables) == PREFERENCE_FIELDS.keys()
+    assert all(PREFERENCE_FIELDS.values())

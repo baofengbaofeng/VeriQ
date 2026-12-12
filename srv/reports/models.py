@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
+from django.db.models.functions import Now
 from srv.core.models import PublishedRow, WorkspaceMetricRow
 from srv.persistence.optional_values import ABSENT_TIME
 
@@ -106,6 +107,7 @@ class AttemptUploadRow(WorkspaceMetricRow):
     Size, content digest, and completion and expiry states are stored.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     attempt_id: models.CharField[str, str] = models.CharField(max_length=36)
     sha256: models.CharField[str, str] = models.CharField(max_length=64)

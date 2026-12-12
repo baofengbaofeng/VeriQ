@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
+from django.db.models.functions import Now
 from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
@@ -14,6 +15,7 @@ class AiProviderRow(AttributedRow):
     configured.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     revision: models.IntegerField[int, int] = models.IntegerField()

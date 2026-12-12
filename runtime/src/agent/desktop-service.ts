@@ -600,6 +600,7 @@ export class DesktopAgent {
                         page,
                         (row) => [row.id, row.caseVersionId, row.state, row.outcome],
                         (a, b) => a.id.localeCompare(b.id),
+                        { state: (row) => row.state, outcome: (row) => row.outcome },
                     );
                 }
                 const attempt = id(message.attemptId);
@@ -611,6 +612,7 @@ export class DesktopAgent {
                     query,
                     (row) => [row.id, row.kind, row.sha256, row.state],
                     (a, b) => a.id.localeCompare(b.id),
+                    { sizeBytes: (row) => row.sizeBytes, kind: (row) => row.kind },
                 );
             }
         }

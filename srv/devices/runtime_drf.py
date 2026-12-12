@@ -111,7 +111,7 @@ class RuntimeDirectory(NativeAPIView):
             )
 
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "runtimes")
         selected, total = runtime_directory_page(
             rows, visibility, page, observed, enums(args, "excludeStatus", RUNTIME_STATUSES)
         )

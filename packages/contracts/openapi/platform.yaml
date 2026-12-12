@@ -959,6 +959,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|status|role):(?:asc|desc)(?:,(?:createdAt|status|role):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -1269,6 +1280,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|expiresAt|role):(?:asc|desc)(?:,(?:createdAt|expiresAt|role):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -1365,6 +1387,17 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|status|updatedAt|version):(?:asc|desc)(?:,(?:createdAt|status|updatedAt|version):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -2604,6 +2637,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|status|kind):(?:asc|desc)(?:,(?:createdAt|status|kind):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -2892,6 +2936,17 @@
                     }
                 ],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|enabled|kind):(?:asc|desc)(?:,(?:createdAt|enabled|kind):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -3754,6 +3809,17 @@
                 ],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|eventAt|level):(?:asc|desc)(?:,(?:createdAt|eventAt|level):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -4367,6 +4433,17 @@
                 ],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|state):(?:asc|desc)(?:,(?:createdAt|state):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -4750,6 +4827,17 @@
                     }
                 ],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|state):(?:asc|desc)(?:,(?:createdAt|state):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -5219,6 +5307,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|revision|parseStatus):(?:asc|desc)(?:,(?:createdAt|revision|parseStatus):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -5501,6 +5600,17 @@
                 "tags": ["resources"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|version):(?:asc|desc)(?:,(?:createdAt|version):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -6669,6 +6779,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|revision|archived|policy):(?:asc|desc)(?:,(?:createdAt|revision|archived|policy):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -7064,6 +7185,17 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|enabled):(?:asc|desc)(?:,(?:createdAt|enabled):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -7464,6 +7596,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|disabled):(?:asc|desc)(?:,(?:createdAt|disabled):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -7619,6 +7762,12 @@
                 "description": "Read the frozen matrix of the specified active plan revision using current employee execution authorization. Compatible device IDs match registered capabilities. Variants keep frozen suite entry, role, browser, and data row order.",
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "type": "string", "enum": ["entry:asc", "entry:desc"] }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -8040,6 +8189,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|state|source|outcome):(?:asc|desc)(?:,(?:createdAt|state|source|outcome):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -8062,7 +8222,7 @@
                         "name": "order",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "string", "enum": ["ID_ASC", "CREATED_DESC"], "default": "ID_ASC" }
+                        "schema": { "type": "string", "enum": ["ID_ASC", "CREATED_DESC"], "default": "CREATED_DESC" }
                     },
                     {
                         "name": "outcome",
@@ -8589,6 +8749,17 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc)(?:,(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -9492,6 +9663,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|status|purpose|cost|inputTokens|outputTokens):(?:asc|desc)(?:,(?:createdAt|status|purpose|cost|inputTokens|outputTokens):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "purpose",
                         "in": "query",
                         "required": false,
@@ -10203,6 +10385,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "period",
                         "in": "query",
                         "required": false,
@@ -10451,6 +10644,17 @@
                 "tags": ["runtime-enrollments"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|expiresAt|purpose):(?:asc|desc)(?:,(?:createdAt|expiresAt|purpose):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -11901,6 +12105,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|time|read|kind):(?:asc|desc)(?:,(?:createdAt|time|read|kind):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "unread",
                         "in": "query",
                         "required": false,
@@ -12680,6 +12895,195 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
+        "/api/v1/account/preferences": {
+            "get": {
+                "operationId": "getAccountPreferences",
+                "tags": [
+                    "accounts"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountPreferencesEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": [
+                            "veriq:employee"
+                        ]
+                    }
+                ]
+            },
+            "patch": {
+                "operationId": "updateAccountPreferences",
+                "tags": [
+                    "accounts"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountPreferencesEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Request failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "WebSession": [],
+                            "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": [
+                            "veriq:employee"
+                        ]
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PreferencePatch"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/account/password": {
             "post": {
                 "operationId": "changePassword",
@@ -12789,6 +13193,17 @@
                 },
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|lastActiveAt|expiresAt):(?:asc|desc)(?:,(?:createdAt|lastActiveAt|expiresAt):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "page",
                         "in": "query",
@@ -13052,6 +13467,17 @@
                 "operationId": "getSystemAudit",
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "period",
                         "in": "query",
@@ -13370,6 +13796,17 @@
                 },
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc)(?:,(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "accountRole",
                         "in": "query",
@@ -13892,6 +14329,17 @@
                 "tags": ["credentials"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|revoked):(?:asc|desc)(?:,(?:createdAt|revoked):(?:asc|desc))*$"
+                        }
+                    },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
                     {
                         "name": "page",
@@ -14136,6 +14584,17 @@
                 "tags": ["credentials"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|revoked|kind):(?:asc|desc)(?:,(?:createdAt|revoked|kind):(?:asc|desc))*$"
+                        }
+                    },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
                     {
                         "name": "page",
@@ -15356,6 +15815,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|sizeBytes|kind):(?:asc|desc)(?:,(?:createdAt|sizeBytes|kind):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -16135,6 +16605,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "pattern": "^(?:position|order|exact|type|value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}):(?:asc|desc)(?:,(?:position|order|exact|type|value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -16804,6 +17285,17 @@
                 ],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|sizeBytes|kind|attempt):(?:asc|desc)(?:,(?:createdAt|sizeBytes|kind|attempt):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -16960,6 +17452,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:createdAt|state|outcome):(?:asc|desc)(?:,(?:createdAt|state|outcome):(?:asc|desc))*$"
+                        }
+                    },
+                    {
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
@@ -17094,6 +17597,17 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "required": false,
+                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^(?:sizeBytes):(?:asc|desc)(?:,(?:sizeBytes):(?:asc|desc))*$"
+                        }
+                    },
                     {
                         "name": "workspaceId",
                         "in": "path",
@@ -17452,6 +17966,164 @@
             }
         },
         "schemas": {
+            "PreferencePatch": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "language": {
+                        "type": "string",
+                        "enum": [
+                            "zh",
+                            "en"
+                        ]
+                    },
+                    "theme": {
+                        "type": "string",
+                        "enum": [
+                            "light",
+                            "dark"
+                        ]
+                    },
+                    "timeZone": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_+/-]+$"
+                    },
+                    "tableSort": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "table": {
+                                "type": "string",
+                                "enum": [
+                                    "adapters",
+                                    "artifacts",
+                                    "audit",
+                                    "calls",
+                                    "captureRows",
+                                    "cases",
+                                    "catalogElements",
+                                    "connections.database",
+                                    "connections.git",
+                                    "connections.logs",
+                                    "credentials",
+                                    "databaseEvidence",
+                                    "datasetRows",
+                                    "defects",
+                                    "dependents",
+                                    "deploymentAccounts",
+                                    "deviceMembers",
+                                    "events",
+                                    "httpHeaders",
+                                    "httpForm",
+                                    "httpQuery",
+                                    "httpParameters",
+                                    "httpRows",
+                                    "importRows",
+                                    "invitations",
+                                    "linkedPlans",
+                                    "links",
+                                    "localAudit",
+                                    "localHistory",
+                                    "logs",
+                                    "manual",
+                                    "matrix",
+                                    "members",
+                                    "messageRows",
+                                    "notifications",
+                                    "planDevices",
+                                    "plans",
+                                    "preview",
+                                    "providers",
+                                    "requirements",
+                                    "resources",
+                                    "resources.ASSERTION",
+                                    "resources.CASE",
+                                    "resources.DATASET",
+                                    "resources.ELEMENT_CATALOG",
+                                    "resources.ENVIRONMENT",
+                                    "resources.FIXTURE",
+                                    "resources.FLOW",
+                                    "resources.SUITE",
+                                    "runArtifacts",
+                                    "runs",
+                                    "runtimes",
+                                    "serviceAccounts",
+                                    "serviceTokens",
+                                    "sessions",
+                                    "sources",
+                                    "users",
+                                    "workspaceAudit",
+                                    "workspaceUsers"
+                                ]
+                            },
+                            "sort": {
+                                "type": "string",
+                                "maxLength": 2048,
+                                "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc)(?:,[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc))*)?$"
+                            }
+                        },
+                        "required": [
+                            "table",
+                            "sort"
+                        ]
+                    }
+                },
+                "minProperties": 1
+            },
+            "AccountPreferences": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "language": {
+                        "type": "string",
+                        "enum": [
+                            "zh",
+                            "en"
+                        ]
+                    },
+                    "theme": {
+                        "type": "string",
+                        "enum": [
+                            "light",
+                            "dark"
+                        ]
+                    },
+                    "timeZone": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_+/-]+$"
+                    },
+                    "sorts": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 2048
+                        }
+                    }
+                },
+                "required": [
+                    "sorts"
+                ]
+            },
+            "AccountPreferencesEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/AccountPreferences"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "data",
+                    "requestId"
+                ]
+            },
             "EmployeeOAuthConfigDTO": {
                 "type": "object",
                 "additionalProperties": false,
@@ -17836,6 +18508,7 @@
                                         "default": 1
                                     },
                                     "size": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 },
+                                    "sort": { "type": "string", "enum": ["position:asc", "position:desc"] },
                                     "q": { "type": "string", "maxLength": 254 }
                                 },
                                 "required": ["id", "revision"],

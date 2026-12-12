@@ -137,7 +137,8 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
                 params={"kind": "DATASET", "q": "orders", "size": 1},
             )
         assert page["data"]["total"] == rest.json()["data"]["total"] == 2
-        assert [row["id"] for row in page["data"]["items"]] == [ids[0]]
+        assert [row["id"] for row in page["data"]["items"]] == [ids[1]]
+        assert rest.json()["data"]["items"][0]["id"] == ids[1]
         assert "content" not in page["data"]["items"][0]
         draft = await call("get_resource", workspaceId=chosen, resourceId=ids[0], view="DRAFT")
         assert draft["data"]["content"] == docs

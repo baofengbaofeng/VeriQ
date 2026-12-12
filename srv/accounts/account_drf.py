@@ -20,6 +20,7 @@ from srv.accounts.employee_orm import (
     employee_payload,
     invalidate_employee_sessions,
 )
+from srv.accounts.preferences import AccountPreferences
 from srv.accounts.request_audit import record_request_employee_audit
 from srv.accounts.models import (
     EmployeePasswordRow,
@@ -239,7 +240,7 @@ class SessionCollection(NativeAPIView):
         state.activity = None
         current = cast(SessionRow, request.auth)
         _enrich_version_metadata(request, current)
-        page = Page.read(DjangoQueryArguments(request.query_params))
+        page = Page.read(DjangoQueryArguments(request.query_params), "sessions")
         query = SessionRow.objects.using(state.alias).filter(
             user_id=current.user_id, expires_at__gt=now()
         )
@@ -248,9 +249,7 @@ class SessionCollection(NativeAPIView):
         count = query.count()
         offset = (page.page - 1) * page.size
         rows = (
-            query.order_by("created_at", "business_id")[offset : offset + page.size]
-            if offset < count
-            else []
+            query.order_by(*page.ordering())[offset : offset + page.size] if offset < count else []
         )
         serializer = _SessionRepresentation(context={"current_id": current.business_id})
         return Response(page.result([serializer.to_representation(row) for row in rows], count))
@@ -370,6 +369,8 @@ def account_views(*, secure_cookie: bool = False) -> dict[tuple[str, str], Calla
     password change, and injects the deployment cookie policy.
     """
     return {
+        ("preferences", "GET"): AccountPreferences.as_view(),
+        ("preferences", "PATCH"): AccountPreferences.as_view(),
         ("account", "GET"): AccountDetail.as_view(),
         ("sessions", "GET"): SessionCollection.as_view(),
         ("password", "POST"): AccountPassword.as_view(secure_cookie=secure_cookie),

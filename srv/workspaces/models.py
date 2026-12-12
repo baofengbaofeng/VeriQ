@@ -71,6 +71,7 @@ class MemberRow(AttributedRow):
     The employee relation uses the business ID to preserve existing endpoint identifiers.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     user: models.ForeignKey[EmployeeRow, EmployeeRow] = models.ForeignKey(
         EmployeeRow,

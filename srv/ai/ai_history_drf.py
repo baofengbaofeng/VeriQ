@@ -57,7 +57,13 @@ from srv.workspaces.native_access import authorize_workspace, record_workspace_a
 
 _PERIODS = {"ALL", "12M", "30D", "7D", "24H"}
 _STATUSES = {"RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"}
-_PURPOSES = {"CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST", "REQUIREMENT_PARSE"}
+_PURPOSES = {
+    "CASE_DRAFT",
+    "BOUNDARY_SUGGESTION",
+    "FAILURE_ANALYSIS",
+    "CONNECTION_TEST",
+    "REQUIREMENT_PARSE",
+}
 _MAX_COST_MICROS = 2**63 - 1
 
 
@@ -293,7 +299,7 @@ class GenerationHistory(NativeAPIView):
         assert self.configuration is not None
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "calls")
         alias = native_state(request).alias
         query = _generations(alias, workspace_id)
         task_ids: dict[str, str] = {}
@@ -310,7 +316,11 @@ class GenerationHistory(NativeAPIView):
             offset = (page.page - 1) * page.size
             if offset >= total:
                 return Response(page.result([], total))
-            rows = list(query.order_by("business_id")[offset : offset + page.size])
+            query = query.alias(
+                input_tokens=Cast(KeyTextTransform("inputTokens", "data"), BigIntegerField()),
+                output_tokens=Cast(KeyTextTransform("outputTokens", "data"), BigIntegerField()),
+            )
+            rows = list(query.order_by(*page.ordering())[offset : offset + page.size])
             task_ids = dict(
                 tasks.filter(
                     analysis_attempt_id__in=[

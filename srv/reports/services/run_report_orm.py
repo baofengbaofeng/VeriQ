@@ -494,13 +494,14 @@ class RunReport:
         offset = (page.page - 1) * page.size
         if offset >= total:
             return page.result([], total)
-        page_rows = query.order_by("business_id")[offset : offset + page.size]
+        page_rows = query.order_by(*page.ordering())[offset : offset + page.size]
         if include_case_titles:
             titles = dict(page_rows.values_list("business_id", "evidence_case_title"))
             case_ids = list(titles)
         else:
             case_ids = list(page_rows.values_list("business_id", flat=True))
-        items = self.full(case_ids)["cases"]
+        by_id = {item["id"]: item for item in self.full(case_ids)["cases"]}
+        items = [by_id[identifier] for identifier in case_ids]
         if include_case_titles:
             for item in items:
                 item["title"] = titles[item["id"]]

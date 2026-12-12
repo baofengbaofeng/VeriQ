@@ -557,10 +557,15 @@ function IdentityForms({
         [resetCredential, resetAuth],
     );
     const credentials = useCollectionPage({
+        sorting: { table: "credentials", fields: { revoked: tx("Status"), createdAt: tx("Created") } },
         queryKey: ["workspace", workspaceId, "credential-summaries", "all"],
         queryFn: ({ pageParam, signal: qs }) => adapter.credentials(pageParam, AbortSignal.any([scope, qs])),
     });
     const adapters = useCollectionPage({
+        sorting: {
+            table: "adapters",
+            fields: { kind: tx("类型 / Type"), revoked: tx("Status"), createdAt: tx("Created") },
+        },
         queryKey: ["workspace", workspaceId, "auth-adapters", "all"],
         queryFn: ({ pageParam, signal: qs }) => adapter.adapters(pageParam, AbortSignal.any([scope, qs])),
     });

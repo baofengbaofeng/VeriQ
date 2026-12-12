@@ -85,7 +85,11 @@ export function queryResources(source: Source, read: ResourceRead) {
                 : collection === "sourcePage"
                   ? ["exactPath"]
                   : [];
-    const page = localPageQuery(query, extra);
+    const sortable = ["resources", "dependents", "sourcePage"].includes(collection);
+    const page = {
+        ...localPageQuery(query, sortable ? [...extra, "sort"] : extra),
+        ...(query.sort !== undefined && { sort: query.sort }),
+    };
     if (query.resourceId !== undefined && validateSchema("Id", query.resourceId).length)
         throw new Error("INVALID_FILTER");
     if (
@@ -155,6 +159,7 @@ export function queryResources(source: Source, read: ResourceRead) {
                     page,
                     (f) => [f.path],
                     (a, b) => order(a.path, b.path),
+                    { sizeBytes: (file) => file.sizeBytes },
                 ),
                 descriptorSha256: files.descriptorSha256,
             };
@@ -218,6 +223,10 @@ export function queryResources(source: Source, read: ResourceRead) {
                 page,
                 (r) => [r.name, r.key],
                 (a, b) => order(a.key, b.key) || order(a.id, b.id),
+                {
+                    status: (row) => row.status,
+                    ...(collection === "dependents" && { kind: (row: S["ResourceDTO"]) => row.kind }),
+                },
             );
         }
     }

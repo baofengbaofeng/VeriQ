@@ -15,6 +15,9 @@ import { tx, useAppLocale } from "../i18n/locale";
  */
 type TableFilter = {
     label: string;
+    priority?: number;
+    id?: string;
+    disabled?: boolean;
     choices: readonly (readonly [string, string])[];
 } & (
     | { multiple: true; value: readonly string[]; onChange: (values: string[]) => void }
@@ -32,7 +35,9 @@ export function TableFilters({
     filters,
     action,
     onReset,
+    sorting = false,
 }: {
+    sorting?: boolean;
     filters: readonly TableFilter[];
     action?: { label: string; summary?: string; onSelect: () => void };
     onReset: () => void;
@@ -83,13 +88,13 @@ export function TableFilters({
                     <Button ref={trigger} size="regular" tone="secondary" className="vq-table-filter-button">
                         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                             <path
-                                d="M2 4.5h12M4.5 8h7M6.5 11.5h3"
+                                d={sorting ? "M5 13V3L2 6M5 3l3 3m3-3v10l-3-3m3 3 3-3" : "M2 4.5h12M4.5 8h7M6.5 11.5h3"}
                                 stroke="currentColor"
                                 strokeWidth="1.5"
                                 strokeLinecap="round"
                             />
                         </svg>
-                        {tx("Filter")}
+                        {tx(sorting ? "Sort" : "Filter")}
                     </Button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
@@ -108,22 +113,26 @@ export function TableFilters({
                         }}
                     >
                         {filters.map((filter) => {
-                            const active = section === filter.label;
+                            const id = filter.id ?? filter.label;
+                            const active = section === id;
                             return (
                                 <FilterSection
-                                    key={filter.label}
+                                    key={id}
                                     filter={filter}
                                     open={active}
                                     onOpenChange={(next) =>
-                                        setSection((current) =>
-                                            next ? filter.label : current === filter.label ? undefined : current,
-                                        )
+                                        setSection((current) => (next ? id : current === id ? undefined : current))
                                     }
                                     triggerRef={active ? sectionTrigger : undefined}
                                     contentRef={active ? sectionContent : undefined}
                                 />
                             );
                         })}
+                        {sorting && (
+                            <DropdownMenu.Item className="vq-dropdown-item" onSelect={onReset}>
+                                {tx("Default sorting")}
+                            </DropdownMenu.Item>
+                        )}
                         {action && (
                             <DropdownMenu.Item
                                 className="vq-dropdown-item vq-table-filter-category"
@@ -142,7 +151,7 @@ export function TableFilters({
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <TableResetButton onReset={onReset} />
+            {!sorting && <TableResetButton onReset={onReset} />}
         </>
     );
 }
@@ -217,11 +226,15 @@ function FilterSection({
         <DropdownMenu.Sub open={open} onOpenChange={onOpenChange}>
             <DropdownMenu.SubTrigger
                 ref={triggerRef}
+                disabled={filter.disabled ?? false}
                 className="vq-dropdown-item vq-table-filter-category"
                 aria-label={filter.label}
                 aria-describedby={selected ? summaryId : undefined}
             >
-                <span>{filter.label}</span>
+                <span>
+                    {filter.priority && `${filter.priority}. `}
+                    {filter.label}
+                </span>
                 {filter.multiple ? (
                     <>
                         <span className="vq-table-filter-value vq-table-filter-count" aria-hidden="true">

@@ -302,7 +302,7 @@ export class RecordingView {
             key: "row_" + (index + 1),
             cells,
         }));
-        return projectPage(rows, query, (row) => row.cells);
+        return projectPage(rows, query, (row) => row.cells, undefined, { position: (row) => Number(row.key.slice(4)) });
     }
     private clearCapture(active: ActiveRecording) {
         clearTimeout(active.expiry);

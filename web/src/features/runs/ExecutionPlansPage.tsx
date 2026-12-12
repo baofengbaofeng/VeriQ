@@ -1,3 +1,4 @@
+import { useLocalSort } from "../../components/table-sort";
 import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
@@ -262,6 +263,15 @@ function usePlanList(
     { archived, overlapPolicy, enabled = true }: { archived?: boolean; overlapPolicy?: string; enabled?: boolean } = {},
 ) {
     return useCollectionPage({
+        sorting: {
+            table: "plans",
+            fields: {
+                revision: tx("Revision"),
+                archived: tx("Status"),
+                policy: tx("Overlap policy"),
+                createdAt: tx("Created"),
+            },
+        },
         queryKey: ["workspace", workspaceId, "plans", archived, overlapPolicy],
         queryFn: ({ pageParam, signal: qs }) =>
             readPlanPage(workspaceId, { ...pageParam, archived, overlapPolicy }, AbortSignal.any([signal, qs])),
@@ -331,6 +341,7 @@ function PlanDeviceTable({
     const rows = new Map(devices.map((device) => [device.id, device]));
     const missing = selected.filter((id) => !rows.has(id));
     const ids = [...rows.keys(), ...missing];
+    const local = useLocalSort("planDevices", ids, { trust: (id) => rows.get(id)?.trustStatus });
     const allSelected = ids.length > 0 && ids.length === selected.length;
     const selectionTooLarge = !allSelected && ids.length > maxPlanDevices;
     const limitHintId = useId();
@@ -356,7 +367,7 @@ function PlanDeviceTable({
                                 </th>
                                 <th scope="col">{tx("Execution device name")}</th>
                                 <th scope="col">{tx("Execution device description")}</th>
-                                <th scope="col">{tx("Device trust")}</th>
+                                {local.header("trust", tx("Device trust"))}
                             </tr>
                         </thead>
                         <TableBody columns={4} loading={loading} loadingLabel={label}>
@@ -374,7 +385,7 @@ function PlanDeviceTable({
                                     </TableStateCell>
                                 </tr>
                             )}
-                            {ids.map((id) => {
+                            {local.ordered.map((id) => {
                                 const device = rows.get(id);
                                 const [name, ...description] = (device?.name ?? id).split(/\s*·\s*/);
                                 const checked = selected.includes(id);
@@ -1484,6 +1495,10 @@ function ServiceAccounts({
     const selectedPlanIds = planIds.filter((id) => availablePlanIds.has(id));
     const disabled = accountStatus ? accountStatus === "disabled" : undefined;
     const accounts = useCollectionPage({
+        sorting: {
+            table: "serviceAccounts",
+            fields: { disabled: tx("Status"), createdAt: tx("Service account created at") },
+        },
         queryKey: ["workspace", workspace, "service-accounts", disabled],
         queryFn: ({ pageParam, signal: q }) =>
             runtimeApi.accounts(workspace, { ...pageParam, disabled }, AbortSignal.any([signal, q])),
@@ -1518,6 +1533,10 @@ function ServiceAccounts({
             ? [...tokenAccounts.rows, currentAccount]
             : tokenAccounts.rows;
     const tokens = useCollectionPage({
+        sorting: {
+            table: "serviceTokens",
+            fields: { purpose: tx("Token purpose"), expiresAt: tx("Token expiry"), createdAt: tx("Created") },
+        },
         queryKey: ["workspace", workspace, "service-tokens", account, tokenQueryPurpose, tokenStatusFilter],
         queryFn: ({ pageParam, signal: qs }) =>
             request<S["ServiceTokenPage"]>(

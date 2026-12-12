@@ -1,3 +1,4 @@
+import { rowSortFields } from "./row-sorting";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 import { TableResetButton } from "../../../components/TableFilters";
@@ -249,7 +250,10 @@ function ImportRowPreview({
     setEditing: React.Dispatch<React.SetStateAction<string | undefined>>;
 }) {
     const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
-    const state = useTemporaryTable(indexed, { kind: "DATASET_ROWS" });
+    const state = useTemporaryTable(indexed, {
+        kind: "DATASET_ROWS",
+        sorting: { table: "importRows", fields: rowSortFields(tree, Object.entries(fields)) },
+    });
     const mappings = useMemo(() => datasetImportColumns(plan, fields), [plan, fields]);
     const mapped = useTemporaryTable(mappings, { kind: "IMPORT_MAPPING", enabled: mappings.length > 0 });
     const editedColumnVisible = mapped.view.rows.some(({ header }) => `field:${header}` === editing);

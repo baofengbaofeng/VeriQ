@@ -1,3 +1,4 @@
+import { AccountPreferences, useSavePreference } from "./AccountPreferences";
 import { resourcePageAt } from "../features/resources/resource-routes";
 import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-routes";
 import { reportDiagnosticTarget, reportOverviewSearch } from "../features/reports/report-location";
@@ -25,7 +26,7 @@ import { catalogDetailRoute, catalogListPath } from "../features/resources/catal
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { ThemeToggle, useThemePreference } from "./theme-toggle";
 import { PageGuide } from "./guides/PageGuide";
-import { DisplayTimeZone, localTimeZone, readDisplayTimeZone, saveDisplayTimeZone } from "../i18n/display-time-zone";
+import { localTimeZone, useDisplayTimeZone } from "../i18n/display-time-zone";
 
 import adminIcons from "../styles/admin-icons.svg?no-inline";
 import { PageLoadingArea } from "../components/PageLoading";
@@ -295,9 +296,7 @@ function groupContainsRoute(group: MenuGroup, pathname: string) {
 /*
  * The sidebar keeps independent group expansion and reveals the active route's group on navigation.
  */
-type TimeZonePreference = { timeZone: string; setTimeZone: (value: string) => void };
-
-function Sidebar({ collapsed, onLogout, ...zone }: { collapsed: boolean; onLogout: () => void } & TimeZonePreference) {
+function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     useAppLocale();
     const { user } = useContext(Auth);
     const location = useLocation();
@@ -351,7 +350,7 @@ function Sidebar({ collapsed, onLogout, ...zone }: { collapsed: boolean; onLogou
                 {user?.systemAdmin && renderGroup(administration)}
             </nav>
             <div className="vq-sidebar-footer">
-                <UserMenu collapsed={collapsed} onLogout={onLogout} {...zone} />
+                <UserMenu collapsed={collapsed} onLogout={onLogout} />
             </div>
         </aside>
     );
@@ -503,18 +502,15 @@ function AccountPreferenceMenu<Value extends string>({
 /**
  * The sidebar account menu hands off focus to the selected route.
  */
-function UserMenu({
-    collapsed,
-    onLogout,
-    timeZone,
-    setTimeZone,
-}: { collapsed: boolean; onLogout: () => void } & TimeZonePreference) {
+function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     const { language, setLanguage } = useAppLocale();
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const unreadDescription = useId();
     const { user } = useContext(Auth);
     const { snapshot } = useInbox();
+    const timeZone = useDisplayTimeZone();
+    const save = useSavePreference();
     const { dark, changeTheme } = useThemePreference();
     const navigate = useNavigate();
     const { pathname } = useLocation();
@@ -617,7 +613,10 @@ function UserMenu({
                                     ["light", tx("Light theme")],
                                     ["dark", tx("Dark theme")],
                                 ]}
-                                onChange={changeTheme}
+                                onChange={(theme) => {
+                                    changeTheme(theme);
+                                    save({ theme });
+                                }}
                             />
                             <AccountPreferenceMenu
                                 icon="globe"
@@ -627,14 +626,19 @@ function UserMenu({
                                     ["en", "English"],
                                     ["zh", "中文"],
                                 ]}
-                                onChange={setLanguage}
+                                onChange={(language) => {
+                                    setLanguage(language);
+                                    if (language === "zh" || language === "en") save({ language });
+                                }}
                             />
                             <AccountPreferenceMenu
                                 icon="time-zone"
                                 label={tx("Time zone")}
                                 value={timeZone}
                                 choices={timeZoneChoices}
-                                onChange={setTimeZone}
+                                onChange={(timeZone) => {
+                                    save({ timeZone });
+                                }}
                                 searchable
                             />
                             <DropdownMenu.Separator className="vq-menu-separator" />
@@ -707,48 +711,40 @@ function Header({
  */
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
     const { user } = useContext(Auth);
-    const [preference, setPreference] = useState<{ accountId: string; timeZone: string }>();
-    const timeZone = user
-        ? preference?.accountId === user.id
-            ? preference.timeZone
-            : readDisplayTimeZone(user.id)
-        : localTimeZone;
-    const setTimeZone = (value: string) => {
-        if (!user) return;
-        saveDisplayTimeZone(user.id, value);
-        setPreference({ accountId: user.id, timeZone: value });
-    };
+    const shell = <ConsoleShell onLogout={onLogout}>{children}</ConsoleShell>;
+    return user ? (
+        <AccountPreferences key={user.id} owner={user.id}>
+            {shell}
+        </AccountPreferences>
+    ) : (
+        shell
+    );
+}
+
+function ConsoleShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
+    const { user } = useContext(Auth);
     const [collapsed, setCollapsed] = useState(false);
     const body = useRef<HTMLElement>(null);
     const header = useRef<HTMLElement>(null);
     return (
-        <DisplayTimeZone.Provider value={timeZone}>
-            <SheetLayoutProvider body={body} header={header}>
-                <div className="vq-shell">
-                    {user ? (
-                        <Sidebar
-                            collapsed={collapsed}
-                            onLogout={onLogout}
-                            timeZone={timeZone}
-                            setTimeZone={setTimeZone}
-                        />
-                    ) : null}
-                    <div className="vq-main">
-                        <Header
-                            collapsed={collapsed}
-                            onToggleCollapse={() => setCollapsed(!collapsed)}
-                            headerRef={header}
-                        />
-                        <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
-                            <NewInboxNotices />
-                            <div className="vq-content-inner">
-                                <PageBreadcrumb showGuide={!user} />
-                                <PageLoadingArea>{children}</PageLoadingArea>
-                            </div>
-                        </main>
-                    </div>
+        <SheetLayoutProvider body={body} header={header}>
+            <div className="vq-shell">
+                {user ? <Sidebar collapsed={collapsed} onLogout={onLogout} /> : null}
+                <div className="vq-main">
+                    <Header
+                        collapsed={collapsed}
+                        onToggleCollapse={() => setCollapsed(!collapsed)}
+                        headerRef={header}
+                    />
+                    <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
+                        <NewInboxNotices />
+                        <div className="vq-content-inner">
+                            <PageBreadcrumb showGuide={!user} />
+                            <PageLoadingArea>{children}</PageLoadingArea>
+                        </div>
+                    </main>
                 </div>
-            </SheetLayoutProvider>
-        </DisplayTimeZone.Provider>
+            </div>
+        </SheetLayoutProvider>
     );
 }

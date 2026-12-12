@@ -48,7 +48,17 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
             })),
         [pairs],
     );
-    const table = useTemporaryTable(projected, { kind: "FORM_ROWS", rowId, enabled: pairs.length > 0 });
+    const table = useTemporaryTable(projected, {
+        kind: "FORM_ROWS",
+        sorting: {
+            table: (
+                { parameters: "httpParameters", headers: "httpHeaders", query: "httpQuery", form: "httpForm" } as const
+            )[mode],
+            fields: { position: tx("Original order") },
+        },
+        rowId,
+        enabled: pairs.length > 0,
+    });
     const [editing, setEditing] = useState<Edit>();
     const [removing, setRemoving] = useState<number>();
     useEffect(() => {

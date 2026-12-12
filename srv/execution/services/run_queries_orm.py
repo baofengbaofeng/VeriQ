@@ -163,5 +163,9 @@ def list_workspace_runs(
     ordering = ("-created_at", "-business_id") if order == "CREATED_DESC" else ("business_id",)
     total = runs.count()
     offset = (page.page - 1) * page.size
-    rows = runs.order_by(*ordering)[offset : offset + page.size] if offset < total else ()
+    rows = (
+        runs.order_by(*page.ordering(*ordering))[offset : offset + page.size]
+        if offset < total
+        else ()
+    )
     return page.result([run_representation(row.business_id, row) for row in rows], total)

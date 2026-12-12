@@ -124,7 +124,7 @@ def list_defects(
         rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
     total = rows.count()
     start = (page.page - 1) * page.size
-    current = rows.order_by("-id")[start : start + page.size] if start < total else []
+    current = rows.order_by(*page.ordering())[start : start + page.size] if start < total else []
     return page.result([_summary(row) for row in current], total)
 
 

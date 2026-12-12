@@ -5104,7 +5104,7 @@ test.describe("element catalog upgrade", () => {
         await expect(section).toHaveCSS("border-top-width", "0px");
         await expect(page.getByRole("button", { name: "Add element", exact: true })).toHaveText("Elements");
         await expect(page.getByRole("button", { name: "Add element", exact: true })).toHaveClass(/vq-btn-primary/);
-        await expect(page.locator(".vq-data-table-controls > button")).toHaveText(["Filter", "All", "Download"]);
+        await expect(page.locator(".vq-data-table-controls > button")).toHaveText(["Filter", "All", "Sort", "Download"]);
         await page.getByRole("searchbox", { name: "Search elements" }).fill("element_2");
         await expect(page.getByRole("cell", { name: "element_27", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Filter", exact: true }).click();

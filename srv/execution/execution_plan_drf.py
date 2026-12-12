@@ -28,10 +28,16 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, argument, boolean_filter, enums, identifier_filter, text_filter
+from srv.transport.pagination import (
+    Page,
+    argument,
+    boolean_filter,
+    enums,
+    identifier_filter,
+    text_filter,
+)
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
-
 
 OVERLAP_POLICIES = ("QUEUE", "SKIP", "REJECT")
 
@@ -82,7 +88,7 @@ class PlanCollection(NativeAPIView):
         """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "plans")
         rows, count = plan_page(
             native_state(request).alias,
             workspace_id,
@@ -187,7 +193,7 @@ class PlanMatrixPreview(NativeAPIView):
                 workspace,
                 plan_id,
                 int(revision),
-                Page.read(args),
+                Page.read(args, "matrix"),
             )
         )
 

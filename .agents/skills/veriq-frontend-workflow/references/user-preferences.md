@@ -29,7 +29,10 @@ the user's own words.
   Highlight both controls as one row with equal side spacing, and match the account menu to its full width in the
   expanded sidebar. When collapsed, show the avatar above Help, both centered, with the sidebar background on hover.
   Theme and language open the same way as time zone. Place the time-zone search above its
-  options and persist the selected zone for the employee in the current browser.
+  options. Save the employee's time zone, language, theme and per-table sorting on the server across browsers.
+- Place Sort after Filter and All on paged tables. Support multiple conditions, choosing a field and then its direction.
+  On complete unpaged tables, sort in the frontend with header arrows. Include stored timestamps, states and
+  quantities, exclude text and calculated values, and default to descending creation time where available.
 - Use TailAdmin Default Tooltip for pointer and focus hints. Shared tables start at 10 rows and include first and last
   page controls.
 

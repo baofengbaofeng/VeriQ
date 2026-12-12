@@ -13,7 +13,11 @@ import pytest
 from srv.core.contracts import canonical_bytes
 from srv.migrations import bootstrap
 from srv.migrations.attachment_originals import (
-    AGENT_ATTACHMENTS, ORIGINALS_HEAD, ORIGINALS_NAME, ORIGINALS_PENDING, REQUIREMENT_ATTACHMENTS,
+    AGENT_ATTACHMENTS,
+    ORIGINALS_HEAD,
+    ORIGINALS_NAME,
+    ORIGINALS_PENDING,
+    REQUIREMENT_ATTACHMENTS,
 )
 from srv.migrations.assertion_resource_kind import ASSERTION_KIND_HEAD, ASSERTION_KIND_NAME
 from srv.migrations.evidence_connections import (
@@ -36,7 +40,13 @@ from srv.migrations.quality_evidence import (
     WORKSPACE_EVIDENCE_SOURCES,
 )
 from srv.migrations.release_manifest import ADDITIONS, RELEASE_HISTORY
-from srv.migrations.database_evidence import ALTER_CONNECTION_KIND, DATABASE_EVIDENCE, DATABASE_EVIDENCE_HEAD, DATABASE_EVIDENCE_NAME, DATABASE_EVIDENCE_PENDING
+from srv.migrations.database_evidence import (
+    ALTER_CONNECTION_KIND,
+    DATABASE_EVIDENCE,
+    DATABASE_EVIDENCE_HEAD,
+    DATABASE_EVIDENCE_NAME,
+    DATABASE_EVIDENCE_PENDING,
+)
 from srv.migrations.provider_output_limit import PROVIDER_OUTPUT_NAME
 from srv.migrations.defect_attachments import (
     DEFECT_ATTACHMENTS,
@@ -46,8 +56,19 @@ from srv.migrations.defect_attachments import (
 )
 from srv.migrations.requirement_batch_originals import BATCH_NAME
 from srv.migrations.requirement_documents import REQUIREMENTS_NAME, REQUIREMENTS_TABLE
+from srv.migrations.user_preferences import (
+    PREFERENCES,
+    PREFERENCES_NAME,
+    PREFERENCES_HEAD,
+    PREFERENCES_PENDING,
+)
 from srv.migrations.requirement_parsing import PARSING, PARSING_HEAD, PARSING_NAME, PARSING_PENDING
-from srv.migrations.requirement_revision_title import ADD_TITLE, TITLE_HEAD, TITLE_NAME, TITLE_PENDING
+from srv.migrations.requirement_revision_title import (
+    ADD_TITLE,
+    TITLE_HEAD,
+    TITLE_NAME,
+    TITLE_PENDING,
+)
 from srv.migrations.run_log_polls import (
     RUN_LOG_POLLS,
     RUN_LOG_POLLS_HEAD,
@@ -70,7 +91,9 @@ from srv.persistence.schema_integrity import (
 )
 
 
-async def test_provider_output_upgrade_is_atomic_and_preserves_saved_settings(migration_settings, monkeypatch):
+async def test_provider_output_upgrade_is_atomic_and_preserves_saved_settings(
+    migration_settings, monkeypatch
+):
     """Upgrade enabled and disabled providers while leaving deleted records and provider revisions intact."""
     alias = orm_alias(migration_settings)
 
@@ -91,7 +114,9 @@ async def test_provider_output_upgrade_is_atomic_and_preserves_saved_settings(mi
             finally:
                 cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
                 assert cursor.fetchone() == (1,)
-            cursor.execute("INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('example','example')")
+            cursor.execute(
+                "INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('example','example')"
+            )
             cursor.executemany(
                 "INSERT INTO veriq_ai_providers (business_id,workspace_id,revision,config,enabled,deleted,ciphertext) "
                 "VALUES (%s,'example',7,JSON_OBJECT('maxOutputTokens',%s,'monthlyBudgetUsd',20),%s,%s,X'01')",
@@ -127,7 +152,10 @@ async def test_provider_output_upgrade_is_atomic_and_preserves_saved_settings(mi
         (name, rev, "128000" if not deleted else tokens, budget, enabled, deleted, key, updated)
         for name, rev, tokens, budget, enabled, deleted, key, updated in before
     )
-    assert await run_orm_connection(alias, lambda: installed_heads(connections[alias])) == packaged_heads()
+    assert (
+        await run_orm_connection(alias, lambda: installed_heads(connections[alias]))
+        == packaged_heads()
+    )
 
 
 @pytest.mark.parametrize("checkpoint", ["table", "trigger", "seeds", "recorded"])
@@ -280,12 +308,25 @@ async def test_requirement_upgrade_resumes_and_preserves_existing_workspace(
             ("connections", stage)
             for stage in ("pending", "connections", "audit", "recorded", "cleanup")
         ),
+        *(("preferences", stage) for stage in ("pending", "table", "audit", "recorded", "cleanup")),
         *(("parsing", stage) for stage in ("pending", "table", "audit", "recorded", "cleanup")),
         *(("title", stage) for stage in ("pending", "column", "audit", "recorded", "cleanup")),
-        *(("originals", stage) for stage in (
-            "pending", "defect_alter", "agent", "requirement", "audit", "recorded", "cleanup",
-        )),
-        *(("database", stage) for stage in ("pending","alter","database","audit","recorded","cleanup")),
+        *(
+            ("originals", stage)
+            for stage in (
+                "pending",
+                "defect_alter",
+                "agent",
+                "requirement",
+                "audit",
+                "recorded",
+                "cleanup",
+            )
+        ),
+        *(
+            ("database", stage)
+            for stage in ("pending", "alter", "database", "audit", "recorded", "cleanup")
+        ),
         *(("polls", stage) for stage in ("pending", "polls", "audit", "recorded", "cleanup")),
         *(
             ("attachments", stage)
@@ -306,9 +347,10 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             EVIDENCE_CONNECTIONS_PENDING,
         ),
         "title": (TITLE_NAME, TITLE_HEAD, TITLE_PENDING),
+        "preferences": (PREFERENCES_NAME, PREFERENCES_HEAD, PREFERENCES_PENDING),
         "parsing": (PARSING_NAME, PARSING_HEAD, PARSING_PENDING),
         "originals": (ORIGINALS_NAME, ORIGINALS_HEAD, ORIGINALS_PENDING),
-        "database": (DATABASE_EVIDENCE_NAME,DATABASE_EVIDENCE_HEAD,DATABASE_EVIDENCE_PENDING),
+        "database": (DATABASE_EVIDENCE_NAME, DATABASE_EVIDENCE_HEAD, DATABASE_EVIDENCE_PENDING),
         "polls": (RUN_LOG_POLLS_NAME, RUN_LOG_POLLS_HEAD, RUN_LOG_POLLS_PENDING),
         "attachments": (
             DEFECT_ATTACHMENTS_NAME,
@@ -371,7 +413,8 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             if checkpoint == "audit":
                 cursor.execute("ALTER TABLE veriq_manual_executions AUTO_INCREMENT=19000")
             issues = inspect_schema_integrity(
-                connection, release_prefix=previous_tables,
+                connection,
+                release_prefix=previous_tables,
                 batch_installed=(APP_LABEL, BATCH_NAME) in RELEASE_HISTORY[:release_index],
                 title_installed=(APP_LABEL, TITLE_NAME) in RELEASE_HISTORY[:release_index],
             )
@@ -395,9 +438,20 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                 and sql.startswith(f"CREATE TABLE `{WORKSPACE_EVIDENCE_CONNECTIONS}`")
             )
             or (checkpoint == "agent" and sql.startswith(f"CREATE TABLE `{AGENT_ATTACHMENTS}`"))
-            or (checkpoint == "requirement" and sql.startswith(f"CREATE TABLE `{REQUIREMENT_ATTACHMENTS}`"))
-            or (checkpoint == "defect_alter" and sql.startswith(f"ALTER TABLE `{DEFECT_ATTACHMENTS}`"))
-            or (checkpoint == "table" and sql.startswith(f"CREATE TABLE `{PARSING}`"))
+            or (
+                checkpoint == "requirement"
+                and sql.startswith(f"CREATE TABLE `{REQUIREMENT_ATTACHMENTS}`")
+            )
+            or (
+                checkpoint == "defect_alter"
+                and sql.startswith(f"ALTER TABLE `{DEFECT_ATTACHMENTS}`")
+            )
+            or (
+                checkpoint == "table"
+                and sql.startswith(
+                    f"CREATE TABLE `{PREFERENCES if release == 'preferences' else PARSING}`"
+                )
+            )
             or (checkpoint == "column" and sql == ADD_TITLE)
             or (checkpoint == "alter" and sql == ALTER_CONNECTION_KIND)
             or (checkpoint == "database" and sql.startswith(f"CREATE TABLE `{DATABASE_EVIDENCE}`"))
@@ -457,15 +511,25 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                     "WHERE constraint_schema=DATABASE()), "
                     "(SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE())"
                 )
-                assert cursor.fetchone() == (98, 160, 104)
+                assert cursor.fetchone() == (99, 161, 104)
                 cursor.execute(
                     "SELECT id,business_id,defect_id,name,payload,sha256,storage_backend,bucket,object_key,updated_by "
                     "FROM veriq_defect_attachments"
                 )
-                assert cursor.fetchall() == ((
-                    18002, "legacy-original", 18001, "old.bin", b"old\0", sha256(b"old\0").hexdigest(),
-                    "DB", "", "", "SYSTEM:ORIGINAL",
-                ),)
+                assert cursor.fetchall() == (
+                    (
+                        18002,
+                        "legacy-original",
+                        18001,
+                        "old.bin",
+                        b"old\0",
+                        sha256(b"old\0").hexdigest(),
+                        "DB",
+                        "",
+                        "",
+                        "SYSTEM:ORIGINAL",
+                    ),
+                )
             cursor.execute("SELECT id,business_id,title FROM veriq_manual_executions")
             assert cursor.fetchall() == ((18000, "legacy", "Prior assignment"),)
             cursor.execute("SET SESSION information_schema_stats_expiry=0")
@@ -477,7 +541,8 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                     RUN_SYSTEM_LOGS,
                     WORKSPACE_EVIDENCE_CONNECTIONS,
                     RUN_LOG_POLLS,
-                    DEFECT_ATTACHMENTS, DATABASE_EVIDENCE,
+                    DEFECT_ATTACHMENTS,
+                    DATABASE_EVIDENCE,
                 ],
             )
             assert dict(cursor.fetchall()) == {

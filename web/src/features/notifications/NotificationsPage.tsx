@@ -1,3 +1,4 @@
+import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
 /**
  * The personal inbox list keeps server-side pagination, and details and the list each verify current authorization;
@@ -82,8 +83,22 @@ export function NotificationsPage() {
     const [pageSize, setPageSize] = useState(10);
     const [selectedPage, setSelectedPage] = useState(1);
     const [search, setSearch] = useState("");
+    const sort = useTableSort({
+        table: "notifications",
+        fields: { time: tx("Time"), read: tx("Status"), kind: tx("Notification type") },
+    });
     const list = useQuery({
-        queryKey: [...inboxKey(owner), "page", filter, kinds, pageSize, selectedPage, search, accessGeneration],
+        queryKey: [
+            ...inboxKey(owner),
+            "page",
+            filter,
+            kinds,
+            pageSize,
+            selectedPage,
+            search,
+            accessGeneration,
+            sort.value,
+        ],
         queryFn: ({ signal: request }) =>
             notificationApi.list(
                 pageSize,
@@ -92,6 +107,7 @@ export function NotificationsPage() {
                 selectedPage,
                 search,
                 kinds,
+                sort.value,
             ),
         enabled: !!owner && !!signal,
         refetchOnMount: "always",
@@ -118,6 +134,13 @@ export function NotificationsPage() {
             <DataTable
                 label={label}
                 view={{
+                    sort: {
+                        ...sort,
+                        update: (...args) => {
+                            setSelectedPage(1);
+                            sort.update(...args);
+                        },
+                    },
                     page: selectedPage,
                     pageCount: current?.totalPages || 1,
                     filteredCount: current?.total,

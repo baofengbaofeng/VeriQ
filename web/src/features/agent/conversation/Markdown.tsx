@@ -110,7 +110,11 @@ function MarkdownTable({
             })),
         [rows],
     );
-    const state = useTemporaryTable(snapshots, { kind: "MESSAGE_TABLE", rowId: messageRowId });
+    const state = useTemporaryTable(snapshots, {
+        kind: "MESSAGE_TABLE",
+        sorting: { table: "messageRows", fields: { position: tx("Original order") } },
+        rowId: messageRowId,
+    });
     const view = state.view;
     const names = Array.from(
         { length: width },

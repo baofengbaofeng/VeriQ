@@ -803,3 +803,35 @@ async def test_saved_dataset_source_copies_authorized_revision_and_keeps_private
     assert final["documentHash"] == changed.json()["data"]["documentHash"]
     assert (await client.delete(path)).status_code == 204
     assert (await client.get(path, params={"revision": 2})).status_code == 404
+
+
+async def test_sorted_temporary_rows_keep_source_identity(site):
+    """Sort database snapshots and ordinary rows before selecting a page, retaining literal dotted keys."""
+    client, _ = site
+    base, _, _ = await _context(client)
+    for count in (8, 4096):
+        rows = [
+            {
+                "id": str(i),
+                "value": {"row": {"key": f"key{i}", "values": {"n.a": i % 4}}, "index": i},
+            }
+            for i in range(count)
+        ]
+        created = await client.post(base, json={"kind": "DATASET_ROWS", "rows": rows})
+        assert created.status_code == 201, created.text
+        context = created.json()["data"]
+        url = base + "/" + context["id"]
+        params = {"revision": context["revision"], "size": 2, "page": 2}
+        for sort in ("type:asc", "value.x[*]:asc", "value.n.a:asc,value.n.a:desc", "position:up"):
+            assert (await client.get(url, params={**params, "sort": sort})).status_code == 400
+        for q in ("", "key"):
+            result = await client.get(
+                url, params={**params, "sort": "value.n.a:desc,position:desc", "q": q}
+            )
+            assert result.status_code == 200, result.text
+            data = result.json()["data"]
+            assert data["total"] == count
+            expected = sorted(range(count), key=lambda i: (i % 4, i), reverse=True)
+            assert data["items"] == [rows[i] for i in expected[2:4]]
+        original = await client.get(url, params=params)
+        assert original.json()["data"]["items"] == rows[2:4]

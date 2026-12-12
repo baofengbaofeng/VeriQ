@@ -366,7 +366,7 @@ class ResourceDependents(NativeAPIView):
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "dependents")
         kinds = enums(args, "kinds", VERSION_OPTION_KINDS, multiple=True)
         if len(kinds) > len(VERSION_OPTION_KINDS):
             raise Problem(400, "INVALID_FILTER", "Invalid kinds filter")

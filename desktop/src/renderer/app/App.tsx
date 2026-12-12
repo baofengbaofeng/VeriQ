@@ -1,12 +1,14 @@
 import { signIn } from "../features/accounts/sign-in";
 import { DeviceManagement, useDeviceManagement } from "../features/agent/DeviceManagement";
-import { LocalHistory, useLocalHistory } from "../features/reports/LocalHistory";
+import { LocalHistory } from "../features/reports/LocalHistory";
 import { DesktopRolePolicy } from "../features/settings/DesktopRolePolicy";
 import { desktopEnumLabel } from "../presentation/desktop-enums";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@veriq/ui";
 import {
+    AccountPreferences,
+    useSavePreference,
     Button,
     useOperationFeedback,
     Spinner,
@@ -161,7 +163,6 @@ export function App() {
         enabled: !!userId,
         queryFn: ({ pageParam }) => bridge.workspaces(pageParam),
     });
-    const localHistory = useLocalHistory(localWorkspace, tab === "reports" && reportLocal && !installedRuntimeRequired);
     const refresh = useCallback(async () => {
         const value = await bridge.state();
         setState(value);
@@ -281,7 +282,7 @@ export function App() {
         setCloudRun(undefined);
     }
 
-    return (
+    const shell = (
         <div className="desktop-shell">
             <aside className="desktop-sidebar">
                 <div className="desktop-brand">
@@ -354,14 +355,7 @@ export function App() {
                     </div>
                     <div className="header-actions">
                         <span className="connection">{state?.user ? t.connected : t.offline}</span>
-                        <select
-                            aria-label="语言 / Language"
-                            value={language}
-                            onChange={(event) => setAppLanguage(event.target.value)}
-                        >
-                            <option value="zh">简体中文</option>
-                            <option value="en">English</option>
-                        </select>
+                        <LanguageSelect language={language} />
                         <button type="button" onClick={() => void action(refresh, false)}>
                             {t.refresh}
                         </button>
@@ -589,7 +583,8 @@ export function App() {
                                 </div>
                                 {reportLocal && (
                                     <LocalHistory
-                                        history={localHistory}
+                                        workspace={localWorkspace}
+                                        active={!installedRuntimeRequired}
                                         label={t.reports}
                                         cancelLabel={t.cancel}
                                         emptyLabel={t.empty}
@@ -965,5 +960,30 @@ export function App() {
                 </main>
             </div>
         </div>
+    );
+    return (
+        <AccountPreferences key={conversationOwner} owner={conversationOwner}>
+            {shell}
+        </AccountPreferences>
+    );
+}
+
+function LanguageSelect({ language }: { language: string }) {
+    const save = useSavePreference();
+    return (
+        <select
+            aria-label="语言 / Language"
+            value={language}
+            onChange={(event) => {
+                const next = event.target.value;
+                if (next === "zh" || next === "en") {
+                    setAppLanguage(next);
+                    save({ language: next });
+                }
+            }}
+        >
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+        </select>
     );
 }

@@ -306,7 +306,7 @@ def log_page(
     count = rows.count()
     offset = (page.page - 1) * page.size
     current = list(
-        rows.order_by("-event_at", "-id")[offset : offset + page.size] if offset < count else ()
+        rows.order_by(*page.ordering())[offset : offset + page.size] if offset < count else ()
     )
     ids = [
         row.source_key.removeprefix(_CONNECTION_PREFIX)

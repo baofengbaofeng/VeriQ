@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
-
 from srv.core.contracts import validate_schema
 from srv.core.problem import Problem
+from srv.transport.sorting import FIELDS, parse_sort
 
 
 class QueryArguments(Protocol):  # pylint: disable=too-few-public-methods
@@ -149,9 +149,19 @@ class Page:
     page: int = 1
     size: int = 25
     q: str = ""
+    sort: tuple[str, ...] = ()
+
+    def ordering(self, *fallback: str) -> tuple[str, ...]:
+        """Finish ties deterministically, including when many records share a creation time."""
+        included = {field.lstrip("-") for field in self.sort}
+        return self.sort + tuple(
+            name
+            for name in (fallback or ("-created_at", "-id"))
+            if name.lstrip("-") not in included
+        )
 
     @classmethod
-    def read(cls, handler: QueryArguments) -> "Page":
+    def read(cls, handler: QueryArguments, table: str = "") -> "Page":
         """By default read page one with twenty-five items, rejecting legacy cursors, duplicate parameters.
 
         Page numbers containing signs, whitespace, or decimals; the page size must not exceed one hundred.
@@ -173,7 +183,8 @@ class Page:
         term = argument(handler, "q") or ""
         if len(term) > 254:
             raise Problem(400, "INVALID_FILTER", "Search query is limited to 254 characters")
-        return cls(numbers[0], numbers[1], term.strip())
+        sort = parse_sort(argument(handler, "sort"), FIELDS[table] if table else {})
+        return cls(numbers[0], numbers[1], term.strip(), sort)
 
     def result(self, items: list[Any], total: int) -> dict[str, Any]:
         """Assemble pagination metadata for the current conditions.

@@ -109,6 +109,7 @@ export function OperationAudit({
     const presetRange = preset && auditPeriodRange(preset.period, preset.observedAt, timeZone);
     const { fromAt, toAt } = presetRange ?? dateRangeInstants(startDate, endDate, timeZone);
     const query = useCollectionPage({
+        sorting: { table: workspaceId ? "workspaceAudit" : "audit", fields: { createdAt: tx("Audit time") } },
         queryKey: [
             "workspace",
             "operation-audit",

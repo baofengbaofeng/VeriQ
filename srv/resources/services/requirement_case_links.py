@@ -97,7 +97,9 @@ def list_requirement_case_links(
         records = records.filter(case_version_id__in=cases)
     total = records.count()
     start = (page.page - 1) * page.size
-    links = list(records.order_by("-id")[start : start + page.size]) if start < total else []
+    links = (
+        list(records.order_by(*page.ordering())[start : start + page.size]) if start < total else []
+    )
     return page.result(_linked_case_evidence(alias, workspace, document, links), total)
 
 

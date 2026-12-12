@@ -122,7 +122,7 @@ class ManualExecutionCollection(NativeAPIView):
             list_manual_executions(
                 native_state(request).alias,
                 workspace_id,
-                Page.read(args),
+                Page.read(args, "manual"),
                 ManualExecutionFilters.read(args),
             )
         )
@@ -199,7 +199,7 @@ class DefectCollection(NativeAPIView):
             list_defects(
                 native_state(request).alias,
                 workspace_id,
-                Page.read(args),
+                Page.read(args, "defects"),
                 DefectFilters.read(args),
             )
         )

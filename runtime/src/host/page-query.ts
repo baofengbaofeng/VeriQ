@@ -2,7 +2,59 @@
  * Local storage and desktop IPC share strict page boundaries, and query parameters must not pass through SQL field
  * names or arbitrary sort expressions.
  */
-export type LocalPageQuery = { page?: number; size?: number; q?: string };
+export type LocalPageQuery = { page?: number; size?: number; q?: string; sort?: string };
+
+/** The caller selects a collection-specific set of public fields. SQL names always come from the host. */
+export function localSortTerms(value: unknown, allowed: readonly string[]) {
+    if (value === undefined) return [];
+    if (typeof value !== "string" || !value || value.length > 2048) throw Error("INVALID_SORT");
+    const seen = new Set<string>();
+    return value.split(",").map((term) => {
+        const [key, direction, ...extra] = term.split(":");
+        if (
+            !key ||
+            !allowed.includes(key) ||
+            extra.length ||
+            seen.size >= 10 ||
+            seen.has(key) ||
+            (direction !== "asc" && direction !== "desc")
+        )
+            throw Error("INVALID_SORT");
+        seen.add(key);
+        return { key, descending: direction === "desc" };
+    });
+}
+
+export function localOrderBy(value: unknown, fields: Record<string, string>, fallback: string) {
+    const terms = localSortTerms(value, Object.keys(fields));
+    return [...terms.map(({ key, descending }) => fields[key] + (descending ? " DESC" : " ASC")), fallback].join(", ");
+}
+
+type Scalar = string | boolean | number | null | undefined;
+export function localComparator<Row>(
+    value: unknown,
+    fields: Record<string, (row: Row) => Scalar>,
+    fallback?: (a: Row, b: Row) => number,
+) {
+    const terms = localSortTerms(value, Object.keys(fields));
+    return (a: Row, b: Row) => {
+        for (const { key, descending } of terms) {
+            const left = fields[key]!(a);
+            const right = fields[key]!(b);
+            const delta =
+                left == null || right == null
+                    ? Number(right == null) - Number(left == null)
+                    : left < right
+                      ? -1
+                      : left > right
+                        ? 1
+                        : 0;
+            if (delta) return descending ? -delta : delta;
+        }
+        return fallback?.(a, b) ?? 0;
+    };
+}
+
 export function localPageQuery(input: LocalPageQuery = {}, extra: readonly string[] = []) {
     if (
         !input ||
@@ -34,8 +86,9 @@ export function projectPage<T>(
     query: LocalPageQuery,
     fields: (row: T) => unknown[],
     compare?: (a: T, b: T) => number,
+    sortable: Record<string, (row: T) => Scalar> = {},
 ) {
-    const { page, size, q } = localPageQuery(query);
+    const { page, size, q } = localPageQuery(query, Object.keys(sortable).length ? ["sort"] : []);
     const matching = q
         ? rows.filter((row) =>
               fields(row).some((value) =>
@@ -45,7 +98,7 @@ export function projectPage<T>(
               ),
           )
         : [...rows];
-    if (compare) matching.sort(compare);
+    if (compare || query.sort !== undefined) matching.sort(localComparator(query.sort, sortable, compare));
     return {
         page,
         size,

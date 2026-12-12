@@ -29,6 +29,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
+from srv.transport.sorting import parse_sort
 from srv.transport.pagination import Page
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.models import WorkspaceRow
@@ -125,7 +126,12 @@ class HttpDatasetPreview(NativeAPIView):
         )
         if sample is not None and "id" in sample:
             access.authorized()
-            page = Page(sample.get("page", 1), sample.get("size", 25), sample.get("q", "").strip())
+            page = Page(
+                sample.get("page", 1),
+                sample.get("size", 25),
+                sample.get("q", "").strip(),
+                parse_sort(sample.get("sort"), {"position": "position"}),
+            )
             return Response(
                 read_native_sample(
                     request, workspace_id, sample["id"], sample["revision"], page, scope

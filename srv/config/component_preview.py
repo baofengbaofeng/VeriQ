@@ -33,7 +33,7 @@ def preview_data(request: HttpRequest) -> JsonResponse:
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
     args = DjangoQueryArguments(request.GET)
     try:
-        page = Page.read(args)
+        page = Page.read(args, "preview")
         statuses = enums(args, "status", {"READY", "PAUSED"})
     except Problem as error:
         return JsonResponse(
@@ -46,6 +46,8 @@ def preview_data(request: HttpRequest) -> JsonResponse:
         if (not statuses or row["status"] in statuses)
         and any(query in row[key].casefold() for key in ("id", "name", "nameZh"))
     ]
+    if page.sort:
+        matched.sort(key=lambda row: row["status"], reverse=page.sort[0] == "-status")
     offset = (page.page - 1) * page.size
     return JsonResponse(
         {"data": page.result(matched[offset : offset + page.size], len(matched))},

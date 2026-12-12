@@ -107,7 +107,9 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     const reset = toolbar.getByRole("button", { name: "查看全部", exact: true });
     const markAll = toolbar.getByRole("button", { name: "全部已读", exact: true });
     await expect(markAll).toBeEnabled();
-    await expect(reset.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
+    const sort = toolbar.getByRole("button", { name: "排序", exact: true });
+    await expect(reset.locator("xpath=following-sibling::*[1]")).toHaveText("排序");
+    await expect(sort.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
     const [resetBox, markAllBox] = await Promise.all([reset.boundingBox(), markAll.boundingBox()]);
     if (!resetBox || !markAllBox) throw new Error("Notification toolbar actions are missing");
     expect(markAllBox.y).toBeCloseTo(resetBox.y, 0);
@@ -117,13 +119,13 @@ test("notification actions appear in Chinese and align to the right", async ({ p
         .filter({ has: page.getByRole("cell", { name: "工作区邀请", exact: true }) });
     await expect(invitation.getByRole("cell").nth(1)).toHaveText("工作区邀请");
     await expect(table.getByRole("link")).toHaveCount(0);
-    await expect(invitation.getByRole("button", { name: "查看", exact: true }).locator("svg")).toBeVisible();
+    await expect(invitation.getByRole("button", { name: "跳转", exact: true }).locator("svg")).toBeVisible();
     await expect(invitation.getByRole("cell").nth(2)).toHaveText(/^【Invitation workspace】Inviter.*（待接受）$/u);
-    await expect(table.getByRole("button", { name: "查看", exact: true })).toHaveCount(2);
+    await expect(table.getByRole("button", { name: "跳转", exact: true })).toHaveCount(2);
     const tableReply = table.getByRole("row").filter({ hasText: sessionTitle });
     const tableActions = [
         table.getByRole("button", { name: "接受邀请", exact: true }),
-        tableReply.getByRole("button", { name: "查看", exact: true }),
+        tableReply.getByRole("button", { name: "跳转", exact: true }),
     ];
     const [inviteEdge, replyEdge] = await Promise.all(
         tableActions.map((button) => button.evaluate((node) => node.getBoundingClientRect().right)),

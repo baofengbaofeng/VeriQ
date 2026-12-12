@@ -80,6 +80,7 @@ export function CatalogElements({
                 return {
                     id: item._formId,
                     index,
+                    exact: element && "exact" in element.locator ? element.locator.exact : undefined,
                     type: element?.locator.by ?? "",
                     terms: element
                         ? [
@@ -95,7 +96,15 @@ export function CatalogElements({
             }),
         [array.fields, values, language],
     );
-    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId, rowType: locatorType || undefined });
+    const table = useTemporaryTable(indexed, {
+        kind: "FORM_ROWS",
+        sorting: {
+            table: "catalogElements",
+            fields: { type: tx("定位方式 / Locator"), exact: tx("精确匹配 / Exact"), position: tx("Original order") },
+        },
+        rowId,
+        rowType: locatorType || undefined,
+    });
     const title = tx("页面元素 / Elements");
     return (
         <section className="vq-section vq-catalog-elements">

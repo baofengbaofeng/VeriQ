@@ -3,12 +3,12 @@
  * the document theme and color scheme and persists locally when storage is available.
  */
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { tx } from "../i18n/locale";
 import adminIcons from "../styles/admin-icons.svg?no-inline";
 export function useThemePreference() {
     const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
-    function changeTheme(next: "light" | "dark") {
+    const changeTheme = useCallback((next: "light" | "dark") => {
         document.documentElement.dataset.theme = next;
         document.documentElement.style.colorScheme = next;
         setDark(next === "dark");
@@ -18,7 +18,7 @@ export function useThemePreference() {
             // When privacy settings forbid writing the preference, the root node still holds the theme for the
             // current page, and the app keeps responding to further toggles.
         }
-    }
+    }, []);
     return { dark, changeTheme, toggle: () => changeTheme(dark ? "light" : "dark") };
 }
 

@@ -275,6 +275,12 @@ export const GetWorkspaceAuditOptionsField = {
 
 export type GetWorkspaceAuditParams = {
     /**
+     * Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.
+     * @maxLength 256
+     * @pattern ^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$
+     */
+    sort?: string;
+    /**
      * Request a trend for the selected period and apply its time boundaries before pagination.
      */
     period?: GetWorkspaceAuditPeriod;
@@ -396,6 +402,12 @@ export const GetSystemAuditOptionsField = {
 } as const;
 
 export type GetSystemAuditParams = {
+    /**
+     * Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.
+     * @maxLength 256
+     * @pattern ^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$
+     */
+    sort?: string;
     /**
      * Request a trend for the selected period and apply its time boundaries before pagination.
      */

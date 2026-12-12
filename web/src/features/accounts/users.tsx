@@ -1,3 +1,4 @@
+import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
 /**
  * The user management page is owned by the current system administrator identity; the list keeps the submitted
@@ -77,7 +78,15 @@ function UserDirectory({ userId }: { userId: string }) {
     const [pagination, setPagination] = useState(firstUserPage);
     const createTrigger = useRef<HTMLButtonElement>(null);
     const resetTrigger = useRef<HTMLButtonElement | null>(null);
-    const key = JSON.stringify(filters);
+    const sort = useTableSort({
+        table: "users",
+        fields: {
+            disabled: tx("Enabled status"),
+            systemAdmin: tx("Administrator permission"),
+            createdAt: tx("Created"),
+        },
+    });
+    const key = JSON.stringify([filters, sort.value]);
     const owner = useRef({ key, request: 0, controller: new AbortController() });
     const locked = listing || action.busy;
 
@@ -109,7 +118,7 @@ function UserDirectory({ userId }: { userId: string }) {
             setListing(true);
             setFailure(undefined);
             try {
-                const page = await accountApi.users({ ...filters, page: number }, signal);
+                const page = await accountApi.users({ ...filters, page: number, sort: sort.value }, signal);
                 if (!current()) return;
                 setUsers(page.items);
                 setPagination({ number, total: page.total, pageCount: Math.max(1, page.totalPages) });
@@ -123,7 +132,7 @@ function UserDirectory({ userId }: { userId: string }) {
                 if (current()) setListing(false);
             }
         },
-        [filters, key],
+        [filters, key, sort.value],
     );
     useEffect(() => {
         void load();
@@ -289,6 +298,7 @@ function UserDirectory({ userId }: { userId: string }) {
                     paginationLabel={tx("User table pagination")}
                     busy={locked || !!failure}
                     view={{
+                        sort,
                         rows: users ?? [],
                         search: query,
                         setSearch: setQuery,
@@ -408,7 +418,10 @@ function UserDirectory({ userId }: { userId: string }) {
                                 {users?.map((target) => (
                                     <tr key={target.id}>
                                         <td>
-                                            <Tooltip content={`${target.displayName} · ${target.id}`} disableHoverableContent>
+                                            <Tooltip
+                                                content={`${target.displayName} · ${target.id}`}
+                                                disableHoverableContent
+                                            >
                                                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full name and ID. */}
                                                 <span className="vq-admin-user-identity" tabIndex={0}>
                                                     <Avatar name={target.displayName} showTitle={false} />
@@ -419,7 +432,9 @@ function UserDirectory({ userId }: { userId: string }) {
                                         <td>
                                             <Tooltip content={target.email} disableHoverableContent>
                                                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full email. */}
-                                                <span className="vq-admin-user-email" tabIndex={0}>{target.email}</span>
+                                                <span className="vq-admin-user-email" tabIndex={0}>
+                                                    {target.email}
+                                                </span>
                                             </Tooltip>
                                         </td>
                                         <td>{tx(target.systemAdmin ? "System administrator" : "Standard user")}</td>

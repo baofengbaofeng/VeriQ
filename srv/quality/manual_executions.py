@@ -143,7 +143,7 @@ def list_manual_executions(
         .annotate(
             step_count=Func("steps_json", function="JSON_LENGTH", output_field=IntegerField())
         )
-        .order_by("-id")[start : start + page.size]
+        .order_by(*page.ordering())[start : start + page.size]
     )
     names = dict(
         EmployeeRow.objects.using(alias)

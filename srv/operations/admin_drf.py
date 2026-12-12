@@ -111,10 +111,11 @@ class _Employees(_AdminView):
         permissions = enums(args, "permissions", {"administrator", "standard"}, multiple=True)
         membership = next(iter(enums(args, "membership", {"member", "non-member"})), None)
         roles = enums(args, "role", set(ROLES), multiple=True)
-        page = Page.read(args)
+        workspace_id = identifier_filter(args, "workspaceId")
+        page = Page.read(args, "workspaceUsers" if workspace_id else "users")
         alias = native_state(request).alias
         member = MemberRow.objects.using(alias).filter(
-            workspace_id=identifier_filter(args, "workspaceId"), user_id=OuterRef("business_id")
+            workspace_id=workspace_id, user_id=OuterRef("business_id")
         )
         employees = EmployeeRow.objects.using(alias).annotate(
             member_role=Subquery(member.values("role")[:1]),
@@ -144,9 +145,7 @@ class _Employees(_AdminView):
         total = employees.count()
         start = (page.page - 1) * page.size
         rows = (
-            employees.order_by("email", "business_id")[start : start + page.size]
-            if start < total
-            else ()
+            employees.order_by(*page.ordering())[start : start + page.size] if start < total else ()
         )
         return Response(
             page.result(

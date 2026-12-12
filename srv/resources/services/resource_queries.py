@@ -439,7 +439,20 @@ def _resource_page(
     page: Page,
     summary_kinds: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    query = _search_resources(resources, page.q).order_by("key", "business_id")
+    if any(term.lstrip("-") in {"draft_time", "version_number"} for term in page.sort):
+        from srv.resources.models import ResourceDraftRow, ResourceVersionRow
+
+        drafts = ResourceDraftRow.objects.using(alias).filter(
+            workspace_id=workspace_id, resource_id=OuterRef("business_id")
+        )
+        versions = ResourceVersionRow.objects.using(alias).filter(
+            workspace_id=workspace_id, business_id=OuterRef("latest_version_id")
+        )
+        resources = resources.alias(
+            draft_time=Subquery(drafts.values("updated_at")[:1]),
+            version_number=Subquery(versions.values("version_no")[:1]),
+        )
+    query = _search_resources(resources, page.q).order_by(*page.ordering())
     rows, count = _page(query, page)
     items: list[dict[str, Any]] = [dict(resource_metadata(row)) for row in rows]
     ids = [item["id"] for item in items]

@@ -467,3 +467,20 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 .vq-directory-table td[colspan] {
     grid-column: 1 / -1;
 }
+
+.vq-sort-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+.vq-sort-header:hover svg,
+th[aria-sort="ascending"] .vq-sort-header svg,
+th[aria-sort="descending"] .vq-sort-header svg {
+    color: var(--color-brand-500, #465fff);
+}

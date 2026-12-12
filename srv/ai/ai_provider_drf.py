@@ -97,7 +97,7 @@ def _provider_page(
     offset = (page.page - 1) * page.size
     if offset >= total:
         return Response(page.result([], total))
-    selected = list(rows.order_by("business_id")[offset : offset + page.size])
+    selected = list(rows.order_by(*page.ordering())[offset : offset + page.size])
     usage = model_usage(alias, workspace_id, [row.business_id for row in selected], month)
     return Response(
         page.result(
@@ -121,7 +121,7 @@ class ModelProvider(NativeAPIView):
         """List model providers visible in the authorized workspace."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "providers")
         adapters = enums(args, "adapter", {"OPENAI_COMPATIBLE", "ANTHROPIC"})
         enabled = boolean_filter(args, "enabled")
         alias = native_state(request).alias

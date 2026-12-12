@@ -171,6 +171,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
         source: [...filters.sources].sort().join(","),
     };
     const list = useCollectionPage({
+        sorting: { table: "defects", fields: { state: tx("Status"), createdAt: tx("Registered at") } },
         queryKey: [...listKey, conditions],
         enabled: viewAllowed,
         queryFn: ({ pageParam, signal: current }) =>

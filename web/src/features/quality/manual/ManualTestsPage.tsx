@@ -80,6 +80,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const detailKey = [...key, "detail", selectedId];
     const listKey = [...key, "list"];
     const list = useCollectionPage({
+        sorting: { table: "manual", fields: { state: tx("Status"), createdAt: tx("Assigned at") } },
         queryKey: [...listKey, filters],
         queryFn: ({ pageParam, signal: querySignal }) =>
             api.list({ ...pageParam, ...filters }, AbortSignal.any([signal, querySignal])),

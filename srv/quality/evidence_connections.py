@@ -75,7 +75,7 @@ def connection_page(
         rows = rows.alias(name_query=Lower("name")).filter(name_query__contains=page.q.lower())
     total = rows.count()
     offset = (page.page - 1) * page.size
-    current = rows.defer("key_id", "nonce", "ciphertext").order_by("-id")[
+    current = rows.defer("key_id", "nonce", "ciphertext").order_by(*page.ordering())[
         offset : offset + page.size
     ]
     return page.result([connection_data(row) for row in current], total)

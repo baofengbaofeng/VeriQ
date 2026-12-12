@@ -12,7 +12,8 @@ import pytest
 
 from srv.accounts.models import EmployeeRow
 from srv.migrations.attachment_originals import attachment_original_statements
-from srv.migrations.requirement_parsing import PARSING_NAME, parsing_statements
+from srv.migrations.requirement_parsing import parsing_statements
+from srv.migrations.user_preferences import PREFERENCES_NAME, preference_statements
 from srv.migrations.defect_attachments import defect_attachment_statements
 from srv.migrations.mysql_initial import (
     APP_LABEL,
@@ -50,6 +51,7 @@ def table_statements():
         **database_evidence_statements(),
         **attachment_original_statements(),
         **parsing_statements(),
+        **preference_statements(),
     }
 
 
@@ -60,7 +62,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
     """
     graph = MigrationLoader(None).graph
     assert graph.root_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
-    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, PARSING_NAME)]
+    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, PREFERENCES_NAME)]
     assert packaged_heads() == (RELEASE_HEAD,)
     inventory = initial_inventory()
     assert (
@@ -68,7 +70,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
         == expected_tables()
         == (inventory["tables"].keys() - {RECORDER_TABLE}) | ADDITIONAL_TABLES.keys()
     )
-    assert len(table_statements) == 98 and AUDITED_TABLE in table_statements
+    assert len(table_statements) == 99 and AUDITED_TABLE in table_statements
     assert len(witness_tables()) == 26 and witness_tables() <= table_statements.keys()
     assert len(initial_trigger_statements()) == 104
     assert initial_trigger_statements().keys() == inventory["triggers"].keys()
@@ -108,7 +110,7 @@ def test_frozen_primary_and_audit_fields_generate_current_table_identity(table_s
             for name in re.findall(r"^  KEY `([^`]+)`", statement, re.MULTILINE)
         )
         foreign_keys.extend(re.findall(r"CONSTRAINT `([^`]+)` FOREIGN KEY", statement))
-    assert len(set(foreign_keys)) == len(foreign_keys) == 160
+    assert len(set(foreign_keys)) == len(foreign_keys) == 161
     assert all(name.startswith("fk_") for name in foreign_keys)
 
 

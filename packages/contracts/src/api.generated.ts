@@ -2120,6 +2120,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAccountPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateAccountPreferences"];
+        trace?: never;
+    };
     "/api/v1/account/password": {
         parameters: {
             query?: never;
@@ -3237,6 +3253,52 @@ export interface components {
             kind: "ENVIRONMENT";
             sha256: components["schemas"]["Sha256"];
             document: components["schemas"]["EnvironmentV1"];
+        };
+        PreferencePatch: {
+            /**
+             * @enum {string}
+             */
+            language?: "zh" | "en";
+            /**
+             * @enum {string}
+             */
+            theme?: "light" | "dark";
+            timeZone?: string;
+            tableSort?: {
+                /**
+                 * @enum {string}
+                 */
+                table: "adapters" | "artifacts" | "audit" | "calls" | "captureRows" | "cases" | "catalogElements"
+                    | "connections.database" | "connections.git" | "connections.logs" | "credentials"
+                    | "databaseEvidence" | "datasetRows" | "defects" | "dependents" | "deploymentAccounts"
+                    | "deviceMembers" | "events" | "httpHeaders" | "httpForm" | "httpQuery" | "httpParameters"
+                    | "httpRows" | "importRows" | "invitations" | "linkedPlans" | "links" | "localAudit"
+                    | "localHistory" | "logs" | "manual" | "matrix" | "members" | "messageRows" | "notifications"
+                    | "planDevices" | "plans" | "preview" | "providers" | "requirements" | "resources"
+                    | "resources.ASSERTION" | "resources.CASE" | "resources.DATASET" | "resources.ELEMENT_CATALOG"
+                    | "resources.ENVIRONMENT" | "resources.FIXTURE" | "resources.FLOW" | "resources.SUITE"
+                    | "runArtifacts" | "runs" | "runtimes" | "serviceAccounts" | "serviceTokens" | "sessions"
+                    | "sources" | "users" | "workspaceAudit" | "workspaceUsers";
+                sort: string;
+            };
+        };
+        AccountPreferences: {
+            /**
+             * @enum {string}
+             */
+            language?: "zh" | "en";
+            /**
+             * @enum {string}
+             */
+            theme?: "light" | "dark";
+            timeZone?: string;
+            sorts: {
+                [key: string]: string;
+            };
+        };
+        AccountPreferencesEnvelope: {
+            data: components["schemas"]["AccountPreferences"];
+            requestId: string;
         };
         EmployeeOAuthConfigDTO: {
             issuer: string;
@@ -5536,6 +5598,10 @@ export interface components {
                  * @default 25
                  */
                 size: number;
+                /**
+                 * @enum {string}
+                 */
+                sort?: "position:asc" | "position:desc";
                 q?: string;
             };
         };
@@ -10930,6 +10996,11 @@ export interface operations {
     listMembers: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -11259,6 +11330,11 @@ export interface operations {
     listInvitations: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -11477,6 +11553,11 @@ export interface operations {
     listResources: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 kind?: components["schemas"]["ResourceKind"];
                 status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
                 page?: number;
@@ -13047,6 +13128,11 @@ export interface operations {
     listDependents: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -13345,6 +13431,11 @@ export interface operations {
     listEvidenceConnections: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -14079,6 +14170,11 @@ export interface operations {
     listRunSystemLogs: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -14577,6 +14673,11 @@ export interface operations {
     listManualExecutions: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -14796,6 +14897,11 @@ export interface operations {
     listTestDefects: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -15130,6 +15236,11 @@ export interface operations {
     listRequirementDocuments: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -15333,6 +15444,11 @@ export interface operations {
     listRequirementCaseLinks: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -16383,6 +16499,11 @@ export interface operations {
     listExecutionPlans: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -16911,6 +17032,11 @@ export interface operations {
     listProviders: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -17506,6 +17632,11 @@ export interface operations {
     listServiceAccounts: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -17724,6 +17855,7 @@ export interface operations {
     previewExecutionPlanMatrix: {
         parameters: {
             query: {
+                sort?: "entry:asc" | "entry:desc";
                 revision: number;
                 page?: number;
                 size?: number;
@@ -18175,6 +18307,11 @@ export interface operations {
     listRuns: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -18928,6 +19065,11 @@ export interface operations {
     listRuntimes: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -20126,6 +20268,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
+                /**
                  * @description Comma-separated public generation purposes.
                  */
                 purpose?: string;
@@ -21007,6 +21154,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
+                /**
                  * @description Request a trend for the selected period and apply its time boundaries before pagination.
                  */
                 period?: "ALL" | "12M" | "30D" | "7D" | "24H";
@@ -21136,6 +21288,11 @@ export interface operations {
     listServiceTokens: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -23167,6 +23324,11 @@ export interface operations {
     listNotifications: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 unread?: boolean;
                 /**
                  * @description Match any selected notification type before pagination.
@@ -23970,6 +24132,186 @@ export interface operations {
             };
         };
     };
+    getAccountPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreferencesEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateAccountPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencePatch"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPreferencesEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Request failed
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     changePassword: {
         parameters: {
             query?: never;
@@ -24065,6 +24407,11 @@ export interface operations {
     listAccountSessions: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -24423,6 +24770,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
+                /**
                  * @description Request a trend for the selected period and apply its time boundaries before pagination.
                  */
                 period?: "ALL" | "12M" | "30D" | "7D" | "24H";
@@ -24702,6 +25054,11 @@ export interface operations {
     listGlobalUsers: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 /**
                  * @description Comma-separated installation account roles.
                  */
@@ -25483,6 +25840,11 @@ export interface operations {
     listCredentials: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -25841,6 +26203,11 @@ export interface operations {
     listAuthAdapters: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -27586,6 +27953,11 @@ export interface operations {
     getAttemptArtifacts: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -28723,6 +29095,11 @@ export interface operations {
     queryTableRows: {
         parameters: {
             query: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -29540,6 +29917,11 @@ export interface operations {
     listRunReportArtifacts: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -29650,6 +30032,11 @@ export interface operations {
     listRunReportCases: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -29781,6 +30168,11 @@ export interface operations {
     listCompiledSourceFiles: {
         parameters: {
             query?: {
+                /**
+                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
+                 * terms return 400.
+                 */
+                sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;

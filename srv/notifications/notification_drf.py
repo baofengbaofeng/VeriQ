@@ -238,7 +238,7 @@ class InboxCollection(_InboxView):
             {"WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"},
             multiple=True,
         )
-        page = Page.read(args)
+        page = Page.read(args, "notifications")
         state = native_state(request)
         state.activity = None
         current = database_utc(state.alias)
@@ -262,9 +262,9 @@ class InboxCollection(_InboxView):
         offset = (page.page - 1) * page.size
         rows = (
             list(
-                query.select_related("event__workspace").order_by("-sequence", "business_id")[
-                    offset : offset + page.size
-                ]
+                query.select_related("event__workspace").order_by(
+                    *page.ordering("-created_at", "-sequence", "-id")
+                )[offset : offset + page.size]
             )
             if offset < total
             else []

@@ -47,6 +47,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
         return tableColumnKeys(columns).map((key, index) => ({ key, name: columns[index] ?? key }));
     }, [event.preview]);
     const page = useCollectionPage({
+        sorting: { table: "captureRows", fields: { position: "原始顺序 / Original order" } },
         queryKey: ["recording-preview", event.sessionId, event.id],
         gcTime: 0,
         queryFn: ({ pageParam }) => window.veriq.recordingPreview(event.sessionId, event.id, pageParam),

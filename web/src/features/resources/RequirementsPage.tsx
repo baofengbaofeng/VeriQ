@@ -103,6 +103,10 @@ function RequirementDocuments({
     const pendingRequirement = useRef<Revision>();
     const requestSignal = (current: AbortSignal) => (signal ? AbortSignal.any([current, signal]) : current);
     const list = useCollectionPage<Schemas["RequirementDocumentPageEnvelope"]["data"]>({
+        sorting: {
+            table: "requirements",
+            fields: { revision: tx("Revision"), parseStatus: tx("Parsing status"), createdAt: tx("Audit time") },
+        },
         queryKey: ["requirement-documents", owner, workspace.id, filterParams],
         refetchInterval: (query) =>
             query.state.data?.items.some((row) => row.parseStatus === "PENDING") ? 5000 : false,
@@ -151,20 +155,22 @@ function RequirementDocuments({
                                 list.view.setSearch("");
                             }}
                         />
-                        {writable && (
-                            <Button onClick={() => setImporting(true)}>
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                                    <path
-                                        d="M8 3v10M3 8h10"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                                {tx("Import requirement")}
-                            </Button>
-                        )}
                     </>
+                }
+                actions={
+                    writable && (
+                        <Button onClick={() => setImporting(true)}>
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                <path
+                                    d="M8 3v10M3 8h10"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                />
+                            </svg>
+                            {tx("Import requirement")}
+                        </Button>
+                    )
                 }
             >
                 {list.error && <Notice error={list.error.message} />}

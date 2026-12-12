@@ -535,11 +535,16 @@ function MaskedSample({
     ) => Promise<Api["HttpDatasetPreviewResult"]>;
 }) {
     const results = useCollectionPage({
+        sorting: { table: "httpRows", fields: { position: tx("Sample row") } },
         queryKey: ["workspace", "http-sample", context.id, context.revision],
         queryFn: async ({ pageParam, signal }) => {
             const data = await read(
                 {
                     ...pageParam,
+                    sort:
+                        pageParam.sort === "position:asc" || pageParam.sort === "position:desc"
+                            ? pageParam.sort
+                            : undefined,
                     page: pageParam.page ?? 1,
                     size: pageParam.size ?? 10,
                     id: context.id,
@@ -603,7 +608,11 @@ function MaskedSample({
                             )}
                             {view.rows.map((row, index) => (
                                 <tr key={row.id}>
-                                    <td>{(view.page - 1) * view.pageSize + index + 1}</td>
+                                    <td>
+                                        {view.sort?.value === "position:desc"
+                                            ? (view.filteredCount ?? 0) - (view.page - 1) * view.pageSize - index
+                                            : (view.page - 1) * view.pageSize + index + 1}
+                                    </td>
                                     <Tooltip content={row.value.fields.join(", ")}>
                                         <td>{row.value.fields.join(", ")}</td>
                                     </Tooltip>

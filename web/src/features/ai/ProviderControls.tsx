@@ -94,6 +94,7 @@ export function useProviderDirectory(
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const providers = useCollectionPage({
+        sorting: { table: "providers", fields: { enabled: t("status"), createdAt: tx("Created") } },
         queryKey: ["workspace", workspace.id, "ai", "providers", filters],
         queryFn: ({ pageParam, signal: request }) =>
             adapter.providers({ ...pageParam, ...filters }, AbortSignal.any([signal, request])),

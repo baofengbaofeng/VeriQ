@@ -106,7 +106,7 @@ def plan_page(
     if name is not None:
         plans = plans.filter(name=name)
     policy = Cast(KeyTextTransform("overlapPolicy", "selection"), CharField())
-    if overlap_policies or page.q:
+    if overlap_policies or page.q or page.sort:
         plans = plans.alias(policy_text=policy)
     if overlap_policies:
         plans = plans.filter(policy_text__in=overlap_policies)
@@ -138,5 +138,5 @@ def plan_page(
         )
     count = plans.count()
     offset = (page.page - 1) * page.size
-    ordered = plans.order_by("business_id")
+    ordered = plans.order_by(*page.ordering())
     return (list(ordered[offset : offset + page.size]) if offset < count else []), count

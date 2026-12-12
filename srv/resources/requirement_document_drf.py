@@ -79,7 +79,7 @@ class RequirementDocuments(NativeAPIView):
             list_requirement_documents(
                 native_state(request).alias,
                 workspace_id,
-                Page.read(query),
+                Page.read(query, "requirements"),
                 parsed_only=bool(boolean_filter(query, "parsedOnly")),
                 parse_statuses=tuple(
                     enums(query, "parseStatuses", {"PENDING", "PARSED", "FAILED"}, multiple=True)
@@ -163,7 +163,7 @@ class RequirementCaseLinks(NativeAPIView):
     def get(self, request: Request, workspace_id: str, document_id: str) -> Response:
         """Read a page of case links with the change status for the selected requirement revision."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
-        page = Page.read(DjangoQueryArguments(request.query_params))
+        page = Page.read(DjangoQueryArguments(request.query_params), "links")
         return Response(
             list_requirement_case_links(
                 native_state(request).alias, workspace_id, document_id, page

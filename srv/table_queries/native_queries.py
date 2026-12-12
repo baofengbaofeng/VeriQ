@@ -7,8 +7,10 @@ from uuid import uuid4
 
 from django.db import connections
 from django.db.backends.utils import CursorWrapper
+from django.db.models.expressions import RawSQL
 from django.db.models import (
     BinaryField,
+    FloatField,
     CharField,
     Count,
     F,
@@ -155,16 +157,46 @@ def _snapshot_expansion(saved: bool, searched: bool) -> str:
     )
 
 
+def _numeric_path(column: str, saved: bool) -> str:
+    """Bind a single validated JSON member as data, including literal dots in a field key."""
+    root = "$" if saved else "$.row"
+    return root + (".order" if column == "sibling_order" else ".values." + json.dumps(column[6:]))
+
+
+def _numeric_expression(source: str) -> str:
+    # Never order string contents, including numeric-looking text from an untrusted working copy.
+    value = f"JSON_EXTRACT({source}, %s)"
+    return (
+        f"CASE WHEN JSON_TYPE({value}) IN ('INTEGER','DOUBLE','BOOLEAN') "
+        f"THEN CAST({value} AS DOUBLE) END"
+    )
+
+
+def _snapshot_order(page: Page, saved: bool) -> tuple[str, list[str]]:
+    terms = []
+    params = []
+    for item in page.ordering("position"):
+        key = item.lstrip("-")
+        expression = "items.position"
+        if key != "position":
+            expression = _numeric_expression("items.value")
+            params.extend([_numeric_path(key, saved)] * 2)
+        terms.append(expression + (" DESC" if item.startswith("-") else " ASC"))
+    return ", ".join(terms), params
+
+
 def _snapshot_window(
     cursor: CursorWrapper, identifier: str, page: Page, expanded: str
 ) -> tuple[str, list[Any], str, int]:
     """Count the matching rows and bind the SQL page without expanding unsearched rows."""
     offset = (page.page - 1) * page.size
     where = "WHERE snapshot.query_id=%s AND snapshot.row_id='rows'"
-    if page.q:
-        where += " AND LOWER(CAST(items.search_text AS CHAR)) LIKE %s ESCAPE '/'"
-        escaped = page.q.lower().replace("/", "//").replace("%", "/%").replace("_", "/_")
-        matches = [identifier, f"%{escaped}%"]
+    if page.q or page.sort:
+        matches = [identifier]
+        if page.q:
+            where += " AND LOWER(CAST(items.search_text AS CHAR)) LIKE %s ESCAPE '/'"
+            escaped = page.q.lower().replace("/", "//").replace("%", "/%").replace("_", "/_")
+            matches.append(f"%{escaped}%")
         cursor.execute(f"SELECT COUNT(*) {expanded} {where}", matches)
         params: list[Any] = [*matches, page.size, offset]
         limit = " LIMIT %s OFFSET %s"
@@ -187,7 +219,7 @@ def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tup
     """
     saved = context.kind == DRAFT_DATASET
     offset = (page.page - 1) * page.size
-    expanded = _snapshot_expansion(saved, bool(page.q))
+    expanded = _snapshot_expansion(saved, bool(page.q or page.sort))
     with connections[alias].cursor() as cursor:
         where, params, limit, total = _snapshot_window(cursor, context.business_id, page, expanded)
         if offset >= total:
@@ -197,12 +229,15 @@ def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tup
             selected = (
                 f"CAST({position} AS CHAR), JSON_OBJECT('row', items.value, 'index', {position})"
             )
-            position_offset = 0 if page.q else offset
+            position_offset = 0 if page.q or page.sort else offset
             params = [position_offset, position_offset, *params]
         else:
             selected = "items.row_id, items.value"
+        ordering, paths = _snapshot_order(page, saved)
+        if paths:
+            params[-2:-2] = paths
         cursor.execute(
-            f"SELECT {selected} {expanded} {where} ORDER BY items.position{limit}",
+            f"SELECT {selected} {expanded} {where} ORDER BY {ordering}{limit}",
             params,
         )
         return [
@@ -269,6 +304,17 @@ def _page(
         for value in (filters.choice_field, filters.step_index, filters.exact_choice)
     ):
         raise Problem(400, "INVALID_FILTER", "Choice filters require an editor context")
+    for term in page.sort:
+        key = term.lstrip("-")
+        if key == "position" and not editor:
+            continue
+        if key in {"locator_type", "exact_match"} and context.kind == "FORM_ROWS":
+            continue
+        if (key == "sibling_order" or key.startswith("value.")) and (
+            context.kind == "DATASET_ROWS" or context.kind in SNAPSHOT_KINDS
+        ):
+            continue
+        raise Problem(400, "INVALID_SORT", "Field unavailable in this table")
     if context.kind in SNAPSHOT_KINDS:
         return _snapshot_page(alias, context, page)
     values = TableQueryValueRow.objects.using(alias).filter(query_id=context.business_id)
@@ -294,7 +340,27 @@ def _page(
     offset = (page.page - 1) * page.size
     if offset >= total:
         return [], total
-    rows = values.order_by("position").values_list("row_id", "value")[offset : offset + page.size]
+    ordering = []
+    for index, item in enumerate(page.ordering("position")):
+        key = item.lstrip("-")
+        if key != "position":
+            name = f"sort_key_{index}"
+            if key in {"locator_type", "exact_match"}:
+                values = values.alias(
+                    **{name: _text_json("$.type" if key == "locator_type" else "$.exact")}
+                )
+            else:
+                path = _numeric_path(key, False)
+                values = values.alias(
+                    **{
+                        name: RawSQL(
+                            _numeric_expression("`value`"), [path, path], output_field=FloatField()
+                        )
+                    }
+                )
+            key = name
+        ordering.append(("-" if item.startswith("-") else "") + key)
+    rows = values.order_by(*ordering).values_list("row_id", "value")[offset : offset + page.size]
     return [
         {"id": identifier, "value": value[2] if editor else value} for identifier, value in rows
     ], total

@@ -1,6 +1,7 @@
 import { UuidText } from "@veriq/ui";
 import { useState } from "react";
 import {
+    tx,
     DataTable,
     Table,
     TableActionCell,
@@ -21,10 +22,18 @@ const bridge = window.veriq;
  * Pagination and filtering are delegated to the backend. Query conditions follow the window, polling happens only while
  * a local report is open, and results directly use the page and total returned by the backend.
  */
-export function useLocalHistory(localWorkspace: string, active: boolean) {
+function useLocalHistory(localWorkspace: string, active: boolean, language: "zh" | "en") {
     const [historyState, setHistoryState] = useState<HistoryQuery["state"]>();
     const [uploadState, setUploadState] = useState<HistoryQuery["uploadState"]>();
     const historyPage = useCollectionPage({
+        sorting: {
+            table: "localHistory",
+            fields: {
+                state: language === "zh" ? "运行状态" : "Run state",
+                uploadState: language === "zh" ? "回传状态" : "Upload state",
+                createdAt: tx("Created"),
+            },
+        },
         queryKey: ["desktop-history", localWorkspace, historyState, uploadState],
         enabled: !!localWorkspace && active,
         refetchInterval: 2000,
@@ -43,7 +52,8 @@ export function useLocalHistory(localWorkspace: string, active: boolean) {
 }
 
 interface Props {
-    history: ReturnType<typeof useLocalHistory>;
+    workspace: string;
+    active: boolean;
     label: string;
     cancelLabel: string;
     emptyLabel: string;
@@ -56,8 +66,21 @@ interface Props {
  * Local execution history shows the current page returned by the backend; opening details and cancelling use the same
  * run identifier, and the workbench handles feedback for asynchronous operations.
  */
-export function LocalHistory({ history, label, cancelLabel, emptyLabel, language, selectRun, cancelRun }: Props) {
-    const { historyPage, historyState, setHistoryState, uploadState, setUploadState } = history;
+export function LocalHistory({
+    workspace,
+    active,
+    label,
+    cancelLabel,
+    emptyLabel,
+    language,
+    selectRun,
+    cancelRun,
+}: Props) {
+    const { historyPage, historyState, setHistoryState, uploadState, setUploadState } = useLocalHistory(
+        workspace,
+        active,
+        language,
+    );
     return (
         <>
             <h2>历史记录 / Historical runs</h2>

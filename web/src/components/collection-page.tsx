@@ -2,6 +2,7 @@
  * The query key includes the workspace, search conditions, and page number; entering a new page reads only that page,
  * while returning to an existing page can use the cache under the same conditions.
  */
+import { useTableSort, type SortSpec } from "./table-sort";
 import { useState } from "react";
 import { hashKey, useQuery, useQueries, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { TablePagination, TableSearch, type TableDataView } from "./table-view";
@@ -9,6 +10,7 @@ import { defaultTablePageSize, type PageQuery } from "../lib/page-query";
 
 type Metadata = { page: number; size: number; total: number; totalPages: number };
 type Options<Result extends Metadata> = {
+    sorting?: SortSpec;
     queryKey: QueryKey;
     queryFn: (args: { pageParam: PageQuery; signal: AbortSignal }) => Promise<Result>;
     initial?: { page: number; pageSize: number; search: string };
@@ -31,9 +33,11 @@ export function useCollectionPage<Result extends Metadata>({
     queryFn,
     initial,
     search,
+    sorting,
     ...options
 }: Options<Result>) {
-    const scope = hashKey([queryKey, search]);
+    const sort = useTableSort(sorting);
+    const scope = hashKey([queryKey, search, sorting?.table, sort.value]);
     const [state, setState] = useState({
         scope,
         page: initial?.page ?? 1,
@@ -42,13 +46,19 @@ export function useCollectionPage<Result extends Metadata>({
     });
     if (scope !== state.scope) setState({ ...state, scope, page: 1 });
     const page = scope === state.scope ? state.page : 1;
-    const params = { page, size: state.size, q: (search ?? state.q).trim() || undefined };
+    const params = {
+        ...(sort.value && { sort: sort.value }),
+        page,
+        size: state.size,
+        q: (search ?? state.q).trim() || undefined,
+    };
     const query = useQuery<Result>({
         ...options,
         queryKey: [...queryKey, params],
         queryFn: ({ signal }) => queryFn({ pageParam: params, signal }),
     });
     const view = {
+        sort: sorting && sort,
         page,
         pageCount: Math.max(1, query.data?.totalPages ?? state.page),
         search: search ?? state.q,

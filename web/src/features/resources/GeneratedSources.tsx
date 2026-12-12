@@ -43,6 +43,7 @@ export function GeneratedSources({
     const { t, i18n } = useTranslation(undefined, useEditorTranslationOptions);
     const [file, setFile] = useState<FileEntry>();
     const files = useCollectionPage({
+        sorting: { table: "sources", fields: { sizeBytes: tx("Size (KB)") } },
         enabled: !!versionId,
         queryKey: ["workspace", workspaceId, "compiled-files", resourceId, versionId],
         queryFn: ({ pageParam, signal: qs }) =>
@@ -213,6 +214,14 @@ export function Impact({
     const [kinds, setKinds] = useState<string[]>([]);
     const [status, setStatus] = useState<Resource["status"] | "">("");
     const dependents = useCollectionPage({
+        sorting: {
+            table: "dependents",
+            fields: {
+                status: t("columnStatus"),
+                kind: t("columnKind"),
+                ...(!adapter.readOnly && { createdAt: tx("Created") }),
+            },
+        },
         queryKey: ["workspace", workspaceId, "dependents", resource.id, kinds, status],
         queryFn: ({ pageParam, signal: qs }) =>
             adapter.dependents(
@@ -334,6 +343,10 @@ export function SuitePlanImpact({
     const { language } = useAppLocale();
     const [status, setStatus] = useState("");
     const plans = useCollectionPage({
+        sorting: {
+            table: "linkedPlans",
+            fields: { archived: tx("Status"), policy: tx("Overlap policy"), createdAt: tx("Created") },
+        },
         queryKey: ["workspace", workspaceId, "suite-plan-impact", resourceId, status],
         enabled: active,
         queryFn: ({ pageParam, signal: qs }) =>

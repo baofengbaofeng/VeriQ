@@ -1,7 +1,7 @@
 import { tableCapacityBytes as capacity } from "../../shared/table-transfer";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalBytes, validateDataset, validateSchema, type DatasetV2 } from "@veriq/contracts";
-import { localPageQuery } from "@veriq/runtime/local-storage";
+import { localComparator, localPageQuery } from "@veriq/runtime/local-storage";
 import { pageEditorChoices, projectEditorChoices } from "./local-editor-choices";
 import { sourceChoices } from "../recording/recording-choices";
 import type { ChoiceSelector, RecordingChoiceSource, TablePageQuery } from "../../shared/local-query";
@@ -46,7 +46,8 @@ function searchText(kind: string, value: unknown) {
     const row = object(value);
     if (kind === "V1_UNDECLARED_FIELDS") return strings([row.name]);
     if (kind === "FORM_ROWS" && Array.isArray(row.terms)) {
-        object(value, ["id", "index", "type", "terms"]);
+        object(value, ["id", "index", "type", "terms", "exact"]);
+        if (row.exact != null && typeof row.exact !== "boolean") throw Error("INVALID_TABLE_ROW");
         return strings(row.terms);
     }
     if (kind === "DATASET_ROWS" && Number.isSafeInteger(row.index) && Number(row.index) >= 0)
@@ -269,7 +270,11 @@ export class LocalTables {
         const entry = this.get(owner, id, revision);
         const { page, size, q } = localPageQuery(
             query,
-            entry.editor ? ["choiceField", "stepIndex", "exactChoice"] : entry.kind === "FORM_ROWS" ? ["rowType"] : [],
+            entry.editor
+                ? ["choiceField", "stepIndex", "exactChoice"]
+                : entry.kind === "FORM_ROWS"
+                  ? ["rowType", "sort"]
+                  : ["sort"],
         );
         if (entry.editor) return { revision, ...pageEditorChoices(entry.editor, query, page, size, q) };
         const rowType = query.rowType;
@@ -277,6 +282,42 @@ export class LocalTables {
             throw Error("INVALID_FILTER");
         const start = (page - 1) * size;
         const end = start + size;
+        if (query.sort !== undefined) {
+            const fields: Record<string, (index: number) => number | boolean | string | undefined> = {
+                position: (i) => i,
+            };
+            if (entry.kind === "FORM_ROWS") {
+                fields.type = (i) => String(object(entry.rows[i]!.value).type ?? "");
+                fields.exact = (i) => object(entry.rows[i]!.value).exact as boolean | undefined;
+            }
+            if (entry.kind === "DATASET_ROWS" && typeof query.sort === "string" && query.sort.length <= 2048) {
+                const data = (i: number) => object(object(entry.rows[i]!.value).row);
+                fields.order = (i) => {
+                    const value = data(i).order;
+                    return typeof value === "number" ? value : undefined;
+                };
+                for (const term of query.sort.split(",")) {
+                    const key = term.split(":")[0]!;
+                    if (!/^value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(key)) continue;
+                    fields[key] = (i) => {
+                        const value = object(data(i).values)[key.slice(6)];
+                        return typeof value === "number" || typeof value === "boolean" ? value : undefined;
+                    };
+                }
+            }
+            const compare = localComparator(query.sort, fields);
+            const matches = entry.rows.flatMap((row, index) =>
+                (rowType === undefined || object(row.value).type === rowType) && (!q || entry.terms[index]?.includes(q))
+                    ? [index]
+                    : [],
+            );
+            const total = matches.length;
+            const items = matches
+                .sort(compare)
+                .slice(start, end)
+                .map((i) => entry.rows[i]!);
+            return { revision, page, size, total, totalPages: Math.ceil(total / size), items };
+        }
         const filtered = Boolean(q) || rowType !== undefined;
         const items = filtered ? [] : entry.rows.slice(start, end);
         let total = filtered ? 0 : entry.rows.length;

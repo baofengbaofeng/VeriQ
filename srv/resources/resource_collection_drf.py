@@ -34,7 +34,7 @@ class ResourceCollection(NativeAPIView):
         """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "resources")
         filters = ResourceFilters(
             key=text_filter(args, "key", key=True),
             kinds=tuple(enums(args, "kind", VERSION_OPTION_KINDS)),

@@ -47,6 +47,7 @@ export { AiWorkspaceView } from "./features/ai/AiPage";
 export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
+export { AccountPreferences, useSavePreference } from "./app/AccountPreferences";
 export { useTableTimestamp } from "./i18n/display-time-zone";
 export { DataTable, Table, TableBody, TableStateCell, TableViewport } from "./components/table-view";
 export { TableActionCell, TableActionHeader } from "./components/TableActions";

@@ -79,6 +79,15 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
     const inspectGeneration = useRef(0);
     const sharingId = useId();
     const runtimes = useCollectionPage({
+        sorting: {
+            table: "runtimes",
+            fields: {
+                trust: tx("Current trust"),
+                sharing: tx("Sharing"),
+                lastSeenAt: tx("Last seen"),
+                createdAt: tx("Created"),
+            },
+        },
         queryKey: ["workspace", workspace.id, "runtimes", excludeStatus],
         queryFn: ({ pageParam, signal: querySignal }) =>
             runtimeApi.list(
@@ -806,9 +815,7 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
                 {
                     label: tx("Device ID"),
                     identifier: true,
-                    value: (
-                        <code>{runtime.id}</code>
-                    ),
+                    value: <code>{runtime.id}</code>,
                 },
                 { label: tx("Device location"), value: location },
                 { label: tx("Device owner type"), value: owner },
@@ -856,6 +863,10 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
     const [name, setName] = useState("");
     const [disabled, setDisabled] = useState<boolean>();
     const accounts = useCollectionPage({
+        sorting: {
+            table: "deploymentAccounts",
+            fields: { disabled: tx("Status"), createdAt: tx("Service account created at") },
+        },
         queryKey: ["workspace", workspace.id, "service-accounts", disabled],
         queryFn: ({ pageParam, signal: querySignal }) =>
             runtimeApi.accounts(

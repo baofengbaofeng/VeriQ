@@ -128,6 +128,14 @@ function ConnectionList({
     const group = !git && !kindQuery ? "LOG" : undefined;
     const key = evidenceConnectionListKey(path, section);
     const connections = useCollectionPage<EvidenceConnectionPage>({
+        sorting: {
+            table: `connections.${section}`,
+            fields: {
+                ...(section === "logs" && { kind: tx("Connection type") }),
+                enabled: tx("Status"),
+                createdAt: tx("Created"),
+            },
+        },
         queryKey: [...key, kindQuery],
         enabled: !!signal && active,
         gcTime: 0,
@@ -211,7 +219,10 @@ function ConnectionList({
                 }
             >
                 <TableViewport as="section" aria-label={tx("Evidence connection table")} tabIndex={0}>
-                    <Table aria-label={label} className={database ? "vq-directory-table vq-database-connections" : undefined}>
+                    <Table
+                        aria-label={label}
+                        className={database ? "vq-directory-table vq-database-connections" : undefined}
+                    >
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Connection name")}</th>
@@ -223,7 +234,9 @@ function ConnectionList({
                                 {database && (
                                     <>
                                         <th scope="col">{tx("环境 / Environment")}</th>
-                                        <th scope="col" className="vq-evidence-object-count">{tx("Evidence object count")}</th>
+                                        <th scope="col" className="vq-evidence-object-count">
+                                            {tx("Evidence object count")}
+                                        </th>
                                     </>
                                 )}
                                 <th scope="col" className="vq-table-compact">
@@ -262,7 +275,13 @@ function ConnectionList({
                                     {row.kind === "GIT" && <td>{row.settings.branch}</td>}
                                     {row.kind === "DATABASE" && (
                                         <>
-                                            <td><EnvironmentName workspaceId={workspaceId} id={row.settings.environmentId} signal={signal} /></td>
+                                            <td>
+                                                <EnvironmentName
+                                                    workspaceId={workspaceId}
+                                                    id={row.settings.environmentId}
+                                                    signal={signal}
+                                                />
+                                            </td>
                                             <td className="vq-evidence-object-count">{row.settings.objects.length}</td>
                                         </>
                                     )}

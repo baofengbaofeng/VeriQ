@@ -1,3 +1,4 @@
+import { rowSortFields } from "./row-sorting";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
@@ -567,6 +568,7 @@ function DatasetRows({
     const rowId = useCallback(({ index }: { index: number }) => ids.keys[index] ?? String(index), [ids.keys]);
     const state = useTemporaryTable(indexedRows, {
         kind: "DATASET_ROWS",
+        sorting: { table: "datasetRows", fields: rowSortFields(dataset.shape === "TREE", visibleFields) },
         rowId,
         draftSource,
     });

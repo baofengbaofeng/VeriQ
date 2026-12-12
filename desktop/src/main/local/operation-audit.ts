@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { PlatformComponents } from "@veriq/contracts";
-import { localPageQuery, type LocalPageQuery } from "@veriq/runtime/local-storage";
+import { localOrderBy, localPageQuery, type LocalPageQuery } from "@veriq/runtime/local-storage";
 import {
     ensureSqliteSequenceFloors,
     rebuildAuditedSqliteTables,
@@ -251,7 +251,12 @@ export class AuditOutbox {
     }
 
     page(scope: AuditScope, input: LocalPageQuery) {
-        const { page, size, q } = localPageQuery(input);
+        const { page, size, q } = localPageQuery(input, ["sort"]);
+        const ordering = localOrderBy(
+            input.sort,
+            { createdAt: "occurred_at", outcome: "outcome", delivered: "delivered" },
+            "occurred_at DESC,id DESC",
+        );
         const where = `WHERE owner_key=? AND ${completed} AND (instr(lower(action),?)>0 OR instr(outcome,?)>0)`;
         const params = [principal(scope), q, q];
         this.db.exec("BEGIN");
@@ -266,7 +271,7 @@ export class AuditOutbox {
                     : (this.db
                           .prepare(
                               `SELECT business_id AS id,action,outcome,occurred_at AS occurredAt,delivered
-                               FROM ${table} ${where} ORDER BY occurred_at DESC,id DESC LIMIT ? OFFSET ?`,
+                               FROM ${table} ${where} ORDER BY ${ordering} LIMIT ? OFFSET ?`,
                           )
                           .all(...params, size, offset) as EventRow[]);
             this.db.exec("COMMIT");

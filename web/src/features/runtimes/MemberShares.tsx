@@ -1,3 +1,4 @@
+import { SortMenu } from "../../components/table-sort";
 import { Checkbox } from "@veriq/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useId } from "react";
@@ -46,6 +47,7 @@ export function MemberShares({
     useAppLocale();
     const hintId = useId();
     const members = useCollectionPage({
+        sorting: { table: "deviceMembers", fields: { createdAt: tx("Created") } },
         queryKey: ["workspace", ws, "runtime-share-members"],
         queryFn: ({ pageParam, signal }) =>
             workspaceApi.members(ws, { ...pageParam, active: true, userDisabled: false }, signal),
@@ -172,7 +174,7 @@ function MemberGrantTable({
     return (
         <div className="vq-runtime-member-directory">
             <TableSearch label={tx("Search workspace members")} value={view.search} onChange={view.setSearch} />
-            <DataTable label={label}>
+            <DataTable label={label} actions={view.sort && <SortMenu sort={view.sort} />}>
                 <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
                     <Table
                         appearance="standard"

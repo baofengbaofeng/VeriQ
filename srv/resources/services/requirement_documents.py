@@ -3,7 +3,18 @@
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import (
+    Case,
+    CharField,
+    Count,
+    Exists,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.functions import Coalesce, Lower
 
 from srv.accounts.models import EmployeeRow
@@ -81,6 +92,22 @@ def list_requirement_documents(
     )
     if submitter_ids:
         records = records.filter(created_by__in=[f"USER:{user.lower()}" for user in submitter_ids])
+    if any(field.lstrip("-") == "parse_status" for field in page.sort):
+        public_state = (
+            RequirementParsingRow.objects.using(alias)
+            .filter(workspace_id=workspace, document_id=OuterRef("business_id"), deleted=False)
+            .annotate(
+                public=Case(
+                    When(state="FAILED", then=Value("FAILED")),
+                    When(state="SUCCEEDED", then=Value("PARSED")),
+                    default=Value("PENDING"),
+                    output_field=CharField(),
+                )
+            )
+        )
+        records = records.alias(
+            parse_status=Coalesce(Subquery(public_state.values("public")[:1]), Value("PARSED"))
+        )
     if parse_statuses:
         matching = [key for key, status in _PUBLIC_STATES.items() if status in parse_statuses]
         parsing = RequirementParsingRow.objects.using(alias).filter(
@@ -132,7 +159,7 @@ def list_requirement_documents(
             attachment_count=Coalesce(Subquery(attachments.values("amount")), 0),
             linked_case_count=Coalesce(Subquery(cases.values("amount")), 0),
         )
-        .order_by("-created_at", "-id")[start : start + page.size]
+        .order_by(*page.ordering())[start : start + page.size]
     )
     states = dict(
         RequirementParsingRow.objects.using(alias)

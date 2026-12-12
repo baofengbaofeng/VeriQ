@@ -913,6 +913,13 @@ export type CloudOperation =
           operation: "getAccount";
       }
     | {
+          operation: "getAccountPreferences";
+      }
+    | {
+          operation: "updateAccountPreferences";
+          data: S["PreferencePatch"];
+      }
+    | {
           operation: "changePassword";
           data: S["ChangePasswordRequest"];
       }

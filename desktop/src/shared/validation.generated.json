@@ -11843,6 +11843,144 @@
             "required": ["name", "status"],
             "additionalProperties": false
         },
+        "api_PreferencePatch": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "language": {
+                    "type": "string",
+                    "enum": ["zh", "en"]
+                },
+                "theme": {
+                    "type": "string",
+                    "enum": ["light", "dark"]
+                },
+                "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_+/-]+$"
+                },
+                "tableSort": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "table": {
+                            "type": "string",
+                            "enum": [
+                                "adapters",
+                                "artifacts",
+                                "audit",
+                                "calls",
+                                "captureRows",
+                                "cases",
+                                "catalogElements",
+                                "connections.database",
+                                "connections.git",
+                                "connections.logs",
+                                "credentials",
+                                "databaseEvidence",
+                                "datasetRows",
+                                "defects",
+                                "dependents",
+                                "deploymentAccounts",
+                                "deviceMembers",
+                                "events",
+                                "httpHeaders",
+                                "httpForm",
+                                "httpQuery",
+                                "httpParameters",
+                                "httpRows",
+                                "importRows",
+                                "invitations",
+                                "linkedPlans",
+                                "links",
+                                "localAudit",
+                                "localHistory",
+                                "logs",
+                                "manual",
+                                "matrix",
+                                "members",
+                                "messageRows",
+                                "notifications",
+                                "planDevices",
+                                "plans",
+                                "preview",
+                                "providers",
+                                "requirements",
+                                "resources",
+                                "resources.ASSERTION",
+                                "resources.CASE",
+                                "resources.DATASET",
+                                "resources.ELEMENT_CATALOG",
+                                "resources.ENVIRONMENT",
+                                "resources.FIXTURE",
+                                "resources.FLOW",
+                                "resources.SUITE",
+                                "runArtifacts",
+                                "runs",
+                                "runtimes",
+                                "serviceAccounts",
+                                "serviceTokens",
+                                "sessions",
+                                "sources",
+                                "users",
+                                "workspaceAudit",
+                                "workspaceUsers"
+                            ]
+                        },
+                        "sort": {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc)(?:,[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc))*)?$"
+                        }
+                    },
+                    "required": ["table", "sort"]
+                }
+            },
+            "minProperties": 1
+        },
+        "api_AccountPreferences": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "language": {
+                    "type": "string",
+                    "enum": ["zh", "en"]
+                },
+                "theme": {
+                    "type": "string",
+                    "enum": ["light", "dark"]
+                },
+                "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_+/-]+$"
+                },
+                "sorts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 2048
+                    }
+                }
+            },
+            "required": ["sorts"]
+        },
+        "api_AccountPreferencesEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_AccountPreferences"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            },
+            "required": ["data", "requestId"]
+        },
         "api_EmployeeOAuthConfigDTO": {
             "type": "object",
             "additionalProperties": false,
@@ -12599,6 +12737,10 @@
                                     "minimum": 1,
                                     "maximum": 100,
                                     "default": 25
+                                },
+                                "sort": {
+                                    "type": "string",
+                                    "enum": ["position:asc", "position:desc"]
                                 },
                                 "q": {
                                     "type": "string",

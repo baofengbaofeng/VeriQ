@@ -15,7 +15,7 @@ import { validateSchema, type ExecutionEventV1, type OfflineResultV1 } from "@ve
 import { isPreSpawnState } from "../execution/pre-spawn.ts";
 import type { StopReceipt } from "../execution/processes.ts";
 import { privateDirectory } from "../host/private-files.ts";
-import { localPageQuery, type LocalPageQuery } from "../host/page-query.ts";
+import { localOrderBy, localPageQuery, type LocalPageQuery } from "../host/page-query.ts";
 import { upgradeLocalStore } from "./store-schema.ts";
 
 const storeActor = "SYSTEM:RUNTIME_LOCAL_STORE";
@@ -502,7 +502,7 @@ export class LocalStore {
         query: LocalPageQuery & { state?: string; uploadState?: string },
         reports = false,
     ) {
-        const { page, size, q } = localPageQuery(query, reports ? [] : ["state", "uploadState"]);
+        const { page, size, q } = localPageQuery(query, reports ? ["sort"] : ["state", "uploadState", "sort"]);
         const where = ["workspace_id=?", "state<>'RETIRED'"];
         const params = [workspaceId];
         for (const [field, value, options] of [
@@ -514,6 +514,18 @@ export class LocalStore {
             where.push(field + "=?");
             params.push(value);
         }
+        const ordering = localOrderBy(
+            query.sort,
+            reports
+                ? {
+                      createdAt: "json_extract(result,'$.startedAt')",
+                      state: "state",
+                      source: "'OFFLINE_IMPORT'",
+                      outcome: "json_extract(result,'$.outcome')",
+                  }
+                : { createdAt: "run_created_at", state: "state", uploadState: "upload_state" },
+            "run_created_at DESC,run_id DESC",
+        );
         const reportState = "CASE state WHEN 'RUNNING' THEN 'RUNNING' ELSE 'FINISHED' END";
         if (reports) where.push("result IS NOT NULL");
         if (q) {
@@ -549,9 +561,7 @@ export class LocalStore {
         try {
             const total = Number(this.db.prepare("SELECT count(*) AS n" + from).get(...params)?.n);
             const totalPages = Math.ceil(total / size);
-            const select = this.db.prepare(
-                "SELECT " + columns + from + " ORDER BY run_created_at DESC,run_id DESC LIMIT ? OFFSET ?",
-            );
+            const select = this.db.prepare("SELECT " + columns + from + " ORDER BY " + ordering + " LIMIT ? OFFSET ?");
             const items = page > totalPages ? [] : select.all(...params, size, (page - 1) * size);
             this.db.exec("COMMIT");
             return { items, total, page, size, totalPages };

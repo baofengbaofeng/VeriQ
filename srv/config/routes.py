@@ -459,6 +459,7 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         ("/api/v1/auth/password-reset", "reset-request", ("POST",)),
         ("/api/v1/auth/password-reset/confirm", "reset-confirm", ("POST",)),
         ("/api/v1/account", "account", ("GET",)),
+        ("/api/v1/account/preferences", "preferences", ("GET", "PATCH")),
         ("/api/v1/account/password", "password", ("POST",)),
         ("/api/v1/account/sessions", "sessions", ("GET",)),
         ("/api/v1/account/sessions/revoke", "revoke-own", ("POST",)),

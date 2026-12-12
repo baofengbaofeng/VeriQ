@@ -77,9 +77,7 @@ function synchronize(next: AppLanguage): void {
             try {
                 window.localStorage.setItem(preferenceKey, next);
             } catch {
-                // A user's explicit choice still takes effect immediately, even if the host has no writable
-                // localStorage; cookies and server-side account fields are not used in place of the language
-                // preference, and a storage failure is not turned into a login or business page error.
+                // Account synchronization and the in-memory locale work independently of this cache.
             }
         }
     } finally {

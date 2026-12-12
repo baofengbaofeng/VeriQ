@@ -208,6 +208,10 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
 export function MemberRoster({ ws, refresh }: Management) {
     const { signal } = useWorkspace();
     const members = useCollectionPage({
+        sorting: {
+            table: "members",
+            fields: { role: tx("Role"), status: tx("Membership status"), createdAt: tx("Created") },
+        },
         queryKey: ["workspace-members", ws.id],
         queryFn: ({ pageParam, signal: request }) =>
             workspaceApi.members(ws.id, pageParam, signal ? AbortSignal.any([signal, request]) : request),

@@ -110,6 +110,10 @@ def preview_plan_matrix(  # pylint: disable=too-many-arguments,too-many-position
     dispatch = selection.dispatch(data, runtimes)
     source, entries = _frozen_matrix(selection, data)
     compatible = _compatible_runtimes(runtimes, source, data["browsers"])
+    if page.sort:
+        entries = sorted(
+            entries, key=lambda entry: entry[1].ordinal, reverse=page.sort[0] == "-entry"
+        )
     variants = selection.variants(entries, dispatch, data.get("variables", {}))
     return {
         "planId": plan.business_id,

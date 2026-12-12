@@ -230,6 +230,17 @@ export function AiWorkspaceView({
     const clearInputError = (field: keyof RequestInputs) =>
         setInvalidInputs((current) => (current[field] ? { ...current, [field]: false } : current));
     const history = useCollectionPage({
+        sorting: {
+            table: "calls",
+            fields: {
+                purpose: t("purpose"),
+                status: t("status"),
+                cost: t("cost"),
+                inputTokens: t("tokensIn"),
+                outputTokens: t("tokensOut"),
+                createdAt: t("time"),
+            },
+        },
         queryKey: ["workspace", workspace.id, "ai", "history", conditions, historyPeriod],
         queryFn: ({ pageParam, signal: request }) =>
             adapter.history({ ...pageParam, ...conditions, period: historyPeriod }, AbortSignal.any([signal, request])),
@@ -686,9 +697,7 @@ export function AiWorkspaceView({
                                                         <span className="vq-ai-history-caller">{caller(g)}</span>
                                                     </Tooltip>
                                                 </td>
-                                                <td className="vq-ai-history-prompt">
-                                                    {historyPrompt(g, t)}
-                                                </td>
+                                                <td className="vq-ai-history-prompt">{historyPrompt(g, t)}</td>
                                                 <td>
                                                     <StatusTag tone={callTones[g.status]}>{t(g.status)}</StatusTag>
                                                 </td>

@@ -63,7 +63,7 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   applies to tables on pages, details, dialogs, editing drawers, and messages, using the shared 12px typography and preserving the
   empty state and business columns. [Data table standards][tables]
 - Organize table toolbars according to Basic Table 5: page size on the left, then always-visible search, filter, see
-  all, and download on the right in that order. Other filters are collected in the filter entry; tables without
+  all, sort, and download on the right in that order. Other filters are collected in the filter entry; tables without
   business filters omit that button. [Table toolbar standards][tables]
 - All dialogs must have equal left and right padding in the content area; the title, body, form, and action area
   follow symmetric horizontal boundaries. Reserve equal space on both sides for the vertical scrollbar so one side is

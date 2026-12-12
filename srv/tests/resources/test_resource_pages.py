@@ -58,7 +58,9 @@ async def test_resource_pages_filter_before_offset_and_count_only_authorized_mat
         assert response.status_code == 200, response.text
         data = response.json()["data"]
         assert data["total"] == 2 and data["page"] == 2 and data["size"] == 1
-        assert [item["key"] for item in data["items"]] == ["gamma"]
+        assert [item["key"] for item in data["items"]] == ["beta"]
+        ascending = await viewer.get(url, params={**params, "sort": "status:asc,createdAt:asc"})
+        assert ascending.json()["data"]["items"][0]["key"] == "beta"
         assert data["totalPages"] == 2
         data = (await viewer.get(url, params={**params, "page": 99})).json()["data"]
         assert data["items"] == [] and data["total"] == 2 and data["page"] == 99

@@ -1,3 +1,4 @@
+import { useLocalSort } from "../../components/table-sort";
 import type { PlatformComponents } from "@veriq/contracts";
 import { UuidText } from "@veriq/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -88,6 +89,10 @@ export function ReportDatabaseEvidence({
                 scope ? AbortSignal.any([scope, current]) : current,
             ),
     });
+    const local = useLocalSort("databaseEvidence", evidence.data?.items ?? [], {
+        createdAt: (item) => Date.parse(item.createdAt),
+        outcome: (item) => item.outcome,
+    });
     if (evidence.error) return <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />;
     if (!scope || !evidence.isSuccess || !evidence.isFetchedAfterMount) return null;
     const { plans, items } = evidence.data;
@@ -175,12 +180,12 @@ export function ReportDatabaseEvidence({
                     <Table aria-label={title} appearance="standard">
                         <thead>
                             <tr>
-                                <th>{tx("Evidence time")}</th>
+                                {local.header("createdAt", tx("Evidence time"))}
                                 <th>{tx("Attempt ID")}</th>
                                 <th>{tx("Connection ID")}</th>
                                 <th>{tx("Evidence object")}</th>
                                 <th>{tx("Verification rule")}</th>
-                                <th>{tx("Database result")}</th>
+                                {local.header("outcome", tx("Database result"))}
                                 <TableActionHeader />
                             </tr>
                         </thead>
@@ -190,7 +195,7 @@ export function ReportDatabaseEvidence({
                                     <TableStateCell colSpan={7}>{tx("No database evidence recorded.")}</TableStateCell>
                                 </tr>
                             )}
-                            {items.map((item) => (
+                            {local.ordered.map((item) => (
                                 <tr key={item.snapshotId}>
                                     <td className="vq-table-timestamp">
                                         <time dateTime={item.createdAt}>{timestamp(item.createdAt)}</time>

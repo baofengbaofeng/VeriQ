@@ -51,7 +51,7 @@ class _ReportCases(NativeAPIView):
         """
         workspace, run = authorized_run(request, workspace_id, run_id)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "cases")
         outcome = next(iter(enums(args, "outcome", OUTCOMES)), None)
         case_execution_id = identifier_filter(args, "caseExecutionId")
         failure_code = next(iter(enums(args, "failureCode", FAILURE_CODES)), None)

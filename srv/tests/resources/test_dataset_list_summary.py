@@ -122,9 +122,9 @@ async def test_dataset_summary_preserves_pages_legacy_shape_and_workspace_access
         second = (await viewer.get(url, params={**params, "page": 2})).json()["data"]
         assert second["total"] == 4 and second["totalPages"] == 2
         items = first["items"] + second["items"]
-        assert [item["key"] for item in items] == ["legacy", "remote-table", "remote-tree", "tree"]
+        assert [item["key"] for item in items] == ["remote-tree", "remote-table", "tree", "legacy"]
         assert all(item["workspaceId"] == ws for item in items)
-        legacy_summary, http_table, http_tree, static_tree = (
+        http_tree, http_table, static_tree, legacy_summary = (
             item["datasetSummary"] for item in items
         )
         assert (

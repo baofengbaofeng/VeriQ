@@ -201,7 +201,7 @@ async def test_catalog_summaries_are_saved_scoped_distinct_and_paginated(site):
         }
         assert summaries[empty]["elementCount"] == summaries[empty]["referenceCount"] == 0
         filters = ResourceFilters(kinds=("ELEMENT_CATALOG",))
-        page = list_resources(alias, workspace, Page(page=2, size=1), filters, summaries=True)
+        page = list_resources(alias, workspace, Page(page=1, size=1), filters, summaries=True)
         assert (page["total"], page["totalPages"], len(page["items"])) == (2, 2, 1)
         assert (
             page["items"][0]["id"] == empty
@@ -274,9 +274,11 @@ async def test_native_catalog_page_keeps_scoped_counts_and_never_reads_a_draft(s
         "lastSavedAt": stamp(saved_at),
         "lastModifiedBy": {"id": editor, "displayName": "Editor"},
     }
+    newest = (await browser.get(endpoint, params=catalog_filter)).json()["data"]
+    assert (newest["total"], newest["items"][0]["id"]) == (2, empty)
+    assert newest["items"][0]["catalogSummary"]["referenceCount"] == 0
     second = (await browser.get(endpoint, params={**catalog_filter, "page": 2})).json()["data"]
-    assert (second["total"], second["items"][0]["id"]) == (2, empty)
-    assert second["items"][0]["catalogSummary"]["referenceCount"] == 0
+    assert second["items"][0]["id"] == catalog
     for term in ("_", "%", "/"):
         page = (await browser.get(endpoint, params={**catalog_filter, "q": term})).json()["data"]
         assert page["total"] == 0

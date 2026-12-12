@@ -20,6 +20,7 @@ import {
     type TdHTMLAttributes,
 } from "react";
 import { UuidText, compactUuidText } from "@veriq/ui";
+import { SortMenu, type TableSort } from "./table-sort";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
@@ -38,6 +39,7 @@ export type TableDataView<Row> = PaginationView & {
     pageSize: number;
     setPageSize: (value: number) => void;
     filteredCount?: number;
+    sort?: TableSort | undefined;
 };
 
 /**
@@ -346,6 +348,7 @@ export function DataTable<Row>({
                 <div className="vq-data-table-controls">
                     {search}
                     {beforeDownload}
+                    {view.sort && <SortMenu sort={view.sort} />}
                     {exportColumns && (
                         <Button
                             className="vq-data-table-download"

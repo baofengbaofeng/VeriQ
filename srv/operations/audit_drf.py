@@ -128,7 +128,7 @@ def _query_page(
     total = query.count()
     offset = (page.page - 1) * page.size
     rows = (
-        query.order_by("created_at", "business_id")
+        query.order_by(*page.ordering())
         .annotate(
             audit_source=F("category"),
             audit_outcome=F("outcome"),
@@ -264,7 +264,7 @@ class AuditCollection(NativeAPIView):
         return Response(
             _query_page(
                 native_state(request).alias,
-                Page.read(args),
+                Page.read(args, "audit"),
                 filters,
                 workspace_id,
                 security_detail,

@@ -157,7 +157,7 @@ def _published_descriptor(
 def _compiled_page(request: Request, metadata: dict[str, Any]) -> Response:
     """Page only the files in the validated descriptor while preserving its digest."""
     args = DjangoQueryArguments(request.query_params)
-    page = Page.read(args)
+    page = Page.read(args, "sources")
     exact = text_filter(args, "exactPath", maximum=512)
     files = sorted(
         (
@@ -167,6 +167,8 @@ def _compiled_page(request: Request, metadata: dict[str, Any]) -> Response:
         ),
         key=lambda row: row["path"],
     )
+    if page.sort:
+        files.sort(key=lambda row: row["sizeBytes"], reverse=page.sort[0] == "-sizeBytes")
     offset = (page.page - 1) * page.size
     payload = page.result(files[offset : offset + page.size], len(files))
     payload["descriptorSha256"] = metadata["descriptorSha256"]

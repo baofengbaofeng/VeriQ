@@ -128,4 +128,11 @@ def runtime_directory_page(
     offset = (page.page - 1) * page.size
     if offset >= total:
         return [], total
-    return list(rows.order_by("runtime_id")[offset : offset + page.size]), total
+    return (
+        list(
+            rows.order_by(*page.ordering("-runtime__created_at", "-runtime__id"))[
+                offset : offset + page.size
+            ]
+        ),
+        total,
+    )

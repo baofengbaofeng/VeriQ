@@ -47,7 +47,8 @@ def _search_value(kind: str, value: Any) -> str:
             if (
                 not isinstance(value, dict)
                 or not isinstance(value.get("terms"), list)
-                or set(value) - {"id", "index", "type", "terms"}
+                or set(value) - {"id", "index", "type", "terms", "exact"}
+                or (value.get("exact") is not None and not isinstance(value["exact"], bool))
             ):
                 raise ValueError
             values = value["terms"]

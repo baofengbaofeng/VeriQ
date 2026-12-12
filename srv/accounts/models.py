@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
-from srv.core.models import PublishedRow
+from srv.core.models import AttributedRow, PublishedRow
 
 
 class EmployeeRow(PublishedRow):
@@ -37,6 +37,16 @@ class EmployeeRow(PublishedRow):
         """
 
         db_table = "veriq_users"
+
+
+class UserPreferencesRow(AttributedRow):
+    """One private document per employee, backed by the migration's physical foreign key."""
+
+    user_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
+    preferences = models.JSONField()
+
+    class Meta(AttributedRow.Meta):
+        db_table = "veriq_user_preferences"
 
 
 class EmployeePasswordRow(PublishedRow):

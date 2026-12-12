@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
+from django.db.models.functions import Now
 from srv.core.models import AttributedRow, PublishedRow, WorkspaceMetricRow
 from srv.persistence.optional_values import ABSENT_TIME
 
@@ -102,6 +103,7 @@ class CaseExecutionRow(AttributedRow):
     They record candidate or published source, frozen snapshot, and final execution outcome.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     run_id: models.CharField[str, str] = models.CharField(max_length=36)

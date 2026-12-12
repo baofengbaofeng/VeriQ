@@ -442,7 +442,14 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(loading.getByRole("columnheader", { name: "ID" })).toBeVisible();
     await expect(empty.getByRole("status")).toHaveText("No examples yet");
     await expect(tables.getByRole("table", { name: "With rows", exact: true }).getByRole("row")).toHaveCount(4);
-    await expect(tables.getByRole("button")).toHaveCount(0);
+    const example = tables.getByRole("table", { name: "With rows", exact: true });
+    const statusSort = example.getByRole("button", { name: "Status", exact: true });
+    await expect(example.getByRole("button")).toHaveCount(1);
+    await statusSort.click();
+    await expect(example.locator("tbody tr").first()).toContainText("DEMO-02");
+    await statusSort.press("Enter");
+    await expect(example.locator("tbody tr").first()).toContainText("DEMO-01");
+    await expect(example.locator('[aria-sort="descending"]')).toHaveText("Status");
     await page.getByRole("tab", { name: "Searchable table", exact: true }).click();
 
     const area = page.getByRole("region", { name: "Searchable table", exact: true });
@@ -555,7 +562,9 @@ test("table filter menus fit their longest labels and reposition wide submenus",
             .locator('.vq-table-filter-menu [role="menuitemradio"][data-state="checked"] > span')
             .first();
         await optionLabel.evaluate((label) => {
-            label.textContent = "Long option text identifies a specific status without shortening it ".repeat(2).trimEnd();
+            label.textContent = "Long option text identifies a specific status without shortening it "
+                .repeat(2)
+                .trimEnd();
         });
         await expect.poll(() => optionLabel.evaluate(fits)).toBe(true);
         const submenu = page.locator(".vq-table-filter-submenu");
@@ -565,15 +574,26 @@ test("table filter menus fit their longest labels and reposition wide submenus",
         await summary.evaluate((label) => {
             label.textContent = "Selected status value with a long label ".repeat(24).trimEnd();
         });
-        await expect.poll(() => summary.evaluate((label) => {
-            const box = label.getBoundingClientRect();
-            const text = document.createRange();
-            text.selectNodeContents(label);
-            const lines = Array.from(text.getClientRects());
-            return lines.length > 1 && lines.every((line) =>
-                line.left >= box.left && line.right <= box.right + 1 && line.top >= box.top && line.bottom <= box.bottom,
-            );
-        })).toBe(true);
+        await expect
+            .poll(() =>
+                summary.evaluate((label) => {
+                    const box = label.getBoundingClientRect();
+                    const text = document.createRange();
+                    text.selectNodeContents(label);
+                    const lines = Array.from(text.getClientRects());
+                    return (
+                        lines.length > 1 &&
+                        lines.every(
+                            (line) =>
+                                line.left >= box.left &&
+                                line.right <= box.right + 1 &&
+                                line.top >= box.top &&
+                                line.bottom <= box.bottom,
+                        )
+                    );
+                }),
+            )
+            .toBe(true);
         await page.keyboard.press("Escape");
         await expect(category).toHaveCount(0);
     }

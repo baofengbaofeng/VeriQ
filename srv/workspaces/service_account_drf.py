@@ -244,7 +244,7 @@ class _ServiceAccounts(NativeAPIView):
         workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         alias = native_state(request).alias
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "serviceAccounts")
         accounts = ServiceAccountRow.objects.using(alias).filter(workspace_id=workspace_id)
         if (target := identifier_filter(args, "id")) is not None:
             accounts = accounts.filter(business_id=target)
@@ -258,7 +258,7 @@ class _ServiceAccounts(NativeAPIView):
         count = accounts.count()
         start = (page.page - 1) * page.size
         rows = (
-            list(accounts.order_by("business_id")[start : start + page.size])
+            list(accounts.order_by(*page.ordering())[start : start + page.size])
             if start < count
             else []
         )
@@ -317,7 +317,7 @@ class _ServiceTokens(NativeAPIView):
         authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         _account(request, workspace_id, account_id)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "serviceTokens")
         tokens = ServiceTokenRow.objects.using(native_state(request).alias).filter(
             service_account_id=account_id
         )
@@ -329,7 +329,7 @@ class _ServiceTokens(NativeAPIView):
             tokens = _token_search(tokens, page.q)
         count = tokens.count()
         start = (page.page - 1) * page.size
-        rows = tokens.order_by("business_id")[start : start + page.size] if start < count else ()
+        rows = tokens.order_by(*page.ordering())[start : start + page.size] if start < count else ()
         return Response(page.result([_token_payload(row) for row in rows], count))
 
     def post(self, request: Request, workspace_id: str, account_id: str) -> Response:

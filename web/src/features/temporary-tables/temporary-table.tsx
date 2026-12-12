@@ -2,6 +2,7 @@
  * The temporary table first syncs the user's working copy, then a trusted backend queries the current page; the
  * frontend keeps only input state and the records selected by the backend.
  */
+import { useTableSort, type SortSpec } from "../../components/table-sort";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { request, requestSerialized } from "../../transport/api";
 import { boundedTables } from "./temporary-table-leases";
@@ -69,7 +70,7 @@ export interface TemporaryTableTransport {
         size: number,
         q: string,
         signal: AbortSignal,
-        selector?: Partial<EditorChoiceFilter> & { rowType?: string },
+        selector?: Partial<EditorChoiceFilter> & { rowType?: string; sort?: string },
     ): Promise<TemporaryPage<Row>>;
     close(id: string): Promise<void>;
 }
@@ -146,6 +147,7 @@ function cloudTransport(workspaceId: string): TemporaryTableTransport {
                     size: String(size),
                     ...(q ? { q } : {}),
                     ...(selector?.choiceField ? { choiceField: selector.choiceField } : {}),
+                    ...(selector?.sort ? { sort: selector.sort } : {}),
                     ...(selector?.rowType ? { rowType: selector.rowType } : {}),
                     ...(selector?.stepIndex !== undefined ? { stepIndex: String(selector.stepIndex) } : {}),
                     ...(selector?.exactChoice !== undefined ? { exactChoice: selector.exactChoice } : {}),
@@ -204,6 +206,7 @@ export function useTemporaryTable<Row>(
         enabled?: boolean;
         rowId?: (row: Row, index: number) => string;
         rowType?: string;
+        sorting?: SortSpec;
         initialPageSize?: 10 | 100;
         shared?: TableSource<Row>;
         draftSource?: DatasetDraftSource;
@@ -337,7 +340,8 @@ export function useTemporaryTable<Row>(
         lifetime.worker?.submit({ source, version, retry: retryCount });
     }, [lifetime, source, retryCount, owned]);
     const rowType = options.rowType;
-    const key = JSON.stringify([page, size, term, rowType]);
+    const sort = useTableSort(options.sorting);
+    const key = JSON.stringify([page, size, term, rowType, sort.value]);
     useEffect(() => {
         if (!lifetime || !ready || ready.lifetime !== lifetime || ready.source !== source) return;
         const controller = new AbortController();
@@ -352,7 +356,7 @@ export function useTemporaryTable<Row>(
                 size,
                 term,
                 signal,
-                rowType ? { rowType } : undefined,
+                rowType || sort.value ? { rowType, sort: sort.value } : undefined,
             )
             .then((data) => {
                 if (signal.aborted) return;
@@ -370,7 +374,7 @@ export function useTemporaryTable<Row>(
                 if (!signal.aborted) setLoading(false);
             });
         return () => controller.abort();
-    }, [lifetime, ready, source, key, page, size, term, rowType, revealLast]);
+    }, [lifetime, ready, source, key, page, size, term, rowType, sort.value, revealLast]);
     const current = !error && result && result.lifetime === lifetime && result.key === key ? result.data : undefined;
     // Input values may immediately override the pending-edit state of the same stable record, but which rows belong
     // to the current page is always decided by identifiers returned by the backend.
@@ -411,6 +415,14 @@ export function useTemporaryTable<Row>(
     return {
         shared: { lifetime, source, pendingValues, ready, error, retry } satisfies TableSource<Row>,
         view: {
+            sort: options.sorting && {
+                ...sort,
+                update: (...args: Parameters<typeof sort.update>) => {
+                    setPage(1);
+                    setRevealLast(false);
+                    sort.update(...args);
+                },
+            },
             rows: visible,
             search,
             setSearch,

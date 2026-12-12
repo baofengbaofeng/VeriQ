@@ -448,7 +448,7 @@ class WorkspaceMembers(NativeAPIView):
         """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "members")
         members = MemberRow.objects.using(native_state(request).alias).filter(
             workspace_id=workspace_id
         )
@@ -464,10 +464,10 @@ class WorkspaceMembers(NativeAPIView):
             members = members.filter(user__disabled=disabled)
         if page.q:
             members = _search_workspace_members(members, page.q)
-        by_email = members.select_related("user").order_by("user__email", "user_id")
-        total = by_email.count()
+        ordered_members = members.select_related("user").order_by(*page.ordering())
+        total = ordered_members.count()
         offset = (page.page - 1) * page.size
-        rows = by_email[offset : offset + page.size] if offset < total else []
+        rows = ordered_members[offset : offset + page.size] if offset < total else []
         return Response(
             page.result(
                 [_member_representation(row) for row in rows],
@@ -583,7 +583,7 @@ class WorkspaceInvitations(NativeAPIView):
         """
         authorize_workspace(request, workspace_id, Permission.MANAGE_MEMBERS)
         args = DjangoQueryArguments(request.query_params)
-        page = Page.read(args)
+        page = Page.read(args, "invitations")
         invites = (
             InvitationRow.objects.using(native_state(request).alias)
             .filter(workspace_id=workspace_id)
@@ -609,7 +609,7 @@ class WorkspaceInvitations(NativeAPIView):
         total = invites.count()
         offset = (page.page - 1) * page.size
         rows = (
-            invites.order_by("email", "business_id")[offset : offset + page.size]
+            invites.order_by(*page.ordering())[offset : offset + page.size]
             if offset < total
             else []
         )

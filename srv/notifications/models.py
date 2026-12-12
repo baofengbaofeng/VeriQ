@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
+from django.db.models.functions import Now
 from srv.core.models import AttributedRow
 from srv.persistence.optional_values import ABSENT_TIME
 from srv.workspaces.models import WorkspaceRow
@@ -46,6 +47,7 @@ class NotificationRow(AttributedRow):
     Suppressed, and not-yet-delivered states.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     event: models.ForeignKey[NotificationEventRow, NotificationEventRow] = models.ForeignKey(
         NotificationEventRow,

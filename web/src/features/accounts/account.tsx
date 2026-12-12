@@ -78,6 +78,10 @@ export function Account() {
     const timeText = (value?: string) => (value ? timestamp(value) : undefined);
     const sessionTime = (value?: string) => (value ? <time dateTime={value}>{timeText(value)}</time> : null);
     const collection = useCollectionPage({
+        sorting: {
+            table: "sessions",
+            fields: { createdAt: tx("Signed in"), lastActiveAt: tx("Recent activity"), expiresAt: tx("Expires") },
+        },
         queryKey: ["account-sessions", userId],
         enabled: !!userId,
         queryFn: ({ pageParam, signal }) => accountApi.sessions(pageParam, signal),

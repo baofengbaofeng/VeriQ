@@ -1,4 +1,4 @@
-export { localPageQuery, projectPage, type LocalPageQuery } from "../host/page-query.ts";
+export { localOrderBy, localComparator, localPageQuery, projectPage, type LocalPageQuery } from "../host/page-query.ts";
 export {
     legacySqliteActor,
     rebuildAuditedSqliteTables,

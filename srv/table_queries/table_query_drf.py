@@ -107,7 +107,7 @@ class TableQueryDetail(_TableQueryAPIView):
         exact = argument(args, "exactChoice")
         if exact is not None and not 1 <= len(exact) <= 65535:
             raise Problem(400, "INVALID_FILTER", "Invalid exact choice")
-        page = Page.read(args)
+        page = Page.read(args, "temporary")
         filters = native_queries.TableQueryFilters(
             choice_field=argument(args, "choiceField"),
             step_index=int(index) if index is not None else None,

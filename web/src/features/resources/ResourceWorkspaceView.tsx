@@ -174,6 +174,16 @@ function ResourceWorkspaceContent({
     const kind = fixedKind ?? filterKind;
     const createKind = fixedKind ?? selectedCreateKind;
     const resources = useCollectionPage({
+        sorting: {
+            table: fixedKind ? `resources.${fixedKind}` : "resources",
+            fields: {
+                status: t("columnStatus"),
+                ...(!adapter.readOnly && { createdAt: tx("Created") }),
+                ...(managedList && { version: t("suiteList.latestVersion"), updatedAt: t("suiteList.draftUpdatedAt") }),
+                ...(catalog && { updatedAt: t("catalogList.lastSaved") }),
+                ...(datasetToolbar && { updatedAt: t("datasetList.lastSaved") }),
+            },
+        },
         queryKey: ["workspace", workspace.id, "resources", kind, statusFilter],
         initial: datasetPosition,
         queryFn: ({ pageParam, signal: request }) =>

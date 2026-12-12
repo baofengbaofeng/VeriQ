@@ -334,7 +334,7 @@ test("Workspace lists group tools and keyboard filters in both languages", async
             language: "en",
             panelName: "Members",
             prefix: "Help for",
-            controls: ["Rows per page", "Filter", "All", "Download"],
+            controls: ["Rows per page", "Filter", "All", "Sort", "Download"],
             toolbars: [
                 ["Search users", "Role", "Membership", "Account status", "System administrator"],
                 ["Search email", "Role", "Status"],
@@ -344,7 +344,7 @@ test("Workspace lists group tools and keyboard filters in both languages", async
             language: "zh",
             panelName: "成员",
             prefix: "字段帮助",
-            controls: ["每页条数", "筛选", "查看全部", "下载"],
+            controls: ["每页条数", "筛选", "查看全部", "排序", "下载"],
             toolbars: [
                 ["搜索用户", "角色", "成员状态", "账号状态", "系统管理员"],
                 ["搜索邮箱", "角色", "状态"],
@@ -356,10 +356,11 @@ test("Workspace lists group tools and keyboard filters in both languages", async
         for (const [search, ...filters] of toolbars) {
             const searchbox = page.getByRole("searchbox", { name: search, exact: true });
             const toolbar = panel.locator(".vq-data-table-toolbar").filter({ has: searchbox });
-            const [sizeName, filterName, resetName, downloadName] = controls;
+            const [sizeName, filterName, resetName, sortName, downloadName] = controls;
             const pageSize = toolbar.getByRole("combobox", { name: sizeName, exact: true });
             const filter = toolbar.getByRole("button", { name: filterName, exact: true });
             const reset = toolbar.getByRole("button", { name: resetName, exact: true });
+            const sort = toolbar.getByRole("button", { name: sortName, exact: true });
             const download = toolbar.getByRole("button", { name: downloadName, exact: true });
             await expect(toolbar.locator(".vq-data-table-controls").getByRole("searchbox")).toBeVisible();
             await expect(searchbox).toHaveAttribute("placeholder", search);
@@ -367,7 +368,7 @@ test("Workspace lists group tools and keyboard filters in both languages", async
             await expect(toolbar.getByRole("button", { name: new RegExp(`^${prefix} `) })).toHaveCount(0);
             await expect(filter).toBeVisible();
             const positions = await Promise.all(
-                [pageSize, searchbox, filter, reset, download].map((control) => control.boundingBox()),
+                [pageSize, searchbox, filter, reset, sort, download].map((control) => control.boundingBox()),
             );
             for (let index = 1; index < positions.length; index++) {
                 const previous = positions[index - 1];

@@ -35,6 +35,10 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
     const [levels, setLevels] = useState<string[]>([]);
     const [availableLevels, setAvailableLevels] = useState<string[]>([]);
     const logs = useCollectionPage<Page>({
+        sorting: {
+            table: "logs",
+            fields: { level: tx("System log level"), eventAt: tx("Audit time"), createdAt: tx("Created") },
+        },
         queryKey: ["workspace", workspaceId, "system-logs", runId, levels],
         enabled: !!scope,
         gcTime: 0,

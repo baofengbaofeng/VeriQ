@@ -41,6 +41,11 @@ from srv.migrations.requirement_documents import (
 )
 from srv.migrations.requirement_parsing import PARSING_NAME, PARSING_PENDING, PARSING_SIGNATURES
 from srv.migrations.requirement_revision_title import TITLE_NAME, TITLE_PENDING
+from srv.migrations.user_preferences import (
+    PREFERENCES_NAME,
+    PREFERENCES_PENDING,
+    PREFERENCES_SIGNATURES,
+)
 from srv.migrations.run_log_polls import (
     RUN_LOG_POLLS_NAME,
     RUN_LOG_POLLS_PENDING,
@@ -75,6 +80,7 @@ ADDITIONS = (
     SchemaAddition(BATCH_NAME, BATCH_PENDING, {}),
     SchemaAddition(TITLE_NAME, TITLE_PENDING, {}),
     SchemaAddition(PARSING_NAME, PARSING_PENDING, PARSING_SIGNATURES),
+    SchemaAddition(PREFERENCES_NAME, PREFERENCES_PENDING, PREFERENCES_SIGNATURES),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

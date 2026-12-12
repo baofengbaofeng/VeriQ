@@ -126,6 +126,7 @@ export function PlanMatrixDialog({
 
 function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; plan: Plan; signal: AbortSignal }) {
     const preview = useCollectionPage({
+        sorting: { table: "matrix", fields: { entry: tx("Suite entry") } },
         queryKey: ["workspace", workspaceId, "plan-matrix-preview", plan.id, plan.revision],
         queryFn: ({ pageParam, signal: querySignal }) =>
             request<Matrix>(

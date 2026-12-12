@@ -61,7 +61,7 @@ async def test_users_filtered_direct_pages_and_caps(site):
             for index in range(105)
         ]
         users.bulk_create(rows)
-        return [row.business_id for row in rows if row.disabled]
+        return [row.business_id for row in reversed(rows) if row.disabled]
 
     expected = await run_orm_transaction(alias, seed)
     # Request the third page directly without reading the previous two; out-of-scope accounts and unmatched
@@ -163,7 +163,7 @@ async def test_own_sessions_stable_ties_scope_and_caps(site):
         ]
         ids.extend(item["id"] for item in page["items"])
         assert page["total"] == 106 and page["totalPages"] == 12
-    assert ids == sorted(own_ids) + [current] and len(ids) == len(set(ids))
+    assert ids == [current, *reversed(own_ids)] and len(ids) == len(set(ids))
     for params in [{"size": "101"}, {"page": "0"}, {"cursor": "invalid"}]:
         assert (await c.get("/api/v1/account/sessions", params=params)).status_code == 400
     async with httpx.AsyncClient(
@@ -261,6 +261,23 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
             "total": 0,
             "totalPages": 0,
         }, path
+    directory = await client.get(
+        "/api/v1/admin/users",
+        params={
+            "workspaceId": space,
+            "sort": "membership:asc,role:desc",
+        },
+    )
+    assert directory.status_code == 200 and directory.json()["data"]["items"]
+    for path, sort in [
+        ("/api/v1/account/sessions", "expiresAt:asc,lastActiveAt:desc"),
+        (base + "/members", "role:asc,status:desc"),
+        (base + "/resources", "version:desc,updatedAt:asc,status:desc"),
+        (base + "/service-accounts", "disabled:asc,createdAt:desc"),
+    ]:
+        result = await client.get(path, params={"size": 1, "sort": sort})
+        assert result.status_code == 200 and result.json()["data"]["items"], (path, result.text)
+        assert (await client.get(path, params={"sort": "email:asc"})).status_code == 400
     for path, query in [
         ("/api/v1/account/sessions", "当前会话"),
         (base + "/members", "所有者"),

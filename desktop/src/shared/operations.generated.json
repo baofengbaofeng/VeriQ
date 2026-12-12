@@ -98,6 +98,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|status|role):(?:asc|desc)(?:,(?:createdAt|status|role):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -167,6 +172,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|expiresAt|role):(?:asc|desc)(?:,(?:createdAt|expiresAt|role):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -201,6 +211,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|status|updatedAt|version):(?:asc|desc)(?:,(?:createdAt|status|updatedAt|version):(?:asc|desc))*$"
+            },
             "kind": {
                 "$ref": "#/components/schemas/ResourceKind"
             },
@@ -395,6 +410,11 @@
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|status|kind):(?:asc|desc)(?:,(?:createdAt|status|kind):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -447,6 +467,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|enabled|kind):(?:asc|desc)(?:,(?:createdAt|enabled|kind):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "default": 1,
@@ -537,6 +562,11 @@
         "method": "GET",
         "ids": ["workspaceId", "runId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|eventAt|level):(?:asc|desc)(?:,(?:createdAt|eventAt|level):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -619,6 +649,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|state):(?:asc|desc)(?:,(?:createdAt|state):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -709,6 +744,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|state):(?:asc|desc)(?:,(?:createdAt|state):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -848,6 +888,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|revision|parseStatus):(?:asc|desc)(?:,(?:createdAt|revision|parseStatus):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -927,6 +972,11 @@
         "method": "GET",
         "ids": ["workspaceId", "documentId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|version):(?:asc|desc)(?:,(?:createdAt|version):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1150,6 +1200,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|revision|archived|policy):(?:asc|desc)(?:,(?:createdAt|revision|archived|policy):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1227,6 +1282,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|enabled):(?:asc|desc)(?:,(?:createdAt|enabled):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1299,6 +1359,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|disabled):(?:asc|desc)(?:,(?:createdAt|disabled):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1341,6 +1406,10 @@
         "method": "GET",
         "ids": ["workspaceId", "planId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "enum": ["entry:asc", "entry:desc"]
+            },
             "revision": {
                 "type": "integer",
                 "minimum": 1,
@@ -1377,6 +1446,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|state|source|outcome):(?:asc|desc)(?:,(?:createdAt|state|source|outcome):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1396,7 +1470,7 @@
             "order": {
                 "type": "string",
                 "enum": ["ID_ASC", "CREATED_DESC"],
-                "default": "ID_ASC"
+                "default": "CREATED_DESC"
             },
             "outcome": {
                 "$ref": "#/components/schemas/Outcome"
@@ -1485,6 +1559,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc)(?:,(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1617,6 +1696,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|status|purpose|cost|inputTokens|outputTokens):(?:asc|desc)(?:,(?:createdAt|status|purpose|cost|inputTokens|outputTokens):(?:asc|desc))*$"
+            },
             "purpose": {
                 "type": "string",
                 "pattern": "^(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE)(?:,(?:CASE_DRAFT|BOUNDARY_SUGGESTION|FAILURE_ANALYSIS|CONNECTION_TEST|REQUIREMENT_PARSE))*$",
@@ -1807,6 +1891,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$"
+            },
             "period": {
                 "type": "string",
                 "enum": ["ALL", "12M", "30D", "7D", "24H"]
@@ -1891,6 +1980,11 @@
         "method": "GET",
         "ids": ["workspaceId", "serviceAccountId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|expiresAt|purpose):(?:asc|desc)(?:,(?:createdAt|expiresAt|purpose):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -1934,6 +2028,11 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|time|read|kind):(?:asc|desc)(?:,(?:createdAt|time|read|kind):(?:asc|desc))*$"
+            },
             "unread": {
                 "type": "boolean",
                 "default": false
@@ -2031,6 +2130,24 @@
         "idempotency": false,
         "kind": "json"
     },
+    "getAccountPreferences": {
+        "path": "/api/v1/account/preferences",
+        "method": "GET",
+        "ids": [],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "updateAccountPreferences": {
+        "path": "/api/v1/account/preferences",
+        "method": "PATCH",
+        "ids": [],
+        "queries": {},
+        "request": "PreferencePatch",
+        "idempotency": false,
+        "kind": "json"
+    },
     "changePassword": {
         "path": "/api/v1/account/password",
         "method": "POST",
@@ -2045,6 +2162,11 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|lastActiveAt|expiresAt):(?:asc|desc)(?:,(?:createdAt|lastActiveAt|expiresAt):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2122,6 +2244,11 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt):(?:asc|desc)(?:,(?:createdAt):(?:asc|desc))*$"
+            },
             "period": {
                 "type": "string",
                 "enum": ["ALL", "12M", "30D", "7D", "24H"]
@@ -2208,6 +2335,11 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc)(?:,(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc))*$"
+            },
             "accountRole": {
                 "type": "string",
                 "pattern": "^(?:administrator|standard)(?:,(?:administrator|standard))*$",
@@ -2315,6 +2447,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|revoked):(?:asc|desc)(?:,(?:createdAt|revoked):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2388,6 +2525,11 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|revoked|kind):(?:asc|desc)(?:,(?:createdAt|revoked|kind):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2529,6 +2671,11 @@
         "method": "GET",
         "ids": ["workspaceId", "attemptId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|sizeBytes|kind):(?:asc|desc)(?:,(?:createdAt|sizeBytes|kind):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2627,6 +2774,11 @@
         "method": "GET",
         "ids": ["workspaceId", "queryId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(?:position|order|exact|type|value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}):(?:asc|desc)(?:,(?:position|order|exact|type|value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2767,6 +2919,11 @@
         "method": "GET",
         "ids": ["workspaceId", "runId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|sizeBytes|kind|attempt):(?:asc|desc)(?:,(?:createdAt|sizeBytes|kind|attempt):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2807,6 +2964,11 @@
         "method": "GET",
         "ids": ["workspaceId", "runId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:createdAt|state|outcome):(?:asc|desc)(?:,(?:createdAt|state|outcome):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,
@@ -2864,6 +3026,11 @@
         "method": "GET",
         "ids": ["workspaceId", "resourceId", "versionId"],
         "queries": {
+            "sort": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^(?:sizeBytes):(?:asc|desc)(?:,(?:sizeBytes):(?:asc|desc))*$"
+            },
             "page": {
                 "type": "integer",
                 "minimum": 1,

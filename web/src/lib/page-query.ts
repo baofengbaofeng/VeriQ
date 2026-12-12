@@ -6,7 +6,7 @@ import type { PlatformPaths } from "@veriq/contracts";
 
 export const defaultTablePageSize = 10;
 
-export type PageQuery = { page?: number; size?: number; q?: string };
+export type PageQuery = { page?: number; size?: number; q?: string; sort?: string };
 export type Page<T> = { items: T[]; page: number; size: number; total: number; totalPages: number };
 export type CollectionQuery<Path extends keyof PlatformPaths> =
     NonNullable<PlatformPaths[Path]["get"]> extends { parameters: { query?: infer Query } }

@@ -49,6 +49,7 @@ SERVICE_DATA = (
     "migrations/mysql_initial_triggers.sql",
     "migrations/mysql_requirement_documents.sql",
     "migrations/mysql_requirement_parsing.sql",
+    "migrations/mysql_user_preferences.sql",
     "migrations/mysql_requirement_case_links.sql",
     "migrations/mysql_manual_executions.sql",
     "migrations/mysql_manual_step_results.sql",

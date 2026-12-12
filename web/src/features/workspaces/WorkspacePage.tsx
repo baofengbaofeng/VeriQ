@@ -1,3 +1,4 @@
+import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
 import { Tooltip } from "../../components/Tooltip";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
@@ -539,8 +540,29 @@ function WorkspaceMembers({
     const workspaceTimestamp = useTableTimestamp();
     const [memberPageSize, setMemberPageSize] = useState(10);
     const [page, setPage] = useState(1);
+    const userSort = useTableSort({
+        table: "workspaceUsers",
+        fields: {
+            disabled: tx("Account status"),
+            systemAdmin: tx("System administrator"),
+            createdAt: tx("Created"),
+            role: tx("Role"),
+            membership: tx("Membership status"),
+        },
+    });
     const users = useQuery({
-        queryKey: ["workspace-users", ws.id, q, roleFilter, membership, disabled, systemAdmin, memberPageSize, page],
+        queryKey: [
+            "workspace-users",
+            ws.id,
+            q,
+            roleFilter,
+            membership,
+            disabled,
+            systemAdmin,
+            memberPageSize,
+            page,
+            userSort.value,
+        ],
         queryFn: ({ signal: querySignal }) =>
             accountApi.users(
                 {
@@ -551,6 +573,7 @@ function WorkspaceMembers({
                     disabled: disabled === "" ? undefined : disabled === "true",
                     systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
                     size: memberPageSize,
+                    sort: userSort.value,
                     page,
                 },
                 signal ? AbortSignal.any([signal, querySignal]) : querySignal,
@@ -560,6 +583,10 @@ function WorkspaceMembers({
     const [inviteRoles, setInviteRoles] = useState<string[]>([]);
     const [inviteStatus, setInviteStatus] = useState("");
     const invites = useCollectionPage({
+        sorting: {
+            table: "invitations",
+            fields: { role: tx("Role"), createdAt: tx("Created"), expiresAt: tx("Expires") },
+        },
         queryKey: ["workspace-invites", ws.id, inviteRoles, inviteStatus],
         queryFn: ({ pageParam, signal: qs }) =>
             workspaceApi.invitations(
@@ -669,6 +696,13 @@ function WorkspaceMembers({
                         busy={users.isFetching || users.isError || !memberRows}
                         view={{
                             rows: memberRows ?? [],
+                            sort: {
+                                ...userSort,
+                                update: (...args) => {
+                                    setPage(1);
+                                    userSort.update(...args);
+                                },
+                            },
                             search: q,
                             setSearch: (value) => {
                                 setQ(value);
@@ -767,7 +801,10 @@ function WorkspaceMembers({
                         />
                         {(memberRows || users.isPending) && (
                             <TableViewport>
-                                <Table appearance="standard" className="vq-workspace-table vq-directory-table vq-directory-accounts">
+                                <Table
+                                    appearance="standard"
+                                    className="vq-workspace-table vq-directory-table vq-directory-accounts"
+                                >
                                     <caption className="vq-visually-hidden">{tx("Members")}</caption>
                                     <thead>
                                         <tr>

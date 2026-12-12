@@ -304,7 +304,9 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
     jobs = await queued_browser_jobs(client, db, workspace, 31)
     alias = orm_alias(db.settings)
     run_id = (await JobRow.objects.using(alias).aget(business_id=jobs[0])).run_id
-    cases = CaseExecutionRow.objects.using(alias).filter(run_id=run_id).order_by("business_id")
+    cases = (
+        CaseExecutionRow.objects.using(alias).filter(run_id=run_id).order_by("-created_at", "-id")
+    )
     ids = [case.business_id async for case in cases]
     base = f"/api/v1/workspaces/{workspace}/runs/{run_id}/report/cases"
     head = await client.get(base.removesuffix("/cases") + "/header")
@@ -409,10 +411,22 @@ async def test_runtime_status_filter_precedes_count_and_direct_page(site):
     data = response.json()["data"]
     assert data["total"] == 6 and data["totalPages"] == 3
     assert [item["id"] for item in data["items"]] == [
-        str(UUID(int=31)),
-        str(UUID(int=32)),
+        str(UUID(int=28)),
+        str(UUID(int=27)),
     ]
     assert all(item["status"] == "ONLINE" for item in data["items"])
+    earliest = await client.get(
+        path,
+        params={
+            "excludeStatus": "REVOKED",
+            "size": 2,
+            "sort": "trust:asc,sharing:desc,createdAt:asc",
+        },
+    )
+    assert [item["id"] for item in earliest.json()["data"]["items"]] == [
+        str(UUID(int=27)),
+        str(UUID(int=28)),
+    ]
     detail = await client.get(path + "/" + data["items"][0]["id"])
     assert detail.status_code == 200 and detail.json()["data"] == data["items"][0]
     assert (await client.get(path, params={"excludeStatus": "ONLINE"})).json()["data"][

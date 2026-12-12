@@ -178,7 +178,7 @@ async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, 
         )
         assert preview_denied["error"]["code"] == "WORKSPACE_FORBIDDEN"
         assert plans["data"]["total"] == rest_plans.json()["data"]["total"] == 2
-        assert plans["data"]["items"][0]["planId"] == plan_ids[0]
+        assert plans["data"]["items"][0]["planId"] == plan_ids[1]
         assert "private-plan-variable" not in str(plans)
         plan = await call("get_execution_plan", workspaceId=chosen, planId=plan_ids[2])
         assert plan["data"] == {

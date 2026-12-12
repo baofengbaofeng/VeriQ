@@ -1,3 +1,4 @@
+import { useLocalSort } from "../../components/table-sort";
 import { UuidText } from "@veriq/ui";
 import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -140,6 +141,23 @@ export function DiagnosticAttemptEvents({
     const { t } = useTranslation("reports", { i18n: reportI18n });
     const timestamp = useTableTimestamp();
     const steps = new Map(display?.steps.map((step) => [step.id, step]));
+    const local = useLocalSort("events", events, {
+        sequence: (event) => event.sequence,
+        time: (event) => Date.parse(event.timestamp),
+        type: (event) => event.type,
+        status: (event) => {
+            const value = eventObject(event.payload);
+            return String(value.status ?? value.outcome ?? value.phase ?? value.cleanupStatus ?? "");
+        },
+        severity: (event) => {
+            const value = eventObject(event.payload).severity;
+            return typeof value === "string" ? value : undefined;
+        },
+        duration: (event) => {
+            const value = eventObject(event.payload).durationMs;
+            return typeof value === "number" ? value : undefined;
+        },
+    });
     const table = (
         <TableViewport pinEdges={false}>
             <Table
@@ -151,35 +169,31 @@ export function DiagnosticAttemptEvents({
             >
                 <thead>
                     <tr>
-                        <th scope="col" className="vq-table-sequence">
-                            {t("eventSequence")}
-                        </th>
-                        <th scope="col" className="vq-table-compact">
-                            {t("eventTime")}
-                        </th>
-                        <th scope="col" className="vq-table-compact">
-                            {t("eventType")}
-                        </th>
+                        {local.header("sequence", t("eventSequence"), "vq-table-sequence")}
+                        {local.header("time", t("eventTime"))}
+                        {local.header("type", t("eventType"))}
                         <th scope="col">{t("eventTarget")}</th>
-                        <th scope="col" className="vq-table-compact">
-                            {tx("Status")}
-                        </th>
-                        {fieldColumns.map((column) => (
-                            <th
-                                key={column}
-                                scope="col"
-                                className={column === "duration" ? "report-event-duration" : undefined}
-                            >
-                                {t(column)}
-                            </th>
-                        ))}
+                        {local.header("status", tx("Status"))}
+                        {fieldColumns.map((column) =>
+                            column === "duration" || column === "severity" ? (
+                                local.header(
+                                    column,
+                                    t(column),
+                                    column === "duration" ? "report-event-duration" : "vq-table-compact",
+                                )
+                            ) : (
+                                <th key={column} scope="col">
+                                    {t(column)}
+                                </th>
+                            ),
+                        )}
                         <th scope="col" className="vq-table-action-column">
                             {t("requests")}
                         </th>
                     </tr>
                 </thead>
                 <TableBody columns={columnCount} loading={busy && !events.length}>
-                    {events.map((event) => {
+                    {local.ordered.map((event) => {
                         const payload = eventObject(event.payload);
                         const step = event.stepId ? steps.get(event.stepId) : undefined;
                         const assertion = step?.assertions.find(({ id }) => id === event.assertionId);

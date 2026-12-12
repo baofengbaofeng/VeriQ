@@ -617,7 +617,7 @@ function installBridge() {
                     scope,
                     recordingId(value.sessionId),
                     recordingId(value.captureId),
-                    preview ? object(value.query, ["page", "size", "q"]) : undefined,
+                    preview ? object(value.query, ["page", "size", "q", "sort"]) : undefined,
                 );
             }
             case "recordingOpen":

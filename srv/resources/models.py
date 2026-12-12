@@ -40,15 +40,20 @@ class RequirementParsingRow(AttributedRow):
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
     document: models.ForeignKey[RequirementDocumentRow, RequirementDocumentRow] = models.ForeignKey(
-        RequirementDocumentRow, to_field="business_id", db_column="document_id",
-        db_constraint=False, on_delete=models.DO_NOTHING,
+        RequirementDocumentRow,
+        to_field="business_id",
+        db_column="document_id",
+        db_constraint=False,
+        on_delete=models.DO_NOTHING,
     )
     document_id: str
     state: models.CharField[str, str] = models.CharField(max_length=16)
     parse_cycle: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=1)
     attempt_count: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=0)
     lease_token: models.CharField[str, str] = models.CharField(max_length=45, default="")
-    lease_until: models.DateTimeField[datetime, datetime] = models.DateTimeField(default=ABSENT_TIME)
+    lease_until: models.DateTimeField[datetime, datetime] = models.DateTimeField(
+        default=ABSENT_TIME
+    )
     error_code: models.CharField[str, str] = models.CharField(max_length=100, default="")
     automatic_text: models.TextField[str, str] = models.TextField(default="")
     manual_text: models.TextField[str, str] = models.TextField(default="")
@@ -64,6 +69,7 @@ class RequirementParsingRow(AttributedRow):
 class RequirementCaseLinkRow(AttributedRow):
     """Keep the selection of a published case at one exact requirement location."""
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
     document: models.ForeignKey[RequirementDocumentRow, RequirementDocumentRow] = models.ForeignKey(
@@ -98,6 +104,7 @@ class ResourceRow(AttributedRow):
     It keeps the current version pointer and the digest of idempotent creation requests.
     """
 
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     status: models.CharField[str, str] = models.CharField(max_length=24)
