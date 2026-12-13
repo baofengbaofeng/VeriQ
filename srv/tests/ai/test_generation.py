@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+import test_employee_oauth_http
 from emulator import CASE, emulator
 from employee_fixture import login, setup
 from test_publish import create, publish
@@ -19,6 +20,9 @@ from employee_fixture import client, new_member, workspace
 from control_fixture import bind_loopback_sockets, listen_control
 from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transaction
 from srv.config.settings import Settings
+from srv.operations.models import AuditRow
+
+oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
 async def test_provider_list_is_scoped_and_empty_without_keys(site):
@@ -397,10 +401,110 @@ async def test_invalid_output_unknown_usage_and_context_revision_guards(site):
         assert len(model.calls) == 2
 
 
-async def test_revocation_during_http_keeps_reservation_and_withholds_output(site):
+@pytest.mark.parametrize("mode", ["logout", "unknown", "cancel", "oauth", "connection"])
+async def test_generation_settles_after_authorization_loss(oauth_deployment, site, mode):
+    """End delivery while a real HTTP call is outstanding, then inspect its original reservation."""
+    c, db = site
+    async with emulator() as model:
+        ws, base, provider = await ai_setup(c, model.base_url)
+        provider_path = base + "/providers/" + provider["id"]
+        path = base + "/generations"
+        body = request(provider["id"])
+        submit = path
+        if mode == "connection":
+            submit = provider_path + "/connection-tests"
+            body = {"requestId": str(uuid4())}
+        headers = {}
+        if mode == "oauth":
+            employee = (await c.get("/api/v1/account")).json()["data"]["id"]
+            oauth_deployment.configuration.subjects["employee"] = employee
+            token = oauth_deployment.issue()
+            headers["Authorization"] = "Bearer " + token
+        model.output = {"suggestions": ["withheld result"], "basis": "REQ"}
+        model.usage = mode != "unknown"
+        model.wait = True
+        model.release.clear()
+        pending = asyncio.create_task(c.post(submit, json=body, headers=headers))
+        try:
+            await asyncio.wait_for(model.started.wait(), 10)
+            booked = (await c.get(path)).json()["data"]["items"][0]
+            if mode == "cancel":
+                assert (await c.post(path + "/" + booked["id"] + "/cancel")).is_success
+            if mode == "oauth":
+                oauth_deployment.inactive.add(token)
+            else:
+                assert (await c.post("/api/v1/auth/logout", json={})).is_success
+        finally:
+            model.release.set()
+            result = await pending
+        assert result.status_code == 401 and "withheld result" not in result.text
+        if mode != "oauth":
+            assert (await login(c)).is_success
+        item = (await c.get(path)).json()["data"]["items"][0]
+        assert item["status"] == ("CANCELLED" if mode == "cancel" else "FAILED")
+        assert item["errorCode"] == (
+            "AI_CANCELLED_UPSTREAM_UNKNOWN" if mode == "cancel" else "AI_OUTPUT_WITHHELD"
+        )
+        assert "output" not in item
+        replay = await c.post(submit, json=body)
+        assert replay.json()["data"] == {
+            key: value for key, value in item.items() if key not in {"actorName", "actorId"}
+        }
+        assert len(model.calls) == 1
+        budget = (await c.get(provider_path)).json()["data"]["budget"]
+        if mode == "unknown":
+            assert item["costState"] == "UNKNOWN" and "costUsd" not in item
+            assert budget["heldUsd"] == booked["reservedUsd"]
+        else:
+            assert (item["inputTokens"], item["outputTokens"]) == (80, 40)
+            assert item["costUsd"] == 0.00016 and budget["heldUsd"] == 0
+        audit = AuditRow.objects.using(orm_alias(db.settings)).filter(
+            workspace_id=ws, target_id=booked["id"]
+        )
+        assert await audit.filter(action="ai.request_finished").acount() == int(mode != "cancel")
+        assert await audit.filter(action="ai.usage_settled").acount() == int(mode == "cancel")
+        config = provider_config(model.base_url, model="changed")
+        assert (await c.put(provider_path, json=config)).status_code == 200
+
+
+async def test_generation_loses_workspace_edit_on_second_node(site):
+    """A second ASGI instance changes the member role before the first instance receives usage."""
+    c, db = site
+    async with emulator() as model:
+        ws, base, provider = await ai_setup(c, model.base_url)
+        member = await new_member(c, ws, role="EDITOR")
+        sockets = bind_loopback_sockets()
+        other = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+        path = base + "/generations"
+        model.output = {"suggestions": ["withheld result"], "basis": "REQ"}
+        model.wait = True
+        model.release.clear()
+        async with (
+            listen_control(db.settings, db, sockets),
+            client(c, "member@example.com") as editor,
+        ):
+            pending = asyncio.create_task(editor.post(path, json=request(provider["id"])))
+            try:
+                await asyncio.wait_for(model.started.wait(), 10)
+                changed = await c.put(
+                    f"{other}/api/v1/workspaces/{ws}/members/{member}",
+                    json={"role": "VIEWER", "status": "ACTIVE"},
+                )
+                assert changed.status_code == 200
+            finally:
+                model.release.set()
+                result = await pending
+            assert result.status_code == 403 and "withheld result" not in result.text
+            item = (await c.get(other + path)).json()["data"]["items"][0]
+            assert item["status"] == "FAILED" and item["errorCode"] == "AI_OUTPUT_WITHHELD"
+            assert item["costUsd"] == 0.00016 and "output" not in item
+            assert item["actorId"] == member and len(model.calls) == 1
+
+
+async def test_revocation_during_http_settles_usage_and_withholds_output(site):
     """Disable the provider after the model has received the request but before it responds.
 
-    After the run ends, check the history hides output and marks the cost as unknown.
+    History must withhold output and still account for the measured usage.
     """
     c, _ = site
     async with emulator() as model:
@@ -418,7 +522,8 @@ async def test_revocation_during_http_keeps_reservation_and_withholds_output(sit
         result = await pending
         assert result.status_code == 409
         history = (await c.get(base + "/generations")).json()["data"]["items"]
-        assert history[0]["costState"] == "UNKNOWN" and "output" not in history[0]
+        assert history[0]["status"] == "FAILED" and "output" not in history[0]
+        assert history[0]["costUsd"] == 0.00016
         assert history[0]["errorCode"] == "AI_OUTPUT_WITHHELD"
         assert len(model.calls) == 1
 

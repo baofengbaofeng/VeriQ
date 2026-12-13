@@ -28,9 +28,10 @@ def test_evidence_tool_arguments_accept_only_exact_business_references():
         agent_response_schema()["$defs"]
     )
     plans.validate_arguments({})
-    verify.validate_arguments(
-        {"attemptId": str(uuid4()), "connectionId": str(uuid4()), "object": "orders"}
-    )
+    target = {"attemptId": str(uuid4()), "connectionId": str(uuid4()), "object": "orders"}
+    with pytest.raises(Problem):
+        verify.validate_arguments(target)
+    verify.validate_arguments({**target, "connectionRevision": 1})
     with pytest.raises(Problem):
         verify.validate_arguments({"sql": "select 1"})
     assert repository.permission is Permission.MANAGE_WORKSPACE
@@ -346,8 +347,9 @@ async def test_agent_verifies_selected_database_plan_and_hides_withdrawn_history
             [_tool_delta("list_database_evidence_plans_v1", {}, "plans")],
             [
                 _tool_delta(
-                    "verify_database_evidence_v1",
+                    "verify_database_evidence_v2",
                     {
+                        "connectionRevision": 1,
                         "connectionId": source,
                         "attemptId": attempt,
                         "object": "orders",

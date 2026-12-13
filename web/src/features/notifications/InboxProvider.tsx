@@ -2,7 +2,16 @@
  * The sidebar indicator and list share the personal inbox connection. Switching accounts unmounts the inbox,
  * while switching workspaces keeps the current account's messages.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { workspaceApi } from "../workspaces/adapters";
@@ -14,7 +23,7 @@ import { useOperationFeedback } from "../../components/operation-feedback";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory } from "../workspaces/WorkspaceDirectory";
-import { inboxRefreshInterval, type InboxLiveUpdates } from "./model";
+import { alertFloor, inboxRefreshInterval, reconcileAlerts, type AlertQueue, type InboxLiveUpdates } from "./model";
 import type { InboxNotification, InboxPage, InvitationNotification } from "./model";
 import { notificationApi, observeInbox } from "./transport";
 
@@ -27,6 +36,8 @@ type InboxContext = {
     accessGeneration?: number;
     signal?: AbortSignal;
     snapshot?: InboxPage;
+    alerts: InboxNotification[];
+    dismissAlert: (id: string) => void;
     snapshotTime: number;
     error: boolean;
     busy: boolean;
@@ -95,15 +106,19 @@ export function InboxProvider({
     const mutation = useRef<AbortSignal>();
     const [streaming, setStreaming] = useState(false);
     const refreshMode = streaming && liveUpdates === "stream" ? "stream" : "poll";
+    const [queue, setQueue] = useState<AlertQueue>();
+    const dismissAlert = useCallback((id: string) => {
+        setQueue((current) => current && { ...current, pending: current.pending.filter((row) => row.id !== id) });
+    }, []);
     const overview = useQuery({
-        queryKey: [...inboxKey(owner), "overview"],
+        queryKey: [...inboxKey(owner), "overview", parentSignal ? "form" : "console"],
         queryFn: ({ signal: request }) =>
-            notificationApi.list(25, false, lifetime ? AbortSignal.any([request, lifetime]) : request),
+            notificationApi.overview(lifetime ? AbortSignal.any([request, lifetime]) : request, alertFloor(queue)),
         enabled: !!owner && !!lifetime,
         refetchOnMount: "always",
         refetchInterval: ({ state }) =>
             inboxRefreshInterval(
-                refreshMode,
+                state.error ? "poll" : refreshMode,
                 lifetime,
                 undefined,
                 state.error instanceof ApiError ? state.error.status : undefined,
@@ -115,8 +130,19 @@ export function InboxProvider({
     const access = useRequestLifetime(denied || !lifetime ? inactive : lifetime);
     const signal = access?.signal;
     const busy = !!signal && busySignal === signal;
-    const ready = overview.isFetchedAfterMount && typeof overview.data?.readThrough === "string";
-    const snapshot = signal && !signal.aborted && ready && !overview.isError ? overview.data : undefined;
+    const ready = overview.isFetchedAfterMount && typeof overview.data?.head.readThrough === "string";
+    const windowData = signal && !signal.aborted && ready && !overview.isError ? overview.data : undefined;
+    const snapshot = windowData?.head;
+    // Reconcile before paint so a new authorization snapshot cannot briefly show a removed notice.
+    useLayoutEffect(() => {
+        if (!signal || signal.aborted || parentSignal) {
+            setQueue(undefined);
+            return;
+        }
+        if (windowData?.head.deliveryThrough === undefined) return;
+        const through = BigInt(windowData.head.deliveryThrough);
+        setQueue((current) => reconcileAlerts(current, through, windowData.deliveries));
+    }, [signal, parentSignal, windowData]);
     const invalidate = useCallback(() => {
         void cache.invalidateQueries({ queryKey: inboxKey(owner) });
     }, [cache, owner]);
@@ -268,6 +294,8 @@ export function InboxProvider({
                 accept,
                 markAll,
                 snapshot,
+                alerts: snapshot ? (queue?.pending ?? []) : [],
+                dismissAlert,
                 snapshotTime: overview.dataUpdatedAt,
                 error: overview.isError,
                 retry: () => void overview.refetch(),

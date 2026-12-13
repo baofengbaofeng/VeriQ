@@ -337,6 +337,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             ("POST",),
         ),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/database-evidence/verify-v2",
+            "verify-run-database-evidence-v2",
+            ("POST",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/system-logs",
             "run-system-logs",
             ("GET",),

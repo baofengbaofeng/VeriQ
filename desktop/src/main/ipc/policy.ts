@@ -3,7 +3,7 @@ import { object } from "../../shared/ipc-payload.js";
 import { attachmentBatchCount, attachmentBodyBytes, type PlatformComponents } from "@veriq/contracts";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import schema from "../../shared/validation.generated.json" with { type: "json" };
+import definitions from "../../shared/validation.generated.json" with { type: "json" };
 import catalog from "../../shared/operations.generated.json" with { type: "json" };
 
 /**
@@ -49,14 +49,14 @@ const attachmentWrites = new Map<string, number>([
 ]);
 const validator = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(validator);
-validator.addSchema(schema);
+validator.addSchema(definitions);
 /**
  * Host payload validation uses namespace definitions generated from OpenAPI, and only explicitly existing schemas are
  * invoked; the validation result rejects invalid input without modifying the payload or automatically removing a
  * caller's unknown fields.
  */
 export const validateSchema = (name: string, value: unknown) =>
-    requirePresent(validator.getSchema(`${schema.$id}#/$defs/api_${name}`))(value) ? [] : ["INVALID_INPUT"];
+    requirePresent(validator.getSchema(`${definitions.$id}#/$defs/api_${name}`))(value) ? [] : ["INVALID_INPUT"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -66,7 +66,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 function queryValue(value: unknown, schema: Record<string, unknown>): string {
     if (schema.$ref && typeof schema.$ref === "string") {
-        if (validateSchema(requirePresent(schema.$ref.split("/").at(-1)), value).length)
+        const name = requirePresent(schema.$ref.split("/").at(-1));
+        const prefix = schema.$ref.startsWith("#/components/schemas/") ? "api_" : "";
+        if (!validator.getSchema(`${definitions.$id}#/$defs/${prefix}${name}`)?.(value))
             throw new Error("IPC_PAYLOAD_INVALID");
     } else if (schema.enum) {
         if (!(schema.enum as unknown[]).includes(value)) throw new Error("IPC_PAYLOAD_INVALID");
@@ -81,6 +83,7 @@ function queryValue(value: unknown, schema: Record<string, unknown>): string {
         if (typeof value !== "boolean") throw new Error("IPC_PAYLOAD_INVALID");
     } else if (
         typeof value !== "string" ||
+        [...value].length < Number(schema.minLength ?? 0) ||
         value.length > Number(schema.maxLength ?? 4096) ||
         (typeof schema.pattern === "string" && !new RegExp(schema.pattern, "u").test(value)) ||
         [...value].some((character) => character.charCodeAt(0) < 32)
@@ -116,8 +119,30 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     }
     const query = input.query === undefined ? {} : object(input.query, Object.keys(rule.queries));
     const search = new URLSearchParams();
-    for (const [key, item] of Object.entries(query))
-        if (item !== undefined) search.set(key, queryValue(item, requirePresent(rule.queries[key])));
+    for (const [key, item] of Object.entries(query)) {
+        if (item === undefined) continue;
+        const parameter = requirePresent(rule.queries[key]);
+        if (parameter.type !== "array") {
+            search.set(key, queryValue(item, parameter));
+            continue;
+        }
+        // Earlier renderers submit the original query string for comma-separated lists.
+        const values = Array.isArray(item)
+            ? item
+            : !parameter.explode && typeof item === "string"
+              ? item.split(",")
+              : [item];
+        if (
+            !values.length ||
+            values.length < Number(parameter.minItems ?? 0) ||
+            values.length > Number(parameter.maxItems ?? Infinity)
+        )
+            throw new Error("IPC_PAYLOAD_INVALID");
+        const validated = Array.from(values, (entry) => queryValue(entry, parameter.items as Record<string, unknown>));
+        if (parameter.explode) {
+            for (const entry of validated) search.append(key, entry);
+        } else search.set(key, validated.join(","));
+    }
     if (search.size) path += "?" + search.toString();
 
     // Reject large attachment requests at the corresponding HTTP byte limit before schema validation.

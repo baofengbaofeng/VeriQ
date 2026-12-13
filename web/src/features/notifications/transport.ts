@@ -9,11 +9,49 @@ import type { AgentNotificationTarget, InboxNotification, InboxPage } from "./mo
 
 const path = "/notifications";
 
+function deliveryPage(signal: AbortSignal, page: number) {
+    return request<InboxPage>(
+        path + pageQueryString({ page, size: 25, unread: true, deliveryOrder: true }),
+        "GET",
+        undefined,
+        signal,
+    );
+}
+
+/**
+ * Read only down to the oldest queued or newly delivered notice. A moving page boundary invalidates
+ * the whole read so the next refresh starts from the last complete delivery watermark.
+ */
+async function overview(signal: AbortSignal, after?: bigint) {
+    const head = await deliveryPage(signal, 1);
+    const deliveries = [...head.items];
+    if (after !== undefined && head.deliveryThrough !== undefined) {
+        for (let page = 2; page <= head.totalPages; page++) {
+            const oldest = deliveries.at(-1)?.deliverySequence;
+            if (!oldest || BigInt(oldest) <= after + 1n) break;
+            const next = await deliveryPage(signal, page);
+            const first = next.items[0]?.deliverySequence;
+            if (
+                next.deliveryRevision !== head.deliveryRevision ||
+                next.deliveryThrough !== head.deliveryThrough ||
+                next.total !== head.total ||
+                next.page !== page ||
+                !first ||
+                BigInt(first) >= BigInt(oldest)
+            )
+                throw new Error("Inbox changed during delivery paging");
+            deliveries.push(...next.items);
+        }
+    }
+    return { head, deliveries };
+}
+
 /**
  * All writes reuse the existing session CSRF request header; list filtering and pagination use only the page
  * number and filter conditions submitted by the current UI.
  */
 export const notificationApi = {
+    overview,
     list: (
         size: number,
         unread: boolean,

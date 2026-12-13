@@ -49,3 +49,35 @@ export function inboxRefreshInterval(
         ? 30_000
         : false;
 }
+
+export type AlertQueue = { through: bigint; pending: InboxNotification[] };
+
+/**
+ * Keep pending IDs in display order. Reconcile both visible and waiting entries against current grants
+ * and unread status before appending a new burst. The initial authorized page only sets the baseline.
+ */
+export function reconcileAlerts(
+    previous: AlertQueue | undefined,
+    through: bigint,
+    deliveries: InboxNotification[],
+): AlertQueue {
+    if (!previous) return { through, pending: [] };
+    if (through < previous.through) return previous;
+    const unread = new Map(deliveries.filter((row) => !row.readAt).map((row) => [row.id, row]));
+    const pending = previous.pending.flatMap((row) => unread.get(row.id) ?? []);
+    for (const row of unread.values()) {
+        if (row.deliverySequence && BigInt(row.deliverySequence) > previous.through) pending.push(row);
+    }
+    return { through, pending };
+}
+
+/**
+ * Never scan the full unread history on initial load or once the queue drains.
+ */
+export function alertFloor(queue?: AlertQueue): bigint | undefined {
+    if (!queue) return undefined;
+    return queue.pending.reduce((floor, row) => {
+        const sequence = BigInt(row.deliverySequence ?? queue.through);
+        return sequence <= floor ? sequence - 1n : floor;
+    }, queue.through);
+}

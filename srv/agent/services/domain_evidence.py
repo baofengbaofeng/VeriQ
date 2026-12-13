@@ -191,15 +191,16 @@ def domain_evidence_tools(definitions: dict[str, Any]) -> tuple[AgentTool, ...]:
         ),
         AgentTool(
             DATABASE_VERIFY_TOOL,
-            "Verify one returned plan. Supply a named rule when available; omit rule for approved exploration.",
+            "Use a returned plan and its exact connectionRevision. Omit rule only for approved exploration.",
             {
                 **parameters(
                     "connectionId",
+                    connectionRevision={"type": "integer", "minimum": 1, "maximum": 2**53 - 1},
                     attemptId={"$ref": "#/$defs/Id"},
                     object={"type": "string", "minLength": 1, "maxLength": 255},
                     rule={"type": "string", "minLength": 1, "maxLength": 255},
                 ),
-                "required": ["connectionId", "attemptId", "object"],
+                "required": ["connectionId", "connectionRevision", "attemptId", "object"],
             },
             Permission.AUTO_DATABASE_EVIDENCE,
             _database_scope,

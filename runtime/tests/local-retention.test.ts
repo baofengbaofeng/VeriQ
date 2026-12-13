@@ -490,11 +490,21 @@ test("evidence retirement rejects changed identity and deletes only verified byt
             sizeBytes: bytes.length,
             sha256: createHash("sha256").update(bytes).digest("hex"),
         };
-        await assert.rejects(retireEvidence(root, attemptId, { ...file, sha256: "0".repeat(64) }), /FILE_CHANGED/);
+        await assert.rejects(
+            retireEvidence(root, attemptId, { ...file, sha256: "0".repeat(64) }),
+            process.platform === "darwin"
+                ? { code: "DARWIN_PRIVATE_INVALID", phase: "retention.file-changed" }
+                : /FILE_CHANGED/,
+        );
         assert.deepEqual(await readFile(path), bytes);
         const alias = join(root, "synthetic-link");
         await link(path, alias);
-        await assert.rejects(retireEvidence(root, attemptId, file), /FILE_UNSAFE/);
+        await assert.rejects(
+            retireEvidence(root, attemptId, file),
+            process.platform === "darwin"
+                ? { code: "DARWIN_PRIVATE_INVALID", phase: "retention.file-private" }
+                : /FILE_UNSAFE/,
+        );
         assert.deepEqual(await readFile(path), bytes);
         assert.equal((await stat(alias)).nlink, 2);
         await rm(alias);

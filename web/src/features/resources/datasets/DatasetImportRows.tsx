@@ -518,7 +518,6 @@ export function ImportRows({
         if (isLocked() || format === "TEXT" || !file) return;
         const extension = acceptedFile[format];
         clear();
-        setText("");
         setSelectedFile(undefined);
         if (standalone && format === "EXCEL" && files.length === 1 && /\.xls$/iu.test(file.name)) {
             setError(tx("For .xls files, save as .xlsx or export as CSV"));
@@ -576,7 +575,14 @@ export function ImportRows({
                     signal.throwIfAborted();
                     candidate = await readDatasetExcel(bytes, dataset);
                 } else {
-                    const contents = new TextDecoder().decode(bytes);
+                    let contents: string;
+                    try {
+                        contents = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+                    } catch (error) {
+                        if (!(error instanceof TypeError)) throw error;
+                        setError(tx("Save the file as UTF-8 and try again."));
+                        return;
+                    }
                     if (!standalone) setText(contents);
                     candidate = parseDatasetImport(source.format, contents, dataset);
                 }

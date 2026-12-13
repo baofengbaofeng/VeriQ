@@ -184,6 +184,7 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     get_defect_repair_evidence_v1: ["读取缺陷修复证据", "Read defect repair evidence"],
     list_database_evidence_plans_v1: ["查看数据库验证规则", "List database verification plans"],
     verify_database_evidence_v1: ["验证数据库状态", "Verify database state"],
+    verify_database_evidence_v2: ["验证数据库状态", "Verify database state"],
     read_repository_evidence_v1: ["读取仓库证据", "Read repository evidence"],
     find_configuration_v1: ["查找配置", "Find configuration"],
     "Workspace configuration": ["工作区配置", "Workspace configuration"],

@@ -284,6 +284,10 @@ class _DatabaseVerify(RequestSerializer[Any]):
     rule = serializers.CharField(trim_whitespace=False, required=False)
 
 
+class _DatabaseVerifyV2(_DatabaseVerify):
+    connectionRevision = serializers.IntegerField(min_value=1, max_value=2**53 - 1)
+
+
 class RunDatabaseEvidence(_EvidenceView):
     """Read approved evidence for one authorized run."""
 
@@ -291,7 +295,12 @@ class RunDatabaseEvidence(_EvidenceView):
         """Return retained snapshots and available query plans."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW_DATABASE_EVIDENCE)
         args = request.query_params
-        if set(args) - {"attemptId"} or len(args.getlist("attemptId")) > 1:
+        observed = args.getlist("includeObservedAt")
+        if (
+            set(args) - {"attemptId", "includeObservedAt"}
+            or len(args.getlist("attemptId")) > 1
+            or observed not in ([], ["true"], ["false"])
+        ):
             raise Problem(400, "INVALID_FILTER", "Invalid evidence attempt filter")
         attempt = args.get("attemptId")
         if attempt is not None:
@@ -310,6 +319,7 @@ class RunDatabaseEvidence(_EvidenceView):
                 native_employee(request).business_id,
                 settings=self.installation,
                 attempt_id=attempt.lower() if attempt else None,
+                include_observed_at=observed == ["true"],
             )
         )
 
@@ -318,13 +328,18 @@ class VerifyRunDatabaseEvidence(_EvidenceView):
     """Execute a named rule or a bounded observation after authorization."""
 
     lock_installation_on_write = False
+    strict_revision = False
 
     def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
         """Commit a snapshot only if the session and source policy still allow it."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.QUERY_DATABASE_EVIDENCE, write=True
         )
-        change = self.body(request, "DatabaseEvidenceVerify", _DatabaseVerify)
+        change = (
+            self.body(request, "DatabaseEvidenceVerifyV2", _DatabaseVerifyV2)
+            if self.strict_revision
+            else self.body(request, "DatabaseEvidenceVerify", _DatabaseVerify)
+        )
         state = native_state(request)
         employee = native_employee(request).business_id
         response = Response()
@@ -430,6 +445,9 @@ def evidence_views(
             configuration=settings, oauth_verifier=verifier
         ),
         ("run-database-evidence", "GET"): RunDatabaseEvidence.as_view(configuration=settings),
+        ("verify-run-database-evidence-v2", "POST"): VerifyRunDatabaseEvidence.as_view(
+            configuration=settings, oauth_verifier=verifier, strict_revision=True
+        ),
         ("verify-run-database-evidence", "POST"): VerifyRunDatabaseEvidence.as_view(
             configuration=settings, oauth_verifier=verifier
         ),

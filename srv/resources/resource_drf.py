@@ -16,6 +16,7 @@ from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.execution.services.local_compiler import local_compiler_for
 from srv.persistence.db import Database
+from srv.resources.datasets.import_parser import DatasetSubmissionParser
 from srv.resources.models import ResourceDraftRow
 from srv.resources.native_drafts import (
     create_draft_resource,
@@ -150,6 +151,7 @@ def _draft_response(row: ResourceDraftRow) -> Response:
 
 
 class _ResourceWriter(NativeAPIView):
+    parser_classes = [DatasetSubmissionParser]
     config: Settings | None = None
     body_limit = DATASET_WRITE_BODY_LIMIT
 

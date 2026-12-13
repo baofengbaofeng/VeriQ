@@ -12,6 +12,7 @@ from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
 from srv.core.problem import Problem
+from srv.resources.datasets.import_parser import DatasetSubmissionParser
 from srv.resources.datasets.services.dataset_preview import preflight_dataset
 from srv.table_queries import native_queries
 from srv.table_queries.services.table_query import TABLE_QUERY_BODY_LIMIT
@@ -50,6 +51,8 @@ class TableImportPreview(_TableQueryAPIView):
 
     Creates no temporary table or draft before browser confirmation.
     """
+
+    parser_classes = [DatasetSubmissionParser]
 
     def post(self, request: Request, workspace_id: str) -> Response:
         """Decode candidate data and column mapping according to the public import request contract.

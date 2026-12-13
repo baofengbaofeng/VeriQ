@@ -1,7 +1,7 @@
 import { requirePresent } from "@veriq/contracts/required";
 import { browserMode, type BrowserMode } from "../browser/policy.ts";
 import { join } from "node:path";
-import { rm, writeFile, lstat, readdir, chmod } from "node:fs/promises";
+import { rm, open, lstat, readdir, chmod } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import type { PlatformComponents, JsonValue, CompiledAssetBundle, EnvironmentV1 } from "@veriq/contracts";
 import { validateSchema } from "@veriq/contracts";
@@ -572,37 +572,35 @@ export class DesktopAgent {
                 }
             }
             if (operation !== "readResource") {
-                const section = operation as "reportHeader" | "casesPage" | "artifactPage" | "reportDisplay";
-                const snapshot = await new LocalReports(this.executionRoot, () => false).snapshot(
-                    workspace,
-                    id(message.runId),
-                    { section, ...(message.attemptId !== undefined ? { attemptId: id(message.attemptId) } : {}) },
-                );
-                if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
-                const report = requirePresent(snapshot.reports[0]);
-                if (operation === "reportHeader") {
-                    const { cases: _, ...header } = report;
-                    return {
-                        ...header,
-                        finishedCaseCount: report.run.state === "FINISHED" ? report.statistics.caseCount : 0,
-                    };
-                }
+                const reports = new LocalReports(this.executionRoot, () => false);
                 if (operation === "casesPage") {
                     const { status, caseExecutionId, ...page } = query;
                     if (status !== undefined && validateSchema("ReportCaseStatus", status).length)
                         throw new Error("INVALID_FILTER");
                     const caseId = caseExecutionId === undefined ? undefined : id(caseExecutionId);
-                    return projectPage(
-                        report.cases.filter(
-                            (row) =>
-                                (caseId === undefined || caseId === row.id) &&
-                                (status === undefined || status === (row.outcome ?? row.state)),
-                        ),
+                    const result = await reports.casesPage(
+                        workspace,
+                        id(message.runId),
                         page,
-                        (row) => [row.id, row.caseVersionId, row.state, row.outcome],
-                        (a, b) => a.id.localeCompare(b.id),
-                        { state: (row) => row.state, outcome: (row) => row.outcome },
+                        caseId,
+                        status as S["ReportCaseStatus"] | undefined,
                     );
+                    if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    return result;
+                }
+                const section = operation as "reportHeader" | "artifactPage" | "reportDisplay";
+                const snapshot = await reports.snapshot(workspace, id(message.runId), {
+                    section,
+                    ...(message.attemptId !== undefined ? { attemptId: id(message.attemptId) } : {}),
+                });
+                if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                const report = requirePresent(snapshot.reports[0]);
+                if (operation === "reportHeader") {
+                    const { cases, ...header } = report;
+                    return {
+                        ...header,
+                        finishedCaseCount: cases.filter((item) => item.state === "FINISHED").length,
+                    };
                 }
                 const attempt = id(message.attemptId);
                 if (!Object.hasOwn(operation === "reportDisplay" ? snapshot.displays : snapshot.artifacts, attempt))
@@ -931,7 +929,7 @@ export class DesktopAgent {
             const info = await lstat(path);
             if (!info.isFile() || info.isSymbolicLink() || info.size > 32 * 1024 * 1024)
                 throw new Error("INVALID_TRACE_FILE");
-            return this.startViewer(path);
+            return this.startViewer(async () => path);
         }
         if (operation === "viewerClose" || operation === "viewerKeepAlive") {
             const viewer = this.viewers.get(id(message.viewerId));
@@ -1204,7 +1202,8 @@ export class DesktopAgent {
      * maintains only this window's lease; after a host crash the lease expires and the viewer is reclaimed; a normal
      * close waits for the real process to exit before deleting the copy and does not abort the test Agent.
      */
-    private async startViewer(path: string): Promise<{ viewerId: string; url: string; pid: number }> {
+    private async startViewer(prepare: () => Promise<string>): Promise<{ viewerId: string; url: string; pid: number }> {
+        if (this.stopped) throw new Error("AGENT_STOPPED");
         if (this.viewers.size >= 2) throw new Error("TRACE_WINDOW_LIMIT");
         const viewerId = randomUUID(),
             controller = new AbortController();
@@ -1214,21 +1213,43 @@ export class DesktopAgent {
             announce = resolve;
             fail = reject;
         });
+        // Reserve the slot before creating an export. A startup timeout and normal teardown may race,
+        // so unlink once, after the exclusive writer closes and transfers ownership.
+        let started = false;
+        const prepared = Promise.resolve().then(prepare);
+        let cleanup: Promise<void> | undefined;
+        const release = () => (cleanup ??= prepared.then((path) => rm(path, { force: true })));
         const expiry = setTimeout(() => {
-            controller.abort();
-            fail(new Error("TRACE_START_TIMEOUT"));
+            const timeout = new Error("TRACE_START_TIMEOUT");
+            controller.abort(timeout);
+            void release().then(() => fail(timeout), fail);
         }, 10000);
-        const done = openTrace(path, controller.signal, (url, pid) => announce({ viewerId, url, pid }))
+        const done = prepared
+            .then(async (path) => {
+                try {
+                    controller.signal.throwIfAborted();
+                    await openTrace(path, controller.signal, (url, pid) => {
+                        started = true;
+                        announce({ viewerId, url, pid });
+                    });
+                } finally {
+                    await release();
+                }
+            })
             .catch((error) => {
                 fail(error);
                 this.lastError = failure(error);
+                // Once ready has resolved, only done can propagate server and copy cleanup failures.
+                if (started) throw error;
+                return cleanup;
             })
-            .finally(async () => {
+            .finally(() => {
                 const viewer = this.viewers.get(viewerId);
                 if (viewer) clearTimeout(viewer.expiry);
                 this.viewers.delete(viewerId);
-                await rm(path, { force: true });
             });
+        // Expiry can end a viewer with no caller awaiting done. Keep the original rejection for close.
+        void done.catch(() => {});
         this.viewers.set(viewerId, { controller, done, expiry });
         return ready;
     }
@@ -1244,13 +1265,10 @@ export class DesktopAgent {
         const runId = id(message.runId),
             attemptId = id(message.attemptId),
             artifactId = id(message.artifactId);
-        const reports = new LocalReports(this.executionRoot, (requested) => requested === workspace);
-        const snapshot = await reports.snapshot(workspace, runId);
-        const artifact = snapshot.artifacts[attemptId]?.find((item) => item.id === artifactId);
-        if (!artifact) throw new Error("LOCAL_ARTIFACT_NOT_FOUND");
-        if (message.action === "trace" && artifact.kind !== "TRACE") throw new Error("TRACE_REQUIRED");
-        if (message.action === "preview" && artifact.kind !== "SCREENSHOT") throw new Error("SCREENSHOT_REQUIRED");
-        const bytes = await reports.readRaw(workspace, runId, attemptId, artifactId);
+        const action = message.action;
+        if (action !== "save" && action !== "trace" && action !== "preview") throw new Error("IPC_PAYLOAD_INVALID");
+        const reports = new LocalReports(this.executionRoot, (requested) => requested === this.selectedWorkspace);
+        const { artifact, bytes } = await reports.readArtifact(workspace, runId, attemptId, artifactId, action);
         const directory = join(this.root, "exports");
         await privateDirectory(directory);
         const extension =
@@ -1262,11 +1280,23 @@ export class DesktopAgent {
                     ? "xml"
                     : "bin";
         const path = join(directory, `${randomUUID()}-${artifactId}.${extension}`);
-        await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
-        if (message.action === "trace") {
-            if (artifact.kind !== "TRACE") throw new Error("TRACE_REQUIRED");
-            return this.startViewer(path);
-        }
-        return { path, kind: artifact.kind, sizeBytes: bytes.length };
+        const writeExport = async () => {
+            const file = await open(path, "wx", 0o600);
+            try {
+                try {
+                    await file.writeFile(bytes);
+                } finally {
+                    await file.close();
+                }
+                if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                if (this.stopped) throw new Error("AGENT_STOPPED");
+                return path;
+            } catch (error) {
+                await rm(path, { force: true });
+                throw error;
+            }
+        };
+        if (action === "trace") return this.startViewer(writeExport);
+        return { path: await writeExport(), kind: artifact.kind, sizeBytes: bytes.length };
     }
 }

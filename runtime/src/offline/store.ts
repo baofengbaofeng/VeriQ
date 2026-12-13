@@ -12,7 +12,7 @@ import { requirePresent } from "@veriq/contracts/required";
 import { DatabaseSync } from "node:sqlite";
 import { chmod, lstat } from "node:fs/promises";
 import { join } from "node:path";
-import { validateSchema, type ExecutionEventV1, type OfflineResultV1 } from "@veriq/contracts";
+import { validateSchema, type ExecutionEventV1, type OfflineArtifactV1, type OfflineResultV1 } from "@veriq/contracts";
 import { isPreSpawnState } from "../execution/pre-spawn.ts";
 import type { StopReceipt } from "../execution/processes.ts";
 import { privateDirectory } from "../host/private-files.ts";
@@ -453,11 +453,62 @@ export class LocalStore {
      * (result/LOCAL_RUN_UNFINISHED).
      */
     result(workspaceId: string, runId: string): OfflineResultV1 {
-        const row = this.authorize(workspaceId, runId);
+        return this.reportCheckpoint(workspaceId, runId).result;
+    }
+    /**
+     * Observe the checkpoint and its owner in one SQLite statement. A retry, completion or takeover can
+     * replace either between separate reads. A quarantined run retains its owner but has a terminal result.
+     */
+    reportCheckpoint(workspaceId: string, runId: string) {
+        const row = this.db
+            .prepare(
+                `SELECT r.state, r.result, o.attempt_id, l.raw_retired
+                FROM veriq_local_runs r
+                LEFT JOIN veriq_local_owner o ON o.run_id=r.run_id AND o.workspace_id=r.workspace_id
+                LEFT JOIN veriq_local_lifecycle l ON l.run_id=r.run_id
+                WHERE r.run_id=? AND r.workspace_id=?`,
+            )
+            .get(runId, workspaceId);
+        if (!row) throw new Error("LOCAL_RUN_NOT_FOUND");
         if (row.state === "RETIRED") throw new Error("LOCAL_RUN_RETIRED");
         if (!row.result) throw new Error("LOCAL_RUN_UNFINISHED");
         this.touch(workspaceId, runId);
-        return JSON.parse(String(row.result)) as OfflineResultV1;
+        const result = JSON.parse(String(row.result)) as OfflineResultV1;
+        const running = row.state === "RUNNING";
+        return {
+            result,
+            running,
+            activeAttemptId: running && typeof row.attempt_id === "string" ? row.attempt_id : undefined,
+            rawRetired: row.raw_retired === 1,
+        };
+    }
+    /**
+     * Only the selected descriptor crosses the SQLite boundary. Reject duplicate matches and a checkpoint
+     * copied from another run or workspace before using any path supplied by the local archive.
+     */
+    artifact(workspaceId: string, runId: string, attemptId: string, artifactId: string): OfflineArtifactV1 {
+        const rows = this.db
+            .prepare(
+                `SELECT r.state, r.result IS NULL AS missing, f.value AS descriptor
+                FROM veriq_local_runs r
+                LEFT JOIN json_each(r.result,'$.attempts') a ON json_extract(a.value,'$.attemptId')=?
+                LEFT JOIN json_each(a.value,'$.artifacts') f ON json_extract(f.value,'$.artifactId')=?
+                WHERE r.run_id=? AND r.workspace_id=? AND (r.result IS NULL OR (
+                    json_extract(r.result,'$.workspaceId')=r.workspace_id AND
+                    json_extract(r.result,'$.localRunId')=r.run_id))
+                LIMIT 2`,
+            )
+            .all(attemptId, artifactId, runId, workspaceId);
+        const row = rows[0];
+        if (!row) throw new Error("LOCAL_RUN_NOT_FOUND");
+        if (row.state === "RETIRED") throw new Error("LOCAL_RUN_RETIRED");
+        if (row.missing) throw new Error("LOCAL_RUN_UNFINISHED");
+        if (rows.length !== 1 || !row.descriptor) throw new Error("LOCAL_ARTIFACT_NOT_FOUND");
+        const file = JSON.parse(String(row.descriptor)) as OfflineArtifactV1;
+        if (validateSchema("OfflineArtifactV1", file).length || file.artifactId !== artifactId)
+            throw new Error("INVALID_OFFLINE_ARTIFACT");
+        this.touch(workspaceId, runId);
+        return file;
     }
     /**
      * The public method history lists recent local Run summaries in the workspace for the host history page
@@ -475,26 +526,21 @@ export class LocalStore {
             .all(workspaceId, limit);
     }
     /**
-     * Reads the real terminal sequence number from the event index by workspace, run, and attempt identifier, so the
-     * summary page need not load an arbitrary number of historical event bodies.
+     * Fetch only the requested attempts from this workspace and run, without reading event bodies.
      */
-    lastSequence(workspaceId: string, runId: string, attemptId: string) {
-        return Number(
-            this.db
-                .prepare(
-                    "SELECT max(e.sequence) AS n FROM veriq_local_events e " +
-                        "JOIN veriq_local_runs r ON r.run_id=e.run_id " +
-                        "WHERE r.workspace_id=? AND r.run_id=? AND e.attempt_id=?",
-                )
-                .get(workspaceId, runId, attemptId)?.n ?? 0,
-        );
-    }
-    /**
-     * Locates persistent state directly by the authorized space and run identifier, so a run from years ago can still
-     * be read and the history page length does not change its state.
-     */
-    runState(workspaceId: string, runId: string) {
-        return String(this.authorize(workspaceId, runId).state);
+    lastSequences(workspaceId: string, runId: string, attemptIds: string[]) {
+        const sequences = new Map<string, number>();
+        if (!attemptIds.length) return sequences;
+        const rows = this.db
+            .prepare(
+                "SELECT e.attempt_id, max(e.sequence) AS n FROM veriq_local_events e " +
+                    "JOIN veriq_local_runs r ON r.run_id=e.run_id " +
+                    "WHERE r.workspace_id=? AND r.run_id=? AND e.attempt_id IN (SELECT value FROM json_each(?)) " +
+                    "GROUP BY e.attempt_id",
+            )
+            .all(workspaceId, runId, JSON.stringify(attemptIds));
+        for (const row of rows) sequences.set(String(row.attempt_id), Number(row.n));
+        return sequences;
     }
     /**
      * The history of the selected workspace and the report header share a SQLite read transaction, and a run without a
@@ -517,6 +563,7 @@ export class LocalStore {
             where.push(field + "=?");
             params.push(value);
         }
+        const outcome = "CASE WHEN state<>'RUNNING' THEN json_extract(result,'$.outcome') END";
         const ordering = localOrderBy(
             query.sort,
             reports
@@ -524,7 +571,7 @@ export class LocalStore {
                       createdAt: "json_extract(result,'$.startedAt')",
                       state: "state",
                       source: "'OFFLINE_IMPORT'",
-                      outcome: "json_extract(result,'$.outcome')",
+                      outcome,
                   }
                 : { createdAt: "run_created_at", state: "state", uploadState: "upload_state" },
             "run_created_at DESC,run_id DESC",
@@ -532,7 +579,6 @@ export class LocalStore {
         const reportState = "CASE state WHEN 'RUNNING' THEN 'RUNNING' ELSE 'FINISHED' END";
         if (reports) where.push("result IS NOT NULL");
         if (q) {
-            const outcome = "json_extract(result,'$.outcome')";
             const outcomeLabel =
                 "CASE " +
                 outcome +
@@ -558,7 +604,8 @@ export class LocalStore {
               reportState +
               " AS state," +
               "json_extract(result,'$.startedAt') AS createdAt," +
-              "json_extract(result,'$.outcome') AS outcome,json_extract(result,'$.manifestSha256') AS snapshotHash"
+              outcome +
+              " AS outcome,json_extract(result,'$.manifestSha256') AS snapshotHash"
             : "run_id AS id,run_created_at AS createdAt,state,upload_state AS uploadState,upload_error AS uploadError";
         this.db.exec("BEGIN");
         try {
@@ -566,6 +613,9 @@ export class LocalStore {
             const totalPages = Math.ceil(total / size);
             const select = this.db.prepare("SELECT " + columns + from + " ORDER BY " + ordering + " LIMIT ? OFFSET ?");
             const items = page > totalPages ? [] : select.all(...params, size, (page - 1) * size);
+            if (reports) {
+                for (const item of items) if (item.outcome === null) delete item.outcome;
+            }
             this.db.exec("COMMIT");
             return { items, total, page, size, totalPages };
         } catch (error) {
@@ -773,14 +823,20 @@ export class LocalStore {
         attemptId: string,
         file: { path: string; sha256: string; sizeBytes: number },
     ): boolean {
-        this.authorize(workspaceId, runId);
         const row = this.db
             .prepare(
-                "SELECT sha256,size_bytes FROM veriq_local_artifact_retirements WHERE run_id=? AND attempt_id=? AND " +
-                    "path=?",
+                `SELECT r.state,l.raw_retired,t.sha256,t.size_bytes FROM veriq_local_runs r
+                LEFT JOIN veriq_local_lifecycle l ON l.run_id=r.run_id
+                LEFT JOIN veriq_local_artifact_retirements t ON t.run_id=r.run_id AND t.attempt_id=? AND t.path=?
+                WHERE r.run_id=? AND r.workspace_id=?`,
             )
-            .get(runId, attemptId, file.path);
-        return !!row && row.sha256 === file.sha256 && row.size_bytes === file.sizeBytes;
+            .get(attemptId, file.path, runId, workspaceId);
+        if (!row) throw new Error("LOCAL_RUN_NOT_FOUND");
+        return (
+            row.state === "RETIRED" ||
+            row.raw_retired === 1 ||
+            (row.sha256 === file.sha256 && row.size_bytes === file.sizeBytes)
+        );
     }
     /**
      * Single-item retirement is registered only in a continuously idle SQLite write transaction, and a digest conflict

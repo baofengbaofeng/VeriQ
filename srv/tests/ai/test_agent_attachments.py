@@ -254,6 +254,8 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert "source" not in revision
     document_id = revision["documentId"]
     assert revision["parseStatus"] == "PENDING"
+    dashboard_path = f"/api/v1/workspaces/{workspace}/quality/dashboard"
+    assert (await c.get(dashboard_path)).json()["data"]["requirements"] == {"total": 1, "linked": 0}
     pending = (await c.get(f"{path}/{document_id}")).json()["data"]
     assert "markdown" not in pending and "source" not in pending
     assert (await c.get(path, params={"parsedOnly": "true"})).json()["data"]["total"] == 0
@@ -353,7 +355,6 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert completed.is_success, completed.text
     linked_evidence = (await c.get(link_path)).json()["data"]["items"][0]
     assert linked_evidence["manualEvidence"] == {"id": manual_id, "outcome": "PASSED"}
-    dashboard_path = f"/api/v1/workspaces/{workspace}/quality/dashboard"
     covered = await c.get(dashboard_path)
     assert covered.is_success, covered.text
     assert covered.json()["data"]["requirements"] == {"total": 1, "linked": 1}
@@ -371,7 +372,7 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert (
         await c.get(f"/api/v1/workspaces/{other}/requirement-documents/{document_id}/original")
     ).status_code == 404
-    assert (await c.get(dashboard_path)).json()["data"]["requirements"] == {"total": 1, "linked": 1}
+    assert (await c.get(dashboard_path)).json()["data"]["requirements"] == {"total": 1, "linked": 0}
     assert await advance_requirement_parsing(db.settings)
     current_coverage = (await c.get(dashboard_path)).json()["data"]["requirements"]
     assert current_coverage == {"total": 1, "linked": 0}

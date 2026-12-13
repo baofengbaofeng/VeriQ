@@ -292,6 +292,7 @@ test("database evidence CLI reads the exact attempt and verifies a named rule th
     const fixture = await employeeCliFixture(t, { data: { outcome: "SUPPORTED" } });
     const attemptId = "33333333-3333-4333-8333-333333333333";
     const selection = {
+        connectionRevision: 2,
         attemptId,
         connectionId: "44444444-4444-4444-8444-444444444444",
         object: "orders",
@@ -308,8 +309,8 @@ test("database evidence CLI reads the exact attempt and verifies a named rule th
     assert.deepEqual(
         fixture.requests.map(({ method, path }) => [method, path]),
         [
-            ["GET", base + "?attemptId=" + attemptId],
-            ["POST", base + "/verify"],
+            ["GET", base + "?includeObservedAt=true&attemptId=" + attemptId],
+            ["POST", base + "/verify-v2"],
         ],
     );
     assert.deepEqual(JSON.parse(requirePresent(requirePresent(fixture.requests[1]).body)), selection);

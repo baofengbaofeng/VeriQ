@@ -600,21 +600,45 @@ async def static_dataset_content(
     if not case or case.workspace_id != job.workspace_id or case.id != subject["caseExecutionId"]:
         raise denied
     source = json.loads(await load_artifact(case.source_snapshot_hash))
+    _verify_execution_source(source, subject, case)
+    return canonical_bytes(_selected_document(source, subject, selection, case, job.capabilities))
+
+
+def _verify_execution_source(
+    source: dict[str, Any], subject: dict[str, Any], case: FrozenDatasetCase
+) -> None:
     if (
         source["workspaceId"] != case.workspace_id
         or asset_source_hash(source) != subject["assetSourceHash"]
     ):
-        raise denied
-    return _selected_content(source, subject, selection, case, job.capabilities)
+        raise Problem(403, "DATASET_NOT_ASSIGNED", "Frozen source differs")
 
 
-def _selected_content(
+def frozen_execution_row(
+    source: dict[str, Any], subject: dict[str, Any], case: FrozenDatasetCase
+) -> dict[str, Any]:
+    """Resolve a connected execution's exact static row using the same checks as the runtime."""
+    if (
+        subject.get("schemaVersion") != "2.0"
+        or subject.get("workspaceId") != case.workspace_id
+        or subject.get("runId") != case.run_id
+        or subject.get("caseExecutionId") != case.id
+        or subject.get("caseVersionId") != case.case_version_id
+    ):
+        raise Problem(409, "DATASET_NOT_ASSIGNED", "Frozen execution scope differs")
+    _verify_execution_source(source, subject, case)
+    row = subject["selectedRow"]
+    selection = {"selection": "ROW", "versionId": row["versionId"], "rowKey": row["rowKey"]}
+    return _selected_document(source, subject, selection, case, {})
+
+
+def _selected_document(
     source: dict[str, Any],
     subject: dict[str, Any],
     selection: dict[str, Any],
     case: FrozenDatasetCase,
     capabilities: dict[str, Any],
-) -> bytes:
+) -> dict[str, Any]:
     mode = selection["selection"]
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset selection is not assigned to Attempt")
     asset = next(
@@ -627,7 +651,7 @@ def _selected_content(
     )
     if not asset:
         raise denied
-    doc = asset["document"]
+    doc: dict[str, Any] = asset["document"]
     if asset["sha256"] != checksum({"kind": "DATASET", "document": doc}):
         raise Problem(409, "DATASET_HASH_MISMATCH", "Frozen dataset differs")
     if doc.get("source", {}).get("kind") == "HTTP" and (
@@ -635,7 +659,7 @@ def _selected_content(
     ):
         raise denied
     if mode == "DATASET":
-        return canonical_bytes(doc)
+        return doc
     row = subject.get("selectedRow", {})
     if (
         row.get("versionId") != asset["versionId"]
@@ -651,7 +675,7 @@ def _selected_content(
     selected = next((execution_data_row(r) for r in rows if r["key"] == row["rowKey"]), None)
     if not selected or checksum(selected) != row["rowSha256"]:
         raise Problem(409, "ROW_HASH_MISMATCH", "Frozen row differs")
-    return canonical_bytes(selected)
+    return selected
 
 
 def historical_dataset_source(source: dict[str, Any]) -> dict[str, Any] | None:

@@ -9,59 +9,14 @@ import {
     type ReportAdapter,
 } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
-import type { CloudOperation } from "../../shared/operations.generated";
 import { readLocal } from "./local-query";
 export { localResources } from "./local-query";
 import { openDesktopStream } from "./stream";
 import { nativeCloudReports } from "../features/reports/cloud-reports";
-import catalog from "../../shared/operations.generated.json";
+import { operation } from "./operation";
 
 type S = PlatformComponents["schemas"];
 const bridge = window.veriq;
-
-/**
- * Relative paths of the shared Cloud adapter are converted inside the renderer into established operation names and
- * structured parameters, and IPC messages carry no paths or headers; this matching only provides compatibility for old
- * views, and the host independently re-checks all authorization and input.
- */
-function operation(path: string, method: string, data?: unknown, headers?: Record<string, string>): CloudOperation {
-    const url = new URL("/api/v1" + path, "https://veriq.invalid");
-    for (const [name, rule] of Object.entries(catalog)) {
-        if (rule.method !== method) continue;
-        const names: string[] = [];
-        const pattern = rule.path.replace(/\{([^}]+)\}/g, (_all, name: string) => {
-            names.push(name);
-            return "([^/]+)";
-        });
-        const match = new RegExp("^" + pattern + "$").exec(url.pathname);
-        if (!match) continue;
-        const params = Object.fromEntries(
-            names.map((name, index) => [name, decodeURIComponent(requirePresent(match[index + 1]))]),
-        );
-        const query = Object.fromEntries(
-            [...url.searchParams].map(([key, value]) => {
-                const schema = (rule.queries as Record<string, { type?: string }>)[key];
-                return [
-                    key,
-                    schema?.type === "integer" ? Number(value) : schema?.type === "boolean" ? value === "true" : value,
-                ];
-            }),
-        );
-        const turn = headers?.["X-VeriQ-Agent-Form"];
-        if (turn !== undefined && !("agentForm" in rule && rule.agentForm)) throw new Error("HOST_HEADER_DENIED");
-        if (headers && Object.keys(headers).some((key) => key !== "Idempotency-Key" && key !== "X-VeriQ-Agent-Form"))
-            throw new Error("HOST_HEADER_DENIED");
-        return {
-            operation: name,
-            ...(names.length ? { params } : {}),
-            ...(url.search ? { query } : {}),
-            ...(data === undefined ? {} : { data }),
-            ...(turn === undefined ? {} : { agentFormTurnId: turn }),
-            ...(headers?.["Idempotency-Key"] ? { idempotencyKey: headers["Idempotency-Key"] } : {}),
-        } as CloudOperation;
-    }
-    throw new Error("HOST_OPERATION_UNAVAILABLE");
-}
 
 export async function saveOriginal(path: string) {
     const command = operation(path, "GET");

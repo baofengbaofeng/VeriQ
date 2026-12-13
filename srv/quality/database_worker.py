@@ -137,7 +137,8 @@ def mongo_pipeline(obj: dict[str, Any], key: str, fields: list[str]) -> list[dic
 def bounded_rows(rows: Iterable[dict[str, Any]], redactions: list[str]) -> dict[str, Any]:
     """Limit the complete JSON result and redact credentials before crossing the pipe."""
     result: list[dict[str, Any]] = []
-    size = len('{"rows":[],"truncated":false}')
+    size = len('{"rows":[],"truncated":false,"redacted":false}')
+    redacted = False
     truncated = False
     for row in rows:
         if len(result) >= ROW_LIMIT:
@@ -151,7 +152,9 @@ def bounded_rows(rows: Iterable[dict[str, Any]], redactions: list[str]) -> dict[
                 if len(value) > CELL_CHARS:
                     truncated = True
                 for protected in redactions:
-                    value = value.replace(protected, _MASK)
+                    if protected in value:
+                        redacted = True
+                        value = value.replace(protected, _MASK)
                 value = value[:CELL_CHARS]
             clean[name] = value
         size += len(json.dumps(clean, ensure_ascii=False, separators=(",", ":")).encode()) + 1
@@ -159,7 +162,7 @@ def bounded_rows(rows: Iterable[dict[str, Any]], redactions: list[str]) -> dict[
             truncated = True
             break
         result.append(clean)
-    return {"rows": result, "truncated": truncated}
+    return {"rows": result, "truncated": truncated, "redacted": redacted}
 
 
 def _oracle_single_socket(host: str, port: int) -> None:

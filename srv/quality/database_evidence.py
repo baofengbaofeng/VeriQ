@@ -12,11 +12,11 @@ from django.db.models import OuterRef, Q, QuerySet, Subquery
 from jsonschema import ValidationError
 
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
-from srv.core.clock import stamp
+from srv.core.clock import now, stamp
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
 from srv.core.validation import validate_api
-from srv.execution.models import AttemptRow, JobRow, RunRow
+from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
 from srv.execution.services.run_queries_orm import get_workspace_run
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc, run_orm_transaction
@@ -30,6 +30,10 @@ from srv.quality.evidence_connections import (
 from srv.quality.models import DatabaseEvidenceRow, EvidenceConnectionRow
 from srv.reports.artifact_orm import read_native_artifact
 from srv.reports.services.run_report_orm import RunReport
+from srv.resources.datasets.services.connected_datasets import (
+    FrozenDatasetCase,
+    frozen_execution_row,
+)
 from srv.resources.models import ResourceVersionRow
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.services.access_orm import authorize_workspace_member, workspace_actor
@@ -78,8 +82,8 @@ def _attempts(alias: str, workspace: str, run: str, case: str | None) -> QuerySe
     )
 
 
-def _serialize(row: DatabaseEvidenceRow) -> dict[str, Any]:
-    return {
+def _serialize(row: DatabaseEvidenceRow, *, include_observed_at: bool) -> dict[str, Any]:
+    snapshot = {
         "snapshotId": row.business_id,
         "runId": row.run_id,
         "attemptId": row.attempt_id,
@@ -88,6 +92,10 @@ def _serialize(row: DatabaseEvidenceRow) -> dict[str, Any]:
         "createdAt": stamp(row.created_at),
         **row.result,
     }
+    # Older clients validate responses against a closed JSON schema.
+    if not include_observed_at:
+        snapshot.pop("observedAt", None)
+    return snapshot
 
 
 class EvidenceScope(TypedDict, total=False):
@@ -104,6 +112,7 @@ def database_evidence(
     employee_id: str,
     *,
     settings: "Settings",
+    include_observed_at: bool = False,
     **filters: Unpack[EvidenceScope],
 ) -> dict[str, Any]:
     """Project the latest observations and eligible plans, optionally scoped to one failed case."""
@@ -133,7 +142,10 @@ def database_evidence(
     current = Q(pk__in=[])
     for source in sources:
         current |= Q(connection_id=source.business_id, connection_revision=source.revision)
-    items = [_serialize(row) for row in snapshots.filter(current).order_by("-id")[:25]]
+    items = [
+        _serialize(row, include_observed_at=include_observed_at)
+        for row in snapshots.filter(current).order_by("-id")[:25]
+    ]
     return {"items": items, "plans": _eligible_plans(alias, workspace_id, attempts, sources)}
 
 
@@ -230,12 +242,15 @@ def _policy(
     return obj, rule
 
 
-def _outcome(rule: dict[str, Any] | None, rows: list[dict[str, Any]], truncated: bool) -> str:
+def _outcome(
+    rule: dict[str, Any] | None, rows: list[dict[str, Any]], truncated: bool, redacted: bool = False
+) -> str:
     if not rows or truncated:
         return "UNVERIFIABLE"
     if rule is None:
         return "OBSERVATION"
-    if len(rows) != 1 or rows[0].get(rule["field"]) is None:
+    # A named check projects only its rule field. An altered value cannot support a verdict.
+    if redacted or len(rows) != 1 or rows[0].get(rule["field"]) is None:
         return "UNVERIFIABLE"
     return "SUPPORTED" if rows[0][rule["field"]] == rule["expected"] else "INCONSISTENT"
 
@@ -316,6 +331,8 @@ def _verification_scope(
             "DATABASE_SCOPE_UNAVAILABLE",
             "Database evidence source or online attempt unavailable",
         )
+    if "connectionRevision" in change and change["connectionRevision"] != source.revision:
+        raise Problem(409, "DATABASE_REQUEST_CONFLICT", "Refresh the changed database plan")
     env = attempt.capabilities.get("environmentVersionId")
     if (
         not ResourceVersionRow.objects.using(context.alias)
@@ -338,6 +355,50 @@ def _verification_scope(
         ),
         source,
     )
+
+
+def _lookup_value(context: Verification, attempt: _ScopedAttempt, key: str) -> str | None:
+    """Read only the original snapshot and the exact case source bound to this run."""
+    frozen = json.loads(
+        read_native_artifact(context.alias, context.workspace_id, attempt.snapshot_hash).content
+    )
+    if (
+        frozen.get("workspaceId"),
+        frozen.get("runId"),
+        frozen.get("caseExecutionId"),
+        frozen.get("environmentVersionId"),
+    ) != (
+        context.workspace_id,
+        context.run_id,
+        attempt.case_id,
+        attempt.capabilities.get("environmentVersionId"),
+    ):
+        raise Problem(409, "DATABASE_SCOPE_UNAVAILABLE", "Frozen execution scope is inconsistent")
+    if frozen.get("schemaVersion") == "2.0" and frozen.get("selectedRow"):
+        case = (
+            CaseExecutionRow.objects.using(context.alias)
+            .filter(
+                workspace_id=context.workspace_id,
+                run_id=context.run_id,
+                business_id=attempt.case_id,
+            )
+            .only("case_version_id", "source_snapshot_hash")
+            .first()
+        )
+        if case is None:
+            raise Problem(409, "DATABASE_SCOPE_UNAVAILABLE", "Frozen case unavailable")
+        binding = FrozenDatasetCase(
+            attempt.case_id,
+            context.workspace_id,
+            context.run_id,
+            case.case_version_id,
+            case.source_snapshot_hash,
+        )
+        source = read_native_artifact(
+            context.alias, context.workspace_id, binding.source_snapshot_hash
+        )
+        frozen["dataRow"] = frozen_execution_row(json.loads(source.content), frozen, binding)
+    return correlation_value(key, context.run_id, attempt.business_id, attempt.case_id, frozen)
 
 
 def _reserve(
@@ -363,29 +424,12 @@ def _reserve(
                 days=context.settings.metadata_retention_days
             ):
                 raise Problem(410, "REPORT_EXPIRED", "Evidence retention has expired")
-            return _serialize(receipt)
+            return _serialize(receipt, include_observed_at="connectionRevision" in change)
         if receipt.updated_at > observed - timedelta(minutes=2):
             raise Problem(
                 409, "DATABASE_QUERY_IN_PROGRESS", "The evidence request is already running"
             )
-    frozen = json.loads(
-        read_native_artifact(context.alias, context.workspace_id, attempt.snapshot_hash).content
-    )
-    if (
-        frozen.get("workspaceId"),
-        frozen.get("runId"),
-        frozen.get("caseExecutionId"),
-        frozen.get("environmentVersionId"),
-    ) != (
-        context.workspace_id,
-        context.run_id,
-        attempt.case_id,
-        attempt.capabilities.get("environmentVersionId"),
-    ):
-        raise Problem(409, "DATABASE_SCOPE_UNAVAILABLE", "Frozen execution scope is inconsistent")
-    value = correlation_value(
-        obj["key"], context.run_id, attempt.business_id, attempt.case_id, frozen
-    )
+    value = _lookup_value(context, attempt, obj["key"])
     fence = str(uuid4())
     if receipt is None:
         receipt = requests.create(
@@ -417,13 +461,14 @@ def _reserve(
 async def verify_database_evidence(context: Verification, change: dict[str, Any]) -> dict[str, Any]:
     """Fence one read per employee request and settle only after rechecking the original authorization."""
     try:
-        validate_api("DatabaseEvidenceVerify", change)
+        strict = context.automatic or "connectionRevision" in change
+        validate_api("DatabaseEvidenceVerifyV2" if strict else "DatabaseEvidenceVerify", change)
+        fingerprint = sha256(
+            canonical_bytes([context.run_id, context.case_execution_id, context.automatic, change])
+        ).hexdigest()
     except (ValueError, ValidationError):
         raise Problem(400, "INVALID_REQUEST", "Invalid database evidence query") from None
     actor = f"USER:{context.access.employee_id}"
-    fingerprint = sha256(
-        canonical_bytes([context.run_id, context.case_execution_id, context.automatic, change])
-    ).hexdigest()
 
     query = await run_orm_transaction(
         context.alias,
@@ -458,7 +503,8 @@ async def verify_database_evidence(context: Verification, change: dict[str, Any]
             "rule": change.get("rule"),
             "rows": rows,
             "truncated": truncated,
-            "outcome": _outcome(query.rule, rows, truncated),
+            "outcome": _outcome(query.rule, rows, truncated, redacted),
+            **({"observedAt": stamp(observed_at)} if observed_at else {}),
         }
         record.save(using=context.alias, update_fields=["result"])
         record_domain_audit(
@@ -469,10 +515,12 @@ async def verify_database_evidence(context: Verification, change: dict[str, Any]
             actor_id=context.access.employee_id,
             workspace_id=context.workspace_id,
         )
-        return _serialize(record)
+        return _serialize(record, include_observed_at=strict)
 
     rows: list[dict[str, Any]] = []
     truncated = False
+    redacted = False
+    observed_at = None
     settled = False
     try:
         if query.value is not None:
@@ -492,7 +540,9 @@ async def verify_database_evidence(context: Verification, change: dict[str, Any]
                     409, "DATABASE_SCOPE_UNAVAILABLE", "Database source is no longer approved"
                 ) from None
             else:
+                observed_at = now()
                 rows, truncated = read["rows"], read["truncated"]
+                redacted = read.get("redacted", False)
         if context.access.refresh is not None:
             await context.access.refresh()
         result = await run_orm_transaction(

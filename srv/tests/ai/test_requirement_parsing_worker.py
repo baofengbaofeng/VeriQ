@@ -15,6 +15,7 @@ from test_agent_sessions import _scope
 from test_conversational_agent import conversation
 
 from srv.ai.models import AiGenerationRow
+from srv.operations.models import AuditRow
 from srv.core.problem import Problem
 from srv.persistence.django_orm import orm_alias
 from srv.resources.models import RequirementAttachmentRow, RequirementParsingRow
@@ -257,3 +258,146 @@ async def test_parsing_worker_scans_all_files_and_settles_fenced_model_calls(sit
         row = await rows.aget(document_id=doc)
         assert row.state == "FAILED" and row.automatic_text == ""
         assert await costs.filter(status="FAILED", has_cost_micros=True).acount() == 2
+
+
+async def test_cancel_and_reclaim_preserve_terminal_usage_and_withhold_text(site, monkeypatch):
+    """Cancel through HTTP or lose a worker after reservation. Never re-send a claimed cycle."""
+    from srv.resources.services import requirement_parsing_worker as worker
+
+    c, db = site
+    ws = await _scope(c)
+    base = f"/api/v1/workspaces/{ws}"
+    path = f"{base}/requirement-documents"
+    dashboard = f"{base}/quality/dashboard"
+    alias = orm_alias(db.settings)
+    rows = RequirementParsingRow.objects.using(alias)
+    costs = AiGenerationRow.objects.using(alias).filter(
+        workspace_id=ws, purpose="REQUIREMENT_PARSE"
+    )
+    files = [
+        _upload("policy.md", "text/markdown", b"Refunds require a verified payment."),
+        _upload("scan.docx", DOCX_MEDIA_TYPE, _word_image()),
+    ]
+
+    def unavailable(*args):
+        pytest.fail("Reclaimed attempts must be reconciled before any original is read")
+
+    async with emulator() as model:
+        _, provider, config = await conversation(c, ws, model, supportsImages=True)
+        config.pop("apiKey")
+        model.output = {"extracts": [{"source": "F2.I1", "text": "Refund within seven days."}]}
+        model.wait = True
+        for index, case in enumerate(("cancel", "unknown", "takeover", "exhausted"), 1):
+            response = await c.post(
+                path,
+                json={"requestId": str(uuid4()), "key": "scan", "title": "Scan", "files": files},
+            )
+            doc = response.json()["data"]["documentId"]
+            model.usage = case != "unknown"
+            model.started.clear()
+            model.release.clear()
+            job = asyncio.create_task(advance_requirement_parsing(db.settings))
+            try:
+                await asyncio.wait_for(model.started.wait(), 10)
+                usage = await costs.aget(status="RUNNING")
+                if case in {"cancel", "unknown"}:
+                    url = f"{base}/ai/generations/{usage.business_id}"
+                    cancelled = await c.post(f"{url}/cancel")
+                    assert cancelled.json()["data"]["status"] == "CANCELLED"
+                else:
+                    job.cancel()
+                    await asyncio.gather(job, return_exceptions=True)
+                    await rows.filter(document_id=doc).aupdate(
+                        lease_until=datetime(2000, 1, 1),
+                        attempt_count=3 if case == "exhausted" else 1,
+                    )
+                    with monkeypatch.context() as patch:
+                        patch.setattr(worker, "read_original", unavailable)
+                        await advance_requirement_parsing(db.settings)
+            finally:
+                model.release.set()
+                await asyncio.gather(job, return_exceptions=True)
+            if case in {"cancel", "unknown"}:
+                assert job.result()
+            else:
+                assert job.cancelled()
+            await usage.arefresh_from_db()
+            parsed = await rows.aget(document_id=doc)
+            if case in {"cancel", "unknown"}:
+                assert (await c.get(url)).json()["data"]["status"] == "CANCELLED"
+                assert usage.data["errorCode"] == "AI_CANCELLED_UPSTREAM_UNKNOWN"
+                assert usage.status == "CANCELLED"
+                audit = AuditRow.objects.using(alias).filter(target_id=usage.business_id)
+                assert await audit.filter(action="ai.cancelled").acount() == 1
+                assert not await audit.filter(action="ai.request_finished").aexists()
+                assert await audit.filter(action="ai.usage_settled").acount() == int(
+                    case == "cancel"
+                )
+            else:
+                assert usage.status == "FAILED"
+                assert usage.data["errorCode"] == "REQUIREMENT_MODEL_INTERRUPTED"
+            assert usage.has_cost_micros == (case == "cancel")
+            assert usage.reserved_micros > 0
+            assert (parsed.state, parsed.automatic_text) == ("FAILED", "")
+            assert not await advance_requirement_parsing(db.settings)
+            assert len(model.calls) == index
+            assert (await c.put(provider, json={**config, "name": f"Provider {index}"})).is_success
+            assert (await c.get(dashboard)).json()["data"]["requirements"] == {
+                "total": 1,
+                "linked": 0,
+            }
+
+
+async def test_cancel_before_send_and_retry_legacy_orphan(site, monkeypatch):
+    """Exercise the two transaction boundaries that surround an external model request."""
+    from srv.resources.services import requirement_parsing_worker as worker
+
+    c, db = site
+    ws = await _scope(c)
+    base = f"/api/v1/workspaces/{ws}"
+    path = f"{base}/requirement-documents"
+    alias = orm_alias(db.settings)
+    costs = AiGenerationRow.objects.using(alias).filter(
+        workspace_id=ws, purpose="REQUIREMENT_PARSE"
+    )
+    run = worker.run_orm_transaction
+
+    async def pause_after_reservation(*args, **kwargs):
+        value = await run(*args, **kwargs)
+        if isinstance(value, ParsingCall):
+            url = f"{base}/ai/generations/{value.generation}/cancel"
+            assert (await c.post(url, json={"unexpected": True})).status_code == 400
+            assert await costs.filter(status="RUNNING").aexists()
+            response = await c.post(url)
+            assert response.json()["data"]["status"] == "CANCELLED"
+        return value
+
+    async with emulator() as model:
+        _, provider, config = await conversation(c, ws, model, supportsImages=True)
+        source = _upload("scan.docx", DOCX_MEDIA_TYPE, _word_image())
+        response = await c.post(
+            path,
+            json={"requestId": str(uuid4()), "key": "scan", "title": "Scan", "files": [source]},
+        )
+        doc = response.json()["data"]["documentId"]
+        rows = RequirementParsingRow.objects.using(alias).filter(document_id=doc)
+        with monkeypatch.context() as patch:
+            patch.setattr(worker, "run_orm_transaction", pause_after_reservation)
+            assert await advance_requirement_parsing(db.settings)
+        old = await costs.aget()
+        assert (old.status, old.has_cost_micros, old.cost_micros) == ("CANCELLED", True, 0)
+        assert not model.calls and (await rows.aget()).state == "FAILED"
+
+        # Replay the historical state in which the failed revision still held a running call.
+        await costs.aupdate(status="RUNNING", has_cost_micros=False)
+        config.pop("apiKey")
+        changed = {**config, "name": "Recovered"}
+        assert (await c.put(provider, json=changed)).status_code == 409
+        assert (await c.post(f"{path}/{doc}/retry", json={})).is_success
+        await old.arefresh_from_db()
+        assert old.status == "FAILED" and not old.has_cost_micros
+        assert (await c.put(provider, json=changed)).is_success
+        model.output = {"extracts": [{"source": "F1.I1", "text": "Apply for a refund."}]}
+        assert await advance_requirement_parsing(db.settings)
+        assert (await rows.aget()).state == "SUCCEEDED"
+        assert len(model.calls) == 1 and await costs.acount() == 2

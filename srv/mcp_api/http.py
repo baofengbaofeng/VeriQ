@@ -38,6 +38,7 @@ from srv.config.settings import Settings
 from srv.mcp_api.configuration import approval_bindings, configured_tools
 from srv.mcp_api.dispatcher import McpCaller, McpDispatchContext, dispatch_tool
 from srv.persistence.django_orm import orm_alias
+from srv.resources.datasets.numbers import dataset_decimal
 
 _OAUTH_RESOURCE_DISCOVERY = "/.well-known/oauth-protected-resource/mcp"
 
@@ -114,6 +115,41 @@ def _audited_send(send: Send, audit_protocol: _ProtocolAudit, actor_id: str) -> 
     return observed_send
 
 
+class _DecimalToken(str):
+    """Distinguish raw JSON decimal tokens from ordinary quoted strings."""
+
+
+async def _valid_dataset_input(server: Server, arguments: JsonObject) -> bool:
+    """Inspect the original bytes cached by the SDK under its 128 KiB request limit.
+
+    The SDK has already converted decimal literals to floats. A rounded value must never become
+    the frozen proposal, even when the tool is exposed under a configured alias.
+    """
+    change = arguments.get("change")
+    content = change.get("content") if isinstance(change, dict) else None
+    if not isinstance(content, dict) or content.get("kind") != "DATASET":
+        return True
+    request = server.request_context.request
+    if not isinstance(request, Request):
+        return False
+    try:
+        message = json.loads((await request.body()).decode("utf-8"), parse_float=_DecimalToken)
+        # Only the proposed change is subject to the dataset contract. The JSON-RPC ID and
+        # metadata belong to the transport and may have different numeric conventions.
+        pending = [message["params"]["arguments"]["change"]]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, _DecimalToken):
+                dataset_decimal(value)
+            elif isinstance(value, dict):
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False
+    return True
+
+
 def _register_tools(
     server: Server,
     dispatch_context: McpDispatchContext,
@@ -154,9 +190,15 @@ def _register_tools(
         started = monotonic()
         caller, request_id = selected_caller.get(), str(uuid4())
         with use_trace(inbound_trace({}, request_id)):
+            tool = tools.get(name)
+            valid = (
+                tool is None
+                or tool.operation.operation_id not in {"createResource", "updateDraft"}
+                or await _valid_dataset_input(server, arguments)
+            )
             result = await dispatch_tool(
                 name,
-                arguments,
+                arguments if valid else None,
                 caller,
                 context=dispatch_context,
                 request_id=request_id,

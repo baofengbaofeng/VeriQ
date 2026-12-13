@@ -193,7 +193,15 @@ class Client:
                 if remaining <= 0:
                     raise TimeoutError
                 timeout = min(30, remaining)
-                with self.opener.open(request, timeout=timeout) as response:
+                try:
+                    response = self.opener.open(request, timeout=timeout)
+                except ConnectionError as disconnect:
+                    # urllib leaves resets from getresponse unwrapped. Only a trigger still
+                    # waiting for headers is replayable with the original idempotency key.
+                    if not key:
+                        raise
+                    raise URLError(disconnect) from disconnect
+                with response:
                     data = response.read(4 * 1024 * 1024 + 1)
                 completed.put((data, None))
             # Propagate any worker failure to the caller through the same bounded result queue.
@@ -409,7 +417,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 receipt = client.request(trigger_path, "POST", body, args.key)
                 break
-            except (URLError, TimeoutError, http.client.RemoteDisconnected) as error:
+            except (URLError, TimeoutError) as error:
                 if isinstance(error, HTTPError) and _reject_trigger_http_error(error):
                     raise
                 client.remaining()

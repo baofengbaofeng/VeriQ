@@ -979,6 +979,13 @@ test("native evidence uses fixed employee routes and rejects invalid queries or 
     const data = { attemptId, connectionId: workspaceId, object: "orders", rule: "paid", requestId: runId };
     await host.cloud({ operation: "getRunDatabaseEvidence", params, query: { attemptId } });
     await host.cloud({ operation: "verifyRunDatabaseEvidence", params, data });
+    const strict = { ...data, connectionRevision: 2 };
+    await host.cloud({ operation: "verifyRunDatabaseEvidenceV2", params, data: strict });
+    await host.cloud({ operation: "getRunDatabaseEvidence", params, query: { includeObservedAt: true } });
+    await assert.rejects(
+        host.cloud({ operation: "verifyRunDatabaseEvidenceV2", params, data: { ...strict, connectionRevision: 0 } }),
+        /IPC_PAYLOAD_INVALID/,
+    );
     await assert.rejects(
         host.cloud({ operation: "getRunDatabaseEvidence", params, query: { attemptId: "unknown" } }),
         /IPC_PAYLOAD_INVALID/,
@@ -997,7 +1004,10 @@ test("native evidence uses fixed employee routes and rejects invalid queries or 
         [
             [base + "?attemptId=" + attemptId, "GET"],
             [base + "/verify", "POST"],
+            [base + "/verify-v2", "POST"],
+            [base + "?includeObservedAt=true", "GET"],
         ],
     );
     assert.deepEqual(JSON.parse(requirePresent(requirePresent(observed[1]).body)), data);
+    assert.deepEqual(JSON.parse(requirePresent(requirePresent(observed[2]).body)), strict);
 });

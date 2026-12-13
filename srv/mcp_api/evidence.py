@@ -255,6 +255,7 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
             employee,
             settings=settings,
             attempt_id=args.get("attemptId"),
+            include_observed_at=args.get("includeObservedAt", False),
         )
 
     async def verify(
@@ -303,7 +304,13 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
         OrmReadOperation(
             operation_id="getRunDatabaseEvidence",
             input_schema=object_schema(
-                {**WORKSPACE, **run, "attemptId": IDENTIFIER}, ("workspaceId", "runId")
+                {
+                    **WORKSPACE,
+                    **run,
+                    "attemptId": IDENTIFIER,
+                    "includeObservedAt": {"type": "boolean"},
+                },
+                ("workspaceId", "runId"),
             ),
             output_schema=database_page_schema,
             allowed_output_fields=frozenset(database_page_schema["properties"]),
@@ -315,6 +322,17 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
             operation_id="verifyRunDatabaseEvidence",
             input_schema=object_schema(
                 {**WORKSPACE, **run, "change": expanded_schema("DatabaseEvidenceVerify")},
+                ("workspaceId", "runId", "change"),
+            ),
+            output_schema=snapshot_schema,
+            allowed_output_fields=frozenset(snapshot_schema["properties"]),
+            perform=verify,
+            mcp_eligible=True,
+        ),
+        ExternalOperation(
+            operation_id="verifyRunDatabaseEvidenceV2",
+            input_schema=object_schema(
+                {**WORKSPACE, **run, "change": expanded_schema("DatabaseEvidenceVerifyV2")},
                 ("workspaceId", "runId", "change"),
             ),
             output_schema=snapshot_schema,

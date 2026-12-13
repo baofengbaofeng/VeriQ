@@ -605,6 +605,36 @@ test("JSON inference never recasts declared fields or hides unportable mixed val
     }
 });
 
+test("JSON imports reject decimal rounding before nested and mixed values can be converted", () => {
+    const empty = { ...dataset, fields: {} };
+    for (const literal of ["1e-5000", "0.10000000000000001", "0.99999999999999999"]) {
+        for (const input of [
+            `[{"value":${literal}}]`,
+            `[{"key":"a","values":{"payload":[{"value":${literal}}]}}]`,
+            `[{"value":${literal}},{"value":"text"}]`,
+        ]) {
+            assert.deepEqual(parseDatasetImport("JSON", input, empty), {
+                rows: [],
+                issues: [{ row: 1, field: "JSON", code: "INVALID_JSON" }],
+            });
+        }
+    }
+    const note = 'A quote " and a backslash \\ before 1e-5000';
+    const safe = `[{"id":"9007199254740993","note":${JSON.stringify(note)},"value":[0.1,1.00,1e3]}]`;
+    const result = parseDatasetImport("JSON", safe, empty);
+    assert.deepEqual(result.issues, []);
+    assert.deepEqual(result.rows[0]?.values, { id: "9007199254740993", note, value: [0.1, 1, 1000] });
+});
+
+test("declared CSV containers reject decimal rounding in nested JSON", () => {
+    const fields = { payload: { type: "array" as const, required: true, nullable: false } };
+    const result = parseDatasetImport("CSV", 'payload\n"[{""n"":1e-5000}]"', { ...dataset, fields });
+    assert.deepEqual(result, {
+        rows: [],
+        issues: [{ row: 2, field: "payload", code: "DATASET_FIELD_TYPE_MISMATCH" }],
+    });
+});
+
 /**
  * * Raw text preserves multibyte characters and the real length of formatting whitespace; pasted data that
  * * reaches exactly the limit can still be parsed into applicable records.

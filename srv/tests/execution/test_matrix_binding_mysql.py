@@ -251,7 +251,11 @@ async def _freeze(db: Database, ws: str, job_id: str, variant: FrozenVariant) ->
         case.save(using=alias, update_fields=["source_snapshot_hash"])
         job.snapshot_hash = sources.store(canonical_bytes(frozen))
         job.manifest_hash = _store_manifest(sources, job, case, source)
-        job.required_capabilities = {**job.required_capabilities, "connectedDatasets": "2.0"}
+        job.required_capabilities = {
+            **job.required_capabilities,
+            "connectedDatasets": "2.0",
+            "environmentVersionId": frozen["environmentVersionId"],
+        }
         job.save(
             using=alias, update_fields=["snapshot_hash", "manifest_hash", "required_capabilities"]
         )
@@ -342,3 +346,62 @@ async def test_static_row_belongs_to_frozen_variant(
     else:
         assert result.status_code == 200
         assert result.content == variant.content
+
+        # Resolve the persisted attempt via the same annotated query as database verification.
+        from srv.quality.database_evidence import (
+            EvidenceAccess,
+            Verification,
+            _attempts,
+            _lookup_value,
+        )
+
+        alias = orm_alias(db.settings)
+
+        def lookup() -> str | None:
+            job = JobRow.objects.using(alias).get(business_id=job_id)
+            attempt = _attempts(alias, ws, job.run_id, job.case_execution_id).get(job_id=job_id)
+            scope = Verification(
+                alias, db.settings, ws, job.run_id, EvidenceAccess("", lambda: None)
+            )
+            return _lookup_value(scope, attempt, "name")
+
+        assert (
+            await run_orm_transaction(alias, lookup) == dataset.json()["rows"][0]["values"]["name"]
+        )
+
+
+def test_evidence_resolves_frozen_matrix_rows_and_checks_conflicts():
+    from srv.core.problem import Problem
+    from srv.quality.database_evidence import correlation_value
+    from srv.resources.datasets.services.connected_datasets import (
+        FrozenDatasetCase,
+        frozen_execution_row,
+    )
+
+    case = CaseExecutionRow(
+        business_id=str(uuid4()),
+        workspace_id=str(uuid4()),
+        run_id=str(uuid4()),
+        case_version_id=str(uuid4()),
+    )
+    binding = FrozenDatasetCase(
+        case.business_id, case.workspace_id, case.run_id, case.case_version_id, "digest"
+    )
+    versions = (str(uuid4()), str(uuid4()))
+    for index, name in enumerate(("A", "B")):
+        variant = FrozenVariant(index, index, None)
+        source = _source(case, versions, variant)
+        snapshot = _snapshot(case, source, versions[index], variant)
+        row = frozen_execution_row(source, snapshot, binding)
+        assert row == {"key": "shared", "values": {"name": name}}
+        hydrated = {**snapshot, "dataRow": row}
+        assert correlation_value("name", "run", "attempt", "case", hydrated) == name
+        assert (
+            correlation_value(
+                "name", "run", "attempt", "case", {**hydrated, "variables": {"name": "other"}}
+            )
+            is None
+        )
+        snapshot["selectedRow"]["rowSha256"] = "0" * 64
+        with pytest.raises(Problem, match="Frozen row differs"):
+            frozen_execution_row(source, snapshot, binding)

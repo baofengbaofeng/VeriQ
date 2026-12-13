@@ -4,6 +4,7 @@ Real MySQL transactions.
 """
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 import runpy
 from uuid import uuid4
@@ -254,3 +255,43 @@ async def test_agent_due_delivery_rechecks_membership_before_version_change(inbo
     assert notice.has_suppressed_at and not notice.has_sequence
     await membership.aupdate(status="ACTIVE")
     assert (await browser.get(_PATH)).json()["data"]["items"] == []
+
+
+async def test_overview_tracks_delivery_order_across_creation_pages(inbox_store):
+    """A delayed reply must cross the previous watermark even behind a newer creation."""
+    browser, db, scope, owner, _, outsider = inbox_store
+    alias = orm_alias(db.settings)
+    opts = {"deliveryOrder": "true", "unread": "true", "size": 1}
+    delayed, immediate = str(uuid4()), str(uuid4())
+    await _make_replies(db, scope, owner, delayed, immediate)
+    notices = NotificationRow.objects.using(alias).filter(user_id=owner)
+    await notices.filter(event__subject_id=delayed).aupdate(
+        created_at=now() - timedelta(minutes=1), deliver_at=now() + timedelta(minutes=1)
+    )
+    await notices.filter(event__subject_id=immediate).aupdate(deliver_at=now())
+    initial = (await browser.get(_PATH, params=opts)).json()["data"]
+    assert initial["deliveryThrough"] == "1"
+    assert initial["items"][0]["turnId"] == immediate
+    await _bring_deliveries_due(db, owner)
+    for invalid in (
+        "deliveryOrder=",
+        "deliveryOrder=1",
+        "deliveryOrder=true&deliveryOrder=true",
+        "deliveryOrder=true&sort=time:desc",
+    ):
+        assert (await browser.get(f"{_PATH}?{invalid}")).status_code == 400
+    regular = (await browser.get(_PATH, params={"size": 1})).json()["data"]
+    assert regular["items"][0]["turnId"] == immediate
+    assert "deliveryThrough" not in regular and "deliverySequence" not in regular["items"][0]
+    for _ in range(2):
+        current = (await browser.get(_PATH, params=opts)).json()["data"]
+        assert current["deliveryThrough"] == "2" and current["unreadCount"] == 2
+        assert current["items"][0]["turnId"] == delayed
+        assert current["items"][0]["deliverySequence"] == "2"
+    foreign = (await outsider.get(_PATH, params=opts)).json()["data"]
+    assert foreign["items"] == [] and foreign["deliveryThrough"] == "0"
+    response = await browser.post(_PATH + "/read-all", json={"through": initial["readThrough"]})
+    assert response.json()["data"] == {"updated": 1}
+    changed = (await browser.get(_PATH, params=opts)).json()["data"]
+    assert changed["unreadCount"] == 1
+    assert changed["deliveryRevision"] != current["deliveryRevision"]

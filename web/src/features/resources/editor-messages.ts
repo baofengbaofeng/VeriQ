@@ -434,6 +434,10 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "{{extension}} file · up to {{size}} MiB",
     ],
     "Choose one {{extension}} file.": ["请选择一个 {{extension}} 文件。", "Choose one {{extension}} file."],
+    "Save the file as UTF-8 and try again.": [
+        "请将文件另存为 UTF-8 编码后重试",
+        "Save the file as UTF-8 and try again.",
+    ],
     "For .xls files, save as .xlsx or export as CSV": [
         "请将旧版 .xls 工作簿另存为 .xlsx，或导出为 CSV 后导入。",
         "For a legacy .xls workbook, save it as .xlsx or export it as CSV before importing.",

@@ -551,6 +551,9 @@
         "queries": {
             "attemptId": {
                 "$ref": "#/components/schemas/Id"
+            },
+            "includeObservedAt": {
+                "type": "boolean"
             }
         },
         "request": null,
@@ -591,7 +594,8 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 16
-                }
+                },
+                "explode": true
             }
         },
         "request": null,
@@ -604,6 +608,15 @@
         "ids": ["workspaceId", "runId"],
         "queries": {},
         "request": "DatabaseEvidenceVerify",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "verifyRunDatabaseEvidenceV2": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify-v2",
+        "method": "POST",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
+        "request": "DatabaseEvidenceVerifyV2",
         "idempotency": false,
         "kind": "json"
     },
@@ -681,14 +694,16 @@
                 "maxItems": 100,
                 "items": {
                     "$ref": "#/components/schemas/Id"
-                }
+                },
+                "explode": false
             },
             "states": {
                 "type": "array",
                 "items": {
                     "type": "string",
                     "enum": ["PENDING", "IN_PROGRESS", "PASSED", "FAILED", "BLOCKED"]
-                }
+                },
+                "explode": false
             },
             "from": {
                 "type": "string",
@@ -768,14 +783,16 @@
                 "type": "array",
                 "items": {
                     "$ref": "../schemas/platform-v1.schema.json#/$defs/TestDefectState"
-                }
+                },
+                "explode": false
             },
             "source": {
                 "type": "array",
                 "items": {
                     "type": "string",
                     "enum": ["MANUAL", "AUTOMATED"]
-                }
+                },
+                "explode": false
             },
             "from": {
                 "type": "string",
@@ -917,14 +934,16 @@
                 "items": {
                     "type": "string",
                     "enum": ["PENDING", "PARSED", "FAILED"]
-                }
+                },
+                "explode": false
             },
             "submitterIds": {
                 "type": "array",
                 "maxItems": 100,
                 "items": {
                     "$ref": "#/components/schemas/Id"
-                }
+                },
+                "explode": false
             }
         },
         "request": null,
@@ -2028,6 +2047,10 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "deliveryOrder": {
+                "type": "boolean",
+                "default": false
+            },
             "sort": {
                 "type": "string",
                 "maxLength": 256,
@@ -2042,7 +2065,8 @@
                 "items": {
                     "type": "string",
                     "enum": ["WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"]
-                }
+                },
+                "explode": false
             },
             "page": {
                 "type": "integer",

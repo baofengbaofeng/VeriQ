@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { resolveOperation } from "../src/main/ipc/policy.ts";
+import { operation } from "../src/renderer/ipc/operation.ts";
 import catalog from "../src/shared/operations.generated.json" with { type: "json" };
 
 const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -72,7 +73,7 @@ test("every Desktop receipt flag matches the canonical AgentFormOrigin operation
     );
     type SpecOperation = { operationId: string; parameters?: { $ref?: string }[] };
     const specOperations = Object.values(spec.paths as Record<string, Record<string, SpecOperation>>).flatMap(
-        Object.values,
+        (methods) => Object.values(methods),
     );
     const marked = new Set(
         specOperations
@@ -158,5 +159,46 @@ test("personal inbox uses fixed actor-scoped operations and only single-item rec
             () => resolveOperation({ ...read, params: { ...read.params, workspaceId } }, workspaceId),
             /IPC_PAYLOAD_INVALID/,
         );
+    }
+});
+
+/**
+ * Exercise the renderer URL conversion and the host allowlist together, including overview continuation pages.
+ */
+test("notification overview crosses the host boundary with typed delivery ordering", () => {
+    for (const page of [1, 2]) {
+        const path = `/notifications?page=${page}&size=25&unread=true&deliveryOrder=true`;
+        assert.throws(() => operation(path + "&deliveryOrder=false", "GET"), /INVALID/);
+        assert.throws(() => operation("/notifications?deliveryOrder=1", "GET"), /INVALID/);
+        const command = operation(path, "GET");
+        assert.equal(command.operation, "listNotifications");
+        assert.equal(resolveOperation(command, workspaceId).path, "/api/v1" + path);
+        assert.deepEqual(command.query, { page, size: 25, unread: true, deliveryOrder: true });
+        for (const query of [{ deliveryOrder: "true" }, { unsupported: true }])
+            assert.throws(() => resolveOperation({ ...command, query }, workspaceId), /IPC_PAYLOAD_INVALID/);
+    }
+});
+
+test("declared multi-select filters preserve every value through renderer and host validation", () => {
+    const base = "/workspaces/" + workspaceId;
+    for (const path of [
+        base + "/runs/" + targetId + "/system-logs?levels=INFO&levels=ERROR",
+        base + "/test-defects?state=OPEN%2CCLOSED&source=MANUAL%2CAUTOMATED",
+        base + "/manual-tests?assigneeIds=" + targetId + "%2C" + turnId + "&states=PENDING%2CPASSED",
+        base + "/requirement-documents?parseStatuses=PENDING%2CPARSED&submitterIds=" + targetId + "%2C" + turnId,
+        "/notifications?kinds=WORKSPACE_INVITED%2CRUN_FINISHED",
+    ]) {
+        assert.equal(resolveOperation(operation(path, "GET"), workspaceId).path, "/api/v1" + path);
+    }
+    const logs = operation(base + "/runs/" + targetId + "/system-logs", "GET");
+    for (const levels of [[], [""], [1], ["x".repeat(17)], Array(101).fill("INFO")]) {
+        assert.throws(() => resolveOperation({ ...logs, query: { levels } }, workspaceId), /IPC_PAYLOAD_INVALID/);
+    }
+    for (const path of [
+        base + "/manual-tests?assigneeIds=" + targetId + "%2Cunknown",
+        "/notifications?kinds=RUN_STARTED%2Cunknown",
+        "/notifications?kinds=RUN_STARTED&kinds=RUN_FINISHED",
+    ]) {
+        assert.throws(() => resolveOperation(operation(path, "GET"), workspaceId), /IPC_PAYLOAD_INVALID/);
     }
 });

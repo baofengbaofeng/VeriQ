@@ -566,7 +566,162 @@ test("workspace invitations support separate read and accept actions in the inbo
             .click();
         await expect(all).toBeDisabled();
         expect((await inbox.request.get(`/api/v1/workspaces/${other}`)).status()).toBe(403);
+
+        const waiting = await recipient.newPage();
+        const streams: string[] = [];
+        waiting.on("request", (request) => {
+            if (request.url().endsWith("/api/v1/notifications/stream")) streams.push(request.url());
+        });
+        await waiting.goto("/account");
+        await expect
+            .poll(() =>
+                waiting.evaluate(async () => {
+                    const locks = await navigator.locks.query();
+                    return locks.pending?.some((lock) => lock.name === "veriq:inbox-stream");
+                }),
+            )
+            .toBe(true);
+        expect(streams).toHaveLength(0);
+        await inbox.close();
+        await expect.poll(() => streams.length).toBe(1);
+        await expect(waiting.locator(".vq-inbox-alert")).toHaveCount(0);
     } finally {
         await recipient.close();
     }
 });
+
+test("delayed replies alert once across inbox refreshes even without creation-time overlap", async ({ page }) => {
+    await shellFixture(page, []);
+    const common = { workspaceId: randomUUID(), workspaceName: "Inbox", readAt: null };
+    const invitation = {
+        ...common,
+        id: randomUUID(),
+        kind: "WORKSPACE_INVITED",
+        occurredAt: stamp,
+        invitationId: randomUUID(),
+        invitationRole: "VIEWER",
+        invitationStatus: "PENDING",
+        actorName: "Inviter",
+        deliverySequence: "9007199254740992",
+    };
+    const reply = {
+        ...common,
+        id: randomUUID(),
+        kind: "AGENT_REPLY",
+        sessionId: randomUUID(),
+        turnId: randomUUID(),
+        sessionTitle: "Delayed conversation",
+        preview: "Delayed answer",
+        occurredAt: "2026-11-24T12:00:00Z",
+        deliverySequence: "9007199254740993",
+    };
+    let delivered = false;
+    let reads = 0;
+    await page.route("**/api/v1/notifications?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        expect(params.get("deliveryOrder")).toBe("true");
+        expect(params.get("unread")).toBe("true");
+        reads++;
+        const row = delivered ? reply : invitation;
+        return route.fulfill({
+            json: {
+                data: {
+                    items: [row],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                    readThrough: "signed-watermark",
+                    deliveryThrough: row.deliverySequence,
+                    unreadCount: 1,
+                },
+            },
+        });
+    });
+    await page.goto("/account");
+    const alert = page.locator(".vq-inbox-alert");
+    await expect.poll(() => reads).toBeGreaterThan(1);
+    await expect(alert).toHaveCount(0);
+    delivered = true;
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toContainText("Delayed answer");
+    await alert.getByRole("button", { name: "Close" }).click();
+    const before = reads;
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await expect(alert).toHaveCount(0);
+});
+
+/**
+ * A refresh can span several unread pages. Keep only three alerts on screen, but drain each eligible ID once.
+ */
+for (const count of [4, 5, 25, 26, 100]) {
+    test(`notification burst of ${count} drains without dropping or repeating alerts`, async ({ page }) => {
+        test.setTimeout(90_000);
+        await shellFixture(page, []);
+        const workspaceId = randomUUID();
+        const rows = Array.from({ length: count }, (_, index) => ({
+            id: randomUUID(),
+            workspaceId,
+            workspaceName: "Inbox",
+            kind: "AGENT_REPLY",
+            readAt: null,
+            sessionId: randomUUID(),
+            turnId: randomUUID(),
+            sessionTitle: "Batch",
+            preview: `Reply #${count - index}.`,
+            occurredAt: stamp,
+            deliverySequence: String(count - index),
+        }));
+        let sent = false;
+        let reads = 0;
+        let continuations = 0;
+        await page.route("**/api/v1/notifications?*", (route) => {
+            const query = new URL(route.request().url()).searchParams;
+            const current = Number(query.get("page"));
+            const size = Number(query.get("size"));
+            expect(query.get("deliveryOrder")).toBe("true");
+            expect(query.get("unread")).toBe("true");
+            if (current > 1) continuations++;
+            else reads++;
+            // Force a moving page boundary once. A partial read must never consume the new watermark.
+            const total = sent ? count : 0;
+            const shifted = current === 2 && continuations === 1;
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: sent ? rows.slice((current - 1) * size, current * size) : [],
+                        page: current,
+                        size,
+                        total,
+                        totalPages: Math.ceil(total / size),
+                        readThrough: "signed-watermark",
+                        deliveryThrough: String(shifted && count !== 100 ? total + 1 : total),
+                        deliveryRevision: String(shifted ? total + 1 : total),
+                        unreadCount: total,
+                    },
+                },
+            });
+        });
+        await page.goto("/account");
+        const alerts = page.locator(".vq-inbox-alert");
+        await expect.poll(() => reads).toBeGreaterThan(1);
+        await expect(alerts).toHaveCount(0);
+        sent = true;
+        const expiry = count === 5;
+        if (expiry) {
+            await expect(alerts).toHaveCount(3);
+            await expect(alerts.first()).toContainText("Reply #5.");
+            await expect(alerts).toHaveCount(2, { timeout: 12000 });
+        }
+        for (let n = expiry ? count - 3 : count; n > 0; n--) {
+            await expect(alerts).toHaveCount(Math.min(3, n));
+            await expect(alerts.first()).toContainText(`Reply #${n}.`);
+            await alerts.first().getByRole("button", { name: "Close" }).click();
+        }
+        if (count > 25) expect(continuations).toBeGreaterThan(Math.ceil(count / 25) - 1);
+        else expect(continuations).toBe(0);
+        const previous = reads;
+        await expect.poll(() => reads).toBeGreaterThan(previous);
+        await expect(alerts).toHaveCount(0);
+    });
+}

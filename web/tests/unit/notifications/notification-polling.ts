@@ -4,7 +4,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inboxRefreshInterval } from "../../../src/features/notifications/model.ts";
+import {
+    alertFloor,
+    inboxRefreshInterval,
+    reconcileAlerts,
+    type InboxNotification,
+} from "../../../src/features/notifications/model.ts";
 
 test("native inbox polls only an active authorized session and recovers on transient errors", () => {
     const controller = new AbortController();
@@ -19,4 +24,43 @@ test("native inbox polls only an active authorized session and recovers on trans
     assert.equal(inboxRefreshInterval("poll", undefined), false);
     controller.abort();
     assert.equal(inboxRefreshInterval("poll", controller.signal), false);
+});
+
+/**
+ * Only new deliveries can enter the queue. Losing visibility also removes queued entries outside the first page.
+ */
+test("refresh removes read and revoked notices, keeps pending order and ignores restored old deliveries", () => {
+    const base = 9007199254740992n;
+    const notice = (n: number): InboxNotification => ({
+        id: String(n),
+        deliverySequence: String(base + BigInt(n)),
+        kind: "AGENT_REPLY",
+        readAt: null,
+        occurredAt: "2026-12-13T00:00:00Z",
+        sessionId: "session",
+        sessionTitle: "Message",
+        turnId: "turn",
+        preview: "Reply",
+        workspaceId: "workspace",
+        workspaceName: "Workspace",
+    });
+    const first = reconcileAlerts(undefined, base, [notice(0)]);
+    assert.deepEqual(first.pending, []);
+    assert.equal(alertFloor(first), base);
+    const delivered = reconcileAlerts(first, base + 4n, [4, 3, 2, 1].map(notice));
+    assert.equal(alertFloor(delivered), base);
+    const changed = reconcileAlerts(delivered, base + 5n, [
+        notice(5),
+        { ...notice(4), readAt: "2026-12-13T00:01:00Z" },
+        notice(3),
+        notice(2),
+    ]);
+    assert.deepEqual(
+        changed.pending.map((row) => row.id),
+        ["3", "2", "5"],
+    );
+    assert.equal(alertFloor(changed), base + 1n);
+    const restored = reconcileAlerts(changed, base + 5n, [5, 4, 3, 2, 1, 0].map(notice));
+    assert.deepEqual(restored, changed);
+    assert.deepEqual(reconcileAlerts(restored, base + 5n, []).pending, []);
 });

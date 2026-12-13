@@ -99,7 +99,10 @@ test("old local SQLite history, indexes and ownership migrate atomically", async
         );
         assert.deepEqual(store.historyPage(randomUUID(), {}).items, []);
         assert.equal(store.cancelled(runId), true);
-        assert.equal(store.lastSequence(workspaceId, runId, attemptId), 1);
+        assert.deepEqual(store.lastSequences(workspaceId, runId, [attemptId]), new Map([[attemptId, 1]]));
+        assert.equal(store.lastSequences(randomUUID(), runId, [attemptId]).size, 0);
+        assert.equal(store.lastSequences(workspaceId, randomUUID(), [attemptId]).size, 0);
+        assert.equal(store.lastSequences(workspaceId, runId, []).size, 0);
         assert.equal(store.rawRetired(workspaceId, runId), true);
         assert.equal(
             store.artifactRetired(workspaceId, runId, attemptId, {

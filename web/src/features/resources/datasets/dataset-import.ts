@@ -291,11 +291,25 @@ function preservesNumber(text: string, value: number) {
 }
 
 /**
+ * Inspect decimal and exponent tokens before JSON.parse can round them into otherwise valid values.
+ * Escapes consume the next character inside strings, including escaped quotes. Integer range errors still
+ * use the existing row diagnostics. This also works in browsers without a reviver source argument.
+ */
+function parseImportJson(text: string): unknown {
+    let quoted = false;
+    for (const [token] of text.matchAll(/"|\\.|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/gu)) {
+        if (token === '"') quoted = !quoted;
+        else if (!quoted && /[.eE]/u.test(token) && !preservesNumber(token, Number(token))) throw new SyntaxError();
+    }
+    return JSON.parse(text);
+}
+
+/**
  * Declared numeric values and tree order must not silently degrade to text; on re-import, rounding, overflow, or
  * underflow still reports errors at the corresponding source column.
  */
 function parseTabularValue(text: string, numeric: boolean): unknown {
-    const parsed: unknown = numeric ? Number(text) : JSON.parse(text);
+    const parsed = numeric ? Number(text) : parseImportJson(text);
     if (typeof parsed === "number") {
         const decimal = numeric ? excelDecimal(text).replace(/^(-?)0+(?=\d)/u, "$1") : text.trim();
         if (!preservesNumber(decimal, parsed)) throw new SyntaxError();
@@ -328,7 +342,7 @@ function inferredType(cell: ExcelCell, format: Format, text: string): DataFieldV
     if (text === "true" || text === "false") return "boolean";
     if (!text.startsWith("{") && !text.startsWith("[")) return inferredNumber(text);
     try {
-        const value: unknown = JSON.parse(text);
+        const value = parseImportJson(text);
         if (JSON.stringify(value) === text && !validateSchema("JsonValue", value).length)
             return Array.isArray(value) ? "array" : "object";
     } catch (error) {
@@ -719,7 +733,7 @@ export function parseDatasetImport(format: "CSV" | "JSON", text: string, dataset
     return validatedImport(format, dataset, (issues, lines) =>
         format === "CSV"
             ? mappedRows(() => csvRecords(content, issues), format, dataset, issues, lines)
-            : jsonRows(JSON.parse(content), dataset, issues),
+            : jsonRows(parseImportJson(content), dataset, issues),
     );
 }
 

@@ -79,7 +79,7 @@
         "description": "Read database snapshots and available verification plans for a run or one attempt.",
         "mode": "query",
         "contractVersion": 1,
-        "inputs": ["workspaceId", "runId", "attemptId"],
+        "inputs": ["workspaceId", "runId", "attemptId", "includeObservedAt"],
         "outputFields": ["items", "plans"],
         "itemFields": [
             "connectionId",
@@ -92,6 +92,7 @@
             "outcome",
             "rows",
             "truncated",
+            "observedAt",
             "createdAt"
         ]
     },
@@ -113,6 +114,29 @@
             "outcome",
             "rows",
             "truncated",
+            "observedAt",
+            "createdAt"
+        ]
+    },
+    {
+        "name": "verify_run_database_evidence_v2",
+        "operationId": "verifyRunDatabaseEvidenceV2",
+        "description": "Record a masked snapshot using the connectionRevision from the selected run database plan.",
+        "mode": "async",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId", "change"],
+        "outputFields": [
+            "connectionId",
+            "attemptId",
+            "object",
+            "connectionRevision",
+            "runId",
+            "snapshotId",
+            "rule",
+            "outcome",
+            "rows",
+            "truncated",
+            "observedAt",
             "createdAt"
         ]
     }

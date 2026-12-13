@@ -7,6 +7,7 @@ from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
 from asyncio import gather
 import base64
+import json
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from test_workspace import workspace
 
 from srv.config import routes as app
 from srv.mcp_api.configuration import approval_bindings, configured_tools
+from srv.mcp_api.models import McpReviewRow
 from srv.config.settings import McpSettings
 from srv.tests.resources.test_publish import published
 
@@ -59,6 +61,65 @@ async def approve(web, workspace_id, operation_id):
     )
     assert result.status_code == 200, result.text
     assert result.json()["data"]["status"] == "APPROVED"
+
+
+@pytest.mark.usefixtures("enable_mcp_review")
+async def test_mcp_dataset_number_fidelity(oauth_deployment, site):
+    """Submit exact wire literals through the SDK and verify no rounded change enters review."""
+    web, db = site
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
+    ws = await workspace(web, "dataset-precision")
+    content = {
+        "kind": "DATASET",
+        "document": {
+            "schemaVersion": "2.0",
+            "shape": "TABLE",
+            "fields": {"data": {"type": "object", "required": True, "nullable": False}},
+            "source": {
+                "kind": "STATIC",
+                "rows": [{"key": "row", "values": {"data": {"amount": 0.1}}}],
+            },
+        },
+    }
+    dataset = {"kind": "DATASET", "key": "source", "name": "Source", "content": content}
+    base = f"/api/v1/workspaces/{ws}/resources"
+    saved = await web.post(base, json=dataset)
+    assert saved.status_code == 201, saved.text
+    rid = saved.json()["data"]["id"]
+    reviews = McpReviewRow.objects.using(orm_alias(db.settings)).filter(workspace_id=ws)
+    async with mcp_queries(web, db, oauth_deployment, owner["id"]) as call:
+        for change in (
+            {**dataset, "key": "new", "action": "CREATE"},
+            {"action": "UPDATE_DRAFT", "resourceId": rid, "revision": 1, "content": content},
+        ):
+            for literal in ("1e-5000", "0.10000000000000001", "0.99999999999999999"):
+                rejected = await call(
+                    "prepare_resource_change",
+                    workspaceId=ws,
+                    clientRequestId=str(uuid4()),
+                    change=change,
+                    encode_message=lambda message, value=literal: json.dumps(message).replace(
+                        '"amount": 0.1', '"amount": ' + value
+                    ),
+                )
+                assert rejected["error"]["code"] == "INVALID_ARGUMENTS", rejected
+        assert not await reviews.aexists()
+        assert (await web.get(f"{base}/{rid}/draft")).json()["data"]["revision"] == 1
+
+        def with_metadata(message):
+            # Transport metadata is independent of the dataset's numeric contract.
+            message["params"]["_meta"] = {"weight": "replace"}
+            return json.dumps(message).replace('"replace"', "0.1234567890123456789")
+
+        accepted = await call(
+            "prepare_resource_change",
+            encode_message=with_metadata,
+            workspaceId=ws,
+            clientRequestId=str(uuid4()),
+            change={**dataset, "key": "new", "action": "CREATE"},
+        )
+        assert accepted.get("data"), accepted
+        assert await reviews.acount() == 1
 
 
 @pytest.mark.usefixtures("enable_mcp_review")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
+from uuid import UUID, uuid5
 
 from srv.agent.models import AgentSettingsRow
 from srv.ai.models import AiGenerationRow, AiProviderRow
@@ -253,19 +254,63 @@ def transcriptions(call: ParsingCall, reply: ModelReply | None) -> dict[int, lis
     return supplements
 
 
+def cycle_request_id(document_id: str, cycle: int) -> str:
+    """Keep a single reservation identity across automatic lease renewals."""
+    return str(uuid5(UUID(document_id), f"requirement-parse/{cycle}"))
+
+
+def interrupt_cycle(alias: str, workspace: str, document_id: str, cycle: int) -> bool:
+    """Close a lost worker's exact reservation without releasing unknown cost or sending again."""
+    usage = (
+        AiGenerationRow.objects.using(alias)
+        .select_for_update()
+        .filter(
+            workspace_id=workspace,
+            request_id=cycle_request_id(document_id, cycle),
+            purpose=PURPOSE,
+        )
+        .first()
+    )
+    if usage is None:
+        return False
+    if usage.status == "RUNNING":
+        usage.status = "FAILED"
+        usage.data = {**usage.data, "errorCode": "REQUIREMENT_MODEL_INTERRUPTED"}
+        usage.updated_by = "SYSTEM:REQUIREMENT_PARSING"
+        usage.save(using=alias, update_fields=["status", "data", "updated_by"])
+        record_domain_audit(
+            alias,
+            usage.updated_by,
+            "ai.request_finished",
+            usage.business_id,
+            workspace_id=workspace,
+        )
+    return True
+
+
 def settle_usage(
     alias: str, call: ParsingCall, reply: ModelReply | None, error: str, *, unsent: bool = False
 ) -> None:
     """Charge measured usage even when access changed and the result must be withheld."""
-    usage = AiGenerationRow.objects.using(alias).get(business_id=call.generation)
+    usage = (
+        AiGenerationRow.objects.using(alias)
+        .select_for_update()
+        .get(business_id=call.generation, purpose=PURPOSE)
+    )
+    if usage.has_cost_micros:
+        return
     data = dict(usage.data)
     cost = 0 if unsent else settled_model_usage(reply, data, call.config)
     if cost is not None:
         usage.has_cost_micros = True
         usage.cost_micros = cost
-    if error:
-        data["errorCode"] = error
-    usage.status = "FAILED" if error else "SUCCEEDED"
+    terminal = usage.status != "RUNNING"
+    if not terminal:
+        if error:
+            data["errorCode"] = error
+        usage.status = "FAILED" if error else "SUCCEEDED"
+    elif cost is None:
+        return
     usage.data = data
     usage.updated_by = f"USER:{usage.actor_id}"
     usage.save(
@@ -275,7 +320,7 @@ def settle_usage(
     record_domain_audit(
         alias,
         usage.updated_by,
-        "ai.request_finished",
+        "ai.usage_settled" if terminal else "ai.request_finished",
         usage.business_id,
         workspace_id=usage.workspace_id,
         actor_id=usage.actor_id,

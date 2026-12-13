@@ -575,3 +575,38 @@ def test_ci_retains_trigger_request_across_http_status_retries(tmp_path, status,
         ]
         * attempts
     )
+
+
+def test_ci_retries_reset_before_response_headers(monkeypatch):
+    """A TCP reset during getresponse must replay the original POST under one key."""
+    from scripts import veriq_ci
+
+    calls = []
+
+    def record(_connection, method, path, body, headers, **_kwargs):
+        calls.append((method, path, body, headers.get("Idempotency-Key")))
+
+    def reset(_connection):
+        raise ConnectionResetError
+
+    monkeypatch.setenv("VERIQ_CI_TOKEN", "synthetic-token")
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setattr(http.client.HTTPConnection, "request", record)
+    monkeypatch.setattr(http.client.HTTPConnection, "getresponse", reset)
+    assert (
+        veriq_ci.main(
+            [
+                "--server",
+                "http://127.0.0.1",
+                "--workspace",
+                _TRIGGER_RUN_ID,
+                "--plan",
+                _TRIGGER_RUN_ID,
+                "--key",
+                "same-key",
+            ]
+        )
+        == 2
+    )
+    assert len(calls) == 3 and calls[0] == calls[1] == calls[2]
+    assert calls[0][-1] == "same-key"

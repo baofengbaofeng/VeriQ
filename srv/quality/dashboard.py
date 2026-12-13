@@ -11,8 +11,7 @@ from srv.core.clock import stamp
 from srv.execution.services.run_queries_orm import workspace_runs
 from srv.persistence.django_orm import database_utc
 from srv.quality.models import ManualExecutionRow, TestDefectRow
-from srv.resources.models import RequirementCaseLinkRow
-from srv.resources.services.requirement_documents import parsed_documents
+from srv.resources.models import RequirementCaseLinkRow, RequirementDocumentRow
 
 DASHBOARD_WINDOWS = (7, 30, 90)
 DEFAULT_DASHBOARD_DAYS = 30
@@ -20,7 +19,9 @@ DASHBOARD_PERIODS = frozenset(("ALL", "12M", "30D", "7D", "24H"))
 
 
 def _requirement_coverage(alias: str, workspace_id: str) -> dict[str, int]:
-    documents = parsed_documents(alias, workspace_id)
+    documents = RequirementDocumentRow.objects.using(alias).filter(
+        workspace_id=workspace_id, deleted=False
+    )
     newest = documents.filter(key=OuterRef("key")).order_by("-revision").values("id")[:1]
     linked = RequirementCaseLinkRow.objects.using(alias).filter(
         workspace_id=workspace_id, deleted=False, document_id=OuterRef("business_id")

@@ -9,6 +9,7 @@ export const qualityEvidenceMessages = {
     "Evidence object": ["证据对象", "Evidence object"],
     "Connection ID": ["连接 ID", "Connection ID"],
     "Attempt ID": ["尝试 ID", "Attempt ID"],
+    "Request time": ["请求时间", "Request time"],
     "Evidence time": ["取证时间", "Evidence time"],
     "Verify database state": ["核验数据库状态", "Verify database state"],
     "Choose a named check or an approved observation.": [

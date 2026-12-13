@@ -4,18 +4,22 @@ Leaving business validation of row values and tree relations to the existing tru
 """
 
 import json
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from employee_fixture import accept, invite, login, new_member, setup, workspace
 from test_publish import create, publish
 from employee_fixture import client as member_client
+from rest_framework.exceptions import ParseError
 
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 from srv.core.problem import Problem
 from srv.resources.services.resource import check_document
+from srv.resources.resource_drf import CreateResource, ResourceDraftDetails
+from srv.table_queries.table_query_drf import TableImportPreview
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = json.loads(
@@ -36,6 +40,94 @@ def test_dataset_document_structure(fixture):
         assert error.value.code == "INVALID_RESOURCE_DOCUMENT"
     else:
         check_document("DATASET", content)
+
+
+def test_dataset_parsers_preserve_decimal_values():
+    """Run the configured DRF parsers on raw literals, before schema validation or database access."""
+    for view in (CreateResource, ResourceDraftDetails, TableImportPreview):
+        parser = view().get_parsers()[0]
+        key = "dataset" if view is TableImportPreview else "content"
+        raw = '{"' + key + '":{"kind":"DATASET","nested":[VALUE]}}'
+        for literal in ("1e-5000", "0.10000000000000001", "0.99999999999999999", "1e999"):
+            with pytest.raises(ParseError):
+                parser.parse(BytesIO(raw.replace("VALUE", literal).encode()))
+        safe = raw.replace("VALUE", '0.1,1.00,1e3,"1e-5000"')
+        assert parser.parse(BytesIO(safe.encode()))[key]["nested"] == [0.1, 1, 1000, "1e-5000"]
+        invalid = raw.replace("VALUE", '"ÿ"').encode("latin-1")
+        with pytest.raises(ParseError):
+            parser.parse(BytesIO(invalid), parser_context={"encoding": "latin-1"})
+    other = b'{"content":{"kind":"CASE","amount":0.99999999999999999}}'
+    assert CreateResource().get_parsers()[0].parse(BytesIO(other))["content"]["amount"] == 1
+    non_dataset = b'{"content":{"kind":"CASE","name":"\xff"}}'
+    parsed = (
+        CreateResource()
+        .get_parsers()[0]
+        .parse(BytesIO(non_dataset), parser_context={"encoding": "latin-1"})
+    )
+    assert parsed["content"]["name"] == "ÿ"
+
+
+async def test_dataset_number_fidelity(site):
+    """Reject lossy wire numbers before preflight, resource creation or draft replacement.
+
+    A valid draft provides the baseline for both stored state and successful write audits.
+    """
+    client, db = site
+    await setup(client)
+    await login(client)
+    ws = await workspace(client)
+    base = f"/api/v1/workspaces/{ws}"
+    document = {
+        "schemaVersion": "2.0",
+        "shape": "TABLE",
+        "fields": {"amount": {"type": "number", "required": True, "nullable": False}},
+        "source": {"kind": "STATIC", "rows": [{"key": "a", "values": {"amount": 0.1}}]},
+    }
+    content = {"kind": "DATASET", "document": document}
+    draft = (await create(client, ws, "original", content)) + "/draft"
+    before = (await client.get(draft)).json()["data"]
+    writes = AuditRow.objects.using(orm_alias(db.settings)).filter(
+        workspace_id=ws, action__in=["resource.created", "resource.draft_updated"]
+    )
+    assert await writes.acount() == 1
+    preview = {
+        "dataset": document,
+        "columns": [{"header": "Amount", "field": "amount", "type": "number"}],
+    }
+    create_body = {"key": "extra", "name": "Extra", "kind": "DATASET", "content": content}
+    for method, path, body in (
+        ("POST", base + "/table-queries/import-preview", preview),
+        ("POST", base + "/resources", create_body),
+        ("PUT", draft, {"revision": before["revision"], "content": content}),
+    ):
+        for literal in ("1e-5000", "0.10000000000000001", "0.99999999999999999"):
+            response = await client.request(
+                method,
+                path,
+                content=json.dumps(body).replace("0.1", literal),
+                headers={"Content-Type": "application/json"},
+            )
+            assert response.status_code == 400, response.text
+            assert response.json()["code"] == "INVALID_REQUEST"
+        nontext = await client.request(
+            method,
+            path,
+            content=json.dumps(body),
+            headers={"Content-Type": "application/json; charset=base64"},
+        )
+        assert nontext.status_code == 400, nontext.text
+        invalid_utf8 = json.dumps(body).replace('"a"', '"ÿ"').encode("latin-1")
+        response = await client.request(
+            method,
+            path,
+            content=invalid_utf8,
+            headers={"Content-Type": "application/json; charset=latin-1"},
+        )
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "INVALID_REQUEST"
+    assert (await client.get(draft)).json()["data"] == before
+    assert (await client.get(base + "/resources")).json()["data"]["total"] == 1
+    assert await writes.acount() == 1
 
 
 def test_legacy_dataset_document():

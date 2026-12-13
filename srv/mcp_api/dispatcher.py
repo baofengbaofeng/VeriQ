@@ -79,7 +79,7 @@ def _failure(request_id: str, code: str, message: str, retryable: bool = False) 
 
 async def dispatch_tool(
     name: str,
-    args: JsonObject,
+    args: JsonObject | None,
     caller: McpCaller,
     *,
     context: McpDispatchContext,
@@ -94,13 +94,16 @@ async def dispatch_tool(
         bind_authenticated_actor("USER", caller.identity.user_id)
         status = 500
         try:
+            if args is None:
+                status = 400
+                return _failure(request_id, "INVALID_ARGUMENTS", "Dataset input is invalid")
             result, status = await _dispatch_tool(tool, args, caller, context, request_id)
             return result
         except CancelledError:
             status = 499
             raise
         finally:
-            requested = args.get("workspaceId")
+            requested = args.get("workspaceId") if args is not None else None
             scope = authorized_audit_workspace(requested) if isinstance(requested, str) else None
             await record_operation_audit(
                 context.db,

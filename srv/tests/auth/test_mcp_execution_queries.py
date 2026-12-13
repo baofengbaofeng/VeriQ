@@ -3,6 +3,7 @@
 Verifying pagination, authorization, and result-field scope.
 """
 
+import base64
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from hashlib import sha256
@@ -68,11 +69,18 @@ async def mcp_queries(
         ) as mcp,
     ):
 
-        async def call(tool_name=None, *, expected_status=200, **args):
+        async def call(tool_name=None, *, expected_status=200, encode_message=None, **args):
             message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
             if tool_name is not None:
                 message.update(method="tools/call", params={"name": tool_name, "arguments": args})
-            response = await mcp.post(endpoint, json=message)
+            if encode_message is None:
+                response = await mcp.post(endpoint, json=message)
+            else:
+                response = await mcp.post(
+                    endpoint,
+                    content=encode_message(message),
+                    headers={"Content-Type": "application/json"},
+                )
             assert response.status_code == expected_status, response.text
             if expected_status != 200:
                 return response.json()
@@ -469,7 +477,22 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
         assert private not in str(diagnostic)
         no_match = await call("list_run_diagnostics", **report_args, q=private)
         assert no_match["data"]["total"] == 0
+        pending = await web.post(
+            f"/api/v1/workspaces/{chosen}/requirement-documents",
+            json={
+                "requestId": str(uuid4()),
+                "key": "pending",
+                "title": "Pending coverage",
+                "file": {
+                    "name": "coverage.md",
+                    "mediaType": "text/markdown",
+                    "dataBase64": base64.b64encode(b"Cover pending requirements.").decode(),
+                },
+            },
+        )
+        assert pending.json()["data"]["parseStatus"] == "PENDING"
         dashboard = await call("get_quality_dashboard", **ws_args, days=7)
+        assert dashboard["data"]["requirements"] == {"total": 1, "linked": 0}
         assert dashboard["data"]["runs"] == {
             "total": 3,
             "finished": 3,
@@ -482,6 +505,7 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
             dashboard_url = f"/api/v1/workspaces/{chosen}/quality/dashboard"
             quality = await member.get(dashboard_url, params={"days": 7})
             assert quality.status_code == 200, quality.text
+            assert quality.json()["data"]["requirements"] == dashboard["data"]["requirements"]
             assert quality.json()["data"]["runs"] == dashboard["data"]["runs"]
             assert quality.json()["data"]["trend"] == dashboard["data"]["trend"]
             for period in ("24H", "7D", "30D", "12M", "ALL"):

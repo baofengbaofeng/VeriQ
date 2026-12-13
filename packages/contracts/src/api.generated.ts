@@ -607,6 +607,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify-v2": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify one Run attempt at the selected database connection revision
+         */
+        post: operations["verifyRunDatabaseEvidenceV2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs/collect": {
         parameters: {
             query?: never;
@@ -6558,6 +6577,7 @@ export interface components {
             reasonCode?: string;
         };
         NotificationWorkspaceInviteDTO: {
+            deliverySequence?: string;
             id: components["schemas"]["Id"];
             /**
              * @constant
@@ -6579,6 +6599,7 @@ export interface components {
             invitationStatus: "PENDING" | "ACCEPTED" | "REVOKED" | "EXPIRED" | "UNAVAILABLE";
         };
         NotificationAgentReplyDTO: {
+            deliverySequence?: string;
             id: components["schemas"]["Id"];
             /**
              * @constant
@@ -6594,6 +6615,7 @@ export interface components {
             preview: string;
         };
         NotificationRunDTO: {
+            deliverySequence?: string;
             id: components["schemas"]["Id"];
             /**
              * @enum {unknown}
@@ -6610,6 +6632,8 @@ export interface components {
         NotificationDTO: components["schemas"]["NotificationWorkspaceInviteDTO"]
             | components["schemas"]["NotificationAgentReplyDTO"] | components["schemas"]["NotificationRunDTO"];
         NotificationInboxDTO: {
+            deliveryRevision?: string;
+            deliveryThrough?: string;
             items: components["schemas"]["NotificationDTO"][];
             unreadCount: number;
             readThrough: string;
@@ -8370,6 +8394,14 @@ export interface components {
             auth: "NONE" | "HTTPS_TOKEN" | "SSH_KEY";
             username?: string;
         };
+        DatabaseEvidenceVerifyV2: {
+            connectionId: components["schemas"]["Id"];
+            connectionRevision: number;
+            attemptId: components["schemas"]["Id"];
+            object: string;
+            rule?: string;
+            requestId: components["schemas"]["Id"];
+        };
         DatabaseEvidenceVerify: {
             connectionId: components["schemas"]["Id"];
             attemptId: components["schemas"]["Id"];
@@ -8401,6 +8433,10 @@ export interface components {
                 [key: string]: string | number | boolean | null;
             }[];
             truncated: boolean;
+            /**
+             * Format: date-time
+             */
+            observedAt?: string;
             /**
              * Format: date-time
              */
@@ -14068,6 +14104,10 @@ export interface operations {
         parameters: {
             query?: {
                 attemptId?: components["schemas"]["Id"];
+                /**
+                 * @description Include actual observation times when available. Omitted for legacy clients.
+                 */
+                includeObservedAt?: boolean;
             };
             header?: never;
             path: {
@@ -14301,6 +14341,112 @@ export interface operations {
         responses: {
             /**
              * @description Verify an approved object for one Run attempt
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseEvidenceSnapshotEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyRunDatabaseEvidenceV2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseEvidenceVerifyV2"];
+            };
+        };
+        responses: {
+            /**
+             * @description Verify one Run attempt at the selected database connection revision
              */
             200: {
                 headers: {
@@ -23325,6 +23471,11 @@ export interface operations {
     listNotifications: {
         parameters: {
             query?: {
+                /**
+                 * @description Newest delivery first with employee-scoped sequence metadata. Cannot combine true with
+                 * sort.
+                 */
+                deliveryOrder?: boolean;
                 /**
                  * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
                  * terms return 400.

@@ -3709,6 +3709,15 @@
                         "schema": {
                             "$ref": "#/components/schemas/Id"
                         }
+                    },
+                    {
+                        "name": "includeObservedAt",
+                        "in": "query",
+                        "required": false,
+                        "description": "Include actual observation times when available. Omitted for legacy clients.",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -4080,6 +4089,131 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/DatabaseEvidenceVerify"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify-v2": {
+            "post": {
+                "operationId": "verifyRunDatabaseEvidenceV2",
+                "summary": "Verify one Run attempt at the selected database connection revision",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Verify one Run attempt at the selected database connection revision",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DatabaseEvidenceSnapshotEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DatabaseEvidenceVerifyV2"
                             }
                         }
                     }
@@ -12123,6 +12257,13 @@
                 "summary": "List notifications for the current employee",
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    {
+                        "name": "deliveryOrder",
+                        "in": "query",
+                        "required": false,
+                        "description": "Newest delivery first with employee-scoped sequence metadata. Cannot combine true with sort.",
+                        "schema": { "type": "boolean", "default": false }
+                    },
                     {
                         "name": "sort",
                         "in": "query",
@@ -23012,6 +23153,9 @@
             },
             "EvidenceConnectionGitSettings": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionGitSettings"
+            },
+            "DatabaseEvidenceVerifyV2": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidenceVerifyV2"
             },
             "DatabaseEvidenceVerify": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/DatabaseEvidenceVerify"

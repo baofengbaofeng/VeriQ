@@ -256,6 +256,10 @@
         "NotificationWorkspaceInviteDTO": {
             "type": "object",
             "properties": {
+                "deliverySequence": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                },
                 "id": {
                     "$ref": "#/$defs/Id"
                 },
@@ -315,6 +319,10 @@
         "NotificationAgentReplyDTO": {
             "type": "object",
             "properties": {
+                "deliverySequence": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                },
                 "id": {
                     "$ref": "#/$defs/Id"
                 },
@@ -376,6 +384,10 @@
         "NotificationRunDTO": {
             "type": "object",
             "properties": {
+                "deliverySequence": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                },
                 "id": {
                     "$ref": "#/$defs/Id"
                 },
@@ -451,6 +463,14 @@
         "NotificationInboxDTO": {
             "type": "object",
             "properties": {
+                "deliveryRevision": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                },
+                "deliveryThrough": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                },
                 "items": {
                     "type": "array",
                     "maxItems": 100,
@@ -8693,6 +8713,39 @@
                 }
             }
         },
+        "DatabaseEvidenceVerifyV2": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connectionId", "connectionRevision", "attemptId", "object", "requestId"],
+            "properties": {
+                "connectionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "connectionRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "attemptId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "object": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "rule": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "\\S"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/Id"
+                }
+            }
+        },
         "DatabaseEvidencePlan": {
             "type": "object",
             "additionalProperties": false,
@@ -8799,6 +8852,10 @@
                 },
                 "truncated": {
                     "type": "boolean"
+                },
+                "observedAt": {
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "createdAt": {
                     "type": "string",

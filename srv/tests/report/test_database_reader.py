@@ -82,6 +82,7 @@ def test_result_caps_utf8_row_count_and_credentials():
     assert worker.bounded_rows([{"x": "a synthetic-password b"}], ["synthetic-password"]) == {
         "rows": [{"x": "a [REDACTED] b"}],
         "truncated": False,
+        "redacted": True,
     }
     small = worker.bounded_rows([{"x": "測" * 1500}], ["unrelated"])
     assert small["truncated"] and len(small["rows"][0]["x"]) <= worker.CELL_CHARS
@@ -208,9 +209,10 @@ async def test_live_database_evidence(engine):
     assert await reader.read_database_evidence(policy, cfg, password, "orders", "k", FIELDS) == {
         "rows": [{"state": "allowed", "secret": "[REDACTED]"}],
         "truncated": False,
+        "redacted": False,
     }
     empty = await reader.read_database_evidence(policy, cfg, password, "orders", "missing", FIELDS)
-    assert empty == {"rows": [], "truncated": False}
+    assert empty == {"rows": [], "truncated": False, "redacted": False}
     with pytest.raises(reader.DatabaseEvidenceError):
         await reader.check_database_connection(policy, cfg, password + "-invalid")
 

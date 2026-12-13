@@ -137,6 +137,10 @@ def test_database_evidence_manifest_binds_exact_read_and_verification_contracts(
     target = {"workspaceId": ident, "runId": ident}
     change = {"attemptId": ident, "object": "orders", "connectionId": ident, "requestId": ident}
     assert Draft202012Validator(read.input_schema).is_valid({**target, "attemptId": ident})
+    v2 = tools["verify_run_database_evidence_v2"]
+    strict = Draft202012Validator(v2.input_schema)
+    assert not strict.is_valid({**target, "change": change})
+    assert strict.is_valid({**target, "change": {**change, "connectionRevision": 1}})
     input_check = Draft202012Validator(verify.input_schema)
     assert input_check.is_valid({**target, "change": change})
     assert not input_check.is_valid({**target, "change": {**change, "query": "orders"}})

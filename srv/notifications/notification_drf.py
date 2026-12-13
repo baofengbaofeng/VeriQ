@@ -6,6 +6,7 @@ Uniformly projecting notifications by current session and workspace authorizatio
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, cast
 
@@ -218,15 +219,11 @@ def _search_notices(
     )
 
 
-def _inbox_position(alias: str, employee: str) -> int:
+def _inbox_position(alias: str, employee: str) -> tuple[int, int]:
     """Use the same sequence for the inbox cutoff and the signed read-through watermark."""
-    return (
-        InboxRow.objects.using(alias)
-        .filter(user_id=employee)
-        .values_list("sequence", flat=True)
-        .first()
-        or 0
-    )
+    return InboxRow.objects.using(alias).filter(user_id=employee).values_list(
+        "sequence", "revision"
+    ).first() or (0, 0)
 
 
 def _notification_page(
@@ -268,12 +265,17 @@ class InboxCollection(_InboxView):
             multiple=True,
         )
         page = Page.read(args, "notifications")
+        delivery = boolean_filter(args, "deliveryOrder")
+        if delivery:
+            if page.sort:
+                raise Problem(400, "INVALID_SORT", "Delivery order cannot be combined with sort")
+            page = replace(page, sort=("-sequence",))
         state = native_state(request)
         state.activity = None
         current = database_utc(state.alias)
         deliver_due(state.alias, current, state.actor)
         employee = native_employee(request).business_id
-        position = _inbox_position(state.alias, employee)
+        position, revision = _inbox_position(state.alias, employee)
         scoped = _visible_notices(request).filter(sequence__lte=position)
         unread_notices = scoped.filter(has_read_at=False)
         query = unread_notices if unread else scoped
@@ -282,13 +284,16 @@ class InboxCollection(_InboxView):
         if page.q:
             query = _search_notices(query, employee, page.q.lower())
         rows, total = _notification_page(query, page)
-        return Response(
-            {
-                **page.result(_items(rows, current, request), total),
-                "unreadCount": unread_notices.count(),
-                "readThrough": issue_read_through(self.signing_key, employee, position),
-            }
-        )
+        items = _items(rows, current, request)
+        result = page.result(items, total)
+        if delivery:
+            result["deliveryRevision"] = str(revision)
+            result["deliveryThrough"] = str(position)
+            for item, row in zip(items, rows, strict=True):
+                item["deliverySequence"] = str(row.sequence)
+        result["unreadCount"] = unread_notices.count()
+        result["readThrough"] = issue_read_through(self.signing_key, employee, position)
+        return Response(result)
 
 
 class InboxDetail(_InboxView):

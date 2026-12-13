@@ -357,12 +357,20 @@ class _RoutedStream:
                         raise Problem(
                             409, "DATABASE_SCOPE_UNAVAILABLE", "Database source unavailable"
                         )
-                    revisions[source] = current[source]
+                    if (
+                        current[source] != arguments["connectionRevision"]
+                        or revisions.get(source) != current[source]
+                    ):
+                        raise Problem(
+                            409, "DATABASE_REQUEST_CONFLICT", "Select a current database plan"
+                        )
                 else:
-                    revisions.update(
-                        (plan["connectionId"], plan["connectionRevision"])
-                        for plan in result["plans"]
-                    )
+                    for plan in result["plans"]:
+                        if (
+                            revisions.setdefault(plan["connectionId"], plan["connectionRevision"])
+                            != plan["connectionRevision"]
+                        ):
+                            raise Problem(409, "DATABASE_REQUEST_CONFLICT", "Database plan changed")
                 turn.receipt = {**(turn.receipt or {}), DATABASE_RECEIPT: revisions}
                 turn.save(using=alias, update_fields=["receipt"])
             return result
@@ -406,7 +414,16 @@ class _RoutedStream:
             )
             return {
                 key: snapshot[key]
-                for key in ("snapshotId", "createdAt", "outcome", "rule", "rows", "truncated")
+                for key in (
+                    "snapshotId",
+                    "createdAt",
+                    "observedAt",
+                    "outcome",
+                    "rule",
+                    "rows",
+                    "truncated",
+                )
+                if key in snapshot
             }
         if tool.name != REPOSITORY_TOOL:
             return result

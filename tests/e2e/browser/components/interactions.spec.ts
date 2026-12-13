@@ -2046,6 +2046,47 @@ test("dataset import menu selects a format and applies the current preview", asy
     await expect(drawer).toBeHidden();
 });
 
+test("dataset import rejects invalid UTF-8 before preflight and keeps the previous text", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const file = drawer.getByLabel("Import file", { exact: true });
+    const input = drawer.getByRole("textbox", { name: "Import text" });
+    const apply = drawer.getByRole("button", { name: "Apply import" });
+    const previews: string[] = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith("/table-queries/import-preview")) previews.push(request.url());
+    });
+    const csv = "key,name\nexample,测试";
+    await file.setInputFiles({ name: "valid.csv", mimeType: "text/csv", buffer: Buffer.from("\uFEFF" + csv) });
+    await expect(apply).toBeEnabled();
+    await expect(input).toHaveValue(csv);
+    await file.setInputFiles({
+        name: "invalid.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.concat([Buffer.from(csv), Buffer.from([0xc3])]),
+    });
+    await expect(drawer.getByRole("alert")).toContainText("UTF-8");
+    await expect(input).toHaveValue(csv);
+    await expect(apply).toBeDisabled();
+    await drawer.getByRole("combobox", { name: "Import format" }).click();
+    await page.getByRole("option", { name: "JSON", exact: true }).click();
+    const json = '[{"name":"Original"}]';
+    await input.fill(json);
+    await expect(apply).toBeEnabled();
+    await file.setInputFiles({
+        name: "invalid.json",
+        mimeType: "application/json",
+        buffer: Buffer.concat([Buffer.from('[{"name":"'), Buffer.from([0xff]), Buffer.from('"}]')]),
+    });
+    await expect(drawer.getByRole("alert")).toContainText("UTF-8");
+    await expect(input).toHaveValue(json);
+    await expect(apply).toBeDisabled();
+    await input.fill('[{"name":"New","number":1e-5000}]');
+    await expect(drawer.getByRole("alert")).toContainText("INVALID_JSON");
+    await expect(apply).toBeDisabled();
+    expect(previews).toHaveLength(2);
+});
+
 /**
  * The first row defines new fields and selects a recognizable number column; during preview the draft stays
  * unchanged, and on apply fields and typed data rows are replaced together.

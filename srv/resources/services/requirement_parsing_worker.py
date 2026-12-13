@@ -5,7 +5,6 @@ from functools import partial
 from dataclasses import dataclass
 from logging import WARNING
 from pathlib import PurePath
-from uuid import UUID, uuid5
 
 from django.db import DatabaseError
 
@@ -24,7 +23,9 @@ from srv.resources.services.requirement_parsing_model import (
     PURPOSE,
     ModelRequest,
     ParsingCall,
+    cycle_request_id,
     default_provider,
+    interrupt_cycle,
     reserve_call,
     settle_usage,
     transcriptions,
@@ -100,6 +101,17 @@ def _check(
     if _snapshot(alias, claim) != revision:
         raise Problem(409, "REQUIREMENT_SOURCE_CHANGED", "Revision originals changed")
     if call is not None:
+        if (
+            not AiGenerationRow.objects.using(alias)
+            .filter(
+                workspace_id=claim.workspace,
+                business_id=call.generation,
+                purpose=PURPOSE,
+                status="RUNNING",
+            )
+            .exists()
+        ):
+            raise Problem(409, "REQUIREMENT_MODEL_INTERRUPTED", "The model call has ended")
         provider = default_provider(alias, claim.workspace, settings)
         if provider.business_id != call.provider or provider.revision != call.revision:
             raise Problem(
@@ -127,23 +139,15 @@ def _reserve(
     claim: ParsingClaim,
     revision: Revision,
     documents: list[EvidenceFile],
-) -> ParsingCall | None:
+) -> ParsingCall:
     _check(alias, settings, claim, revision)
-    request_id = str(uuid5(UUID(claim.document_id), f"requirement-parse/{claim.parse_cycle}"))
-    previous = (
+    request_id = cycle_request_id(claim.document_id, claim.parse_cycle)
+    if (
         AiGenerationRow.objects.using(alias)
         .filter(workspace_id=claim.workspace, request_id=request_id)
-        .first()
-    )
-    if previous is not None:
-        # A worker disappeared after reserving this cycle. Delivery and usage are unknown.
-        # Never send it again under an automatically renewed lease.
-        if previous.purpose == PURPOSE and previous.status == "RUNNING":
-            previous.data = {**previous.data, "errorCode": "REQUIREMENT_MODEL_INTERRUPTED"}
-            previous.status = "FAILED"
-            previous.save(using=alias, update_fields=["data", "status"])
-        finish_claim(alias, claim, error_code="REQUIREMENT_MODEL_INTERRUPTED")
-        return None
+        .exists()
+    ):
+        raise Problem(409, "REQUIREMENT_MODEL_INTERRUPTED", "The request ID is already in use")
     request = ModelRequest(claim.workspace, revision.employee, request_id, documents)
     return reserve_call(alias, settings, request)
 
@@ -183,10 +187,22 @@ def _publish(
     finish_claim(alias, claim, text="" if error else text, error_code=error)
 
 
+def _start(alias: str, claim: ParsingClaim) -> Revision | None:
+    """Reconcile a previous lease before any access checks or external original reads."""
+    if not claim_current(alias, claim):
+        return None
+    if interrupt_cycle(alias, claim.workspace, claim.document_id, claim.parse_cycle):
+        finish_claim(alias, claim, error_code="REQUIREMENT_MODEL_INTERRUPTED")
+        return None
+    return _snapshot(alias, claim)
+
+
 async def _process(alias: str, settings: Settings, claim: ParsingClaim) -> None:
     revision = await run_orm_transaction(
-        alias, lambda: _snapshot(alias, claim), lock_installation=True
+        alias, lambda: _start(alias, claim), lock_installation=True
     )
+    if revision is None:
+        return
     documents = []
     for identifier, name, _, _ in revision.attachments:
         row = await run_orm_transaction(
@@ -205,8 +221,6 @@ async def _process(alias: str, settings: Settings, claim: ParsingClaim) -> None:
             lambda: _reserve(alias, settings, claim, revision, documents),
             lock_installation=True,
         )
-        if call is None:
-            return
         try:
             await run_orm_transaction(
                 alias,
@@ -244,13 +258,17 @@ async def advance_requirement_parsing(settings: Settings) -> bool:
         raise
     except Problem as problem:
         code = problem.code
-        await run_orm_connection(alias, lambda: finish_claim(alias, claim, error_code=code))
+        await run_orm_transaction(
+            alias, lambda: finish_claim(alias, claim, error_code=code), lock_installation=True
+        )
     # Unexpected parser failures must release the claim through the failure path.
     except Exception:  # pylint: disable=broad-exception-caught
         # Isolate unexpected parser failures to this revision without logging document content.
         log("_undef", "requirements.parse_error", level=WARNING)
-        await run_orm_connection(
-            alias, lambda: finish_claim(alias, claim, error_code="REQUIREMENT_PARSE_FAILED")
+        await run_orm_transaction(
+            alias,
+            lambda: finish_claim(alias, claim, error_code="REQUIREMENT_PARSE_FAILED"),
+            lock_installation=True,
         )
     return True
 

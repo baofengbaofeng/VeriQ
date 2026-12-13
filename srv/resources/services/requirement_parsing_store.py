@@ -11,9 +11,10 @@ from django.db.models import Q, QuerySet
 from srv.accounts.auth.authorization import Permission
 from srv.core.problem import Problem
 from srv.operations.domain_audit_orm import record_domain_audit
-from srv.persistence.django_orm import database_utc
+from srv.persistence.django_orm import database_utc, lock_native_installation
 from srv.persistence.optional_values import ABSENT_TIME
 from srv.resources.models import RequirementDocumentRow, RequirementParsingRow
+from srv.resources.services.requirement_parsing_model import interrupt_cycle
 from srv.workspaces.services.access_orm import authorize_workspace_member
 
 PARSING_TEXT_LIMIT = 65_536
@@ -56,13 +57,17 @@ def get_parsing(alias: str, workspace: str, document_id: str) -> RequirementPars
 
 def claim_next(alias: str) -> ParsingClaim | None:
     """Claim one runnable task, using MySQL time and fencing expired workers."""
+    runnable = _rows(alias).filter(
+        Q(state="PENDING") | Q(state="RUNNING", lease_until__lte=database_utc(alias))
+    )
+    if not runnable.exists():
+        return None
     with transaction.atomic(using=alias):
+        lock_native_installation(alias)
         now = database_utc(alias)
         candidates = (
-            _rows(alias)
-            .select_for_update(skip_locked=True, of=("self",))
+            runnable.select_for_update(skip_locked=True, of=("self",))
             .only("id", "workspace_id", "document_id", "attempt_count", "parse_cycle")
-            .filter(Q(state="PENDING") | Q(state="RUNNING", lease_until__lte=now))
             .order_by("id")
         )
         for _ in range(16):
@@ -70,6 +75,7 @@ def claim_next(alias: str) -> ParsingClaim | None:
             if row is None:
                 return None
             if row.attempt_count >= _MAX_CLAIMS:
+                interrupt_cycle(alias, row.workspace_id, row.document_id, row.parse_cycle)
                 row.state, row.error_code = "FAILED", "REQUIREMENT_PARSE_LEASE_EXPIRED"
                 row.lease_token, row.lease_until = "", ABSENT_TIME
                 row.updated_by = _WORKER
@@ -132,6 +138,8 @@ def finish_claim(alias: str, claim: ParsingClaim, *, text: str = "", error_code:
         row = _claim_rows(alias, claim).select_for_update(of=("self",)).first()
         if row is None or row.lease_until <= database_utc(alias):
             return False
+        if error_code:
+            interrupt_cycle(alias, claim.workspace, claim.document_id, claim.parse_cycle)
         row.state = "FAILED" if error_code else "SUCCEEDED"
         row.automatic_text, row.error_code = text, error_code
         row.lease_token, row.lease_until, row.updated_by = "", ABSENT_TIME, _WORKER
@@ -164,6 +172,8 @@ def retry_parsing(
         if row is None or row.state != "FAILED":
             raise Problem(409, "REQUIREMENT_PARSE_NOT_FAILED", "Only failed parses can be retried")
         actor = f"USER:{employee}"
+        # Older workers could fail a revision before reconciling the last reservation.
+        interrupt_cycle(alias, workspace, document_id, row.parse_cycle)
         row.state, row.error_code, row.attempt_count, row.updated_by = "PENDING", "", 0, actor
         row.parse_cycle += 1
         row.save(

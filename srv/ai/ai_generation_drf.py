@@ -39,6 +39,7 @@ from srv.config.settings import Settings
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
 from srv.execution.native_run_access import authorized_run
+from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import lock_native_installation
 from srv.reports.services.attempt_evidence_orm import attempt_history
 from srv.reports.services.run_report_orm import RunReport
@@ -312,12 +313,20 @@ class GenerateDraft(NativeAPIView):
 
         async def generate() -> None:
             outcome = await call.invoke(settings)
+            denied = None
             if state.oauth_identity is not None:
                 assert self.verifier is not None
-                identity = await self.verifier.verify(request.headers["Authorization"])
-                if identity != state.oauth_identity:
-                    raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
-            response.data = await sync_to_async(self._settle)(request, workspace_id, call, outcome)
+                try:
+                    identity = await self.verifier.verify(request.headers["Authorization"])
+                    if identity != state.oauth_identity:
+                        raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
+                except Problem as problem:
+                    denied = problem
+            result = await sync_to_async(self._settle)(request, workspace_id, call, outcome, denied)
+            # Propagate a failed delivery only after committing the original attempt's accounting.
+            if isinstance(result, Problem):
+                raise result
+            response.data = result
             if outcome.refusal is not None:
                 raise outcome.refusal
 
@@ -370,22 +379,28 @@ class GenerateDraft(NativeAPIView):
         )
 
     def _settle(
-        self, request: Request, workspace_id: str, call: _ReservedGeneration, outcome: _ModelOutcome
-    ) -> dict[str, Any]:
+        self,
+        request: Request,
+        workspace_id: str,
+        call: _ReservedGeneration,
+        outcome: _ModelOutcome,
+        denied: Problem | None,
+    ) -> dict[str, Any] | Problem:
+        """Recheck delivery under the lock, even though billing belongs to the original attempt."""
         settings = self.configuration
         assert settings is not None
-        state = native_state(request)
-        alias = state.alias
+        alias = native_state(request).alias
         try:
             with transaction.atomic(using=alias):
                 lock_native_installation(alias)
-                EmployeeAuthentication().authenticate(request)
-                current_workspace = authorize_workspace(
-                    request, workspace_id, self._permission, write=True
-                )
                 row = (
                     AiGenerationRow.objects.using(alias)
-                    .filter(workspace_id=workspace_id, business_id=call.generation_id)
+                    .select_for_update()
+                    .filter(
+                        workspace_id=workspace_id,
+                        business_id=call.generation_id,
+                        provider_id=call.provider_id,
+                    )
                     .first()
                 )
                 if row is None:
@@ -396,38 +411,67 @@ class GenerateDraft(NativeAPIView):
                         "AI_GENERATION_EXPIRED",
                         "Generation metadata retention has expired",
                     )
-                current = _settlement_provider(alias, workspace_id, call.provider_id, row)
-                values = dict(row.data)
-                cost = (
-                    0
-                    if outcome.refusal is not None
-                    else settled_model_usage(outcome.reply, values, call.config)
-                )
-                if cost is not None:
-                    row.cost_micros = cost
-                    row.has_cost_micros = True
-                if row.status != "CANCELLED":
-                    self._finish(request, call, current, values, outcome)
-                    row.status = "FAILED" if outcome.error else "SUCCEEDED"
-                    record_workspace_audit(
-                        request, current_workspace, "ai.request_finished", call.generation_id
-                    )
-                else:
-                    outcome.refusal = None
-                row.updated_by = state.actor
-                row.data = values
-                row.save(
-                    update_fields=[
-                        "status",
-                        "cost_micros",
-                        "has_cost_micros",
-                        "data",
-                        "updated_by",
-                    ]
-                )
+                current = None
+                if denied is None:
+                    try:
+                        EmployeeAuthentication().authenticate(request)
+                        authorize_workspace(request, workspace_id, self._permission, write=True)
+                        current = _settlement_provider(alias, workspace_id, call.provider_id, row)
+                    except Problem as problem:
+                        denied = problem
+                if row.status in {"RUNNING", "CANCELLED"} and not row.has_cost_micros:
+                    self._record_outcome(request, row, call, outcome, current)
+                if denied is not None:
+                    return denied
+                assert current is not None
                 return _representation(row, current, settings)
         finally:
             connections[alias].close()
+
+    def _record_outcome(
+        self,
+        request: Request,
+        row: AiGenerationRow,
+        call: _ReservedGeneration,
+        outcome: _ModelOutcome,
+        current: AiProviderRow | None,
+    ) -> None:
+        """Only the reservation can supply billing scope and attribution after a session ends."""
+        values = dict(row.data)
+        cost = (
+            0
+            if outcome.refusal is not None
+            else settled_model_usage(outcome.reply, values, call.config)
+        )
+        if cost is not None:
+            row.cost_micros = cost
+            row.has_cost_micros = True
+        cancelled = row.status == "CANCELLED"
+        if cancelled:
+            outcome.refusal = None
+            if cost is None:
+                return
+        elif current is None:
+            row.status = "FAILED"
+            values["errorCode"] = "AI_OUTPUT_WITHHELD"
+        else:
+            self._finish(request, call, current, values, outcome)
+            row.status = "FAILED" if outcome.error else "SUCCEEDED"
+        row.updated_by = row.created_by
+        row.data = values
+        alias = native_state(request).alias
+        row.save(
+            using=alias,
+            update_fields=["status", "cost_micros", "has_cost_micros", "data", "updated_by"],
+        )
+        record_domain_audit(
+            alias,
+            row.updated_by,
+            "ai.usage_settled" if cancelled else "ai.request_finished",
+            row.business_id,
+            actor_id=row.actor_id,
+            workspace_id=row.workspace_id,
+        )
 
     def _finish(
         self,

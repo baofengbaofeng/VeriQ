@@ -35,7 +35,7 @@ _REPOSITORY = re.compile(
 )
 DATABASE_RECEIPT = "_databaseEvidence"
 DATABASE_PLANS_TOOL = "list_database_evidence_plans_v1"
-DATABASE_VERIFY_TOOL = "verify_database_evidence_v1"
+DATABASE_VERIFY_TOOL = "verify_database_evidence_v2"
 DATABASE_TOOLS = frozenset({DATABASE_PLANS_TOOL, DATABASE_VERIFY_TOOL})
 _DATABASE_GUIDANCE = (
     " When diagnosing a failure that depends on stored business state, list the database verification plans "

@@ -10,7 +10,15 @@ const formatting = await resolveConfig(fileURLToPath(import.meta.url));
  */
 async function writeGenerated(name, content) {
     const target = new URL(`../src/shared/${name}`, import.meta.url);
-    await writeFile(target, await format(content, { ...formatting, filepath: fileURLToPath(target) }));
+    const generated = await format(content, { ...formatting, filepath: fileURLToPath(target) });
+    if (process.argv.includes("--check")) {
+        if ((await readFile(target, "utf8")) !== generated) {
+            console.error(`${name} is stale. Run node desktop/scripts/generate-operations.mjs`);
+            process.exitCode = 1;
+        }
+        return;
+    }
+    await writeFile(target, generated);
 }
 
 /**
@@ -34,7 +42,10 @@ for (const [path, item] of Object.entries(document.paths)) {
         const queries = Object.fromEntries(
             parameters
                 .filter((parameter) => parameter.in === "query")
-                .map((parameter) => [parameter.name, parameter.schema]),
+                .map(({ name, schema, explode }) => [
+                    name,
+                    schema.type === "array" ? { ...schema, explode: explode ?? true } : schema,
+                ]),
         );
         const idempotency = parameters.some(
             (parameter) => parameter.in === "header" && parameter.name === "Idempotency-Key",
@@ -60,6 +71,7 @@ for (const [path, item] of Object.entries(document.paths)) {
                         ? "source"
                         : "json",
         };
+        const multi = Object.values(queries).some((query) => query.type === "array");
         types.push(
             [
                 "    | {",
@@ -67,7 +79,9 @@ for (const [path, item] of Object.entries(document.paths)) {
                 ...(ids.length
                     ? ["        params: {", ...ids.map((id) => `            ${id}: string;`), "        };"]
                     : []),
-                ...(Object.keys(queries).length ? ["        query?: Record<string, string | number | boolean>;"] : []),
+                ...(Object.keys(queries).length
+                    ? [`        query?: Record<string, string | number | boolean${multi ? " | string[]" : ""}>;`]
+                    : []),
                 ...(request ? [`        data: S[${JSON.stringify(request)}];`] : []),
                 ...(agentForm ? ["        agentFormTurnId?: string;"] : []),
                 ...(idempotency ? ["        idempotencyKey: string;"] : []),

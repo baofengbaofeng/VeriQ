@@ -262,7 +262,7 @@ export type CloudOperation =
               workspaceId: string;
               runId: string;
           };
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "verifyRunDatabaseEvidence";
@@ -271,6 +271,14 @@ export type CloudOperation =
               runId: string;
           };
           data: S["DatabaseEvidenceVerify"];
+      }
+    | {
+          operation: "verifyRunDatabaseEvidenceV2";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          data: S["DatabaseEvidenceVerifyV2"];
       }
     | {
           operation: "collectRunSystemLogs";
@@ -299,7 +307,7 @@ export type CloudOperation =
           params: {
               workspaceId: string;
           };
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "assignManualExecution";
@@ -337,7 +345,7 @@ export type CloudOperation =
           params: {
               workspaceId: string;
           };
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "createTestDefect";
@@ -398,7 +406,7 @@ export type CloudOperation =
           params: {
               workspaceId: string;
           };
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "importRequirementDocument";
@@ -873,7 +881,7 @@ export type CloudOperation =
       }
     | {
           operation: "listNotifications";
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "markAllNotificationsRead";

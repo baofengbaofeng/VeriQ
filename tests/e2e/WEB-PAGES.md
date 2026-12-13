@@ -41,7 +41,7 @@
 | `/ai/history`                            | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                                                                       | `ai-history.spec.ts`                                      |
 | `/admin/users`                           | `00-auth.spec.ts`、`management-consistency.spec.ts`、`console/table-empty.spec.ts`                                                                      | `admin-users.spec.ts`                                     |
 | `/admin/audit`                           | `console/role-policy-audit.spec.ts`、`management-consistency.spec.ts`                                                                                   | `system-audit.spec.ts`                                    |
-| `/notifications`                         | `console/notifications.spec.ts`、`management-consistency.spec.ts`                                                                                       | `notifications.spec.ts`                                   |
+| `/notifications`                         | `pages/notifications.spec.ts`、`management-consistency.spec.ts`                                                                                         | `notifications.spec.ts`                                   |
 | `/integrations/mcp/review`               | `mcp-review.spec.ts`                                                                                                                                    | `mcp-review.spec.ts`                                      |
 | `/component-preview`                     | `component-preview.spec.ts`（含筛选菜单完整文字及箭头布局）、`page-guides.spec.ts`                                                                      | `component-preview.spec.ts`                               |
 | `/`、未注册路径                          | `console/breadcrumbs.spec.ts`、`00-auth.spec.ts`；旧功能路径在 `bundles.spec.ts` 中做退役边界验证                                                       | `routing.spec.ts`                                         |
@@ -67,7 +67,7 @@
 
 报告页用例覆盖组合筛选、时间边界、独立详情与页签、合并诊断分页、诊断新页跳过摘要读取、Vertical Tab、自动读取全部事件、事件字段独立列、严重程度徽章及等宽耗时胶囊、序号居中、缺值留空、长值单行横向滚动、请求关联列随表滚动、滚动时保留事件表外框、点击查看图标打开无边框请求关联浮窗、请求字段分组与长路径换行、只读 JSON 编辑器铺满且随高度变化、证据右推窗的编号提示、KB 单位、截图和弹窗联动放大、隔离 HTML、JSON/XML 缩进、只读源文件、原始日志和全屏 Trace、按日志源配置展示日志、无名称用例、报告与用例等待及完成时不显示提示、运行证据跨用例分页、按精确用例执行查看右推窗，以及关闭后保持原页签和页码。
 
-人工测试页用例覆盖分派右推窗、步骤菜单布局、拖动排序、步骤记录、完成，以及多执行人和多状态的组合查询、右对齐筛选按钮及步骤字重。消息页用例覆盖通知类型纯文本、查看图标、单条已读与关联内容定位。测试缺陷页用例覆盖已选附件列表、清空、附件登记与下载、三行筛选布局和 Context 标记。
+人工测试页用例覆盖分派右推窗、步骤菜单布局、拖动排序、步骤记录、完成，以及多执行人和多状态的组合查询、右对齐筛选按钮及步骤字重。消息页用例覆盖通知类型纯文本、查看图标、单条已读与关联内容定位。验证首次静默、延迟投递、4 条和 25 条同批提醒、超时递补、26 条跨页读取时水位变动及重连去重。测试缺陷页用例覆盖已选附件列表、清空、附件登记与下载、三行筛选布局和 Context 标记。
 缺陷和报告到 Agent 的新会话、草稿、附件与显式发送由 `browser/journeys/agent-domain-entry.spec.ts` 验证。报告 PNG 覆盖未配置模型时保留草稿、纯文本模型需先移除图片，以及图片模型显式发送和重试。
 同一旅程覆盖 Agent 标题栏的模型状态、独立可搜索历史和归档过滤、切换后恢复草稿及附件、更多菜单、报告上下文、两条附件预览、键盘展开与收起，以及最小高度下附件可滚动且发送按钮可见。折叠仅影响展示，仍发送所有保留的文件。
 

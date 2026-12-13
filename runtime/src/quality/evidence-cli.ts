@@ -71,15 +71,18 @@ export function registerQualityEvidence(program: Command, signal: AbortSignal): 
                 method: "GET",
                 path: database,
                 params: { runId },
-                query: new URLSearchParams(options.attempt ? { attemptId: options.attempt } : {}),
+                query: new URLSearchParams({
+                    includeObservedAt: "true",
+                    ...(options.attempt ? { attemptId: options.attempt } : {}),
+                }),
             }),
         );
     workspaceOptions(group.command("database-verify <run-id>").description("Verify a configured database plan"))
-        .requiredOption("--body-file <path>", "JSON verification plan selection and request ID")
+        .requiredOption("--body-file <path>", "JSON plan selection with connectionRevision and request ID")
         .action(async (runId: string, options: WorkspaceOptions & { bodyFile: string }) =>
             request(options, {
                 method: "POST",
-                path: `${database}/verify`,
+                path: `${database}/verify-v2`,
                 params: { runId },
                 body: await connectionBody(options.bodyFile),
             }),

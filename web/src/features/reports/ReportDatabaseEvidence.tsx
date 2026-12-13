@@ -15,7 +15,7 @@ import { DataTable, Table, TableStateCell, TableViewport } from "../../component
 import { useAction } from "../../components/ui";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { tx } from "../../i18n/locale";
-import { request } from "../../transport/api";
+import { ApiError, request } from "../../transport/api";
 import type { Workspace } from "../workspaces/adapters";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useRequestLifetime } from "../../transport/request-lifetime";
@@ -85,14 +85,14 @@ export function ReportDatabaseEvidence({
         enabled: !!scope,
         queryFn: ({ signal: current }) =>
             request<Schemas["DatabaseEvidencePage"]>(
-                path + (attemptId ? `?attemptId=${encodeURIComponent(attemptId)}` : ""),
+                path + "?includeObservedAt=true" + (attemptId ? `&attemptId=${encodeURIComponent(attemptId)}` : ""),
                 "GET",
                 undefined,
                 scope ? AbortSignal.any([scope, current]) : current,
             ),
     });
     const local = useLocalSort("databaseEvidence", evidence.data?.items ?? [], {
-        createdAt: (item) => Date.parse(item.createdAt),
+        createdAt: (item) => Date.parse(item.observedAt ?? item.createdAt),
         outcome: (item) => item.outcome,
     });
     if (evidence.error) return <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />;
@@ -110,16 +110,33 @@ export function ReportDatabaseEvidence({
         if (!scope || scope.aborted || !access.canVerify || !selected || !valid || action.busy) return;
         const selection = JSON.stringify([path, choice, rule]);
         if (replay.current?.selection !== selection) replay.current = { selection, requestId: crypto.randomUUID() };
-        const body: Schemas["DatabaseEvidenceVerify"] = {
+        const body: Schemas["DatabaseEvidenceVerifyV2"] = {
             attemptId: selected.attemptId,
             connectionId: selected.connectionId,
+            connectionRevision: selected.connectionRevision,
             object: selected.object,
             requestId: replay.current.requestId,
             ...(rule === "observe" ? {} : { rule: rule.slice(5) }),
         };
         void action.submit(
             async (complete) => {
-                const saved = await request<Schemas["DatabaseEvidenceSnapshot"]>(`${path}/verify`, "POST", body, scope);
+                let saved: Schemas["DatabaseEvidenceSnapshot"];
+                try {
+                    saved = await request<Schemas["DatabaseEvidenceSnapshot"]>(
+                        `${path}/verify-v2`,
+                        "POST",
+                        body,
+                        scope,
+                    );
+                } catch (error) {
+                    if (error instanceof ApiError && error.code === "DATABASE_REQUEST_CONFLICT" && !scope.aborted) {
+                        setChoice("");
+                        setRule("");
+                        replay.current = undefined;
+                        await client.invalidateQueries({ queryKey: ["workspace", path] });
+                    }
+                    throw error;
+                }
                 replay.current = undefined;
                 await client.invalidateQueries({ queryKey: ["workspace", path] });
                 complete(tx(outcomes[saved.outcome]));
@@ -200,7 +217,10 @@ export function ReportDatabaseEvidence({
                             {local.ordered.map((item) => (
                                 <tr key={item.snapshotId}>
                                     <td className="vq-table-timestamp">
-                                        <time dateTime={item.createdAt}>{timestamp(item.createdAt)}</time>
+                                        <time dateTime={item.observedAt ?? item.createdAt}>
+                                            {timestamp(item.observedAt ?? item.createdAt)}
+                                        </time>
+                                        {!item.observedAt && <> · {tx("Request time")}</>}
                                     </td>
                                     <td>
                                         <UuidText>{item.attemptId}</UuidText>

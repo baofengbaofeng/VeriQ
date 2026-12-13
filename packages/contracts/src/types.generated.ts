@@ -2876,6 +2876,7 @@ export interface ContractDefinitions {
   EvidenceConnectionSshSettings?: EvidenceConnectionSshSettings;
   EvidenceConnectionGitSettings?: EvidenceConnectionGitSettings;
   DatabaseEvidenceVerify?: DatabaseEvidenceVerify;
+  DatabaseEvidenceVerifyV2?: DatabaseEvidenceVerifyV2;
   DatabaseEvidencePlan?: DatabaseEvidencePlan;
   DatabaseEvidenceSnapshot?: DatabaseEvidenceSnapshot;
   DatabaseEvidencePage?: DatabaseEvidencePage;
@@ -2957,6 +2958,7 @@ export interface ParameterTypes {
  * via the `definition` "NotificationWorkspaceInviteDTO".
  */
 export interface NotificationWorkspaceInviteDTO {
+  deliverySequence?: string;
   id: Id;
   kind: "WORKSPACE_INVITED";
   workspaceId: Id;
@@ -2973,6 +2975,7 @@ export interface NotificationWorkspaceInviteDTO {
  * via the `definition` "NotificationAgentReplyDTO".
  */
 export interface NotificationAgentReplyDTO {
+  deliverySequence?: string;
   id: Id;
   kind: "AGENT_REPLY";
   workspaceId: Id;
@@ -2989,6 +2992,7 @@ export interface NotificationAgentReplyDTO {
  * via the `definition` "NotificationRunDTO".
  */
 export interface NotificationRunDTO {
+  deliverySequence?: string;
   id: Id;
   kind: "RUN_STARTED" | "RUN_FINISHED";
   workspaceId: Id;
@@ -3004,6 +3008,8 @@ export interface NotificationRunDTO {
  * via the `definition` "NotificationInboxDTO".
  */
 export interface NotificationInboxDTO {
+  deliveryRevision?: string;
+  deliveryThrough?: string;
   /**
    * @maxItems 100
    */
@@ -4981,6 +4987,18 @@ export interface DatabaseEvidenceVerify {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DatabaseEvidenceVerifyV2".
+ */
+export interface DatabaseEvidenceVerifyV2 {
+  connectionId: Id;
+  connectionRevision: number;
+  attemptId: Id;
+  object: string;
+  rule?: string;
+  requestId: Id;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "DatabaseEvidencePlan".
  */
 export interface DatabaseEvidencePlan {
@@ -5008,6 +5026,7 @@ export interface DatabaseEvidenceSnapshot {
     [k: string]: string | number | boolean | null;
   }[];
   truncated: boolean;
+  observedAt?: string;
   createdAt: string;
 }
 /**
