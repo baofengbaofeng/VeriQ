@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import * as sdk from "../src/index.js";
 import { fixture, a, step } from "./helpers.js";
@@ -60,7 +61,7 @@ it("runs response assertions before checked extraction and dependent assertions 
     expect(ctx.vars.id).toBe("saved-1");
     const saves = f.requests.filter((r) => r.method === "POST" && r.path === "/save");
     expect(saves).toHaveLength(1);
-    expect(JSON.parse(saves[0]!.body)).toEqual({ code: "attempt-1", expectedId: "saved-1" });
+    expect(JSON.parse(requirePresent(saves[0]).body)).toEqual({ code: "attempt-1", expectedId: "saved-1" });
 });
 it("HTTP 200 with missing persistence is FAILED and eventual queries remain GET only", async () => {
     expect(sdk).toHaveProperty("executeStep");
@@ -302,10 +303,10 @@ it.each([
     expect(compiled.issues).toEqual([]);
     const ctx = sdk.createStepContext({ ...f.options, data });
     try {
-        const result = await sdk.executeStep(compiled.cases[0]!.steps[0]!, ctx);
+        const result = await sdk.executeStep(requirePresent(requirePresent(compiled.cases[0]).steps[0]), ctx);
         expect(result.status, JSON.stringify(result)).toBe("PASSED");
         expect(result.observers[0]?.matchedCount).toBe(1);
-        const params = new URL(f.requests.at(-1)!.path, f.origin).searchParams;
+        const params = new URL(requirePresent(f.requests.at(-1)).path, f.origin).searchParams;
         for (const [key, value] of Object.entries(wire))
             expect(params.getAll(key)).toEqual(Array.isArray(value) ? value : [value]);
         expect(params.has("empty")).toBe(false);

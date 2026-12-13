@@ -10,10 +10,10 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { type FileEntry } from "@veriq/contracts";
+import type { FileEntry } from "@veriq/contracts";
 import { Sheet } from "../../components";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
-import { type ResourceAdapter, type Resource } from "./adapters";
+import type { ResourceAdapter, Resource } from "./adapters";
 import { SourceEditor } from "../../components/SourceEditor";
 import { useEditorTranslationOptions } from "./i18n";
 import { ResourceTableValue } from "./ResourceTableValue";
@@ -324,7 +324,9 @@ export function Impact({
 
 const browserNames = { chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" } as const;
 
-/** Plans pin a published suite version and can still reference it after archival. */
+/**
+ * Plans pin a published suite version and can still reference it after archival.
+ */
 export function SuitePlanImpact({
     resourceId,
     workspaceId,
@@ -436,8 +438,8 @@ export function SuitePlanImpact({
                                 <td>{plan.name}</td>
                                 <td className="vq-suite-impact-version">
                                     {plan.suiteVersionNo ? (
-                                        <Tooltip content={plan.suiteVersionId}>
-                                            <span tabIndex={0}>v{plan.suiteVersionNo}</span>
+                                        <Tooltip focusable content={plan.suiteVersionId}>
+                                            <span>v{plan.suiteVersionNo}</span>
                                         </Tooltip>
                                     ) : (
                                         <ResourceTableValue value={plan.suiteVersionId} label={tx("Suite version")} />
@@ -445,8 +447,8 @@ export function SuitePlanImpact({
                                 </td>
                                 <td>
                                     {plan.environmentVersion ? (
-                                        <Tooltip content={plan.environmentVersionId}>
-                                            <span tabIndex={0}>{environment(plan)}</span>
+                                        <Tooltip focusable content={plan.environmentVersionId}>
+                                            <span>{environment(plan)}</span>
                                         </Tooltip>
                                     ) : (
                                         <ResourceTableValue
@@ -465,7 +467,10 @@ export function SuitePlanImpact({
                                 <TableActionCell>
                                     <Tooltip content={tx("View plan")}>
                                         <IconLink
-                                            to={`/execution-plans?workspaceId=${encodeURIComponent(workspaceId)}&planId=${encodeURIComponent(plan.id)}`}
+                                            to={
+                                                `/execution-plans?workspaceId=${encodeURIComponent(workspaceId)}` +
+                                                `&planId=${encodeURIComponent(plan.id)}`
+                                            }
                                             aria-label={`${tx("View plan")} · ${plan.name}`}
                                         >
                                             <svg aria-hidden="true" width="16" height="16">

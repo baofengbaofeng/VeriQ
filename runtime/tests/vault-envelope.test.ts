@@ -3,6 +3,7 @@
  * cryptography to verify authentication binding, size limits, and failure messages; they do not describe
  * standalone algorithm tests as persistence acceptance of the system vault or an installation environment.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { test } from "node:test";
@@ -143,7 +144,7 @@ test("ciphertext, IV, tag and authenticated metadata modifications cannot decryp
     for (const field of ["ciphertext", "iv", "tag"]) {
         const envelope = JSON.parse(wire);
         const bytes = Buffer.from(envelope[field], "base64url");
-        bytes[0] = bytes[0]! ^ 1;
+        bytes[0] = requirePresent(bytes[0]) ^ 1;
         envelope[field] = bytes.toString("base64url");
         failure(() => openEnvelope(JSON.stringify(envelope), binding, key), "VAULT_AUTHENTICATION_FAILED");
     }

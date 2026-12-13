@@ -4,6 +4,7 @@ Online attempts and offline import facts are projected separately, preserving cu
 gates.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import CharField, Count, Exists, OuterRef, Q, QuerySet, Subquery, Value
@@ -418,121 +419,158 @@ class RunReport:
         )
 
     def case_page(
-        self,
-        page: Page,
-        outcome: str | None,
-        *,
-        case_execution_id: str | None = None,
-        failure_code: str | None = None,
-        status: str | None = None,
-        diagnostics: CaseDiagnosticFilters | None = None,
-        include_case_titles: bool = False,
+        self, page: Page, outcome: str | None, options: "CasePageOptions | None" = None
     ) -> dict[str, Any]:
-        """First check retention and size within the bounded run, then filter and page stably.
-
-        The same match set computes the total and this page's details.
-        """
+        """Apply one filter scope before counting, paging and projecting the authorized run."""
         self.check_bounds()
+        criteria = options or CasePageOptions()
+        evidence = _CaseEvidence(self) if criteria.needs_evidence else None
         query = self.cases
-        if case_execution_id is not None:
-            query = query.filter(business_id=case_execution_id)
-        if failure_code is not None or diagnostics is not None:
-            attempts, attempt_outcome, reference = diagnostic_attempts(self)
-            failures = failure_attempts(attempts, attempt_outcome)
-            case_failures = failures.filter(**{reference: OuterRef("business_id")})
-        if failure_code is not None:
-            query = query.filter(Exists(case_failures.filter(code=failure_code)))
-        if diagnostics is not None:
-            recoveries = retry_recoveries(self.cases, attempts, reference, attempt_outcome)
-            if diagnostics.kinds:
-                matching_kind = Q()
-                if "FAILURE" in diagnostics.kinds:
-                    matching_kind |= Q(Exists(case_failures))
-                if "RETRY_RECOVERY" in diagnostics.kinds:
-                    matching_kind |= Q(
-                        business_id__in=Subquery(recoveries.order_by().values("business_id"))
-                    )
-                query = query.filter(matching_kind)
-            if diagnostics.failure_codes:
-                query = query.filter(
-                    Exists(case_failures.filter(code__in=diagnostics.failure_codes))
-                )
+        if criteria.case_execution_id is not None:
+            query = query.filter(business_id=criteria.case_execution_id)
+        if evidence is not None:
+            query = evidence.filtered(query, criteria)
         if outcome is not None:
             query = query.filter(has_outcome=True, outcome_value=outcome)
-        if status is not None:
+        if criteria.status is not None:
             query = query.filter(
-                Q(has_outcome=True, outcome_value=status) | Q(has_outcome=False, state=status)
+                Q(has_outcome=True, outcome_value=criteria.status)
+                | Q(has_outcome=False, state=criteria.status)
             )
-        if include_case_titles:
+        if criteria.include_case_titles:
             query = query.annotate(evidence_case_title=self.case_title())
         if page.q:
-            term = page.q.lower()
-            matches_search = (
-                Q(folded_id__contains=term)
-                | Q(folded_case_version__contains=term)
-                | Q(folded_state__contains=term)
-                | Q(folded_outcome__contains=term)
-            )
-            if diagnostics is not None:
-                matches_search |= Q(
-                    Exists(
-                        case_failures.alias(folded_code=Lower("code")).filter(
-                            folded_code__contains=term
-                        )
-                    )
-                )
-            if include_case_titles:
-                query = query.alias(folded_title=Lower("evidence_case_title"))
-                matches_search |= Q(folded_title__contains=term)
-            query = query.alias(
-                folded_id=Lower("business_id"),
-                folded_case_version=Lower("case_version_id"),
-                folded_state=Lower("state"),
-                folded_outcome=Lower("outcome_value"),
-            ).filter(matches_search)
+            query = _search_cases(query, page.q.lower(), criteria, evidence)
         total = query.count()
         offset = (page.page - 1) * page.size
         if offset >= total:
             return page.result([], total)
         page_rows = query.order_by(*page.ordering())[offset : offset + page.size]
-        if include_case_titles:
+        if criteria.include_case_titles:
             titles = dict(page_rows.values_list("business_id", "evidence_case_title"))
             case_ids = list(titles)
         else:
             case_ids = list(page_rows.values_list("business_id", flat=True))
         by_id = {item["id"]: item for item in self.full(case_ids)["cases"]}
         items = [by_id[identifier] for identifier in case_ids]
-        if include_case_titles:
+        if criteria.include_case_titles:
             for item in items:
                 item["title"] = titles[item["id"]]
+        if evidence is not None:
+            evidence.annotate_items(items, case_ids, criteria)
+        return page.result(items, total)
+
+
+@dataclass(frozen=True)
+class CasePageOptions:
+    """Filters and optional projections used by the report case directory."""
+
+    case_execution_id: str | None = None
+    failure_code: str | None = None
+    status: str | None = None
+    diagnostics: CaseDiagnosticFilters | None = None
+    include_case_titles: bool = False
+
+    @property
+    def needs_evidence(self) -> bool:
+        """Avoid constructing attempt queries for the ordinary case list."""
+        return self.failure_code is not None or self.diagnostics is not None
+
+
+class _CaseEvidence:
+    """Use the same lazy attempt queries for filtering and for the returned page."""
+
+    def __init__(self, report: RunReport) -> None:
+        attempts, outcome, self.reference = diagnostic_attempts(report)
+        self.failures = failure_attempts(attempts, outcome)
+        self.case_failures = self.failures.filter(**{self.reference: OuterRef("business_id")})
+        self.recoveries = retry_recoveries(report.cases, attempts, self.reference, outcome)
+
+    def filtered(self, query: QuerySet[Any], criteria: CasePageOptions) -> QuerySet[Any]:
+        """Combine failure and recovery predicates before paging."""
+        failure_code = criteria.failure_code
+        diagnostics = criteria.diagnostics
+        if failure_code is not None:
+            query = query.filter(Exists(self.case_failures.filter(code=failure_code)))
+        if diagnostics is not None:
+            if diagnostics.kinds:
+                matching_kind = Q()
+                if "FAILURE" in diagnostics.kinds:
+                    matching_kind |= Q(Exists(self.case_failures))
+                if "RETRY_RECOVERY" in diagnostics.kinds:
+                    matching_kind |= Q(
+                        business_id__in=Subquery(self.recoveries.order_by().values("business_id"))
+                    )
+                query = query.filter(matching_kind)
+            if diagnostics.failure_codes:
+                query = query.filter(
+                    Exists(self.case_failures.filter(code__in=diagnostics.failure_codes))
+                )
+        return query
+
+    def annotate_items(
+        self, items: list[dict[str, Any]], case_ids: list[str], criteria: CasePageOptions
+    ) -> None:
+        """Restrict attempts and attach requested diagnostic facts only for this page."""
+        failure_code = criteria.failure_code
         if failure_code is not None:
             matching_ids = set(
-                failures.filter(code=failure_code, **{f"{reference}__in": case_ids}).values_list(
-                    "business_id", flat=True
-                )
+                self.failures.filter(
+                    code=failure_code, **{f"{self.reference}__in": case_ids}
+                ).values_list("business_id", flat=True)
             )
             for item in items:
                 item["attempts"] = [
                     attempt for attempt in item["attempts"] if attempt["id"] in matching_ids
                 ]
-        if diagnostics is not None:
+        if criteria.diagnostics is not None:
             codes_by_case: dict[str, list[str]] = {}
             for case_id, code in (
-                failures.filter(**{f"{reference}__in": case_ids})
-                .values_list(reference, "code")
-                .order_by(reference, "code")
+                self.failures.filter(**{f"{self.reference}__in": case_ids})
+                .values_list(self.reference, "code")
+                .order_by(self.reference, "code")
                 .distinct()
             ):
                 codes_by_case.setdefault(case_id, []).append(code)
             recovered = set(
-                recoveries.filter(business_id__in=case_ids).values_list("business_id", flat=True)
+                self.recoveries.filter(business_id__in=case_ids).values_list(
+                    "business_id", flat=True
+                )
             )
             for item in items:
                 item["diagnostics"] = {
                     "failureCodes": codes_by_case.get(item["id"], []),
                     "retryRecovered": item["id"] in recovered,
                 }
-        return page.result(items, total)
+
+
+def _search_cases(
+    query: QuerySet[Any], term: str, criteria: CasePageOptions, evidence: _CaseEvidence | None
+) -> QuerySet[Any]:
+    """Search only columns enabled for the current report projection."""
+    matches_search = (
+        Q(folded_id__contains=term)
+        | Q(folded_case_version__contains=term)
+        | Q(folded_state__contains=term)
+        | Q(folded_outcome__contains=term)
+    )
+    if criteria.diagnostics is not None and evidence is not None:
+        matches_search |= Q(
+            Exists(
+                evidence.case_failures.alias(folded_code=Lower("code")).filter(
+                    folded_code__contains=term
+                )
+            )
+        )
+    if criteria.include_case_titles:
+        query = query.alias(folded_title=Lower("evidence_case_title"))
+        matches_search |= Q(folded_title__contains=term)
+    return query.alias(
+        folded_id=Lower("business_id"),
+        folded_case_version=Lower("case_version_id"),
+        folded_state=Lower("state"),
+        folded_outcome=Lower("outcome_value"),
+    ).filter(matches_search)
 
 
 def _check_loaded_retention(

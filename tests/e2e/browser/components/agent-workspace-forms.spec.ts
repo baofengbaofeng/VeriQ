@@ -2,13 +2,14 @@
  * Chromium obtains a form card through a normal conversation, verifies the employee turn request and business
  * form navigation on click, then uses archiving to prove the old entry still requires authorization.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { randomUUID } from "node:crypto";
 import { conversationForm } from "../support/agent-conversation-form";
 import { expect, test } from "@playwright/test";
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 
-test("an authorized inline form preserves the exact chat draft and repeated clicks recheck access", async ({
+test("an authorized Web form preserves the exact chat draft and repeated clicks recheck access", async ({
     page,
     baseURL,
 }) => {
@@ -26,18 +27,21 @@ test("an authorized inline form preserves the exact chat draft and repeated clic
         const verification = await verified;
         expect(verification.request().method()).toBe("GET");
         expect(verification.status()).toBe(200);
-        const panel = page.getByRole("region", { name: "Configure execution environments", exact: true });
-        await expect(panel.getByRole("heading", { name: "Execution environments", exact: true }).first()).toBeVisible();
-        await expect(page).toHaveURL(url);
-        await panel.getByRole("button", { name: "Close form", exact: true }).click();
-        await expect(panel).toHaveCount(0);
+        const heading = page.getByRole("main").getByRole("heading", { name: "Execution environments", exact: true });
+        const destination = `/resources/environments?workspaceId=${workspaceId}&fromAgentForm=1`;
+        await expect(page).toHaveURL(destination);
+        await expect(heading).toBeVisible();
         await expect(draft).toHaveValue("Keep my pending message.");
-        await expect(card).toBeVisible();
-        await card.click();
-        await expect(panel).toBeVisible();
-        await page.getByRole("button", { name: "New conversation", exact: true }).click();
-        await expect(panel).toHaveCount(0);
+        await page.goBack();
         await expect(page).toHaveURL(url);
+        await expect(heading).toHaveCount(0);
+        await expect(draft).toHaveValue("Keep my pending message.");
+        const repeated = page.waitForResponse(verification.url());
+        await card.click();
+        expect((await repeated).status()).toBe(200);
+        await expect(heading).toBeVisible();
+        await page.getByRole("button", { name: "New conversation", exact: true }).click();
+        await expect(page).toHaveURL(destination);
         expect((await page.request.delete(base, { headers })).status()).toBe(200);
         const closed = await page.request.get(verification.url());
         expect(closed.status(), await closed.text()).toBe(409);
@@ -46,14 +50,15 @@ test("an authorized inline form preserves the exact chat draft and repeated clic
     });
 });
 
-test("inline archive retains the outer URL and requires the original confirmation", async ({ page, baseURL }) => {
+test("archive opens the selected workspace and requires the original confirmation", async ({ page, baseURL }) => {
     await conversationForm(page, baseURL, "WORKSPACE_ARCHIVE", async ({ workspaceId }, calls) => {
-        const entry = page.url();
+        const entry = `/workspaces?workspaceId=${workspaceId}&fromAgentForm=1`;
         const card = page.getByRole("button", { name: "Review workspace archive settings", exact: true });
         await card.click();
-        const panel = page.getByRole("region", { name: "Review workspace archive settings", exact: true });
-        await expect(panel.getByRole("button", { name: "Rename Workspace", exact: true })).toHaveCount(0);
-        await expect(panel.getByRole("tablist", { name: "Workspace settings" })).toHaveCount(0);
+        await expect(page).toHaveURL(entry);
+        const panel = page.getByRole("main");
+        await expect(panel.getByRole("button", { name: "Rename Workspace", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Close Agent window", exact: true }).click();
         const archive = panel.getByRole("button", { name: "Archive Workspace", exact: true });
         await archive.click();
         const dialog = page.getByRole("dialog", { name: "Archive Workspace", exact: true });
@@ -72,15 +77,16 @@ test("inline archive retains the outer URL and requires the original confirmatio
         expect(confirmed.status()).toBe(200);
         expect(await confirmed.request().headerValue("x-veriq-agent-form")).toMatch(/^[a-f\d-]{36}$/i);
         expect((await (await page.request.get(base)).json()).data.archived).toBe(true);
-        await expect(page).toHaveURL(entry);
+        await expect(dialog).toHaveCount(0);
         expect(calls()).toBe(2);
     });
 });
 
-test("the sheet keeps its draft while an inline dataset opens its actual detail page and returns", async ({
+test("the sheet keeps its draft while a linked dataset opens its actual detail page and returns", async ({
     page,
     baseURL,
 }) => {
+    await page.setViewportSize({ width: 1920, height: 900 });
     await conversationForm(page, baseURL, "HTTP_DATASET", async ({ workspaceId, headers }) => {
         const entry = page.url();
         const document = {
@@ -103,28 +109,26 @@ test("the sheet keeps its draft while an inline dataset opens its actual detail 
         const draft = sheet.getByRole("textbox", { name: "Message", exact: true });
         await draft.fill("Draft in the active drawer");
         await sheet.getByRole("button", { name: "Configure HTTP datasets", exact: true }).click();
-        const panel = sheet.getByRole("region", { name: "Configure HTTP datasets", exact: true });
+        const panel = page.getByRole("main");
+        await expect(page).toHaveURL(`/resources/datasets?workspaceId=${workspaceId}&fromAgentForm=1`);
         const details = panel.getByRole("link", {
-            name: "Details for Inline dataset (inline_dataset)",
+            name: "Manage Inline dataset (inline_dataset)",
             exact: true,
         });
+        await expect(draft).toHaveValue("Draft in the active drawer");
         await details.click();
         await expect(panel.getByRole("heading", { name: "Inline dataset", exact: true })).toBeVisible();
         await expect(panel.getByRole("tablist", { name: "Dataset editor", exact: true })).toBeVisible();
-        await panel.getByRole("link", { name: "Datasets", exact: true }).click();
+        await page.goBack();
         await expect(details).toBeVisible();
-        await panel.getByRole("button", { name: "Close form", exact: true }).click();
-        await expect(draft).toHaveValue("Draft in the active drawer");
+        await page.goBack();
         await expect(page).toHaveURL(entry);
+        await expect(draft).toHaveValue("Draft in the active drawer");
     });
 });
 
-test("an inline notification resolves its private detail without replacing the current chat", async ({
-    page,
-    baseURL,
-}) => {
+test("the inbox preserves the draft until the employee opens the private reply", async ({ page, baseURL }) => {
     await conversationForm(page, baseURL, "NOTIFICATION_INBOX", async ({ workspaceId, headers }) => {
-        const entry = page.url();
         const draft = page.getByRole("textbox", { name: "Message", exact: true });
         const card = page.getByRole("button", { name: "View my notifications", exact: true });
         await expect(card).toBeVisible();
@@ -132,7 +136,10 @@ test("an inline notification resolves its private detail without replacing the c
         // The unshown second private session produces a real delayed delivery. The reply visible on the
         // current screen actively confirms and cancels delivery per product rules.
         const sessions = `/api/v1/workspaces/${workspaceId}/agent/sessions`;
-        const created = await page.request.post(sessions, { headers, data: { title: "Unopened notification target" } });
+        const created = await page.request.post(sessions, {
+            headers,
+            data: { title: `Unopened notification ${randomUUID()}` },
+        });
         expect(created.status(), await created.text()).toBe(201);
         const sessionId = (await created.json()).data.id;
         const reply = await page.request.post(`${sessions}/${sessionId}/turns/stream`, {
@@ -151,7 +158,10 @@ test("an inline notification resolves its private detail without replacing the c
         await expect.poll(inboxNotice).toBeTruthy();
         const notice = await inboxNotice();
         await card.click();
-        const panel = page.getByRole("region", { name: "View my notifications", exact: true });
+        await expect(page).toHaveURL("/notifications");
+        await expect(draft).toHaveValue("Keep this pending reply");
+        await page.getByRole("button", { name: "Close Agent window", exact: true }).click();
+        const panel = page.getByRole("main");
         const read = page.waitForResponse(
             (response) =>
                 response.request().method() === "POST" && response.url().endsWith(`/notifications/${notice.id}/read`),
@@ -159,17 +169,13 @@ test("an inline notification resolves its private detail without replacing the c
         await panel
             .getByRole("row")
             .filter({ hasText: notice.sessionTitle })
-            .getByRole("button", { name: "View", exact: true })
+            .getByRole("button", { name: "Go to", exact: true })
             .click();
         expect((await read).status()).toBe(200);
-        const detail = panel.getByRole("region", { name: "Notification details", exact: true });
-        await expect(detail).toContainText(notice.preview);
-        await expect(detail.getByRole("button", { name: "View", exact: true })).toHaveCount(0);
-        await detail.getByRole("link", { name: "Back to notifications", exact: true }).click();
-        await expect(detail).toHaveCount(0);
-        await panel.getByRole("button", { name: "Close form", exact: true }).click();
-        await expect(draft).toHaveValue("Keep this pending reply");
-        await expect(page).toHaveURL(entry);
+        const agent = page.getByRole("dialog", { name: "Agent", exact: true });
+        await expect(agent.locator(".vq-agent-thread-title")).toHaveText(notice.sessionTitle);
+        await expect(agent.getByText(notice.preview, { exact: true })).toBeVisible();
+        await expect(page).toHaveURL("/notifications");
     });
 });
 
@@ -179,7 +185,7 @@ test("a separate browser signs in at the verified form URL and continues in its 
     baseURL,
 }) => {
     await installed(page, baseURL);
-    const { workspaceId } = await editorScope(page, "workspace-form-browser-login");
+    const { workspaceId } = await editorScope(page, `browser-login-${randomUUID()}`);
     const browserProfile = await browser.newContext({ baseURL });
     try {
         const external = await browserProfile.newPage();
@@ -190,7 +196,7 @@ test("a separate browser signs in at the verified form URL and continues in its 
         await external.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
         await external.getByLabel("Password").fill("Browser password 123!");
         await external.getByRole("button", { name: "Sign in", exact: true }).click();
-        await expect(external.getByRole("tabpanel", { name: "Members", exact: true })).toBeVisible();
+        await expect(external.getByRole("table", { name: "Members", exact: true })).toBeVisible();
         expect(new URL(external.url()).pathname + new URL(external.url()).search).toBe(path);
     } finally {
         await browserProfile.close();
@@ -213,7 +219,7 @@ test("desktop card opens the native destination only after reading the authorize
     const launches = page.locator("#launches");
     await expect(launches).toContainText("AUTH_CREDENTIALS");
     const workspaceId = "22222222-2222-4222-8222-222222222222";
-    expect(JSON.parse((await launches.textContent())!)).toEqual([
+    expect(JSON.parse(requirePresent(await launches.textContent()))).toEqual([
         {
             destination: {
                 platform: "desktop",
@@ -232,14 +238,14 @@ test("desktop card opens the native destination only after reading the authorize
 });
 
 /**
- * The three management cards reuse real pages and issue only reads for their own capability; even when the
- * account itself has system-admin permission, other directories are not loaded incidentally.
+ * The Web cards open normal management pages. Check the selected workspace and writes independently of
+ * the additional directory reads permitted to the administrator.
  */
 for (const scenario of [
     {
         capability: "WORKSPACE_MEMBERS",
         label: "Manage workspace members and roles",
-        reads: ["/members", "/invitations"],
+        reads: ["/api/v1/admin/users"],
     },
     { capability: "DEVICE_CREDENTIAL_DELIVERY", label: "Review device credential delivery", reads: ["/runtimes"] },
     {
@@ -248,29 +254,40 @@ for (const scenario of [
         reads: ["/service-accounts"],
     },
 ]) {
-    test(`isolated management form renders only the selected ${scenario.capability} domain`, async ({
-        page,
-        baseURL,
-    }) => {
+    test(`Web management card opens the selected ${scenario.capability} domain`, async ({ page, baseURL }) => {
         await conversationForm(page, baseURL, scenario.capability, async ({ workspaceId }) => {
             const paths = new Set<string>();
-            page.on("request", (request) => paths.add(new URL(request.url()).pathname));
-            await page.getByRole("button", { name: scenario.label, exact: true }).click();
-            const panel = page.getByRole(scenario.capability === "CI_PLAN_TOKENS" ? "dialog" : "region", {
-                name: scenario.label,
-                exact: true,
+            const writes: string[] = [];
+            page.on("request", (request) => {
+                const path = new URL(request.url()).pathname;
+                if (request.method() === "GET") paths.add(path);
+                else if (
+                    path.startsWith("/api/v1/admin/") ||
+                    (path.startsWith("/api/v1/workspaces/") && !path.includes("/agent/"))
+                ) {
+                    writes.push(path);
+                }
             });
+            await page.getByRole("button", { name: scenario.label, exact: true }).click();
+            const panel = page.getByRole("main");
+            await expect(page).toHaveURL(
+                (url) =>
+                    url.searchParams.get("workspaceId") === workspaceId &&
+                    url.searchParams.get("fromAgentForm") === "1",
+            );
             if (scenario.capability === "WORKSPACE_MEMBERS") {
                 await expect(panel.getByRole("table", { name: "Members", exact: true })).toBeVisible();
-                await expect(panel.getByRole("tablist", { name: "Workspace settings" })).toHaveCount(0);
-                expect(paths.has("/api/v1/admin/users")).toBe(false);
+                await expect(panel.getByRole("tab", { name: "Invitations" })).toBeVisible();
+                await expect(
+                    panel.getByRole("tab", { name: "Members", exact: true, selected: true }).first(),
+                ).toBeVisible();
             } else if (scenario.capability === "DEVICE_CREDENTIAL_DELIVERY") {
                 await expect(
-                    panel.getByText("No registered Runtimes in this Workspace.", { exact: true }),
+                    panel.getByText("No registered Runtimes in this Workspace", { exact: true }),
                 ).toBeVisible();
                 await expect(panel.getByRole("heading", { name: "Deployment service accounts" })).toHaveCount(0);
                 await expect(panel.getByRole("button", { name: "Inspect device" })).toHaveCount(0);
-                expect(paths.has(`/api/v1/workspaces/${workspaceId}/service-accounts`)).toBe(false);
+                await expect(panel.getByRole("tab", { name: "Registered devices", selected: true })).toBeVisible();
             } else {
                 await expect(panel.getByText("No service accounts yet", { exact: true })).toBeVisible();
                 await expect(panel.getByRole("tab", { name: "Plan tokens", exact: true })).toBeVisible();
@@ -278,8 +295,11 @@ for (const scenario of [
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/execution-plans`)).toBe(false);
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/runtimes`)).toBe(false);
             }
+            expect(writes).toEqual([]);
             for (const suffix of scenario.reads)
-                expect(paths.has(`/api/v1/workspaces/${workspaceId}${suffix}`)).toBe(true);
+                expect(paths).toContain(
+                    suffix.startsWith("/api/") ? suffix : `/api/v1/workspaces/${workspaceId}${suffix}`,
+                );
         });
     });
 }

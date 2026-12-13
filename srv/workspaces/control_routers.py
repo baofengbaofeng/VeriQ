@@ -40,6 +40,7 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
     list = WorkspaceCollection.get
     create = WorkspaceCollection.post
 
+    # The argument name must match the identifier captured by the route.
     def retrieve(self, request: Request, id: str) -> Response:  # pylint: disable=redefined-builtin
         """Read a specific workspace by its public path ID.
 
@@ -51,6 +52,7 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
     def partial_update(
         self,
         request: Request,
+        # The argument name must match the identifier captured by the route.
         id: str,  # pylint: disable=redefined-builtin
     ) -> Response:
         """Pass the current workspace path ID to the rename handler.
@@ -60,6 +62,7 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
         """
         return WorkspaceDetail.patch(self, request, id)
 
+    # The argument name must match the identifier captured by the route.
     def destroy(self, request: Request, id: str) -> Response:  # pylint: disable=redefined-builtin
         """Pass the public delete method to the archive transaction.
 
@@ -72,6 +75,7 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
     def role_policy(
         self,
         request: Request,
+        # The argument name must match the identifier captured by the route.
         id: str,  # pylint: disable=redefined-builtin
     ) -> Response:
         """Dispatch reads and full updates on the same role-policy path.
@@ -116,6 +120,7 @@ class _AuditRoutes(ViewSetMixin, AuditCollection, AuditOptions):
         return AuditOptions.get(self, request, workspace_id)
 
 
+# Expose only the dispatch operation required by the control router.
 class _RoutedView(Protocol):  # pylint: disable=too-few-public-methods
     actions: dict[str, str]
 

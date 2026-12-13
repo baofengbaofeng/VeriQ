@@ -1,3 +1,4 @@
+# Django identifies this migration by its ordered numeric module prefix.
 # pylint: disable=invalid-name
 """Add a display title to each requirement revision."""
 

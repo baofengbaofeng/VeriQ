@@ -3,15 +3,15 @@
     background: transparent;
 }
 
-:root .vq-detail-table > .vq-data-table > .table-scroll :is(th, td),
-:root .vq-detail-table > .vq-data-table > .table-scroll tr:hover :is(th, td) {
-    background: transparent;
-}
-
 .vq-detail-table table :is(th, td) {
     padding: 4px 0;
     border: 0;
     font-weight: 400;
+}
+
+:root .vq-detail-table > .vq-data-table > .table-scroll :is(th, td),
+:root .vq-detail-table > .vq-data-table > .table-scroll tr:hover :is(th, td) {
+    background: transparent;
 }
 .vq-detail-table table th {
     width: 1%;
@@ -29,6 +29,7 @@
     --vq-table-row-height: 36px;
 }
 
+.vq-detail-table td code,
 .vq-detail-table td [data-vq-identifier] {
     white-space: normal;
     overflow-wrap: anywhere;

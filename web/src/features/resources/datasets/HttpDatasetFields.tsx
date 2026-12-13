@@ -459,7 +459,7 @@ export function HttpDatasetFields({
                                     <JsonValueControl
                                         key={name}
                                         label={name}
-                                        value={arguments_[name]!}
+                                        value={arguments_[name]}
                                         onChange={(value) => setArgs({ ...args, [name]: value })}
                                     />
                                 ))}

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { acknowledgeOperation, test, origin as testOrigin } from "../support/editor-fixture";
 import {
     chooseWorkspace,
@@ -15,6 +16,9 @@ test.use({ screenshot: "off", trace: "off", video: "off" });
 
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }, testInfo) => {
     test.setTimeout(90_000);
+    const suffix = randomUUID().slice(0, 10);
+    const operatorEmail = `workspace-operator-${suffix}@example.com`;
+    const viewerEmail = `workspace-viewer-${suffix}@example.com`;
     const state = await page.request.get("/api/v1/setup");
     if (!(await state.json()).data.initialized) {
         const csrfToken = (await state.json()).data.csrfToken;
@@ -52,7 +56,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const unrelated = await page.request.post("/api/v1/workspaces", {
         headers: setupHeaders,
         data: {
-            key: "workspace-fixture-unrelated",
+            key: `workspace-fixture-unrelated-${suffix}`,
             name: "Retained unrelated Workspace",
         },
     });
@@ -61,7 +65,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const isolated = await page.request.post("/api/v1/admin/users", {
         headers: setupHeaders,
         data: {
-            email: "workspace-operator@example.com",
+            email: operatorEmail,
             displayName: "Workspace test operator",
             password: "Workspace operator password 123!",
             systemAdmin: true,
@@ -69,7 +73,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     });
     expect(isolated.status(), await isolated.text()).toBe(201);
     await signOut(page);
-    await page.getByRole("textbox", { name: "Email" }).fill("workspace-operator@example.com");
+    await page.getByRole("textbox", { name: "Email" }).fill(operatorEmail);
     await page.getByLabel("Password").fill("Workspace operator password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toContainText("Workspace test operator");
@@ -77,7 +81,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(page.getByText("No Workspaces yet.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add workspace", exact: true }).click();
-    await page.getByLabel("Key").fill("browser-alpha");
+    await page.getByLabel("Key").fill(`browser-alpha-${suffix}`);
     await page
         .getByRole("dialog", { name: "Add workspace", exact: true })
         .getByRole("textbox", { name: "Name", exact: true })
@@ -89,7 +93,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(page.getByRole("article")).toContainText("Browser Alpha");
     const alpha = await selectedWorkspaceId(page);
     await page.getByRole("button", { name: "Add workspace", exact: true }).click();
-    await page.getByLabel("Key").fill("browser-beta");
+    await page.getByLabel("Key").fill(`browser-beta-${suffix}`);
     await page
         .getByRole("dialog", { name: "Add workspace", exact: true })
         .getByRole("textbox", { name: "Name", exact: true })
@@ -101,10 +105,11 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const beta = await selectedWorkspaceId(page);
     await chooseWorkspace(page, alpha);
     await expect(page.getByRole("article")).toContainText("Browser Alpha");
-    await page.getByRole("tab", { name: "Members" }).click();
+    await page.getByRole("tab", { name: "Members", exact: true }).first().click();
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     await page.getByRole("button", { name: "Invite a member", exact: true }).click();
     const inviteDialog = page.getByRole("dialog", { name: "Invite a member", exact: true });
-    await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill("workspace-viewer@example.com");
+    await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill(viewerEmail);
     await inviteDialog.getByRole("combobox", { name: "Role", exact: true }).click();
     await page.getByRole("option", { name: "Viewer", exact: true }).click();
     await page.route(
@@ -144,12 +149,12 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const invitationRow = page
         .getByRole("table", { name: "Invitations", exact: true })
         .getByRole("row")
-        .filter({ hasText: "workspace-viewer@example.com" });
+        .filter({ hasText: viewerEmail });
     await expect(invitationRow).toContainText("Pending");
     await page.getByRole("tab", { name: "Basic information" }).click();
     await page.getByRole("tab", { name: "AI providers" }).click();
-    await page.getByRole("tab", { name: "Members" }).click();
-    await expect(invitationRow).toContainText("workspace-viewer@example.com");
+    await page.getByRole("tab", { name: "Members", exact: true }).first().click();
+    await expect(invitationRow).toContainText(viewerEmail);
     await expect(invitationDialog).toHaveCount(0);
     const viewerContext = await browser.newContext();
     const viewer = await viewerContext.newPage();
@@ -164,7 +169,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.getByRole("main").locator('p[role="status"]')).toContainText("Invitation accepted");
     await viewer.goto("/login");
     await expect(viewer.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-    await viewer.getByRole("textbox", { name: "Email" }).fill("workspace-viewer@example.com");
+    await viewer.getByRole("textbox", { name: "Email" }).fill(viewerEmail);
     await viewer.getByLabel("Password").fill("Viewer password 123!");
     await viewer.getByRole("button", { name: "Sign in" }).click();
     await expect(viewer.locator("dl")).toBeVisible();
@@ -174,11 +179,11 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const viewerWorkspace = await viewer.request.get(`/api/v1/workspaces/${alpha}`);
     expect(viewerWorkspace.status()).toBe(200);
     expect((await viewerWorkspace.json()).data.role).toBe("VIEWER");
-    await viewer.getByRole("tab", { name: "Members" }).click();
+    await viewer.getByRole("tab", { name: "Members", exact: true }).first().click();
     const ownMembership = viewer
         .getByRole("table", { name: "Members", exact: true })
         .getByRole("row")
-        .filter({ hasText: "workspace-viewer@example.com" });
+        .filter({ hasText: viewerEmail });
     await expect(ownMembership).toHaveCount(1);
     await expect(ownMembership).toContainText("Workspace Viewer");
     await expect(ownMembership.getByRole("cell", { name: "Viewer", exact: true })).toBeVisible();
@@ -192,19 +197,26 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.getByRole("button", { name: "Save provider" })).toHaveCount(0);
     await viewer.getByRole("tab", { name: "Basic information" }).click();
     await expect(viewer.getByRole("button", { name: "Rename Workspace" })).toHaveCount(0);
-    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-operator@example.com");
+    await page
+        .getByRole("tablist", { name: "Members", exact: true })
+        .getByRole("tab", { name: "Members", exact: true })
+        .click();
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill(operatorEmail);
     const currentMember = page
         .getByRole("table", { name: "Members", exact: true })
         .getByRole("row")
-        .filter({ hasText: "workspace-operator@example.com" });
+        .filter({ hasText: operatorEmail });
     const selfRemove = currentMember.getByRole("button", { name: "Remove member", exact: true });
     await expect(selfRemove).toBeDisabled();
-    await expect(selfRemove).toHaveAttribute("title", "You cannot remove yourself from this Workspace.");
-    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-viewer@example.com");
+    await selfRemove.hover();
+    await expect(
+        page.getByRole("tooltip").filter({ hasText: "You cannot remove yourself from this Workspace." }),
+    ).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill(viewerEmail);
     const member = page
         .getByRole("table", { name: "Members", exact: true })
         .getByRole("row")
-        .filter({ hasText: "workspace-viewer@example.com" });
+        .filter({ hasText: viewerEmail });
     await expect(member).toHaveCount(1);
     await expect(member).toContainText("Workspace Viewer");
     await expect(member).toContainText("Viewer");
@@ -254,7 +266,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
                 expect(response.status()).toBe(200);
                 const users: { email: string; isMember: boolean; role?: string | null }[] = (await response.json()).data
                     .items;
-                expect(users.find((user) => user.email === "workspace-viewer@example.com")).toMatchObject({
+                expect(users.find((user) => user.email === viewerEmail)).toMatchObject({
                     isMember: true,
                     role: "EDITOR",
                 });
@@ -298,15 +310,15 @@ test("real Workspace selection, invitation acceptance and member permissions", a
             url.origin === testOrigin &&
             url.pathname === "/api/v1/admin/users" &&
             url.searchParams.get("workspaceId") === beta &&
-            url.searchParams.get("q") === "workspace-viewer@example.com"
+            url.searchParams.get("q") === viewerEmail
         );
     });
-    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-viewer@example.com");
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill(viewerEmail);
     const betaResponse = await betaDirectory;
     expect(betaResponse.status()).toBe(200);
     const betaUsers: { email: string; isMember: boolean; role?: string | null }[] = (await betaResponse.json()).data
         .items;
-    const betaViewer = betaUsers.find((user) => user.email === "workspace-viewer@example.com");
+    const betaViewer = betaUsers.find((user) => user.email === viewerEmail);
     expect(betaViewer?.isMember).toBe(false);
     expect(betaViewer?.role ?? null).toBeNull();
     await expect(member).toHaveCount(1);
@@ -330,6 +342,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
             })
         ).status(),
     ).toBe(201);
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     await page.getByRole("button", { name: "Invite a member", exact: true }).click();
     await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill("existing-workspace@example.com");
     const existingCreated = page.waitForResponse(
@@ -358,7 +371,10 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     });
     await expect(settingsLink).toHaveAttribute("href", "/workspaces?tab=members");
     await settingsLink.click();
-    await expect(existingPage.getByRole("tab", { name: "Members" })).toHaveAttribute("aria-selected", "true");
+    await expect(existingPage.getByRole("tab", { name: "Members", exact: true }).first()).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
     await expect(workspacePicker(existingPage)).toHaveAttribute("data-workspace-id", beta);
     await existingContext.close();
     await page.getByRole("tab", { name: "Basic information" }).click();
@@ -374,7 +390,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
         "Provider configuration is read-only.",
     );
     await expect(page.getByRole("button", { name: "New provider" })).toHaveCount(0);
-    await page.getByRole("tab", { name: "Members" }).click();
+    await page.getByRole("tab", { name: "Members", exact: true }).first().click();
     await expect(page.getByRole("button", { name: "Invite a member", exact: true })).toHaveCount(0);
     await page.screenshot({
         path: testInfo.outputPath("workspace.png"),
@@ -382,7 +398,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     });
     await signOut(page);
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-    await page.getByRole("textbox", { name: "Email" }).fill("workspace-viewer@example.com");
+    await page.getByRole("textbox", { name: "Email" }).fill(viewerEmail);
     await page.getByLabel("Password").fill("Viewer password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toContainText("Workspace Viewer");

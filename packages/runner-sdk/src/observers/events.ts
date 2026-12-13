@@ -3,6 +3,7 @@
  * on timeout or cancellation, so callers can understand the inputs and failure semantics of the events path.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
@@ -139,7 +140,7 @@ export function armEvent(
                 // not request the data stream, filename, or disk copy.
                 return { kind: "download", observerId: spec.id, sensitivity: "CREDENTIAL_RESTRICTED" };
             }
-            const directory = ctx.downloads!.directory,
+            const directory = requirePresent(ctx.downloads).directory,
                 path = join(directory, `${randomUUID()}.bin`);
             try {
                 await mkdir(directory, { recursive: true });
@@ -149,7 +150,10 @@ export function armEvent(
                 const limit = new Transform({
                     transform(chunk: Buffer, _encoding, callback) {
                         bytes += chunk.length;
-                        callback(bytes > ctx.downloads!.maxBytes ? new Error("DOWNLOAD_SIZE_LIMIT") : null, chunk);
+                        callback(
+                            bytes > requirePresent(ctx.downloads).maxBytes ? new Error("DOWNLOAD_SIZE_LIMIT") : null,
+                            chunk,
+                        );
                     },
                 });
                 await pipeline(stream, limit, createWriteStream(path, { flags: "wx", mode: 0o600 }), {
@@ -226,7 +230,7 @@ export function armEvent(
             ctx.signal?.removeEventListener("abort", abort);
             ctx.page.off("dialog", dialog);
             if (spec.kind === "dialog") {
-                const remaining = ctx.dialogObservers.get(ctx.page)! - 1;
+                const remaining = requirePresent(ctx.dialogObservers.get(ctx.page)) - 1;
                 if (remaining) ctx.dialogObservers.set(ctx.page, remaining);
                 else ctx.dialogObservers.delete(ctx.page);
             }

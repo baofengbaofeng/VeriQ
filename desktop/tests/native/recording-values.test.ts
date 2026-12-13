@@ -101,7 +101,12 @@ test(
         const page = await app.firstWindow();
         await app.evaluate(() => Reflect.get(globalThis, "recordingArmed"));
         await app.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
+            (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).webContents.executeJavaScriptInIsolatedWorld(999, [
                 {
                     code: `
                     globalThis.readIds = [];
@@ -152,9 +157,12 @@ test(
             el.dispatchEvent(new Event("change", { bubbles: true }));
         });
         const reads = await app.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
-                { code: "globalThis.readIds" },
-            ]),
+            (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).webContents.executeJavaScriptInIsolatedWorld(999, [{ code: "globalThis.readIds" }]),
         );
         assert.deepEqual([...new Set(reads)], ["ordinary", "written"]);
         const edits = await app.evaluate(() => Reflect.get(globalThis, "recordedEdits"));
@@ -202,7 +210,7 @@ test(
             await step.locator("summary").click();
             if (index === 1) {
                 await step.getByLabel(/备注|Note/).fill("reviewed");
-                assert.match(await step.locator("summary").innerText(), /Business value required/);
+                assert.match((await step.locator("summary").textContent()) ?? "", /Business value required/);
                 await step
                     .getByRole("textbox", { name: /值|Value/ })
                     .first()
@@ -213,9 +221,9 @@ test(
                 await step.getByRole("combobox", { name: /从冻结字段绑定|Bind frozen data field/ }).click();
                 await page.getByRole("option", { name: "{{data.city}}" }).click();
             }
-            assert.doesNotMatch(await step.locator("summary").innerText(), /Business value required/);
+            assert.doesNotMatch((await step.locator("summary").textContent()) ?? "", /Business value required/);
         }
-        const exported: { value: string }[] = JSON.parse(await page.locator("output").innerText());
+        const exported: { value: string }[] = JSON.parse((await page.locator("output").textContent()) ?? "");
         assert.deepEqual(
             exported.map((step) => step.value),
             ["city", "test city", "", "{{data.city}}", "city", ""],

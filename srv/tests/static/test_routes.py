@@ -225,7 +225,8 @@ async def test_unknown_and_missing_files_never_fallback(published, static_packag
     First add raw HTML to the directory after startup, simulating a file that should not be public. A newly added
     directory file cannot automatically gain publish eligibility. Parameters cover APIs, internal entry points, and
     unregistered page subpaths. Missing JS, CSS, and images must also be a real 404. The two release metadata files and
-    the hidden Vite graph cannot be read directly. Accept: HTML alone does not change the error branch. JSON Content-Type
+    the hidden Vite graph cannot be read directly. Accept: HTML alone does not change the error branch.
+    JSON Content-Type
     excludes an accidental return of the entry. ErrorEnvelope validation checks the requestId field without assuming the
     error response keeps extra headers. This preserves the existing API.send_error response semantics.
     """
@@ -568,7 +569,7 @@ async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
 
 
 async def test_declared_health_aliases_keep_canonical_outage_envelopes(
-    published, django_db_blocker
+    published, production_settings, django_db_blocker
 ):
     """Public health aliases must follow the existing status and checks contract.
 
@@ -578,7 +579,7 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(
     The database account in published is deliberately unavailable. Process live should not try to connect to this
     database. live must still return the standard ok and process check. A known database error in ready should become an
     identifiable 503. The degraded envelope still passes HealthDTOEnvelope validation. A failed connection makes the
-    database, version, and migration checks false, while the temporary FILE root and static inventory remain true. The
+    database, version, migration and INLINE attachment checks false. The static inventory remains available. The
     response must not leak driver exceptions. The legacy API liveness keeps the alive field. Canonical readiness with a
     successful real database is covered by the production Cookie integration test. Here all five dependency fields are
     checked completely; other checks cannot be omitted because the database is unavailable.
@@ -588,6 +589,7 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(
     assert live.status_code == 200
     validate_api("HealthDTOEnvelope", live.json())
     assert live.json()["data"] == {"status": "ok", "checks": {"process": True}}
+    assert production_settings.attachment_backend == "INLINE"
     # Allow the readiness probe to attempt the fixture's deliberately unavailable TCP endpoint.
     with django_db_blocker.unblock():
         ready = await client.get("/health/ready")
@@ -600,7 +602,7 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(
             "mysqlVersion": False,
             "schema": False,
             "static": True,
-            "storage": True,
+            "storage": False,
         },
     }
     assert (await client.get("/api/v1/health/live")).json()["data"] == {"alive": True}

@@ -1,13 +1,5 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-    assetSourceBytes,
-    canonicalBytes,
-    type AssetSnapshotV1,
-    type AssetVersionV1,
-    type CaseDslV1,
-    type StepV1,
-} from "@veriq/contracts";
+import { assetSourceBytes, type AssetSnapshotV1, type CaseDslV1 } from "@veriq/contracts";
 import { validate } from "../src/index.js";
 import { id, asset, catalog, snapshot, rehash, hash } from "./helpers.js";
 const codes = (s: AssetSnapshotV1) => validate(s).map((x) => x.code);

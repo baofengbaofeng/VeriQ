@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from uuid import uuid4
 
 from django.db.models import OuterRef, Q, QuerySet, Subquery
@@ -90,6 +90,13 @@ def _serialize(row: DatabaseEvidenceRow) -> dict[str, Any]:
     }
 
 
+class EvidenceScope(TypedDict, total=False):
+    """Limit observations to a specific execution or a single attempt on request."""
+
+    case_execution_id: str | None
+    attempt_id: str | None
+
+
 def database_evidence(
     alias: str,
     workspace_id: str,
@@ -97,8 +104,7 @@ def database_evidence(
     employee_id: str,
     *,
     settings: "Settings",
-    case_execution_id: str | None = None,
-    attempt_id: str | None = None,
+    **filters: Unpack[EvidenceScope],
 ) -> dict[str, Any]:
     """Project the latest observations and eligible plans, optionally scoped to one failed case."""
     workspace = _authorize(alias, workspace_id, employee_id)
@@ -106,15 +112,15 @@ def database_evidence(
     run = _retained_run(alias, workspace, run_id, threshold)
     if run.source == "OFFLINE_IMPORT":
         return {"items": [], "plans": []}
-    attempts = _attempts(alias, workspace_id, run.business_id, case_execution_id)
-    if attempt_id is not None:
-        attempts = attempts.filter(business_id=attempt_id)
+    attempts = _attempts(alias, workspace_id, run.business_id, filters.get("case_execution_id"))
+    if filters.get("attempt_id") is not None:
+        attempts = attempts.filter(business_id=filters["attempt_id"])
     sources = list(
         connection_rows(alias, workspace_id)
         .filter(kind="DATABASE", enabled=True)
         .only("business_id", "revision", "configuration")
     )
-    revisions = {row.business_id: row.revision for row in sources}
+
     snapshots = DatabaseEvidenceRow.objects.using(alias).filter(
         workspace_id=workspace_id,
         run_id=run.business_id,
@@ -125,9 +131,19 @@ def database_evidence(
     )
     # A connection revision may tighten masking or withdraw an object. Apply it before limiting results.
     current = Q(pk__in=[])
-    for identifier, revision in revisions.items():
-        current |= Q(connection_id=identifier, connection_revision=revision)
+    for source in sources:
+        current |= Q(connection_id=source.business_id, connection_revision=source.revision)
     items = [_serialize(row) for row in snapshots.filter(current).order_by("-id")[:25]]
+    return {"items": items, "plans": _eligible_plans(alias, workspace_id, attempts, sources)}
+
+
+def _eligible_plans(
+    alias: str,
+    workspace_id: str,
+    attempts: QuerySet[AttemptRow],
+    sources: list[EvidenceConnectionRow],
+) -> list[dict[str, Any]]:
+    """Match enabled connections only to the environment frozen on each candidate attempt."""
     candidates = (
         list(attempts.order_by("-id").values("business_id", "capabilities")[:32]) if sources else []
     )
@@ -163,8 +179,8 @@ def database_evidence(
                         }
                     )
                     if len(plans) == 64:
-                        return {"items": items, "plans": plans}
-    return {"items": items, "plans": plans}
+                        return plans
+    return plans
 
 
 def correlation_value(
@@ -235,155 +251,200 @@ class _Query:
     fence: str
 
 
-async def verify_database_evidence(
-    alias: str,
-    settings: "Settings",
-    workspace_id: str,
-    run_id: str,
-    employee_id: str,
-    change: dict[str, Any],
-    authorize: Callable[[], object],
-    *,
-    refresh: Callable[[], Awaitable[None]] | None = None,
-    automatic: bool = False,
-    case_execution_id: str | None = None,
-) -> dict[str, Any]:
+@dataclass(frozen=True)
+class _ScopedAttempt:
+    """An execution attempt with case and job annotations from the scoped query."""
+
+    business_id: str
+    snapshot_hash: str
+    case_id: str
+    capabilities: dict[str, Any]
+
+
+@dataclass(frozen=True, repr=False)
+class EvidenceAccess:
+    """Recheck the initiating employee's authorization before and after an external query."""
+
+    employee_id: str
+    authorize: Callable[[], object]
+    refresh: Callable[[], Awaitable[None]] | None = None
+
+
+@dataclass(frozen=True, repr=False)
+class Verification:
+    """Keep the original caller and authorized execution together across external reads."""
+
+    alias: str
+    settings: "Settings"
+    workspace_id: str
+    run_id: str
+    access: EvidenceAccess
+    automatic: bool = False
+    case_execution_id: str | None = None
+
+
+def _verification_scope(
+    context: Verification, change: dict[str, Any]
+) -> tuple[_ScopedAttempt, EvidenceConnectionRow]:
+    """Revalidate membership, grant, source and environment under the installation lock."""
+    context.access.authorize()
+    workspace = _authorize(
+        context.alias,
+        context.workspace_id,
+        context.access.employee_id,
+        query=True,
+        automatic=context.automatic,
+    )
+    threshold = database_utc(context.alias) - timedelta(
+        days=context.settings.metadata_retention_days
+    )
+    run = _retained_run(context.alias, workspace, context.run_id, threshold)
+    attempt = (
+        _attempts(context.alias, context.workspace_id, run.business_id, context.case_execution_id)
+        .filter(business_id=change["attemptId"])
+        .first()
+    )
+    source = connection_row(context.alias, context.workspace_id, change["connectionId"])
+    if (
+        not attempt
+        or run.source == "OFFLINE_IMPORT"
+        or source.kind != "DATABASE"
+        or not source.enabled
+    ):
+        raise Problem(
+            409,
+            "DATABASE_SCOPE_UNAVAILABLE",
+            "Database evidence source or online attempt unavailable",
+        )
+    env = attempt.capabilities.get("environmentVersionId")
+    if (
+        not ResourceVersionRow.objects.using(context.alias)
+        .filter(
+            workspace_id=context.workspace_id,
+            kind="ENVIRONMENT",
+            business_id=env,
+            resource_id=source.configuration["environmentId"],
+        )
+        .exists()
+    ):
+        raise Problem(
+            409,
+            "DATABASE_ENVIRONMENT_MISMATCH",
+            "Database source belongs to another environment",
+        )
+    return (
+        _ScopedAttempt(
+            attempt.business_id, attempt.snapshot_hash, attempt.case_id, attempt.capabilities
+        ),
+        source,
+    )
+
+
+def _reserve(
+    context: Verification, change: dict[str, Any], actor: str, fingerprint: str
+) -> _Query | dict[str, Any]:
+    """Replay a completed observation or fence a new query under the installation lock."""
+    attempt, source = _verification_scope(context, change)
+    obj, rule = _policy(source, change)
+    requests = DatabaseEvidenceRow.objects.using(context.alias)
+    receipt = requests.filter(
+        workspace_id=context.workspace_id, created_by=actor, request_id=change["requestId"]
+    ).first()
+    observed = database_utc(context.alias)
+    if receipt:
+        if receipt.request_hash != fingerprint or receipt.connection_revision != source.revision:
+            raise Problem(
+                409,
+                "DATABASE_REQUEST_CONFLICT",
+                "Evidence request identity or source revision changed",
+            )
+        if "outcome" in receipt.result:
+            if receipt.created_at < observed - timedelta(
+                days=context.settings.metadata_retention_days
+            ):
+                raise Problem(410, "REPORT_EXPIRED", "Evidence retention has expired")
+            return _serialize(receipt)
+        if receipt.updated_at > observed - timedelta(minutes=2):
+            raise Problem(
+                409, "DATABASE_QUERY_IN_PROGRESS", "The evidence request is already running"
+            )
+    frozen = json.loads(
+        read_native_artifact(context.alias, context.workspace_id, attempt.snapshot_hash).content
+    )
+    if (
+        frozen.get("workspaceId"),
+        frozen.get("runId"),
+        frozen.get("caseExecutionId"),
+        frozen.get("environmentVersionId"),
+    ) != (
+        context.workspace_id,
+        context.run_id,
+        attempt.case_id,
+        attempt.capabilities.get("environmentVersionId"),
+    ):
+        raise Problem(409, "DATABASE_SCOPE_UNAVAILABLE", "Frozen execution scope is inconsistent")
+    value = correlation_value(
+        obj["key"], context.run_id, attempt.business_id, attempt.case_id, frozen
+    )
+    fence = str(uuid4())
+    if receipt is None:
+        receipt = requests.create(
+            business_id=str(uuid4()),
+            workspace_id=context.workspace_id,
+            run_id=context.run_id,
+            attempt_id=attempt.business_id,
+            connection_id=source.business_id,
+            connection_revision=source.revision,
+            request_id=change["requestId"],
+            request_hash=fingerprint,
+            result={"fence": fence},
+            created_by=actor,
+            updated_by=actor,
+        )
+    else:
+        requests.filter(pk=receipt.pk).update(result={"fence": fence}, updated_at=observed)
+    return _Query(
+        open_connection(context.settings, source),
+        obj["name"],
+        [rule["field"]] if rule else obj["fields"],
+        rule,
+        value,
+        receipt.business_id,
+        fence,
+    )
+
+
+async def verify_database_evidence(context: Verification, change: dict[str, Any]) -> dict[str, Any]:
     """Fence one read per employee request and settle only after rechecking the original authorization."""
     try:
         validate_api("DatabaseEvidenceVerify", change)
     except (ValueError, ValidationError):
         raise Problem(400, "INVALID_REQUEST", "Invalid database evidence query") from None
-    actor = f"USER:{employee_id}"
+    actor = f"USER:{context.access.employee_id}"
     fingerprint = sha256(
-        canonical_bytes([run_id, case_execution_id, automatic, change])
+        canonical_bytes([context.run_id, context.case_execution_id, context.automatic, change])
     ).hexdigest()
 
-    def scope() -> tuple[Any, EvidenceConnectionRow]:
-        authorize()
-        workspace = _authorize(alias, workspace_id, employee_id, query=True, automatic=automatic)
-        threshold = database_utc(alias) - timedelta(days=settings.metadata_retention_days)
-        run = _retained_run(alias, workspace, run_id, threshold)
-        attempt = (
-            _attempts(alias, workspace_id, run.business_id, case_execution_id)
-            .filter(business_id=change["attemptId"])
-            .first()
-        )
-        source = connection_row(alias, workspace_id, change["connectionId"])
-        if (
-            not attempt
-            or run.source == "OFFLINE_IMPORT"
-            or source.kind != "DATABASE"
-            or not source.enabled
-        ):
-            raise Problem(
-                409,
-                "DATABASE_SCOPE_UNAVAILABLE",
-                "Database evidence source or online attempt unavailable",
-            )
-        env = attempt.capabilities.get("environmentVersionId")
-        if (
-            not ResourceVersionRow.objects.using(alias)
-            .filter(
-                workspace_id=workspace_id,
-                kind="ENVIRONMENT",
-                business_id=env,
-                resource_id=source.configuration["environmentId"],
-            )
-            .exists()
-        ):
-            raise Problem(
-                409,
-                "DATABASE_ENVIRONMENT_MISMATCH",
-                "Database source belongs to another environment",
-            )
-        return attempt, source
-
-    def reserve() -> _Query | dict[str, Any]:
-        attempt, source = scope()
-        obj, rule = _policy(source, change)
-        requests = DatabaseEvidenceRow.objects.using(alias)
-        receipt = requests.filter(
-            workspace_id=workspace_id, created_by=actor, request_id=change["requestId"]
-        ).first()
-        observed = database_utc(alias)
-        if receipt:
-            if (
-                receipt.request_hash != fingerprint
-                or receipt.connection_revision != source.revision
-            ):
-                raise Problem(
-                    409,
-                    "DATABASE_REQUEST_CONFLICT",
-                    "Evidence request identity or source revision changed",
-                )
-            if "outcome" in receipt.result:
-                if receipt.created_at < observed - timedelta(days=settings.metadata_retention_days):
-                    raise Problem(410, "REPORT_EXPIRED", "Evidence retention has expired")
-                return _serialize(receipt)
-            if receipt.updated_at > observed - timedelta(minutes=2):
-                raise Problem(
-                    409, "DATABASE_QUERY_IN_PROGRESS", "The evidence request is already running"
-                )
-        frozen = json.loads(
-            read_native_artifact(alias, workspace_id, attempt.snapshot_hash).content
-        )
-        if (
-            frozen.get("workspaceId"),
-            frozen.get("runId"),
-            frozen.get("caseExecutionId"),
-            frozen.get("environmentVersionId"),
-        ) != (
-            workspace_id,
-            run_id,
-            attempt.case_id,
-            attempt.capabilities.get("environmentVersionId"),
-        ):
-            raise Problem(
-                409, "DATABASE_SCOPE_UNAVAILABLE", "Frozen execution scope is inconsistent"
-            )
-        value = correlation_value(obj["key"], run_id, attempt.business_id, attempt.case_id, frozen)
-        fence = str(uuid4())
-        if receipt is None:
-            receipt = requests.create(
-                business_id=str(uuid4()),
-                workspace_id=workspace_id,
-                run_id=run_id,
-                attempt_id=attempt.business_id,
-                connection_id=source.business_id,
-                connection_revision=source.revision,
-                request_id=change["requestId"],
-                request_hash=fingerprint,
-                result={"fence": fence},
-                created_by=actor,
-                updated_by=actor,
-            )
-        else:
-            requests.filter(pk=receipt.pk).update(result={"fence": fence}, updated_at=observed)
-        return _Query(
-            open_connection(settings, source),
-            obj["name"],
-            [rule["field"]] if rule else obj["fields"],
-            rule,
-            value,
-            receipt.business_id,
-            fence,
-        )
-
-    query = await run_orm_transaction(alias, reserve, lock_installation=True, read_committed=True)
+    query = await run_orm_transaction(
+        context.alias,
+        lambda: _reserve(context, change, actor, fingerprint),
+        lock_installation=True,
+        read_committed=True,
+    )
     if isinstance(query, dict):
         return query
 
     def abandon() -> None:
-        DatabaseEvidenceRow.objects.using(alias).filter(
-            workspace_id=workspace_id,
+        DatabaseEvidenceRow.objects.using(context.alias).filter(
+            workspace_id=context.workspace_id,
             business_id=query.snapshot,
             result__fence=query.fence,
         ).delete()
 
     def settle() -> dict[str, Any]:
-        _, source = scope()
-        record = DatabaseEvidenceRow.objects.using(alias).get(
-            business_id=query.snapshot, workspace_id=workspace_id
+        _, source = _verification_scope(context, change)
+        record = DatabaseEvidenceRow.objects.using(context.alias).get(
+            business_id=query.snapshot, workspace_id=context.workspace_id
         )
         if (
             source.revision != query.connection.revision
@@ -399,14 +460,14 @@ async def verify_database_evidence(
             "truncated": truncated,
             "outcome": _outcome(query.rule, rows, truncated),
         }
-        record.save(using=alias, update_fields=["result"])
+        record.save(using=context.alias, update_fields=["result"])
         record_domain_audit(
-            alias,
+            context.alias,
             actor,
             "quality.database_evidence.verified",
             record.business_id,
-            actor_id=employee_id,
-            workspace_id=workspace_id,
+            actor_id=context.access.employee_id,
+            workspace_id=context.workspace_id,
         )
         return _serialize(record)
 
@@ -417,7 +478,7 @@ async def verify_database_evidence(
         if query.value is not None:
             try:
                 read = await database_reader.read_database_evidence(
-                    settings,
+                    context.settings,
                     query.connection.configuration,
                     query.connection.secret,
                     query.object_name,
@@ -432,13 +493,15 @@ async def verify_database_evidence(
                 ) from None
             else:
                 rows, truncated = read["rows"], read["truncated"]
-        if refresh is not None:
-            await refresh()
+        if context.access.refresh is not None:
+            await context.access.refresh()
         result = await run_orm_transaction(
-            alias, settle, lock_installation=True, read_committed=True
+            context.alias, settle, lock_installation=True, read_committed=True
         )
         settled = True
         return result
     finally:
         if not settled:
-            await run_orm_transaction(alias, abandon, lock_installation=True, read_committed=True)
+            await run_orm_transaction(
+                context.alias, abandon, lock_installation=True, read_committed=True
+            )

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { object } from "../../shared/ipc-payload.js";
 import { attachmentBatchCount, attachmentBodyBytes, type PlatformComponents } from "@veriq/contracts";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -55,7 +56,7 @@ validator.addSchema(schema);
  * caller's unknown fields.
  */
 export const validateSchema = (name: string, value: unknown) =>
-    validator.getSchema(`${schema.$id}#/$defs/api_${name}`)!(value) ? [] : ["INVALID_INPUT"];
+    requirePresent(validator.getSchema(`${schema.$id}#/$defs/api_${name}`))(value) ? [] : ["INVALID_INPUT"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -65,7 +66,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 function queryValue(value: unknown, schema: Record<string, unknown>): string {
     if (schema.$ref && typeof schema.$ref === "string") {
-        if (validateSchema(schema.$ref.split("/").at(-1)!, value).length) throw new Error("IPC_PAYLOAD_INVALID");
+        if (validateSchema(requirePresent(schema.$ref.split("/").at(-1)), value).length)
+            throw new Error("IPC_PAYLOAD_INVALID");
     } else if (schema.enum) {
         if (!(schema.enum as unknown[]).includes(value)) throw new Error("IPC_PAYLOAD_INVALID");
     } else if (schema.type === "integer") {
@@ -97,7 +99,7 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     const input = object(value, ["operation", "params", "query", "data", "idempotencyKey", "agentFormTurnId"]);
     if (typeof input.operation !== "string" || !Object.hasOwn(rules, input.operation))
         throw new Error("IPC_OPERATION_DENIED");
-    const rule = rules[input.operation]!;
+    const rule = requirePresent(rules[input.operation]);
     const params = input.params === undefined ? {} : object(input.params, rule.ids);
     let path = rule.path;
     for (const id of rule.ids) {
@@ -115,7 +117,7 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     const query = input.query === undefined ? {} : object(input.query, Object.keys(rule.queries));
     const search = new URLSearchParams();
     for (const [key, item] of Object.entries(query))
-        if (item !== undefined) search.set(key, queryValue(item, rule.queries[key]!));
+        if (item !== undefined) search.set(key, queryValue(item, requirePresent(rule.queries[key])));
     if (search.size) path += "?" + search.toString();
 
     // Reject large attachment requests at the corresponding HTTP byte limit before schema validation.

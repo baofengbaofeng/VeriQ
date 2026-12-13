@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../packages/contracts/src/required.ts";
 import { constants } from "node:fs";
 import { open, readFile, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
@@ -122,7 +123,7 @@ export async function observeAttemptReadiness(
         if (observed && observed.uid !== child.uid) throw new Error("TEST_ATTEMPT_PROCESS_OWNER_MISMATCH");
         const raw = observed?.raw;
         const fields = raw?.slice(raw.lastIndexOf(")") + 2).split(" ");
-        if (!fields || ["Z", "X"].includes(fields[0]!) || fields[19] !== start)
+        if (!fields || ["Z", "X"].includes(requirePresent(fields[0])) || fields[19] !== start)
             throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
     }
     if (phase !== "RUNNING") return { state: phase };

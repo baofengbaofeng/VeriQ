@@ -123,7 +123,7 @@ function* csvRecords(text: string, issues: DatasetImportIssue[]): Generator<Reco
         return record;
     };
     for (let i = 0; i < text.length; i++) {
-        const c = text[i]!;
+        const c = text[i];
         if (quoted) {
             if (c === '"') {
                 if (text[i + 1] === '"') {

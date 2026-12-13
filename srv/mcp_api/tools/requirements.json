@@ -6,7 +6,19 @@
         "mode": "query",
         "inputs": ["workspaceId", "page", "size", "q"],
         "outputFields": ["items", "page", "size", "total"],
-        "itemFields": ["documentId", "key", "title", "revision", "parseStatus", "sourceName", "sourceFormat", "sha256", "createdAt", "attachmentCount", "linkedCaseCount"]
+        "itemFields": [
+            "documentId",
+            "key",
+            "title",
+            "revision",
+            "parseStatus",
+            "sourceName",
+            "sourceFormat",
+            "sha256",
+            "createdAt",
+            "attachmentCount",
+            "linkedCaseCount"
+        ]
     },
     {
         "name": "get_requirement_document",
@@ -14,7 +26,20 @@
         "description": "Read source-located Markdown lines or Excel cells for one requirement document revision.",
         "mode": "query",
         "inputs": ["workspaceId", "documentId"],
-        "outputFields": ["documentId", "key", "title", "revision", "parseStatus", "sourceName", "sourceFormat", "sha256", "createdAt", "source", "markdown", "originalAvailable"]
+        "outputFields": [
+            "documentId",
+            "key",
+            "title",
+            "revision",
+            "parseStatus",
+            "sourceName",
+            "sourceFormat",
+            "sha256",
+            "createdAt",
+            "source",
+            "markdown",
+            "originalAvailable"
+        ]
     },
     {
         "name": "list_requirement_case_links",

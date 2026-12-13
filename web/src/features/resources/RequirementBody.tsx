@@ -82,7 +82,9 @@ function DocumentMarkdown({ text, title }: { text: string; title: string }) {
     return <div ref={container} className="vq-requirement-markdown" />;
 }
 
-/** Keep source metadata in the full document and display table values as plain text in the excerpt. */
+/**
+ * Keep source metadata in the full document and display table values as plain text in the excerpt.
+ */
 function requirementPreview(markdown: string, title: string, filenames: readonly string[]) {
     const fragment = markdownFragment(markdown);
     const blocks: string[] = [];

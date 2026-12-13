@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Load release inventory checks from the checkout being staged.
 from srv import release_support  # pylint: disable=wrong-import-position
 
 HOMEPAGE_FILES = {

@@ -116,10 +116,9 @@ def quality_dashboard(
 ) -> dict[str, Any]:
     """Count official runs and quality work in a UTC snapshot using the requested window."""
     current = database_utc(alias)
-    start_day = current.date() - timedelta(days=days - 1)
-    legacy_start = datetime.combine(start_day, time())
-    start = _period_start(current, period) if period else legacy_start
+    legacy_start = datetime.combine(current.date() - timedelta(days=days - 1), time())
     grain = "hour" if period == "24H" else "month" if period in {"ALL", "12M"} else "day"
+    start = _period_start(current, period) if period else legacy_start
     window = _window(start, current)
     run_counts, by_bucket = _run_buckets(alias, workspace_id, window, grain)
     legacy_buckets = (
@@ -135,7 +134,7 @@ def quality_dashboard(
     )
     result = {
         "days": days,
-        "startDay": start_day.isoformat(),
+        "startDay": legacy_start.date().isoformat(),
         "asOf": stamp(current),
         "runs": run_counts,
         "manual": manual.aggregate(

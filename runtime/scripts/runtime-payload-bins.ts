@@ -8,7 +8,7 @@ import { relative } from "./runtime-payload-tree.ts";
  * loading semantics. A development-host absolute Node path and environment fallback can never
  * enter the VeriQ candidate.
  */
-const header = '#!/bin/sh\nbase=$(CDPATH= cd -- "${0%/*}" && pwd -P) || exit 1\n';
+const header = `#!/bin/sh\nbase=$(CDPATH= cd -- "\${0%/*}" && pwd -P) || exit 1\n`;
 const nodeTemplate = `${header}exec "$base"/@@RUNNER@@ "$base"/@@TARGET@@ "$@"\n`;
 const nativeTemplate = `${header}exec "$base"/@@TARGET@@ "$@"\n`;
 /**

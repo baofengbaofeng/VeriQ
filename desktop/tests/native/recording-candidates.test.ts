@@ -51,7 +51,12 @@ test(
                 const page = await app.firstWindow();
                 await app.evaluate(() => Reflect.get(globalThis, "recordingArmed"));
                 await app.evaluate(({ BrowserWindow }) =>
-                    BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
+                    (
+                        BrowserWindow.getAllWindows()[0] ??
+                        (() => {
+                            throw new Error("Missing test fixture");
+                        })()
+                    ).webContents.executeJavaScriptInIsolatedWorld(999, [
                         {
                             code: `
                 globalThis.readIds = [];
@@ -121,9 +126,12 @@ test(
                         ),
                     );
                 const reads = await app.evaluate(({ BrowserWindow }) =>
-                    BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
-                        { code: "globalThis.readIds" },
-                    ]),
+                    (
+                        BrowserWindow.getAllWindows()[0] ??
+                        (() => {
+                            throw new Error("Missing test fixture");
+                        })()
+                    ).webContents.executeJavaScriptInIsolatedWorld(999, [{ code: "globalThis.readIds" }]),
                 );
                 assert.deepEqual(reads, []);
                 await page.evaluate(() => {

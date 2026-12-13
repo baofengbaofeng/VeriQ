@@ -3,8 +3,8 @@
  * the settings page; after switching themes, recognizable badges and the original status text remain.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { editorScope } from "../support/editor-fixture";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { test, editorScope } from "../support/editor-fixture";
 import { chooseLanguage, chooseWorkspace, setConsoleTheme } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -128,6 +128,7 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
     await chooseWorkspace(page, workspaceId);
     await chooseLanguage(page, "zh");
     await chooseLanguage(page, "en");
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     const row = page.getByRole("row").filter({ hasText: email });
     const pending = row.getByText("Pending", { exact: true });
     await expectBadge(pending, "rgb(253, 242, 217)");
@@ -187,7 +188,7 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
         await expect(proceed).toHaveCSS("background-color", "rgb(66, 51, 25)");
         await proceed.click();
         await expect(confirm).toBeHidden();
-        await expect(page.getByRole("dialog", { name: "Operation in progress", exact: true })).toBeVisible();
+        await expect(page.getByRole("dialog", { name: "Operation feedback", exact: true })).toBeVisible();
         await expect.poll(() => sent).toBe(1);
     } finally {
         releaseRevoke();

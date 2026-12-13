@@ -3,6 +3,7 @@
  * own unmodified log; whether a business assertion or a partial startup fails, cleanup must obtain the actual
  * drain receipt, and an unknown state may only retain evidence and must not delete the directory.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -90,7 +91,7 @@ export async function withWindowsOwnership(
                 executable: role,
                 args: ["-e", script],
                 cwd: root,
-                env: { SystemRoot: process.env.SystemRoot! },
+                env: { SystemRoot: requirePresent(process.env.SystemRoot) },
             });
             const bytes = await readFile(journalPath(id), "utf8");
             authentic.set(id, bytes);

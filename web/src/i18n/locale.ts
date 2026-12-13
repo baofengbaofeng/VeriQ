@@ -132,7 +132,9 @@ export function useAppLocale() {
     return { language: language(translation.i18n.language), setLanguage: setAppLanguage };
 }
 
-/** Format compact status labels while preserving a trailing ellipsis and whitespace. */
+/**
+ * Format compact status labels while preserving a trailing ellipsis and whitespace.
+ */
 export function withoutFinalPeriod(text: string): string {
     return text.replace(/(?<!\.)[.。](\s*)$/u, "$1");
 }

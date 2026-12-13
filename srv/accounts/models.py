@@ -45,7 +45,10 @@ class UserPreferencesRow(AttributedRow):
     user_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     preferences = models.JSONField()
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
+        """Use the existing veriq_user_preferences table."""
+
         db_table = "veriq_user_preferences"
 
 

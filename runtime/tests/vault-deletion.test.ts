@@ -4,6 +4,7 @@
  * deletion intent is persisted first, an unknown result retains recoverable facts, and other public configuration
  * and history are not mistaken for secrets and removed together.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
@@ -105,7 +106,7 @@ test(
     "uncertain key retirement remains pending and explici" + "t resume reads exact scope before any repeat mutation",
     async () =>
         fixture(async (directory, profile, keys) => {
-            const [scope, key] = [...keys.values][0]!;
+            const [scope, key] = requirePresent([...keys.values][0]);
             keys.uncertain = true;
             await assert.rejects(profile.deleteCredentials(), /VAULT_MUTATION_UNCONFIRMED/);
             assert.equal(
@@ -156,7 +157,7 @@ test("locked or conflicting keys cannot be deleted as a guessed profile scope", 
         keys.locked = true;
         await assert.rejects(profile.deleteCredentials(), /VAULT_LOCKED/);
         keys.locked = false;
-        const [scope, actual] = [...keys.values][0]!;
+        const [scope, actual] = requirePresent([...keys.values][0]);
         keys.values.set(scope, randomBytes(32));
         await assert.rejects(profile.deleteCredentials(), /VAULT_KEY_CONFLICT/);
         assert.equal(keys.deletes, 0);

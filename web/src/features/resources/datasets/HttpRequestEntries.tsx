@@ -140,7 +140,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                             )
                                                 return;
                                             const next = [...pairs];
-                                            [next[index], next[index + offset]] = [next[index + offset]!, next[index]!];
+                                            [next[index], next[index + offset]] = [next[index + offset], next[index]];
                                             write(next);
                                         };
                                         return (

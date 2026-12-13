@@ -91,7 +91,6 @@ test("actual Provider preserves scopes and releases the latest committed scope",
         const events: string[] = [];
         // Components must be defined inside the browser serialized callback, executed once per test and reusing
         // the same function identity; they must not capture modules or state from the Node test process.
-        // biome-ignore lint/correctness/noComponentHookFactories: components must be defined in an isolated callback
         function Probe() {
             scope = useWorkspace();
             client = useQueryClient();
@@ -402,7 +401,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
             const ids: string[] = [];
             for (const name of ["Alpha", "Beta"]) {
                 await page.getByRole("button", { name: "Add workspace", exact: true }).click();
-                await page.getByLabel("Key").fill("w2b-" + name.toLowerCase());
+                await page.getByLabel("Key").fill(`w2b-${name.toLowerCase()}-${randomUUID()}`);
                 await page
                     .locator("form")
                     .filter({
@@ -434,7 +433,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 {
                     link: "Workspaces",
                     pathname: "/workspaces",
-                    heading: /^Workspaces: W2B (Alpha|Beta)$/,
+                    heading: /^Workspaces$/,
                     input: rename.getByRole("textbox", { name: "Name", exact: true }),
                 },
                 {
@@ -474,7 +473,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 const openForm = async () => {
                     if (entry.link === "Workspaces") await renameButton.click();
                     else if (entry.link === "Runtimes")
-                        await page.getByRole("button", { name: "Approve device", exact: true }).click();
+                        await page.getByRole("button", { name: "New device approval", exact: true }).click();
                     else await page.getByRole("button", { name: "Create plan", exact: true }).click();
                 };
                 const closeForm = async () => {
@@ -499,7 +498,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     entry.link === "Workspaces"
                         ? renameButton
                         : entry.link === "Runtimes"
-                          ? page.getByRole("button", { name: "Approve device", exact: true })
+                          ? page.getByRole("button", { name: "New device approval", exact: true })
                           : page.getByRole("button", { name: "Create plan", exact: true }),
                 ).toBeVisible();
                 await expect.poll(() => pendingLists.size).toBe(0);
@@ -648,7 +647,8 @@ test("three GUI routes retain manual selection across real directory refetch", a
             await page.getByRole("button", { name: "Sign in" }).click();
             await expect(page.locator("dl")).toBeVisible();
             await page.getByRole("link", { name: "Plans", exact: true }).click();
-            await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", alpha);
+            // The same employee in this tab retains the workspace, but never the unsaved plan.
+            await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", beta);
             await page.getByRole("button", { name: "Create plan", exact: true }).click();
             await expect(page.getByLabel("Plan name")).toHaveValue("");
         },

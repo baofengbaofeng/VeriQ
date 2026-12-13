@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile, open } from "node:fs/promises";
@@ -73,7 +74,7 @@ for (const spawning of [false, true]) {
             result = initial();
         try {
             const store = await LocalStore.open(root);
-            let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
+            let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
             if (spawning) owner = store.spawning(owner.runId, owner.attemptId, owner);
             store.close();
             const receipt = await recoverOffline(root);
@@ -81,14 +82,15 @@ for (const spawning of [false, true]) {
             assert.equal(receipt?.processStopScope, spawning ? undefined : "NO_PROCESS_SPAWNED");
             const reopened = await LocalStore.open(root);
             const recovered = reopened.result(result.workspaceId, result.localRunId);
-            assert.equal(recovered.attempts[0]!.processStopScope, receipt?.processStopScope);
+            assert.equal(recovered.attempts[0].processStopScope, receipt?.processStopScope);
             assert.equal(reopened.active()?.state, spawning ? "QUARANTINED" : undefined);
             reopened.close();
             const report = await new LocalReports(root, () => false).snapshot(result.workspaceId, result.localRunId);
-            const facts = report.reports[0]!.cases[0]!.attempts[0]!.facts as Record<string, unknown>;
+            const facts = requirePresent(requirePresent(requirePresent(report.reports[0]).cases[0]).attempts[0])
+                .facts as Record<string, unknown>;
             assert.equal(facts.processStopScope, receipt?.processStopScope);
             assert.equal(facts.processStopped, !spawning);
-            assert.equal(report.reports[0]!.gateNow.passed, false);
+            assert.equal(requirePresent(report.reports[0]).gateNow.passed, false);
         } finally {
             await rm(root, { recursive: true, force: true });
         }
@@ -100,7 +102,7 @@ test("scope cannot bypass durable owner state or generation by changing the rece
         result = initial();
     const store = await LocalStore.open(root);
     try {
-        const allocated = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
+        const allocated = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
         const spawning = store.spawning(allocated.runId, allocated.attemptId, allocated);
         assert.equal(store.unspawnedStop(spawning), undefined);
         assert.throws(() => store.unspawnedStop({ ...spawning, state: "ALLOCATED" }), /LOCAL_OWNERSHIP_LOST/);
@@ -116,7 +118,7 @@ test("scope cannot bypass durable owner state or generation by changing the rece
             () => store.stopped(spawning.runId, receipt, { ...spawning, state: "ALLOCATED" }),
             /LOCAL_OWNERSHIP_LOST/,
         );
-        const recovering = store.claimRecovery(spawning)!;
+        const recovering = requirePresent(store.claimRecovery(spawning));
         assert.throws(() => store.stopped(spawning.runId, receipt, spawning), /LOCAL_OWNERSHIP_LOST/);
         assert.throws(() => store.stopped(recovering.runId, receipt, recovering), /LOCAL_OWNERSHIP_LOST/);
         assert.equal(store.active()?.state, "RECOVERING");
@@ -131,14 +133,14 @@ test("offline stop atomically checkpoints scope before the host can finalize the
         result = initial();
     try {
         const store = await LocalStore.open(root);
-        const allocated = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
-        const receipt = store.unspawnedStop(allocated)!;
+        const allocated = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
+        const receipt = requirePresent(store.unspawnedStop(allocated));
         store.stopped(allocated.runId, receipt, allocated);
         store.close();
         const reopened = await LocalStore.open(root);
         assert.equal(reopened.active()?.state, "STOPPED");
         assert.equal(
-            reopened.result(result.workspaceId, result.localRunId).attempts[0]!.processStopScope,
+            reopened.result(result.workspaceId, result.localRunId).attempts[0].processStopScope,
             "NO_PROCESS_SPAWNED",
         );
         reopened.close();
@@ -152,7 +154,7 @@ test("a declared scope on an unconfirmed stop preserves quarantine and denies re
         result = initial();
     const store = await LocalStore.open(root);
     try {
-        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
+        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
         owner = store.spawning(owner.runId, owner.attemptId, owner);
         owner = store.stopped(
             owner.runId,
@@ -168,13 +170,14 @@ test("a declared scope on an unconfirmed stop preserves quarantine and denies re
         assert.equal(owner.state, "QUARANTINED");
         assert.throws(() => store.nextAttempt(owner.runId, randomUUID(), owner, result), /LOCAL_CAPACITY_HELD/);
         const saved = store.result(result.workspaceId, result.localRunId);
-        assert.equal(saved.attempts[0]!.processStopScope, "CONTROLLED_WORKER_BROWSER");
-        assert.equal(saved.attempts[0]!.processStopped, false);
+        assert.equal(saved.attempts[0].processStopScope, "CONTROLLED_WORKER_BROWSER");
+        assert.equal(saved.attempts[0].processStopped, false);
         const report = await new LocalReports(root, () => false).snapshot(result.workspaceId, result.localRunId);
-        const facts = report.reports[0]!.cases[0]!.attempts[0]!.facts as Record<string, unknown>;
+        const facts = requirePresent(requirePresent(requirePresent(report.reports[0]).cases[0]).attempts[0])
+            .facts as Record<string, unknown>;
         assert.equal(facts.processStopped, false);
         assert.equal(facts.processStopScope, "CONTROLLED_WORKER_BROWSER");
-        assert.equal(report.reports[0]!.gateNow.passed, false);
+        assert.equal(requirePresent(report.reports[0]).gateNow.passed, false);
     } finally {
         store.close();
         await rm(root, { recursive: true, force: true });
@@ -186,7 +189,7 @@ test("legacy offline JSON remains undeclared when read and projected", async () 
         result = initial();
     const store = await LocalStore.open(root);
     try {
-        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
+        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
         owner = store.stopped(
             owner.runId,
             {
@@ -200,7 +203,13 @@ test("legacy offline JSON remains undeclared when read and projected", async () 
         store.finish(result, owner);
         assert.deepEqual(store.result(result.workspaceId, result.localRunId), result);
         const report = await new LocalReports(root, () => false).snapshot(result.workspaceId, result.localRunId);
-        assert.equal(Object.hasOwn(report.reports[0]!.cases[0]!.attempts[0]!.facts!, "processStopScope"), false);
+        assert.equal(
+            Object.hasOwn(
+                requirePresent(requirePresent(requirePresent(report.reports[0]).cases[0]).attempts[0]).facts,
+                "processStopScope",
+            ),
+            false,
+        );
     } finally {
         store.close();
         await rm(root, { recursive: true, force: true });
@@ -235,7 +244,7 @@ for (const state of ["ALLOCATED", "ACTIVATING", "ACTIVATED", "SPAWNING", "RUNNIN
             const unspawned = ["ALLOCATED", "ACTIVATING", "ACTIVATED"].includes(state);
             assert.equal(receipt?.processStopped, unspawned);
             assert.equal(receipt?.processStopScope, unspawned ? "NO_PROCESS_SPAWNED" : undefined);
-            assert.equal(bodies[0]!.processStopScope, receipt?.processStopScope);
+            assert.equal(requirePresent(bodies[0]).processStopScope, receipt?.processStopScope);
             const journal = JSON.parse(await readFile(join(root, "attempts", `${attemptId}.json`), "utf8"));
             assert.deepEqual(journal.stop, receipt);
         } finally {
@@ -923,7 +932,7 @@ for (const phase of ["ACTIVATING", "ACTIVATED", "SPAWNING"]) {
             assert.equal(injected, true);
             assert.equal(result.stop.processStopped, false);
             assert.equal(result.stop.processStopScope, undefined);
-            const reconcile = fixture.bodies.find((item) => item.path.endsWith("/reconcile"))!.body;
+            const reconcile = requirePresent(fixture.bodies.find((item) => item.path.endsWith("/reconcile"))).body;
             assert.equal(reconcile.processStopped, false);
             assert.equal(Object.hasOwn(reconcile, "processStopScope"), false);
             await assert.rejects(readFile(join(root, "processes", `${fixture.claim.attemptId}.process.json`)), {

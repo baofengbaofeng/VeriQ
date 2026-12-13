@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -21,9 +22,9 @@ test("retained compatibility reports preserve workspace authorization and blocke
     const fixture = await seedHistoricalReports(root, workspaceId);
     const reports = new LocalReports(join(root, "offline"), () => false);
     const snapshot = await reports.snapshot(workspaceId, fixture.runId);
-    assert.equal(snapshot.reports[0]!.run.source, "OFFLINE_IMPORT");
-    assert.equal(snapshot.reports[0]!.run.outcome, "PASSED");
-    assert.deepEqual(snapshot.reports[0]!.gateNow, {
+    assert.equal(requirePresent(snapshot.reports[0]).run.source, "OFFLINE_IMPORT");
+    assert.equal(requirePresent(snapshot.reports[0]).run.outcome, "PASSED");
+    assert.deepEqual(requirePresent(snapshot.reports[0]).gateNow, {
         passed: false,
         reasons: ["OFFLINE_IMPORT", "REVOCATION_UNKNOWN", "RESULT_AUTHENTICITY_UNVERIFIED"],
     });
@@ -40,7 +41,7 @@ test("local report IPC scopes every collection, count and event continuation to 
     t.after(() => rm(root, { recursive: true, force: true }));
     const workspaceId = randomUUID();
     const { result, runId, foreignRunId, foreignWorkspaceId } = await seedHistoricalReports(root, workspaceId);
-    const attemptId = result.attempts[0]!.attemptId;
+    const attemptId = result.attempts[0].attemptId;
     const db = new DatabaseSync(join(root, "offline/veriq.sqlite"));
     for (const sequence of [10001, 10002]) {
         db.prepare("INSERT INTO veriq_local_events(run_id,attempt_id,sequence,document) VALUES(?,?,?,?)").run(
@@ -60,8 +61,16 @@ test("local report IPC scopes every collection, count and event continuation to 
         engineDirectory: "/missing",
         browserExecutable: "/missing",
     });
-    const call = (operation: string, rest: Record<string, unknown> = {}) =>
-        agent.dispatch({ operation, workspaceId, ...rest }) as Promise<any>;
+    type HistoryResponses = {
+        reportHeader: { statistics: { caseCount: number }; finishedCaseCount: number };
+        casesPage: { total: number; items: [{ id: string; attempts: [{ lastSequence: number }] }] };
+        reportEvents: { items: { sequence: number }[]; nextSequence: number };
+        artifactPage: { totalPages: number };
+    };
+    const call = <K extends string>(operation: K, rest: Record<string, unknown> = {}) =>
+        agent.dispatch({ operation, workspaceId, ...rest }) as Promise<
+            K extends keyof HistoryResponses ? HistoryResponses[K] : { total: number }
+        >;
     const state = (await agent.dispatch({ operation: "status" })) as { historyCount: number };
     assert.equal(state.historyCount, 1);
     assert.ok(!("history" in state));
@@ -70,7 +79,7 @@ test("local report IPC scopes every collection, count and event continuation to 
     assert.equal(header.statistics.caseCount, 1);
     assert.equal("cases" in header, false);
     assert.equal(header.finishedCaseCount, 1);
-    const cases = await call("casesPage", { runId, query: { q: result.attempts[0]!.caseVersionId } });
+    const cases = await call("casesPage", { runId, query: { q: result.attempts[0].caseVersionId } });
     assert.equal(cases.items[0].attempts[0].lastSequence, 10002);
     const selected = await call("casesPage", {
         runId,

@@ -222,7 +222,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     "The selected model does not accept images.": [
         "所选模型未启用图片输入。请选择支持图片的模型，或移除图片后发送。",
-        "The selected model does not accept images. Choose a provider configured for image input, or remove the images and send again.",
+        "The selected model does not accept images. Choose a provider configured " +
+            "for image input, or remove the images and send again.",
     ],
     "Unsupported attachment format": ["不支持的附件格式", "Unsupported attachment format"],
     "The model did not finish its reply. Try asking for a shorter answer.": [

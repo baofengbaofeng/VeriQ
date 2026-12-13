@@ -103,7 +103,8 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "Use the same key to import a newer revision.",
     ],
     "Import up to 10 Markdown, Excel, Word or XMind files together as one test requirement (10 MiB per file).": [
-        "本次选择的所有文件将合并为一条测试需求。支持 Markdown、Excel、Word 和 XMind，最多 10 个文件，每个不超过 10 MiB。",
+        "本次选择的所有文件将合并为一条测试需求。支持 Markdown、Excel、Word 和 " +
+            "XMind，最多 10 个文件，每个不超过 10 MiB。",
         "Import up to 10 Markdown, Excel, Word or XMind files together as one test requirement (10 MiB per file).",
     ],
     "Select at most 10 requirement files.": ["每次最多可选择 10 个需求文件。", "Select at most 10 requirement files."],

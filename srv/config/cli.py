@@ -448,7 +448,11 @@ async def _serve_web(db: Database, settings: Settings) -> None:
     # The collector imports ORM models and needs the registry initialized by the ASGI factory.
     # pylint: disable-next=import-outside-toplevel
     from srv.persistence.attachment_worker import serve_attachment_worker
+
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.system_log_worker import serve_system_log_worker
+
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.services.requirement_parsing_worker import serve_requirement_parsing
 
     server = asgi.control_server(application, settings.host, settings.port)

@@ -237,18 +237,14 @@ function MemberGrantTable({
                                         <td className="vq-directory-name">
                                             <span className="vq-runtime-member-name">
                                                 <Avatar name={displayName} size={24} showTitle={false} />
-                                                <Tooltip content={displayName}>
-                                                    <span tabIndex={0} className="vq-runtime-member-text">
-                                                        {displayName}
-                                                    </span>
+                                                <Tooltip focusable content={displayName}>
+                                                    <span className="vq-runtime-member-text">{displayName}</span>
                                                 </Tooltip>
                                             </span>
                                         </td>
                                         <td className="vq-directory-email">
-                                            <Tooltip content={email}>
-                                                <span tabIndex={0} className="vq-runtime-member-text">
-                                                    {email}
-                                                </span>
+                                            <Tooltip focusable content={email}>
+                                                <span className="vq-runtime-member-text">{email}</span>
                                             </Tooltip>
                                         </td>
                                         <TableActionCell>

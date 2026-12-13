@@ -90,16 +90,13 @@ test("resources restore workspace focus on selection and retain unsaved values a
     const listing = await captureTextResponse(page, "GET", firstDirectoryPage, () => page.goto("/resources/datasets"));
     expect(listing.status).toBe(200);
     const firstPage = JSON.parse(listing.body).data;
-    const first = firstPage.items[0].id as string;
     const selector = workspacePicker(page);
-    await expect(selector).toHaveAttribute("data-workspace-id", first);
-    expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${first}/resources`)).toBe(true);
-
-    /**
-     * The shared administrator's default space may already contain other cases' resources, so the default query
-     * is checked only against the real first-screen response; the empty state belongs to this case's new Alpha,
-     * requiring the actual paging buttons to load two known spaces before selecting its own space for assertions.
-     */
+    // This tab can restore an authorized selection that predates the two new workspaces.
+    await expect(selector).toHaveAttribute("data-workspace-id", /.+/);
+    const selected = await selector.getAttribute("data-workspace-id");
+    await expect
+        .poll(() => queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${selected}/resources`))
+        .toBe(true);
     await openWorkspaceMenu(page);
     const seenIds = new Set<string>(firstPage.items.map((row: { id: string }) => row.id));
     while (!seenIds.has(alpha) || !seenIds.has(beta)) {
@@ -120,10 +117,8 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await expect(workspaceOption(page, items.at(-1).id)).toHaveCount(1);
     }
     await page.keyboard.press("Escape");
-    if (first === alpha) {
-        await chooseWorkspace(page, beta);
-        await expect(selector).toHaveAttribute("data-workspace-id", beta);
-    }
+    await chooseWorkspace(page, beta);
+    await expect(selector).toHaveAttribute("data-workspace-id", beta);
     await selector.focus();
     await expect(selector).toBeFocused();
     await chooseWorkspace(page, alpha);
@@ -262,7 +257,7 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
          * product components share the same React and Monaco instance; here only dependency addresses are
          * resolved, and source strings are not used as proof of product behavior.
          */
-        const source = await (await fetch("/src/components/SourceEditor.tsx")).text();
+        const source = await (await fetch("/src/components/MonacoSourceEditor.tsx")).text();
         const reactPath = source.match(/from "([^"\n]+\/react\.js[^"\n]*)"/)?.[1];
         const monacoPath = source.match(/import \* as monaco from "([^"\n]+)"/)?.[1];
         if (!reactPath || !monacoPath) throw new Error("Missing browser editor modules");
@@ -270,7 +265,9 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
         const React = (await load(reactPath)).default;
         const { createRoot } = (await load(reactPath.replace("/react.js", "/react-dom_client.js"))).default;
         const { flushSync } = (await load(reactPath.replace("/react.js", "/react-dom.js"))).default;
-        const { SourceEditor } = await load("/src/components/SourceEditor.tsx");
+        // The synchronous lifetime probe loads Monaco directly. Its production lazy wrapper owns the host size.
+        await load("/src/components/source-editor.css");
+        const { SourceEditor } = await load("/src/components/MonacoSourceEditor.tsx");
         const monaco = (await load(monacoPath)) as typeof import("monaco-editor/editor");
         const baselineModels = monaco.editor.getModels().length;
         const events: EditorProbe["events"] = [];
@@ -359,10 +356,8 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
     const bufferEnd = mac ? "Meta+ArrowDown" : "Control+End";
     const undo = mac ? "Meta+z" : "Control+z";
     const input = page.getByRole("textbox", { name: "Lifecycle source", exact: true });
-    await page
-        .locator(".vq-monaco")
-        .locator(".view-lines")
-        .click({ position: { x: 30, y: 10 } });
+    await input.focus();
+    await expect(input).toBeFocused();
     await input.press(bufferEnd);
     await input.pressSequentially(" beta");
     await expect.poll(() => page.evaluate(() => window.resourceEditor.model.getValue())).toBe("alpha beta");
@@ -418,10 +413,8 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
     await expect(page.getByRole("textbox", { name: "Recreated source", exact: true })).toHaveCount(0);
     await page.evaluate(() => window.resourceEditor.remount());
     const remounted = page.getByRole("textbox", { name: "Remounted source", exact: true });
-    await page
-        .locator(".vq-monaco")
-        .locator(".view-lines")
-        .click({ position: { x: 30, y: 10 } });
+    await page.locator(".vq-monaco .view-line").getByText("remounted", { exact: true }).click();
+    await expect(remounted).toBeFocused();
     await remounted.press(bufferEnd);
     await remounted.pressSequentially(" fresh");
     await expect

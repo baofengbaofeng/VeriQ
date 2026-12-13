@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -137,11 +138,12 @@ export function model(arch: Arch = "x64") {
             parent = dirname(parent);
         }
         inventory.files.push({ ...ref, path, mode });
-        return inventory.files[inventory.files.length - 1]!;
+        return requirePresent(inventory.files[inventory.files.length - 1]);
     };
     add("entries", "agent.js", 'import "peer-lib";\n');
     add("entries", "cli.js", 'import "node:fs";\n');
-    for (const name of executionNames) add("execution", name, data.get(`runtime/src/execution/${name}`)!);
+    for (const name of executionNames)
+        add("execution", name, requirePresent(data.get(`runtime/src/execution/${name}`)));
     add("native", "veriq_private_files.node", "synthetic Node-API bytes\n");
     add("native", "vault/veriq_agent", "synthetic keychain helper bytes\n", 493);
     const packageDefs = [
@@ -233,8 +235,9 @@ export function model(arch: Arch = "x64") {
                 aliasPath: "node_modules/.bin/tsx",
                 sourceAlias: null,
                 targetPath: "node_modules/tsx/dist/loader.mjs",
-                targetSha256: inventories.dependencies.files.find((f) => f.path === "node_modules/tsx/dist/loader.mjs")!
-                    .sha256,
+                targetSha256: requirePresent(
+                    inventories.dependencies.files.find((f) => f.path === "node_modules/tsx/dist/loader.mjs"),
+                ).sha256,
                 launcher: "node",
                 inspection: null,
             },
@@ -324,7 +327,9 @@ export function model(arch: Arch = "x64") {
         members: executionNames.map((path) => ({
             path,
             sourcePath: `runtime/src/execution/${path}`,
-            sha256: data.has(`runtime/src/execution/${path}`) ? hash(data.get(`runtime/src/execution/${path}`)!) : "",
+            sha256: data.has(`runtime/src/execution/${path}`)
+                ? hash(requirePresent(data.get(`runtime/src/execution/${path}`)))
+                : "",
         })),
     };
     const dependencies: Mutable<DependenciesReceipt> = {
@@ -431,7 +436,7 @@ export function model(arch: Arch = "x64") {
         npmVersion: "11.0.0",
         nodeMember: `node-v${target.nodeVersion}-darwin-${arch}/bin/node`,
         npmRoot: `node-v${target.nodeVersion}-darwin-${arch}/lib/node_modules/npm`,
-        npmPackageJson: npmGraph.instances[0]!.packageJson,
+        npmPackageJson: requirePresent(npmGraph.instances[0]).packageJson,
         npmGraph,
         inputLinks: [],
         inspectionEvidence: opaque,
@@ -527,7 +532,7 @@ export function model(arch: Arch = "x64") {
     const seal = () => {
         for (const [path, value] of docs) put(path, bytes(value));
         for (const kind of Object.keys(inventories) as (keyof typeof inventories)[]) {
-            const body = data.get(recipe[kind].inventory.path)!;
+            const body = requirePresent(data.get(recipe[kind].inventory.path));
             Object.assign(recipe[kind].inventory, digest(body));
             receipts[kind].treeInventorySha256 = hash(body);
             if (docs.get(recipe[kind].buildReceipt.path) === receipts[kind])
@@ -540,7 +545,7 @@ export function model(arch: Arch = "x64") {
             recipe.chrome.receipt,
             ...Object.values(trees).map((t) => t.buildReceipt),
         ])
-            Object.assign(ref, digest(data.get(ref.path)!));
+            Object.assign(ref, digest(requirePresent(data.get(ref.path))));
         const recipeBytes = bytes(recipe);
         expected.recipeSha256 = hash(recipeBytes);
         return recipeBytes;
@@ -623,11 +628,11 @@ export function rehashPackages(value: ReturnType<typeof model>) {
                 .split("/")
                 .includes(".bin");
         for (const f of inventory.files.filter((f) => own(f.path))) {
-            const body = value.data.get(`trees/dependencies/${f.path}`)!;
+            const body = requirePresent(value.data.get(`trees/dependencies/${f.path}`));
             f.sizeBytes = body.length;
             f.sha256 = hash(body);
         }
-        const pkg = inventory.files.find((f) => f.path === `${p.root}/package.json`)!;
+        const pkg = requirePresent(inventory.files.find((f) => f.path === `${p.root}/package.json`));
         p.packageJson = { sizeBytes: pkg.sizeBytes, sha256: pkg.sha256 };
         p.ownTreeSha256 = hash(
             canonicalBytes({
@@ -664,17 +669,17 @@ export function rebindSource(value: ReturnType<typeof model>) {
  */
 export function replaceEngineFile(value: ReturnType<typeof model>, path: string, content: Buffer) {
     value.put(`trees/engine/${path}`, content);
-    const fact = value.inventories.engine.files.find((f) => f.path === path)!;
+    const fact = requirePresent(value.inventories.engine.files.find((f) => f.path === path));
     fact.sizeBytes = content.length;
     fact.sha256 = hash(content);
-    Object.assign(value.receipts.engine.files.find((f) => f.path === path)!, {
+    Object.assign(requirePresent(value.receipts.engine.files.find((f) => f.path === path)), {
         path,
         sizeBytes: fact.sizeBytes,
         sha256: fact.sha256,
     });
     const raw = bytes(value.engineInventory);
     value.put("trees/engine/inventory.json", raw);
-    const inventoryFact = value.inventories.engine.files.find((f) => f.path === "inventory.json")!;
+    const inventoryFact = requirePresent(value.inventories.engine.files.find((f) => f.path === "inventory.json"));
     inventoryFact.sizeBytes = raw.length;
     inventoryFact.sha256 = hash(raw);
     value.receipts.engine.inventory = {

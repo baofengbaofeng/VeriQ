@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { submitLocalTable } from "./table-request";
 import type { ResourceAdapter, TemporaryTableTransport } from "@veriq/web/desktop";
 import type { AgentState } from "../../shared/bridge";
@@ -72,7 +73,10 @@ export async function localResources(bundleId: string): Promise<ResourceAdapter>
     const { workspaceId } = await readLocal<AgentState>({ operation: "status" });
     if (!workspaceId) throw new Error("LOCAL_WORKSPACE_UNAVAILABLE");
     function read<T>(input: ResourceRead, signal?: AbortSignal): Promise<T> {
-        return readLocal({ operation: "readResource", workspaceId: workspaceId!, bundleId, ...input }, signal);
+        return readLocal(
+            { operation: "readResource", workspaceId: requirePresent(workspaceId), bundleId, ...input },
+            signal,
+        );
     }
     const host: Pick<
         ResourceAdapter,

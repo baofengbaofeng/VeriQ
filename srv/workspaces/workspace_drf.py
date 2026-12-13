@@ -19,6 +19,8 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Cast, Lower, Now
+
+# The installed Django filter package does not provide typing metadata.
 from django_filters import rest_framework as filters  # type: ignore[import-untyped]
 from rest_framework import serializers
 from rest_framework.request import Request
@@ -60,6 +62,7 @@ from srv.workspaces.services.access_orm import (
 from srv.workspaces.services.invitation_orm import accept_invitation_membership
 
 
+# The external filter base is untyped even though its fields are declared here.
 class WorkspaceFilter(filters.FilterSet):  # type: ignore[misc]
     """Run name search and structured filtering on the authorized workspace queryset.
 

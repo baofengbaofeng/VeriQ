@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -80,7 +81,10 @@ for (const bytes of ["SPAWNING", '{"claim":']) {
             assert(strict);
             try {
                 await assert.rejects(strict.names(4096), /PROCESS_RECORD_NAME_INVALID/);
-                await assert.rejects(strict.read(staged.split("/").at(-1)!, 65536), /PROCESS_RECORD_NAME_INVALID/);
+                await assert.rejects(
+                    strict.read(requirePresent(staged.split("/").at(-1)), 65536),
+                    /PROCESS_RECORD_NAME_INVALID/,
+                );
                 await assert.rejects(strict.journalNames(1), /PROCESS_RECORD_LIMIT_OR_TYPE/);
             } finally {
                 await strict.close();
@@ -142,7 +146,10 @@ test("actual writer exit after staging flush preserves uncertainty without block
         assert.equal(child.status, 0, child.stderr);
         const stages = (await readdir(f.directory)).filter((name) => name.includes(".json."));
         assert.equal(stages.length, 1);
-        assert.equal(JSON.parse(await readFile(join(f.directory, stages[0]!), "utf8")).state, "SPAWNING");
+        assert.equal(
+            JSON.parse(await readFile(join(f.directory, requirePresent(stages[0])), "utf8")).state,
+            "SPAWNING",
+        );
         const receipts = await f.supervisor.recover();
         assert.equal(receipts.find((receipt) => receipt.attemptId === affected)?.processStopped, false);
         assert.equal(receipts.find((receipt) => receipt.attemptId === affected)?.processStopScope, undefined);
@@ -195,7 +202,10 @@ for (const failure of ["write", "rename"]) {
                         data: Parameters<typeof fs.writeFile>[1],
                         options: Parameters<typeof fs.writeFile>[2],
                     ) => {
-                        if (String(path).includes(".json.") && !String(path).endsWith(older.split("/").at(-1)!)) {
+                        if (
+                            String(path).includes(".json.") &&
+                            !String(path).endsWith(requirePresent(older.split("/").at(-1)))
+                        ) {
                             await pathWrite(path, "{", options);
                             throw new Error("JOURNAL_WRITE_FAILED");
                         }

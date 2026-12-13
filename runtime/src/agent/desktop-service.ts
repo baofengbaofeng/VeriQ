@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { browserMode, type BrowserMode } from "../browser/policy.ts";
 import { join } from "node:path";
 import { rm, writeFile, lstat, readdir, chmod } from "node:fs/promises";
@@ -385,7 +386,7 @@ export class DesktopAgent {
             recoverCredentialInitialization: [],
         };
         if (!Object.hasOwn(permitted, operation)) throw new Error("AGENT_OPERATION_DENIED");
-        commandObject(message, ["operation", ...permitted[operation]!]);
+        commandObject(message, ["operation", ...requirePresent(permitted[operation])]);
         /**
          * When the cleanup transaction holds the SQLite write lock, the status interface must not open a new
          * synchronous write connection and block the whole Agent event loop; it returns a bounded busy classification
@@ -578,7 +579,7 @@ export class DesktopAgent {
                     { section, ...(message.attemptId !== undefined ? { attemptId: id(message.attemptId) } : {}) },
                 );
                 if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
-                const report = snapshot.reports[0]!;
+                const report = requirePresent(snapshot.reports[0]);
                 if (operation === "reportHeader") {
                     const { cases: _, ...header } = report;
                     return {
@@ -608,7 +609,7 @@ export class DesktopAgent {
                     throw new Error("ATTEMPT_NOT_FOUND");
                 if (operation === "reportDisplay") return snapshot.displays[attempt];
                 return projectPage(
-                    snapshot.artifacts[attempt]!,
+                    requirePresent(snapshot.artifacts[attempt]),
                     query,
                     (row) => [row.id, row.kind, row.sha256, row.state],
                     (a, b) => a.id.localeCompare(b.id),
@@ -728,7 +729,7 @@ export class DesktopAgent {
                 return queryResources(checked.resources, read as ResourceRead);
             }
             if (operation === "credentials" || operation.endsWith("Credential")) {
-                const selection = JSON.parse(checked.contents.get("selection.json")!.toString()) as {
+                const selection = JSON.parse(requirePresent(checked.contents.get("selection.json")).toString()) as {
                     environmentVersionId: string;
                 };
                 const environmentValue = checked.snapshot.assets.find(
@@ -804,13 +805,15 @@ export class DesktopAgent {
                         item.path === file.path && item.sha256 === file.sha256 && item.sizeBytes === file.sizeBytes,
                 );
                 if (!member) throw new Error("SOURCE_NOT_AVAILABLE");
-                return checked.contents.get(`compiled/${versionId}/${member.path}`)!.toString("utf8");
+                return requirePresent(checked.contents.get(`compiled/${versionId}/${member.path}`)).toString("utf8");
             }
             const drafts: S["DraftDTO"][] = [];
             if (checked.dslOnly) {
-                const target = checked.snapshot.validationTarget!;
-                const asset = checked.snapshot.assets.find((asset) => asset.versionId === target.versionId)!;
-                const frozen = JSON.parse(checked.contents.get("draft/metadata.json")!.toString()) as {
+                const target = requirePresent(checked.snapshot.validationTarget);
+                const asset = requirePresent(
+                    checked.snapshot.assets.find((asset) => asset.versionId === target.versionId),
+                );
+                const frozen = JSON.parse(requirePresent(checked.contents.get("draft/metadata.json")).toString()) as {
                     frozenAt: string;
                 };
                 const { content, sha256 } = catalogAssetDocument(asset);
@@ -876,7 +879,9 @@ export class DesktopAgent {
                     trust: this.trust,
                     secrets: this.secrets,
                     releaseDirectory: this.config.engineDirectory,
-                    browserExecutable: message.headed ? this.config.headedExecutable! : this.config.browserExecutable,
+                    browserExecutable: message.headed
+                        ? requirePresent(this.config.headedExecutable)
+                        : this.config.browserExecutable,
                     deviceId: config.runnerId,
                     debug: item.debug,
                     retry: message.retry,

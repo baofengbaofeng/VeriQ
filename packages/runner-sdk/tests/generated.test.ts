@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import ts from "typescript";
 import { it, expect } from "vitest";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
@@ -106,7 +107,7 @@ it(
                     fixtureInput: { name: "{{vars.private}}" },
                 },
             );
-            const catalog = source.assets.find((a) => a.kind === "ELEMENT_CATALOG")!;
+            const catalog = requirePresent(source.assets.find((a) => a.kind === "ELEMENT_CATALOG"));
             if (catalog.kind === "ELEMENT_CATALOG")
                 catalog.document.elements.push({
                     key: "save",

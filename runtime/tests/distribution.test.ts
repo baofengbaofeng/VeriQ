@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
@@ -106,7 +107,7 @@ test("distribution rejects linked members and unsafe manifest paths", async () =
         await rm(path);
         await symlink(join(root, "outside"), path);
         await assert.rejects(loadRuntimeDistribution(root), /RUNTIME_LINK_FORBIDDEN/);
-        manifest.files[0]!.path = "../escape";
+        requirePresent(manifest.files[0]).path = "../escape";
         await writeFile(join(root, "runtime-manifest.json"), JSON.stringify(manifest));
         await assert.rejects(loadRuntimeDistribution(root), /RUNTIME_MANIFEST_INVALID/);
     } finally {
@@ -147,7 +148,7 @@ test("distribution validates stable Node24 manifest versions", async () => {
  */
 test("installed role binds exact verified Node identity and rejects copied capabilities", async () => {
     const { root, manifest } = await fixture();
-    const node = Object.getOwnPropertyDescriptor(process.versions, "node")!;
+    const node = requirePresent(Object.getOwnPropertyDescriptor(process.versions, "node"));
     const executable = process.execPath;
     const electron = Object.getOwnPropertyDescriptor(process.versions, "electron");
     try {

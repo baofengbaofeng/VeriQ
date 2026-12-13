@@ -7,6 +7,7 @@
  * The host reads records from local storage by workspace and run, then projects them into the report fields defined by
  * the shared LocalReportAdapter interface.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { join } from "node:path";
 import type { OfflineResultV1, PlatformComponents, JsonValue, ReportDisplayV1 } from "@veriq/contracts";
 import { validateSchema } from "@veriq/contracts";
@@ -153,11 +154,11 @@ export class LocalReports {
                     snapshot.artifacts[attempt.attemptId] = attempt.artifacts
                         .filter((f) => f.artifactId && f.kind)
                         .map((f) => ({
-                            id: f.artifactId!,
+                            id: requirePresent(f.artifactId),
                             attemptId: attempt.attemptId,
                             sha256: f.sha256,
                             sizeBytes: f.sizeBytes,
-                            kind: f.kind!,
+                            kind: requirePresent(f.kind),
                             sensitivity: "CREDENTIAL_RESTRICTED",
                             state:
                                 rawRetired || store.artifactRetired(workspaceId, runId, attempt.attemptId, f)

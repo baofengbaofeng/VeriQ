@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -5,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import ts from "typescript";
 import { expect, it } from "vitest";
-import { compileFiles, assembleExecution, type EngineDistribution } from "../src/index.js";
+import { compileFiles, type EngineDistribution } from "../src/index.js";
 import { snapshot } from "./helpers.js";
 it("installs actual fixture archive from emitted lock offline and typechecks generated registration", () => {
     const root = mkdtempSync(join(tmpdir(), "veriq-codegen-"));
@@ -84,7 +85,7 @@ it("installs actual fixture archive from emitted lock offline and typechecks gen
             ],
             { cwd: output, stdio: "pipe" },
         );
-        const program = ts.createProgram([join(output, emitted.bundle.entrypoints[0]!.path)], {
+        const program = ts.createProgram([join(output, requirePresent(emitted.bundle.entrypoints[0]).path)], {
             module: ts.ModuleKind.NodeNext,
             moduleResolution: ts.ModuleResolutionKind.NodeNext,
             target: ts.ScriptTarget.ES2023,

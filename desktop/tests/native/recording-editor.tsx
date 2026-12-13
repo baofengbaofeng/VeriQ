@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import type { RecordingChoiceSource, TableCommand } from "../../src/shared/local-query";
 import { flushSync } from "react-dom";
 import { localTables } from "../../src/renderer/ipc/local-query";
@@ -123,7 +124,7 @@ function CountSetups() {
 export function openStrictVersions() {
     const adapter = new CloudResourceAdapter("fixture");
     adapter.versionOptions = async (_query, signal) => {
-        signal!.throwIfAborted();
+        requirePresent(signal).throwIfAborted();
         observed = signal;
         return { items: [], total: 0, page: 1, size: 25, totalPages: 0 };
     };

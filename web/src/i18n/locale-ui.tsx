@@ -103,7 +103,9 @@ export function LanguageDropdown() {
     );
 }
 
-/** Let the employee explicitly skip navigation and enter the main content. */
+/**
+ * Let the employee explicitly skip navigation and enter the main content.
+ */
 export function AccessibilityNavigation() {
     useAppLocale();
     return (

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Header, Pax } from "tar";
@@ -26,7 +27,7 @@ for (const arch of ["x64", "arm64"] as const)
                 assert.equal(result.committed, true);
                 assert.equal(result.cleanup, "CONFIRMED");
                 assert.equal(result.directory, join(output, "candidate"));
-                assert.ok(Object.isFrozen(result.receipt.archives[0]!.members));
+                assert.ok(Object.isFrozen(requirePresent(result.receipt.archives[0]).members));
                 assert.deepEqual(
                     JSON.parse(await readFile(join(result.directory, "archive-intake.json"), "utf8")),
                     result.receipt,
@@ -58,7 +59,7 @@ for (const arch of ["x64", "arm64"] as const)
                         if (info.isDirectory()) for (const name of await readdir(path)) await visit(join(path, name));
                     };
                     await visit(join(result.directory, "trees", kind));
-                    for (const member of result.receipt.archives.find((a) => a.kind === kind)!.members) {
+                    for (const member of requirePresent(result.receipt.archives.find((a) => a.kind === kind)).members) {
                         if (member.kind === "file")
                             assert.equal(
                                 hash(await readFile(join(result.directory, "trees", kind, member.path))),
@@ -162,9 +163,11 @@ for (const target of ["../../outside", "missing", ".", "../Versions"])
     test(`logical links reject escape dangling and graph cycles ${target}`, () =>
         refuses(
             (m) => {
-                const link = m.chromeEntries.find((e) => e.kind === "link")!;
+                const link = requirePresent(m.chromeEntries.find((e) => e.kind === "link"));
                 link.target = target;
-                m.chromeLayout.layout.allowedLinks.find((l) => l.path === `browser/${link.path}`)!.target = target;
+                requirePresent(
+                    m.chromeLayout.layout.allowedLinks.find((l) => l.path === `browser/${link.path}`),
+                ).target = target;
                 m.bind();
             },
             ["PAYLOAD_ARCHIVE_LINK", "PAYLOAD_PATH"],
@@ -188,7 +191,7 @@ test("gzip CRC trailer corruption is consumed and rejected after tar EOF", () =>
     refuses(
         (m) => {
             const data = tarBytes(m.nodeEntries);
-            data[data.length - 8]! ^= 1;
+            data[data.length - 8] = requirePresent(data[data.length - 8]) ^ 1;
             m.bind(data);
         },
         ["PAYLOAD_ARCHIVE_CRC"],
@@ -199,7 +202,7 @@ test("stored ZIP wrong member CRC is rejected on actual content", () =>
             const data = zipBytes(m.chromeEntries, 0);
             const at = data.indexOf(Buffer.from("synthetic Chrome binary"));
             assert.ok(at > 0);
-            data[at]! ^= 1;
+            data[at] = requirePresent(data[at]) ^ 1;
             m.bind(undefined, data);
         },
         ["PAYLOAD_ARCHIVE_CRC"],
@@ -208,7 +211,7 @@ test("ZIP local header name and central record must agree", () =>
     refuses(
         (m) => {
             const data = zipBytes(m.chromeEntries);
-            data[30]! ^= 1;
+            data[30] = requirePresent(data[30]) ^ 1;
             m.bind(undefined, data);
         },
         ["PAYLOAD_ARCHIVE_RANGE"],
@@ -264,7 +267,7 @@ test("tar member larger than fixed limit rejects small declaration-only fixture"
  */
 test("supported PAX fields GNU long paths and later explicit parent retain actual facts", async () => {
     const m = archiveModel(),
-        first = m.nodeEntries[0]!;
+        first = requirePresent(m.nodeEntries[0]);
     const pax = new Pax({
         path: first.path,
         uid: 20,
@@ -287,14 +290,14 @@ test("supported PAX fields GNU long paths and later explicit parent retain actua
         { path: "placeholder", body: "gnu body" },
         { path: `${m.recipe.node.topDirectory}/`, kind: "directory" as const },
     ];
-    const alias = m.chromeEntries.find((e) => e.kind === "link")!;
+    const alias = requirePresent(m.chromeEntries.find((e) => e.kind === "link"));
     m.chromeEntries.push({
         path: alias.path.replace("Versions/Current", "AliasA"),
         kind: "link",
         target: "Versions/A",
     });
     m.chromeLayout.layout.allowedLinks.push({
-        path: `browser/${m.chromeEntries.at(-1)!.path}`,
+        path: `browser/${requirePresent(m.chromeEntries.at(-1)).path}`,
         target: "Versions/A",
     });
     m.bind(tarBytes(entries));
@@ -306,7 +309,7 @@ test("supported PAX fields GNU long paths and later explicit parent retain actua
                 outputParent: output,
                 candidateName: "candidate",
             });
-            const members = result.receipt.archives[0]!.members;
+            const members = requirePresent(result.receipt.archives[0]).members;
             assert.ok(members.some((e) => e.path === first.path && e.kind === "file" && e.mode === 0o755));
             assert.ok(members.some((e) => e.path.endsWith("/GNU-LICENSE")));
             assert.equal(members.filter((e) => e.kind === "directory").length, 1);
@@ -344,7 +347,7 @@ test("tar checksum sparse truncation and padding are checked independently", asy
     await refuses(
         (m) => {
             const data = gunzipSync(tarBytes(m.nodeEntries));
-            data[148]! ^= 1;
+            data[148] = requirePresent(data[148]) ^ 1;
             m.bind(gzipSync(data));
         },
         ["PAYLOAD_ARCHIVE_FORMAT"],
@@ -363,7 +366,7 @@ test("tar checksum sparse truncation and padding are checked independently", asy
     await refuses(
         (m) => {
             const data = gunzipSync(tarBytes(m.nodeEntries));
-            data[512 + Buffer.byteLength(m.nodeEntries[0]!.body!)] = 1;
+            data[512 + Buffer.byteLength(requirePresent(requirePresent(m.nodeEntries[0]).body))] = 1;
             m.bind(gzipSync(data));
         },
         ["PAYLOAD_ARCHIVE_FORMAT"],
@@ -428,7 +431,9 @@ test("ZIP allows bit3 central-authoritative entries and explicit empty directori
                 candidateName: "candidate",
             });
             assert.ok(
-                result.receipt.archives[1]!.members.some((e) => e.path.endsWith("/empty") && e.kind === "directory"),
+                requirePresent(result.receipt.archives[1]).members.some(
+                    (e) => e.path.endsWith("/empty") && e.kind === "directory",
+                ),
             );
         }, m);
     } finally {
@@ -447,9 +452,9 @@ for (const change of ["hash", "size"] as const)
         refuses(
             (m) => {
                 const ref = m.recipe.node.file,
-                    data = Buffer.from(m.data.get(ref.path)!);
+                    data = Buffer.from(requirePresent(m.data.get(ref.path)));
                 if (change === "hash") {
-                    data[10]! ^= 1;
+                    data[10] = requirePresent(data[10]) ^ 1;
                     m.data.set(ref.path, data);
                 } else m.data.set(ref.path, Buffer.concat([data, Buffer.from("x")]));
             },
@@ -496,14 +501,16 @@ for (const basename of [".framework", "Named.framework"])
                     const result = await pending;
                     assert.equal(result.committed, true);
                     assert.equal(result.cleanup, "CONFIRMED");
-                    assert.ok(result.receipt.archives[1]!.members.every((m) => m.kind !== "link"));
+                    assert.ok(requirePresent(result.receipt.archives[1]).members.every((m) => m.kind !== "link"));
                     assert.ok(
                         (
                             await lstat(
                                 join(
                                     result.directory,
                                     "trees/chrome",
-                                    value.chromeLayout.layout.frameworkRoots[0]!.slice("browser/".length),
+                                    requirePresent(value.chromeLayout.layout.frameworkRoots[0]).slice(
+                                        "browser/".length,
+                                    ),
                                 ),
                             )
                         ).isDirectory(),
@@ -846,7 +853,7 @@ for (const scenario of rejectionTarCases) {
         const bytes = tarBytes([scenario.entry]),
             raw = gunzipSync(bytes);
         await rejectionFixture(bytes, "node", (error) => {
-            const event = JSON.parse(archiveRejectionLine(error)!);
+            const event = JSON.parse(requirePresent(archiveRejectionLine(error)));
             assert.equal(event.reason, scenario.reason);
             assert.equal(event.headerIndex, 1);
             assert.equal(event.header.sha256, hash(raw.subarray(0, 512)));
@@ -857,7 +864,7 @@ for (const scenario of rejectionTarCases) {
                 assert.equal(event.details.unknownKeySha256, hash(Buffer.from("unknown")));
             assert.equal(event.details.checksumValid, true);
             if (event.stage === "TAR_METADATA") {
-                const body = Buffer.from(scenario.entry.body!);
+                const body = Buffer.from(requirePresent(scenario.entry.body));
                 assert.equal(event.metadata.sha256, hash(body));
                 assert.deepEqual(Buffer.from(event.metadata.base64, "base64"), body);
             }
@@ -910,7 +917,7 @@ for (const scenario of [
         if (scenario === "fileType") bytes.writeUInt32LE((0o040755 << 16) >>> 0, central + 38);
         if (scenario === "dosDirectory") bytes.writeUInt32LE(((0o100644 << 16) | 0x10) >>> 0, central + 38);
         await rejectionFixture(bytes, "chrome", (error) => {
-            const event = JSON.parse(archiveRejectionLine(error)!);
+            const event = JSON.parse(requirePresent(archiveRejectionLine(error)));
             assert.equal(
                 event.reason,
                 ["method", "flags", "storedOptionsAndUnknownFlag"].includes(scenario)
@@ -977,7 +984,7 @@ for (const scenario of [
             (error: unknown) => {
                 assert.ok(error instanceof RuntimePayloadError);
                 assert.equal(error.code, "PAYLOAD_ARCHIVE_UNSUPPORTED");
-                const event = JSON.parse(archiveRejectionLine(error)!);
+                const event = JSON.parse(requirePresent(archiveRejectionLine(error)));
                 assert.equal(event.reason, "ENTRY_MODE_SIZE");
                 assert.equal(event.details[scenario.flag], true);
                 assert.equal(
@@ -1017,7 +1024,7 @@ test("archive rejection evidence capture bounds ownership and failure isolation"
         path: "top/item",
     } as const;
     attachArchiveRejection(error, facts);
-    const line = archiveRejectionLine(error)!;
+    const line = requirePresent(archiveRejectionLine(error));
     assert.ok(Buffer.byteLength(line) <= 96 * 1024);
     assert.ok(Buffer.byteLength(line) > 65536);
     assert.equal(JSON.parse(line).metadata.sha256, metadataHash);
@@ -1076,7 +1083,7 @@ test("archive rejection evidence missing raw mode and unchanged limit priority",
     const header = Buffer.alloc(512);
     new Header({ path: "top/item", type: "File", size: 0 }).encode(header);
     await rejectionFixture(gzipSync(Buffer.concat([header, Buffer.alloc(1024)])), "node", (error) => {
-        const event = JSON.parse(archiveRejectionLine(error)!);
+        const event = JSON.parse(requirePresent(archiveRejectionLine(error)));
         assert.equal(event.reason, "TAR_HEADER_MODE");
         assert.equal(event.details.modeMissing, true);
         assert.deepEqual(event.rawMode, { value: null, kind: "UNDEFINED" });
@@ -1224,7 +1231,8 @@ for (const scenario of [
             bytes.writeUInt16LE(99, 8);
             bytes.writeUInt16LE(99, central + 10);
         }
-        if (scenario === "crc") bytes[30 + bytes.readUInt16LE(26)]! ^= 1;
+        if (scenario === "crc")
+            bytes[30 + bytes.readUInt16LE(26)] = requirePresent(bytes[30 + bytes.readUInt16LE(26)]) ^ 1;
         if (scenario === "storedSize") {
             bytes.writeUInt32LE(2019, 22);
             bytes.writeUInt32LE(2019, central + 24);

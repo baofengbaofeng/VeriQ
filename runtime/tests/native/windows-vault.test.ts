@@ -3,6 +3,7 @@
  * through the real inventory helper and public production consumers; they do not enumerate a user's real vault, change
  * login policy or tokens, and do not call a build-server result Windows 11 desktop installation acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
@@ -90,13 +91,14 @@ test("Credential Manager case-insensitive target lookup cannot merge exact UUID 
         const otherProfile = { ...upper, profileId: randomUUID() };
         const keys = [randomBytes(32), randomBytes(32)];
         try {
-            assert.equal((await backend.set(upper, keys[0]!, signal())).status, "ok");
+            assert.equal((await backend.set(upper, requirePresent(keys[0]), signal())).status, "ok");
             assert.equal((await backend.get(lower, signal())).status, "missing");
-            assert.equal((await backend.set(lower, keys[1]!, signal())).status, "ok");
+            assert.equal((await backend.set(lower, requirePresent(keys[1]), signal())).status, "ok");
             for (const [index, scope] of [upper, lower].entries()) {
                 const value = await backend.get(scope, signal());
                 assert.equal(value.status, "ok");
-                if (value.status === "ok") assert(value.key.equals(keys[index]!), "VAULT_SCOPE_COLLISION");
+                if (value.status === "ok")
+                    assert(value.key.equals(requirePresent(keys[index])), "VAULT_SCOPE_COLLISION");
             }
             assert.equal((await backend.get(otherProfile, signal())).status, "missing");
         } finally {
@@ -181,14 +183,14 @@ test("Windows helper deadline observes real exit and retains mutation uncertaint
         );
         assert(performance.now() - start < 2000, "VAULT_HELPER_STOP_BUDGET");
         assert.equal(observations.length, 1);
-        assert.equal(observations[0]!.exitConfirmed, true);
-        assert.equal(observations[0]!.reason, "timeout");
+        assert.equal(requirePresent(observations[0]).exitConfirmed, true);
+        assert.equal(requirePresent(observations[0]).reason, "timeout");
         const controller = new AbortController();
         const pending = backend.probe(controller.signal);
         setTimeout(() => controller.abort(), 100);
         assert.equal((await pending).status, "failed");
-        assert.equal(observations.at(-1)!.reason, "cancelled");
-        assert.equal(observations.at(-1)!.exitConfirmed, true);
+        assert.equal(requirePresent(observations.at(-1)).reason, "cancelled");
+        assert.equal(requirePresent(observations.at(-1)).exitConfirmed, true);
     } finally {
         await own.cleanup();
     }
@@ -311,7 +313,7 @@ test("Windows helper exits when its actual owning parent dies with control open"
         const { execFile } = await import("node:child_process");
         const { promisify } = await import("node:util");
         const observed = await promisify(execFile)(
-            join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+            join(requirePresent(process.env.SystemRoot), "System32/WindowsPowerShell/v1.0/powershell.exe"),
             [
                 "-NoProfile",
                 "-NonInteractive",

@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from django.db.models import F, Func, IntegerField, Q, Window
+from django.db.models import F, Func, IntegerField, Q, QuerySet, Window
 from django.db.models.functions import Lower, RowNumber
 
 from srv.accounts.auth.authorization import Permission
@@ -29,6 +29,18 @@ from srv.transport.pagination import (
     identifiers_filter,
 )
 from srv.workspaces.services.access_orm import authorize_workspace_member
+
+
+def filter_creation_dates[Row](
+    rows: QuerySet[Any, Row], start: date | None, end: date | None
+) -> QuerySet[Any, Row]:
+    """Apply inclusive UTC date boundaries before counting manual executions or defects."""
+    if start is not None:
+        rows = rows.filter(created_at__gte=datetime.combine(start, time.min))
+    if end is not None:
+        rows = rows.filter(created_at__lte=datetime.combine(end, time.max))
+    return rows
+
 
 FAILURES = frozenset({"FAILED", "BLOCKED"})
 TERMINAL = FAILURES | {"PASSED"}
@@ -130,10 +142,7 @@ def list_manual_executions(
         rows = rows.filter(assignee_id__in=filters.assignees)
     if filters.states:
         rows = rows.filter(state__in=filters.states)
-    if filters.start is not None:
-        rows = rows.filter(created_at__gte=datetime.combine(filters.start, time.min))
-    if filters.end is not None:
-        rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
+    rows = filter_creation_dates(rows, filters.start, filters.end)
     total = rows.count()
     start = (page.page - 1) * page.size
     if start >= total:
@@ -172,7 +181,8 @@ def list_manual_executions(
     items = []
     for row in current:
         item = _summary(row)
-        item["stepCount"] = row.step_count
+        # JSON_LENGTH is a query annotation, not a persisted field of ManualExecutionRow.
+        item["stepCount"] = vars(row)["step_count"]
         if name := names.get(row.assignee_id):
             item["assigneeName"] = name
         if row.document_id in documents:

@@ -3,6 +3,7 @@
  * and validates initial variable declaration types (bindings).
  */
 
+import { requireDefined, requirePresent } from "./required.js";
 import type { JsonValue, JsonObject, ParameterTypes, ValueType } from "./types.generated.js";
 /**
  * Public constant function pointerKey escapes ~ and / in keys per RFC6901 for assembling JSON Pointer path segments.
@@ -54,7 +55,7 @@ export function resolvePointer(value: JsonValue, pointer: string): Presence {
             (Array.isArray(current) && !/^(0|[1-9][0-9]*)$/u.test(key))
         )
             return { present: false };
-        current = (current as Record<string, JsonValue>)[key]!;
+        current = requireDefined((current as Record<string, JsonValue>)[key]);
     }
     return { present: true, value: current };
 }
@@ -77,12 +78,12 @@ export function resolveBinding(
         const read = (m: RegExpMatchArray): JsonValue => {
             const found = resolvePointer(
                 context[m[1] as "data" | "vars"],
-                "/" + m[2]!.split(".").map(pointerKey).join("/"),
+                "/" + requirePresent(m[2]).split(".").map(pointerKey).join("/"),
             );
             if (!found.present) throw new Error("MISSING_BINDING");
             return found.value;
         };
-        if (matches.length === 1 && matches[0]![0] === value) return read(matches[0]!);
+        if (matches.length === 1 && requirePresent(matches[0])[0] === value) return read(requirePresent(matches[0]));
         return value.replace(pattern, (...args: unknown[]) => {
             const v = read(args as RegExpMatchArray);
             if (typeof v === "object") throw new Error("BINDING_TYPE_MISMATCH");
@@ -105,5 +106,5 @@ export function resolveInitialVariables(declarations: ParameterTypes | undefined
     for (const [key, type] of entries)
         if (!Object.hasOwn(values, key) || !accepts(type, valueType(values[key])))
             throw new Error("INITIAL_VARIABLES_INVALID");
-    return Object.fromEntries(entries.map(([key]) => [key, values[key]!]));
+    return Object.fromEntries(entries.map(([key]) => [key, requireDefined(values[key])]));
 }

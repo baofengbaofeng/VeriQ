@@ -433,7 +433,7 @@ export async function extractNodeSourceSnapshot(
 
 /**
  * Before the first wait, the production entry exclusively owns the input raw bytes and options,
- * consumes only the declared Node and source fields, and fixes the unreviewed label. The nineteen
+ * consumes only the declared Node and source fields, and fixes the unreviewed label. The twenty
  * source items keep their original binding, the two new producers are saved through separate held
  * FDs, and the transaction may publish only after final source and tree finalization succeed.
  */

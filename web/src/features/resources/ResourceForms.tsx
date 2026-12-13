@@ -425,7 +425,7 @@ function DatasetValues({ path, fields }: { path: string; fields: readonly { id: 
                         <>
                             <JsonValueControl
                                 label={key}
-                                value={value[key]!}
+                                value={value[key]}
                                 onChange={(v) => set(path, { ...value, [key]: v })}
                             />
                             <Button
@@ -470,7 +470,7 @@ function UndeclaredValues({ path }: { path: string }) {
                 return (
                     <Section key={k} title={tx("未声明列 / Undeclared: {{value0}}", { value0: k })}>
                         <JsonValueControl
-                            value={value[k]!}
+                            value={value[k]}
                             label={k}
                             onChange={(v) => set(path, { ...value, [k]: v })}
                         />

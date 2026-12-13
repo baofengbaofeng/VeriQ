@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -159,8 +160,8 @@ async function controlledWorker(
             },
         );
         exit = new Promise((resolve, reject) => {
-            child!.once("exit", resolve);
-            child!.once("error", reject);
+            requirePresent(child).once("exit", resolve);
+            requirePresent(child).once("error", reject);
         });
         /**
          * The actual READY and the test preload's gate message may arrive in the same IPC batch, so a bounded queue
@@ -186,7 +187,7 @@ async function controlledWorker(
                 const consumers = waiting.get(type) ?? [];
                 consumers.push(resolve);
                 waiting.set(type, consumers);
-                void exit!.then(() => reject(new Error("TEST_CONTROL_FRAME_MISSING")), reject);
+                void requirePresent(exit).then(() => reject(new Error("TEST_CONTROL_FRAME_MISSING")), reject);
             });
         };
         assert.deepEqual(await message("CONTROLLED_READY"), {

@@ -1,10 +1,11 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, opendir, readdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { finished as finishedStream } from "node:stream/promises";
 import { canonicalBytes } from "@veriq/contracts";
-import { ArchiveTransaction } from "./runtime-payload-transaction.ts";
+import type { ArchiveTransaction } from "./runtime-payload-transaction.ts";
 import {
     InputReader,
     contentLimit,
@@ -228,7 +229,7 @@ function sourcePolicy(
     paths(source.files.map((file) => file.path));
     let bytes = 0;
     for (const ref of source.files) {
-        if (["entries", "execution", "input-evidence"].includes(ref.path.split("/")[0]!.toLowerCase()))
+        if (["entries", "execution", "input-evidence"].includes(requirePresent(ref.path.split("/")[0]).toLowerCase()))
             fail("PAYLOAD_PATH");
         if (ref.sizeBytes > contentLimit(ref.path)) fail("PAYLOAD_LIMIT");
         bytes += ref.sizeBytes;
@@ -456,7 +457,7 @@ async function hostTools(work: ArchiveTransaction, source: SourceBindingV1, host
         packageFile = await read(resolve(dirname(cli), "../package.json"), true),
         module = await read(resolve(dirname(cli), "../dist/node/index.js"), false);
     const pkg = decode(packageFile.bytes) as { name?: unknown; version?: unknown };
-    const declaredRef = source.files.find((ref) => ref.path === "runtime/package.json")!;
+    const declaredRef = requirePresent(source.files.find((ref) => ref.path === "runtime/package.json"));
     const sourceReader = new InputReader(work.inputRoot, work.signal, []);
     await sourceReader.initialize();
     const declared = decode(await sourceReader.ref(declaredRef, true)) as {
@@ -499,7 +500,7 @@ async function embedded(
         groups = new Map<string, { name: string; version: string; sourcePaths: string[] }>();
     for (const path of trace.sources) {
         if (!refs.has(path) || path.split("/").includes("node_modules")) fail("PAYLOAD_RECEIPT_MISMATCH");
-        await reader.ref(refs.get(path)!, false, contentLimit(path), false);
+        await reader.ref(requirePresent(refs.get(path)), false, contentLimit(path), false);
         let manifest: Ref | undefined;
         // Manifest existence is decided by the real source directories: a nearest manifest that
         // exists but is unbound must be rejected immediately with no fallback. The module read above
@@ -623,7 +624,7 @@ export async function withEntryInputViews<T>(
         observed.stderr.length > limits.json
     )
         fail("PAYLOAD_LIMIT");
-    if (!Number.isSafeInteger(observed.pid) || observed.pid! <= 0) fail("PAYLOAD_INPUT_INVALID");
+    if (!Number.isSafeInteger(observed.pid) || requirePresent(observed.pid) <= 0) fail("PAYLOAD_INPUT_INVALID");
     const result = {
         ...observed,
         stdout: Buffer.from(observed.stdout),
@@ -649,7 +650,9 @@ export async function withEntryInputViews<T>(
             trace.outputs.reduce((sum, output) => sum + output.sizeBytes, 0) +
             executionNames.reduce(
                 (sum, name) =>
-                    sum + metadata.source.files.find((ref) => ref.path === `runtime/src/execution/${name}`)!.sizeBytes,
+                    sum +
+                    requirePresent(metadata.source.files.find((ref) => ref.path === `runtime/src/execution/${name}`))
+                        .sizeBytes,
                 0,
             ),
         metadata.source.files.length + trace.outputs.length + executionNames.length,
@@ -670,7 +673,7 @@ export async function withEntryInputViews<T>(
     // Vite configuration.
     const copyStarted = new Date().toISOString();
     for (const name of executionNames) {
-        const ref = metadata.source.files.find((file) => file.path === `runtime/src/execution/${name}`)!;
+        const ref = requirePresent(metadata.source.files.find((file) => file.path === `runtime/src/execution/${name}`));
         const copied = await copyFile(work, join(work.inputRoot, ref.path), `views/execution/${name}`, ref);
         executionFiles.push({ ...copied, path: name, mode: 0o644 });
     }
@@ -747,7 +750,7 @@ export async function withEntryInputViews<T>(
     const codeReader = new InputReader(join(viewRoot, "entries"), work.signal, []);
     await codeReader.initialize();
     for (const output of trace.outputs) {
-        const file = entryFiles.find((file) => file.path === output.path)!;
+        const file = requirePresent(entryFiles.find((file) => file.path === output.path));
         const code = scripts.includes(output) ? await codeReader.ref(file, true, limits.javascript, false) : undefined;
         const imports = code
             ? scanRuntimeLiteralImports(code, output.path).map((fact) =>
@@ -782,7 +785,7 @@ export async function withEntryInputViews<T>(
                 members: executionNames.map((name) => ({
                     path: name,
                     sourcePath: `runtime/src/execution/${name}`,
-                    sha256: executionFiles.find((file) => file.path === name)!.sha256,
+                    sha256: requirePresent(executionFiles.find((file) => file.path === name)).sha256,
                 })),
             },
             schemas.execution,
@@ -803,7 +806,7 @@ export async function withEntryInputViews<T>(
     await view.initialize();
     view.planScripts(
         trees.entries,
-        scripts.map((output) => entryFiles.find((file) => file.path === output.path)!),
+        scripts.map((output) => requirePresent(entryFiles.find((file) => file.path === output.path))),
     );
     view.planScripts(trees.execution, executionFiles);
     if (!equal(await document(view, sourceBindingRef, schemas.source), metadata.source))
@@ -823,11 +826,12 @@ export async function withEntryInputViews<T>(
         await view.ref(receipt.build.commandEvidence);
     }
     for (const output of scripts) {
-        const file = entryFiles.find((file) => file.path === output.path)!,
+        const file = requirePresent(entryFiles.find((file) => file.path === output.path)),
             actual = scanRuntimeLiteralImports(await view.script(trees.entries, file), file.path).map((fact) =>
                 classifyRuntimeModuleEdge(fact, file.path, entryFiles),
             );
-        if (!equal(actual, outputs.find((item) => item.path === file.path)!.imports)) fail("PAYLOAD_GRAPH_MISMATCH");
+        if (!equal(actual, requirePresent(outputs.find((item) => item.path === file.path)).imports))
+            fail("PAYLOAD_GRAPH_MISMATCH");
     }
     for (const file of executionFiles)
         for (const fact of scanRuntimeLiteralImports(await view.script(trees.execution, file), file.path))

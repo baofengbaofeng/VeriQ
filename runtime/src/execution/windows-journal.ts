@@ -4,6 +4,7 @@
  * directory flush, the native session continuously holds the ancestor chain and verifies the database and auxiliary
  * files, and a missing capability grants no derivation permission.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { readdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -126,7 +127,7 @@ export class WindowsAttemptJournal {
             throw new Error("WINDOWS_PRIVATE_SQLITE_UNAVAILABLE");
         const path = journalDirectory(root, archivePrefix);
         const directory = native.openPrivateSqliteDirectory(path, "veriq-online.sqlite");
-        return this.connect(root, path, directory);
+        return WindowsAttemptJournal.connect(root, path, directory);
     }
 
     private static connect(root: string, path: string, directory: SqliteDirectory): WindowsAttemptJournal {
@@ -138,8 +139,8 @@ export class WindowsAttemptJournal {
                 "PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON",
             );
             if (
-                String(db.prepare("PRAGMA journal_mode").get()!.journal_mode).toLowerCase() !== "wal" ||
-                Number(db.prepare("PRAGMA synchronous").get()!.synchronous) !== 2
+                String(requirePresent(db.prepare("PRAGMA journal_mode").get()).journal_mode).toLowerCase() !== "wal" ||
+                Number(requirePresent(db.prepare("PRAGMA synchronous").get()).synchronous) !== 2
             )
                 throw new Error("WINDOWS_JOURNAL_DURABILITY_UNAVAILABLE");
             upgradeJournal(db, directory);
@@ -256,7 +257,7 @@ export class WindowsAttemptJournal {
         }
         for (const entry of await readdir(path, { withFileTypes: true })) {
             if (!entry.isDirectory()) throw new Error("WINDOWS_ARCHIVE_INVALID");
-            const bucket = await this.openExisting(root, entry.name);
+            const bucket = await WindowsAttemptJournal.openExisting(root, entry.name);
             // The first archive may be interrupted after creating the private directory but before committing the first
             // record; the active record still exists then, and the next recovery continues copying.
             if (!bucket) continue;
@@ -301,7 +302,9 @@ export class WindowsAttemptJournal {
                         throw new Error("WINDOWS_ARCHIVE_CONFLICT");
                     copied = true;
                 } else if (
-                    Number(bucket.db.prepare("SELECT count(*) AS n FROM veriq_online_attempts").get()!.n) < 256
+                    Number(
+                        requirePresent(bucket.db.prepare("SELECT count(*) AS n FROM veriq_online_attempts").get()).n,
+                    ) < 256
                 ) {
                     bucket.db
                         .prepare(

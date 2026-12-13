@@ -185,7 +185,7 @@ for (const scenario of ["fulfilled", "rejected", "cancelled", "ready"] as const)
             );
             watch = factory(running, controller.signal);
             const readiness = scenario === "ready" ? Promise.resolve() : new Promise<void>(() => {});
-            const observed = watch!.waitFor(readiness, "BARRIER");
+            const observed = watch.waitFor(readiness, "BARRIER");
             if (scenario === "fulfilled") {
                 finish(7);
                 await assert.rejects(observed, /BUSINESS_RUN_COMPLETED_BEFORE_BARRIER/);
@@ -201,7 +201,7 @@ for (const scenario of ["fulfilled", "rejected", "cancelled", "ready"] as const)
             if (scenario === "ready") {
                 await observed;
                 finish(7);
-                assert.equal(await watch!.result(), 7);
+                assert.equal(await watch.result(), 7);
             }
         } finally {
             finish(7);
@@ -420,7 +420,7 @@ test("business observation settles before owned patch restoration and the next f
         release();
         const settled = await cleanup;
         await derived;
-        assert.equal(settled[0]!.status, "fulfilled");
+        assert.equal(settled[0].status, "fulfilled");
         assert.equal(derivedRejected, false);
         assert.throws(() => observation.assertClean(), /BUSINESS_ARTIFACT_SCAN_FAILED/);
         assert.equal(target.patch, "original");

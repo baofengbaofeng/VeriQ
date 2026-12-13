@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { RuntimePayloadError, type Arch, type Ref, type Cleanup } from "./runtime-payload-inputs.ts";
 import { canonicalBytes } from "@veriq/contracts";
 import { createHash } from "node:crypto";
@@ -43,7 +44,7 @@ export const OFFICIAL_ASSETS = freeze({
 });
 const entry = new URL(import.meta.resolve("@veriq/contracts"));
 /**
- * The nineteen sources locate real host bytes by actual module URL, and contracts must follow this
+ * The twenty sources locate real host bytes by actual module URL, and contracts must follow this
  * run's real resolution entry rather than a guessed workspace copy. Key names keep the repository
  * context; comparison proves only controlled-checkout consistency, not loaded machine code or
  * third-party dependency provenance.
@@ -63,6 +64,7 @@ export const ASSET_SOURCES = freeze([
         url: new URL(`../src/distribution/${n}.ts`, import.meta.url).href,
     })),
     { path: "packages/contracts/src/index.ts", url: entry.href },
+    { path: "packages/contracts/src/required.ts", url: new URL("required.ts", entry).href },
     { path: "packages/contracts/src/validators.ts", url: new URL("validators.ts", entry).href },
     {
         path: "packages/contracts/schemas/platform-v1.schema.json",
@@ -82,7 +84,7 @@ export const ASSET_SOURCES = freeze([
  */
 export type SourceObservation = Readonly<{ commit: string; evidence: Ref }>;
 /**
- * Source facts bind this run's nineteen actual host files verbatim and record CI-run and tool
+ * Source facts bind this run's twenty actual host files verbatim and record CI-run and tool
  * observations; every field is required and no extra property is allowed. These values are for
  * external CI fact cross-checking; a single JSON never claims run identity or publisher authenticity
  * has been verified.
@@ -484,7 +486,7 @@ export async function readAssetMetadata(reader: InputReader, ref: Ref, maximum: 
     return bytes;
 }
 /**
- * The fixed source record first verifies all metadata, the nineteen-key set, and the commit and
+ * The fixed source record first verifies all metadata, the twenty-key set, and the commit and
  * architecture relations, then reads real host bytes one by one. The returned finalization action
  * keeps the first reader's identity facts and rechecks before any request and before final
  * publication, never retrying until an accidental match.
@@ -515,14 +517,17 @@ export async function bindAssetSources(
     if (!integer(r.runAttempt)) fail("PAYLOAD_INPUT_INVALID");
     equal(r.nodeVersion, "24.22.1");
     if (r.commit !== source.commit || r.arch !== arch) fail("PAYLOAD_RECEIPT_MISMATCH");
-    if (!Array.isArray(r.files) || r.files.length !== 19) fail("PAYLOAD_RECEIPT_MISMATCH");
+    if (!Array.isArray(r.files) || r.files.length !== ASSET_SOURCES.length) fail("PAYLOAD_RECEIPT_MISMATCH");
     const refs = r.files.map(assetRef);
-    if (new Set(refs.map((f) => f.path)).size !== 19 || ASSET_SOURCES.some((s) => !refs.some((f) => f.path === s.path)))
+    if (
+        new Set(refs.map((f) => f.path)).size !== ASSET_SOURCES.length ||
+        ASSET_SOURCES.some((s) => !refs.some((f) => f.path === s.path))
+    )
         fail("PAYLOAD_RECEIPT_MISMATCH");
     const hosts: { reader: InputReader; ref: Ref }[] = [];
     for (const host of ASSET_SOURCES) {
         const full = fileURLToPath(host.url),
-            ref = { ...refs.find((f) => f.path === host.path)!, path: basename(full) };
+            ref = { ...requirePresent(refs.find((f) => f.path === host.path)), path: basename(full) };
         const input = new InputReader(dirname(full), reader.signal, []);
         await input.initialize();
         await readAssetMetadata(input, ref, limits.json);
@@ -733,10 +738,10 @@ async function zipModes(
             tx.check();
             const next = await new Promise<Entry | null>((resolve, reject) => {
                 const clear = () => {
-                    zip!.off("entry", entry);
-                    zip!.off("end", end);
-                    zip!.off("error", error);
-                    zip!.off("close", close);
+                    requirePresent(zip).off("entry", entry);
+                    requirePresent(zip).off("end", end);
+                    requirePresent(zip).off("error", error);
+                    requirePresent(zip).off("close", close);
                 };
                 const entry = (value: Entry) => {
                         clear();
@@ -758,8 +763,8 @@ async function zipModes(
                             ),
                         );
                     };
-                zip!.once("entry", entry).once("end", end).once("error", error).once("close", close);
-                zip!.readEntry();
+                requirePresent(zip).once("entry", entry).once("end", end).once("error", error).once("close", close);
+                requirePresent(zip).readEntry();
             });
             if (!next) break;
             tx.check();
@@ -848,7 +853,7 @@ export async function scanObservedSnapshots(
         const effective = [...scan.effective];
         archives.push({
             kind: scan.kind,
-            snapshot: snapshots[index]!,
+            snapshot: requirePresent(snapshots[index]),
             topDirectory: scan.top,
             members,
             explicitEntries: scan.members.length,

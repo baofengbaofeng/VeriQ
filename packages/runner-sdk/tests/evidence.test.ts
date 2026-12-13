@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test, expect } from "vitest";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -123,13 +124,13 @@ test(
                     ctx,
                 );
                 expect(result.status).toBe("PASSED");
-                const evidence = result.events[0]!;
+                const evidence = requirePresent(result.events[0]);
                 expect(evidence).toMatchObject({
                     kind: "download",
                     sensitivity: "CREDENTIAL_RESTRICTED",
                 });
                 if (evidence.kind !== "download") throw Error();
-                expect(await readFile(evidence.path!, "utf8")).toBe(secret);
+                expect(await readFile(requirePresent(evidence.path), "utf8")).toBe(secret);
                 expect(JSON.stringify(policy.redact(result as never))).not.toContain(secret);
                 expect(JSON.stringify(policy.redact(result as never))).not.toContain(directory);
                 const { snapshot, id, rehash } = await import("../../compiler/tests/helpers.js");
@@ -143,12 +144,12 @@ test(
                         observers: [{ id: "file", kind: "download" }],
                     },
                 ]);
-                const catalog = source.assets.find((a) => a.kind === "ELEMENT_CATALOG")!;
+                const catalog = requirePresent(source.assets.find((a) => a.kind === "ELEMENT_CATALOG"));
                 if (catalog.kind !== "ELEMENT_CATALOG") throw Error();
                 catalog.document.elements = [{ key: "download", locator: { by: "veriqId", value: "download" } }];
                 rehash(source);
                 const captured: unknown[] = [];
-                const report = await executeCase(analyze(source).cases[0]!, source, {
+                const report = await executeCase(requirePresent(analyze(source).cases[0]), source, {
                     page: f.page,
                     execution: {
                         schemaVersion: "1.0",
@@ -182,7 +183,7 @@ test(
                         captured.push(evidence);
                     },
                 });
-                const page = await f.page.context().browser()!.newPage({ acceptDownloads: false });
+                const page = await requirePresent(f.page.context().browser()).newPage({ acceptDownloads: false });
                 const protectedContext = createStepContext({
                     ...f.options,
                     page,

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import {
     installHostTransport,
     ApiError,
@@ -34,7 +35,9 @@ function operation(path: string, method: string, data?: unknown, headers?: Recor
         });
         const match = new RegExp("^" + pattern + "$").exec(url.pathname);
         if (!match) continue;
-        const params = Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(match[index + 1]!)]));
+        const params = Object.fromEntries(
+            names.map((name, index) => [name, decodeURIComponent(requirePresent(match[index + 1]))]),
+        );
         const query = Object.fromEntries(
             [...url.searchParams].map(([key, value]) => {
                 const schema = (rule.queries as Record<string, { type?: string }>)[key];
@@ -80,7 +83,8 @@ export function installDesktopTransport(): void {
             const value = await bridge.cloud(command).catch((error: unknown) => {
                 signal?.throwIfAborted();
                 const failure = error instanceof Error && /\bHOST_HTTP_([45]\d\d) ([A-Z_]{1,80})$/.exec(error.message);
-                if (failure) throw new ApiError(failure[2]!, failure[2]!, Number(failure[1]), "");
+                if (failure)
+                    throw new ApiError(requirePresent(failure[2]), requirePresent(failure[2]), Number(failure[1]), "");
                 throw error;
             });
             if (

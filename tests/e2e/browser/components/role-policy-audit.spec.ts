@@ -22,25 +22,18 @@ test("edits a role and finds the recorded change in the authorized audit", async
     ] as const) {
         if (language === "zh") await chooseLanguage(page, "zh");
         await page.setViewportSize({ width, height: 800 });
-        await expect(roleTabs).toHaveAttribute("aria-orientation", "vertical");
+        await expect(roleTabs).toHaveAttribute("aria-orientation", "horizontal");
         await expect(roleTabs.getByRole("tab")).toHaveText(
             language === "en"
                 ? ["Owner", "Administrator", "Editor", "Executor", "Viewer"]
                 : ["所有者", "管理员", "编辑者", "执行者", "查看者"],
         );
-        const name = /^(Permissions for the selected role|所选角色的权限)$/;
-        const group = page.getByRole("group", { name });
-        const heading = page.getByRole("heading", { name });
-        await expect(heading).toBeVisible();
-        await expect(group).toHaveCSS("border-top-width", "0px");
-        const [tabsBox, groupBox, headingBox] = await Promise.all([
-            roleTabs.boundingBox(),
-            group.boundingBox(),
-            heading.boundingBox(),
-        ]);
-        if (!tabsBox || !groupBox || !headingBox) throw new Error("Expected visible role tabs, title and permissions");
-        expect(groupBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
-        expect(groupBox.x).toBeGreaterThanOrEqual(tabsBox.x + tabsBox.width);
+        const name = language === "en" ? "Owner" : "所有者";
+        const group = page.getByRole("group", { name, exact: true });
+        await expect(group).toBeVisible();
+        const [tabsBox, groupBox] = await Promise.all([roleTabs.boundingBox(), group.boundingBox()]);
+        if (!tabsBox || !groupBox) throw new Error("Expected visible role tabs and permissions");
+        expect(groupBox.y).toBeGreaterThanOrEqual(tabsBox.y + tabsBox.height);
         const layout = await group.evaluate((fieldset) => {
             const form = fieldset.closest("form");
             if (!form) throw new Error("Expected the permissions form");
@@ -62,7 +55,7 @@ test("edits a role and finds the recorded change in the authorized audit", async
         expect(layout.overflow).toBeLessThanOrEqual(1);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.evaluate(() => localStorage.setItem("veriq.language", "en"));
+    await chooseLanguage(page, "en");
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await chooseWorkspace(page, workspaceId);

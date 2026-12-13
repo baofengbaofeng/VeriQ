@@ -141,6 +141,7 @@ test("empty Workspace member user table centers its filtered result", async ({ p
 
 test("empty Workspace invitations table centers its message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/workspaces?tab=members", workspaceId);
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     await expectEmptyTable(page.getByRole("cell", { name: "No invitations yet", exact: true }));
 });
 

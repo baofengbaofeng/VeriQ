@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
@@ -232,7 +233,7 @@ test("both final journals require fixed prefix, complete seals and CLI exit auth
             cli,
         ],
     ]) {
-        assert.throws(() => verifyControlledJournals(journal(), a!, b!), /CONTROLLED/);
+        assert.throws(() => verifyControlledJournals(journal(), requirePresent(a), requirePresent(b)), /CONTROLLED/);
     }
     const direct = frames(binding, [{ code: null, signal: "SIGINT" }]);
     assert.throws(() => verifyControlledJournals(journal(), direct, Buffer.alloc(0)), /CONTROLLED/);

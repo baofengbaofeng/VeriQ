@@ -257,6 +257,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
     await page.goto("https://desktop-component.invalid/");
     const rail = page.getByRole("complementary", { name: "Workspaces" });
     await expect(rail.getByRole("button", { name: "Inline workspace" })).toHaveAttribute("aria-expanded", "true");
+    const windowTitle = "VeriQ · Reproducible verification, reliable software quality.";
+    await expect(page).toHaveTitle(windowTitle);
     await expect(page.locator(".vq-header, .desktop-sidebar")).toHaveCount(0);
     await rail.getByRole("button", { name: "Inline fixture conversation" }).click();
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
@@ -277,6 +279,17 @@ test("the native agent forms keep the private conversation and draft mounted", a
     await page.getByRole("button", { name: "Web mode" }).click();
     await expect(page.locator(".vq-header")).toBeVisible();
     await expect(page.locator(".vq-sidebar")).toBeVisible();
+    await expect(page).toHaveTitle(windowTitle);
+    const languageMenu = async () => {
+        await page.locator(".vq-user-trigger").press("Enter");
+        await page.getByRole("menuitem", { name: /^(Language|语言)/ }).press("ArrowRight");
+    };
+    await languageMenu();
+    await page.getByRole("menuitemradio", { name: "中文" }).press("Enter");
+    await expect(page).toHaveTitle("VeriQ · 用可复现的验证，支撑软件质量。");
+    await languageMenu();
+    await page.getByRole("menuitemradio", { name: "English" }).press("Enter");
+    await expect(page).toHaveTitle(windowTitle);
     await page.getByRole("button", { name: "Agent mode" }).click();
     await expect(composer).toHaveValue("Agent draft");
     await page.screenshot({ path: test.info().outputPath("agent.png") });

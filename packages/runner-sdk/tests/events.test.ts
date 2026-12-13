@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { beforeAll, afterAll, afterEach, it, expect, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,7 +48,7 @@ it("prearms and answers an expected prompt; mismatched dialog is dismissed witho
                         id: "ask",
                         kind: "dialog",
                         dialogType: "prompt",
-                        message: message!,
+                        message: requirePresent(message),
                         handling: "accept",
                         promptText: "A",
                     },
@@ -119,7 +120,7 @@ it("stores a bounded download under an engine-generated filename and cleans over
     const files = await readdir(dir);
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^[a-f0-9-]+\.bin$/);
-    expect(await readFile(join(dir, files[0]!), "utf8")).toBe("plain");
+    expect(await readFile(join(dir, requirePresent(files[0])), "utf8")).toBe("plain");
     ctx.dispose();
     const failed = createStepContext({
         ...f.options,
@@ -175,7 +176,9 @@ it("makes wrapper popup available to children and keeps omitted pageKey on the o
     const r = await executeStep(wrapper, ctx);
     expect(r.status).toBe("PASSED");
     expect(ctx.pages.has("wrapper")).toBe(true);
-    expect(await (await ctx.pages.get("wrapper")!).locator('[veriq-id="name"]').inputValue()).toBe("wrapper-value");
+    expect(await (await requirePresent(ctx.pages.get("wrapper"))).locator('[veriq-id="name"]').inputValue()).toBe(
+        "wrapper-value",
+    );
     expect(await ctx.page.locator('[veriq-id="name"]').inputValue()).toBe("");
     ctx.dispose();
 });
@@ -401,7 +404,12 @@ it("cancels an unfinished browser download when acquisition times out and leaves
         });
     });
     await f.page.evaluate(() => {
-        document.querySelector("[veriq-id=download]")!.setAttribute("href", "/slow-download");
+        (
+            document.querySelector("[veriq-id=download]") ??
+            (() => {
+                throw new Error("Missing test fixture");
+            })()
+        ).setAttribute("href", "/slow-download");
     });
     try {
         const r = await executeStep(
@@ -420,7 +428,12 @@ it("cancels an unfinished browser download when acquisition times out and leaves
         expect(ctx.registry.activeCount()).toBe(0);
     } finally {
         await f.page.evaluate(() => {
-            document.querySelector("[veriq-id=download]")!.setAttribute("href", "/text");
+            (
+                document.querySelector("[veriq-id=download]") ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).setAttribute("href", "/text");
         });
         ctx.dispose();
     }

@@ -4,6 +4,7 @@
  * business output and trusted status in separate frames; stop accepts only a drain proof matching SID, nonce, and exact
  * creation time, and keeps isolation when the guardian disappears without proof.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -177,7 +178,7 @@ export class WindowsProcesses {
             )
                 throw new Error("PROCESS_IDENTITY_UNKNOWN");
             const worker = native.identity(Number(value.workerPid)),
-                guardian = native.identity(child.pid!);
+                guardian = native.identity(requirePresent(child.pid));
             if (
                 !worker?.running ||
                 !guardian?.running ||
@@ -267,9 +268,9 @@ export class WindowsProcesses {
                 typeof journal.nonce !== "string" ||
                 !/^[0-9a-f-]{36}$/.test(journal.nonce) ||
                 !Number.isSafeInteger(journal.pid) ||
-                journal.pid! <= 1 ||
+                requirePresent(journal.pid) <= 1 ||
                 !Number.isSafeInteger(journal.guardianPid) ||
-                journal.guardianPid! <= 1 ||
+                requirePresent(journal.guardianPid) <= 1 ||
                 typeof journal.startTime !== "string" ||
                 !/^[0-9]+$/.test(journal.startTime) ||
                 typeof journal.guardianStartTime !== "string" ||
@@ -291,7 +292,7 @@ export class WindowsProcesses {
         try {
             const path = this.path(journal.attemptId, true);
             const proof = JSON.parse(windowsNative().readPrivateFile(path, 2048).toString("utf8"));
-            const guardian = windowsNative().identity(journal.guardianPid!);
+            const guardian = windowsNative().identity(requirePresent(journal.guardianPid));
             return (
                 proof.version === 1 &&
                 proof.state === "DRAINED" &&
@@ -301,7 +302,7 @@ export class WindowsProcesses {
                 proof.workerStartTime === journal.startTime &&
                 proof.guardianPid === journal.guardianPid &&
                 proof.guardianStartTime === journal.guardianStartTime &&
-                (!guardian || !guardian.running || guardian.startTime !== journal.guardianStartTime)
+                (!guardian?.running || guardian.startTime !== journal.guardianStartTime)
             );
         } catch {
             return false;

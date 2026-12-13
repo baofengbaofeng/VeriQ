@@ -297,6 +297,7 @@ def _fetch_environment(
     return value, env
 
 
+# Keep process limits and repository paths explicit for every Git command.
 async def _git(  # pylint: disable=too-many-arguments
     git: str,
     directory: int,
@@ -399,6 +400,7 @@ def _line_excerpt(
     }
 
 
+# Bind each bounded excerpt to the selected checkout and revision.
 async def _excerpt(  # pylint: disable=too-many-arguments
     git: str,
     directory: int,
@@ -469,6 +471,7 @@ async def _fetch_branch(
     return commit
 
 
+# Keep authorization scope separate from the requested repository location.
 async def inspect_repository(  # pylint: disable=too-many-arguments
     config: dict[str, Any],
     secret: str | None,

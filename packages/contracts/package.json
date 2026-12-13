@@ -8,7 +8,8 @@
         ".": "./src/index.ts",
         "./log-format": "./src/log-format.ts",
         "./openapi": "./src/api.generated.ts",
-        "./schemas/*": "./schemas/*"
+        "./schemas/*": "./schemas/*",
+        "./required": "./src/required.ts"
     },
     "scripts": {
         "test": "vitest run",

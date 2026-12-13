@@ -12,7 +12,7 @@ const draftFieldLabels = {
     ENVIRONMENT: ["Frontend URL", "前端 URL"],
     FLOW: ["Step ID", "步骤 ID"],
     CASE: ["Case key", "用例 Key"],
-    SUITE: ["Case version", "用例固定版本"],
+    SUITE: ["Case", "用例"],
 } as const;
 
 for (const language of ["en", "zh"] as const) {
@@ -128,7 +128,9 @@ for (const language of ["en", "zh"] as const) {
             await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
             const tabs = main.getByRole("tablist", { name: language === "en" ? "Resource editor" : "资源编辑器" });
             await expect(tabs.getByRole("tab")).toHaveCount(4);
-            const nested = kind === "ASSERTION" || kind === "FLOW";
+            const nested = kind === "ASSERTION" || kind === "FLOW" || kind === "SUITE";
+            const addCase = language === "en" ? "Add case" : "新增用例";
+            if (kind === "SUITE") await main.getByRole("button", { name: addCase, exact: true }).click();
             if (kind === "ASSERTION") await main.getByRole("button", { name: /^(Edit|编辑) assertion_/ }).click();
             if (kind === "FLOW")
                 await main
@@ -139,27 +141,20 @@ for (const language of ["en", "zh"] as const) {
                 name: draftFieldLabels[kind][language === "en" ? 0 : 1],
                 exact: true,
             });
-            if (kind === "SUITE") {
-                await field.click();
-                await page
-                    .getByRole("option", {
-                        name: language === "en" ? "Select pinned version" : "选择固定版本",
-                        exact: true,
-                    })
-                    .click();
-            } else {
-                await field.fill("");
-            }
-            const submit = nested
-                ? language === "en"
-                    ? "Save"
-                    : "保存"
-                : language === "en"
-                  ? "Save draft"
-                  : "保存草稿";
+            if (kind !== "SUITE") await field.fill("");
+            const submit =
+                kind === "SUITE"
+                    ? addCase
+                    : nested
+                      ? language === "en"
+                          ? "Save"
+                          : "保存"
+                      : language === "en"
+                        ? "Save draft"
+                        : "保存草稿";
             await scope.getByRole("button", { name: submit, exact: true }).click();
             await expect(field).toHaveAttribute("aria-invalid", "true");
-            await expect(scope.locator('[aria-invalid="true"]:visible')).toHaveCount(1);
+            await expect(scope.locator('[aria-invalid="true"]:visible')).toHaveCount(kind === "SUITE" ? 2 : 1);
             expect
                 .soft(
                     await field.evaluate((control) => {
@@ -172,7 +167,8 @@ for (const language of ["en", "zh"] as const) {
                 .toBe(true);
             expect(draftWrites).toBe(0);
             await field.focus();
-            await expect(field).not.toHaveAttribute("aria-invalid", "true");
+            if (kind === "SUITE") await expect(field).toBeFocused();
+            else await expect(field).not.toHaveAttribute("aria-invalid", "true");
             if (nested)
                 await scope.getByRole("button", { name: language === "en" ? "Cancel" : "取消", exact: true }).click();
             await expect(page.getByRole("dialog")).toHaveCount(0);

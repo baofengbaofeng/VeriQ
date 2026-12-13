@@ -4,6 +4,7 @@
  * precedes any derivation, errors stickily preserve isolation, and recovery reading does not rebuild live handles, scan
  * PIDs, or publish an arbitrary-descendant drain guarantee.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -35,7 +36,7 @@ interface Observation {
 }
 interface Attempt {
     record: DarwinProcessRecord;
-    starting: Promise<OwnedProcess>;
+    starting?: Promise<OwnedProcess>;
     settled: boolean;
     closed: boolean;
     fault: boolean;
@@ -83,13 +84,18 @@ function observe(entry: Attempt, child: ChildProcess, browser: boolean): Observa
             finish = resolve;
         }),
     };
-    if (!Number.isSafeInteger(child.pid) || child.pid! < 1 || child.exitCode !== null || child.signalCode !== null)
+    if (
+        !Number.isSafeInteger(child.pid) ||
+        requirePresent(child.pid) < 1 ||
+        child.exitCode !== null ||
+        child.signalCode !== null
+    )
         entry.fault = true;
     child.on("error", () => {
         entry.fault = true;
     });
     child.once("exit", (code, signal) => {
-        observation.fact = { pid: child.pid!, code, signal, observed: true };
+        observation.fact = { pid: requirePresent(child.pid), code, signal, observed: true };
         if (browser ? !entry.record.browserStopAuthorized : !entry.ready) entry.fault = true;
         finish({ code, signal });
     });
@@ -161,7 +167,7 @@ export class DarwinProcesses {
         if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))
             throw new Error("INVALID_ATTEMPT_ID");
         if (
-            command.executable !== this.source!.nodeExecutable ||
+            command.executable !== this.source.nodeExecutable ||
             !Array.isArray(command.args) ||
             command.args.some((arg) => typeof arg !== "string")
         )
@@ -193,7 +199,7 @@ export class DarwinProcesses {
                 version: 1,
                 platform: "darwin",
                 attemptId: id,
-                uid: process.getuid!(),
+                uid: requirePresent(process.getuid)(),
                 kind: launch.kind,
                 ownerGeneration: binding.ownerGeneration,
                 nonce: binding.nonce,
@@ -205,7 +211,6 @@ export class DarwinProcesses {
                 cancellationAuthorized: false,
                 browserStopAuthorized: false,
             },
-            starting: undefined!,
             settled: false,
             closed: false,
             fault: false,
@@ -253,7 +258,7 @@ export class DarwinProcesses {
      * retry over an unknown result.
      */
     private save(entry: Attempt): void {
-        entry.records!.replace(
+        requirePresent(entry.records).replace(
             `${entry.record.attemptId}.process.json`,
             `.${randomUUID()}.tmp`,
             Buffer.from(JSON.stringify(entry.record)),
@@ -274,7 +279,7 @@ export class DarwinProcesses {
      * execution opportunity.
      */
     private async launch(entry: Attempt, command: Command, launch: DarwinControlledLaunch): Promise<OwnedProcess> {
-        const source = this.source!,
+        const source = requirePresent(this.source),
             id = entry.record.attemptId;
         entry.records = source.native.openPrivateDirectory(this.directory, true);
         const previous = entry.records.entries(8192);
@@ -333,7 +338,7 @@ export class DarwinProcesses {
                 env: { PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8", HOME: home, TMPDIR: temporary },
             });
             entry.chrome = observe(entry, entry.server.process(), true);
-            entry.record.chromePid = entry.chrome.child.pid!;
+            entry.record.chromePid = requirePresent(entry.chrome.child.pid);
             this.save(entry);
             this.admitted(entry);
             wsEndpoint = entry.server.wsEndpoint();
@@ -372,7 +377,7 @@ export class DarwinProcesses {
             stdio: ["ignore", "ignore", "ignore", "ipc", entry.cliFile.fd, entry.commandFile.fd],
         });
         entry.outer = observe(entry, child, false);
-        entry.record.outerPid = child.pid!;
+        entry.record.outerPid = requirePresent(child.pid);
         let ready!: () => void, fail!: (error: Error) => void;
         const handshake = new Promise<void>((resolve, reject) => {
             ready = resolve;
@@ -409,7 +414,7 @@ export class DarwinProcesses {
         entry.record.state = "RUNNING";
         this.save(entry);
         return {
-            pid: child.pid!,
+            pid: requirePresent(child.pid),
             child,
             exited: entry.outer.exited,
             firstLine: async () => {
@@ -545,7 +550,7 @@ export class DarwinProcesses {
                         outcome = validateControlledPair(
                             await records.read(`${id}.process.json`, 65536),
                             await records.read(`${id}.controlled.json`, 65536),
-                            { attemptId: id, uid: process.getuid!() },
+                            { attemptId: id, uid: requirePresent(process.getuid)() },
                         );
                     }
                 }
@@ -636,7 +641,7 @@ export class DarwinProcesses {
         let journals: DarwinControlledProof["journals"] | undefined;
         try {
             try {
-                await before(entry.starting, deadline);
+                if (entry.starting) await before(entry.starting, deadline);
             } catch {
                 entry.fault = true;
             }
@@ -710,9 +715,9 @@ export class DarwinProcesses {
             if (!validateControlledPair(final, proof, { attemptId: id, uid }))
                 throw new Error("CONTROLLED_PROOF_INVALID");
             this.closeFiles(entry);
-            const reservation = entry.records!.createExclusive(`${id}.controlled.json`);
+            const reservation = requirePresent(entry.records).createExclusive(`${id}.controlled.json`);
             reservation.close();
-            entry.records!.replace(
+            requirePresent(entry.records).replace(
                 `${id}.controlled.json`,
                 `.${randomUUID()}.tmp`,
                 Buffer.from(JSON.stringify(proof)),
@@ -722,7 +727,7 @@ export class DarwinProcesses {
             entry.record.state = "STOPPED";
             this.save(entry);
             entry.proved = true;
-            entry.records!.close();
+            requirePresent(entry.records).close();
             delete entry.records;
             return receipt(true);
         } catch {

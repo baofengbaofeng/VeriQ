@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { expect, test } from "@playwright/test";
 import { recordTestTrace } from "../support/record-test-trace";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
@@ -203,8 +204,8 @@ test.describe("report Trace replay", () => {
                 download.resolve();
             }
             await expect(viewer.getByText("Record action", { exact: false }).first()).toBeVisible();
-            const viewport = page.viewportSize()!;
-            const box = (await drawer.boundingBox())!;
+            const viewport = requirePresent(page.viewportSize());
+            const box = requirePresent(await drawer.boundingBox());
             expect(box.x).toBeCloseTo(16, 0);
             expect(box.y).toBeCloseTo(16, 0);
             expect(box.width).toBe(viewport.width - 32);

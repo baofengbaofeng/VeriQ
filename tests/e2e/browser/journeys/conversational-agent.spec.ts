@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { origin as testOrigin } from "../support/editor-fixture";
 /**
  * The browser accesses the current workspace through a real employee session; model responses are produced
@@ -173,7 +174,7 @@ async function agentAssets(workspaceId: string) {
 test("inherits a model and persists plan and Run receipts through authorized UI", async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1920, height: 800 });
-    const scope = await editorScope(page, "conversation-run");
+    const scope = await editorScope(page, `conversation-run-${crypto.randomUUID()}`);
     await chooseWorkspace(page, scope.workspaceId);
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
@@ -274,9 +275,18 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(settings.status()).toBe(200);
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
     await expect(page.locator(".vq-agent-panel-header").getByText("Unconfigured", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toBeDisabled();
+    await expect(page.getByText("No AI Provider configured", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
+    const configuredAgain = await page.request.put(`${base}/agent/settings`, {
+        headers: scope.headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(configuredAgain.status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Model settings", exact: true })).toHaveText("Ready");
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.")).toBeVisible();
@@ -301,7 +311,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await expect(report).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(report.locator("..")).toHaveCSS("justify-content", /^(flex-end|flow-end)$/);
     const link = await report.getAttribute("href");
-    const reportHref = new URL(link!, testOrigin);
+    const reportHref = new URL(requirePresent(link), testOrigin);
     const runId = reportHref.searchParams.get("runId");
     expect(reportHref.searchParams.get("workspaceId")).toBe(scope.workspaceId);
     const authorized = await page.request.get(`${base}/runs/${runId}/report`);
@@ -318,7 +328,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
 
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Run status" })).toContainText("CANCELLED");
@@ -327,29 +337,23 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         .getByRole("dialog", { name: "Archive conversation", exact: true })
         .getByRole("button", { name: "Archive conversation", exact: true })
         .click();
-    await showAgentSessions(page);
-    await page.getByRole("button", { name: "Recent", exact: true }).click();
+    const historyPanel = page.getByRole("region", { name: "Session history", exact: true });
+    await expect(historyPanel).toBeVisible();
+    await historyPanel.getByRole("tab", { name: "Recent", exact: true }).click();
     await expect(sessionEntry(page, "Smoke history")).toHaveCount(0);
-    await page.getByRole("button", { name: "Archived conversations", exact: true }).click();
+    await historyPanel.getByRole("tab", { name: "Archived conversations", exact: true }).click();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByRole("link", { name: "Open full report" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
     await page.getByRole("link", { name: "Open full report" }).click();
-    await expect(page.getByRole("region", { name: "Run report" })).toContainText("CANCELLED");
+    await expect(page.getByRole("region", { name: "Run report" })).toContainText("Cancelled");
 
-    const configuredAgain = await page.request.put(`${base}/agent/settings`, {
-        headers: scope.headers,
-        data: { defaultProviderId: providerId, agentProviderId: null },
-    });
-    expect(configuredAgain.status()).toBe(200);
     await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}&planId=${saved.id}`);
-    const planRow = page
-        .getByRole("row")
-        .filter({ has: page.getByRole("rowheader", { name: plan.name, exact: true }) });
-    const entry = planRow.getByRole("button", { name: "Discuss with Agent", exact: true });
-    await entry.click();
+    const detail = page.getByRole("dialog", { name: plan.name, exact: true });
+    await expect(detail).toContainText(saved.id);
+    await detail.getByRole("button", { name: "Discuss with Agent", exact: true }).click();
+    await expect(detail).toHaveCount(0);
     await expect(page).toHaveURL(/\/execution-plans/);
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(new RegExp(saved.id));
     expect(modelCalls).toBe(previousCalls);
 });
@@ -359,14 +363,20 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
  * conversation may appear in the new view, and old turns can still be recovered through authorized history.
  */
 test("a delayed model reply cannot repopulate another Workspace", async ({ page }) => {
-    const first = await editorScope(page, "conversation-first");
+    const first = await editorScope(page, `conversation-first-${crypto.randomUUID()}`);
     const second = await page.request.post("/api/v1/workspaces", {
         headers: first.headers,
-        data: { key: "conversation-second", name: "Second conversation Workspace" },
+        data: { key: `conversation-second-${crypto.randomUUID()}`, name: "Second conversation Workspace" },
     });
     expect(second.status()).toBe(201);
     const secondId = (await second.json()).data.id;
     const id = await provider(page, first.workspaceId, first.headers);
+    const secondProvider = await provider(page, secondId, first.headers);
+    const otherSettings = await page.request.put(`/api/v1/workspaces/${secondId}/agent/settings`, {
+        headers: first.headers,
+        data: { defaultProviderId: secondProvider, agentProviderId: null },
+    });
+    expect(otherSettings.status()).toBe(200);
     const base = `/api/v1/workspaces/${first.workspaceId}/agent`;
     expect(
         (
@@ -417,7 +427,7 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
  * persisted but lost, a reload must reuse the original send identity.
  */
 test("StrictMode preserves conversation requests and reload retries reuse the same intent", async ({ page }) => {
-    const scope = await editorScope(page, "conversation-strict");
+    const scope = await editorScope(page, `conversation-strict-${crypto.randomUUID()}`);
     const id = await provider(page, scope.workspaceId, scope.headers);
     const base = `/api/v1/workspaces/${scope.workspaceId}/agent`;
     const settings = await page.request.put(`${base}/settings`, {
@@ -571,7 +581,8 @@ function agentSessionPicker(page: Page) {
 async function showAgentSessions(page: Page) {
     if (await page.getByRole("dialog", { name: "Agent", exact: true }).isVisible()) {
         const history = page.getByRole("region", { name: "Session history", exact: true });
-        if (!(await history.isVisible())) await page.getByRole("button", { name: "Session history", exact: true }).click();
+        if (!(await history.isVisible()))
+            await page.getByRole("button", { name: "Session history", exact: true }).click();
         return;
     }
     const picker = agentSessionPicker(page);
@@ -584,7 +595,9 @@ function sessionEntry(page: Page, title: string, pressed?: boolean) {
     );
     const selectedTitle = page.locator(".vq-agent-thread-title").and(page.getByText(title, { exact: true }));
     if (pressed) return selected.or(selectedTitle);
-    const historyEntry = page.getByRole("region", { name: "Session history", exact: true }).getByRole("button", { name: title, exact: true });
+    const historyEntry = page
+        .getByRole("region", { name: "Session history", exact: true })
+        .getByRole("button", { name: title, exact: true });
     return page.getByRole("option", { name: title, exact: true }).or(selected).or(selectedTitle).or(historyEntry);
 }
 
@@ -607,7 +620,7 @@ async function expectSelectedSession(page: Page, title: string) {
 
 async function agentConversationAction(page: Page, name: string) {
     const menu = page.getByRole("button", { name: "More conversation actions", exact: true });
-    if (await menu.isVisible()) {
+    if (await page.getByRole("dialog", { name: "Agent", exact: true }).isVisible()) {
         await menu.click();
         await page.getByRole("menuitem", { name, exact: true }).click();
     } else {
@@ -682,7 +695,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1920, height: 800 });
     test.info().annotations.push({ type: "browser", description: browser.version() });
-    const scope = await editorScope(page, "conversation-retry-r12");
+    const scope = await editorScope(page, `conversation-retry-r12-${crypto.randomUUID()}`);
     const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
     const identity = await page.request.get("/api/v1/auth/session");
     expect(identity.status(), await identity.text()).toBe(200);

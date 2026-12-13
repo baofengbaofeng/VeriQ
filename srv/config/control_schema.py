@@ -51,6 +51,7 @@ def workspace_openapi(patterns: tuple[URLPattern, ...]) -> dict[str, Any]:
 
     Carrying their referenced components.
     """
+    # The schema generator lacks a typed public get_schema signature.
     generated = SchemaGenerator(patterns=list(patterns)).get_schema(public=True)  # type: ignore[no-untyped-call]
     path_names = _published_paths()
     published = deepcopy(api_document())

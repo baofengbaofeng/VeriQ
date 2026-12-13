@@ -3,6 +3,7 @@
  * the window where cancellation occurs before the future ReadFile; the production guardian and addon have no test
  * entry, and scheduling success cannot replace actual Job drain, identity receipts, and real resource cleanup.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -79,7 +80,7 @@ test("Windows guardian drains when cancellation precedes its next synchronous co
             executable: role,
             args: ["-e", "console.log('READY');setInterval(()=>{},1000)"],
             cwd: root,
-            env: { SystemRoot: process.env.SystemRoot! },
+            env: { SystemRoot: requirePresent(process.env.SystemRoot) },
         });
         authentic = await readFile(journalPath, "utf8");
         journal = JSON.parse(authentic);

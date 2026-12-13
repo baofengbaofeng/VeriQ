@@ -1,9 +1,10 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { opendir, lstat, realpath } from "node:fs/promises";
 import { dirname, join, relative as relativePath, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { canonicalBytes } from "@veriq/contracts";
-import { DependencyFiles, writeDependencySource } from "./runtime-dependency-files.ts";
+import { type DependencyFiles, writeDependencySource } from "./runtime-dependency-files.ts";
 import { decode, fail, limits, relative, sha, freeze } from "./runtime-payload-tree.ts";
 import type { Ref, SourceBindingV1 } from "./runtime-payload-inputs.ts";
 
@@ -204,7 +205,7 @@ export async function materializeRuntimeWorkspacePackages(
     const packages: GeneratedWorkspacePackage[] = [];
     for (const name of names) {
         const prefix = `packages/${name}`,
-            original = refs.get(`${prefix}/package.json`)!;
+            original = requirePresent(refs.get(`${prefix}/package.json`));
         const manifest = decode(await files.read(join(sourceRoot, original.path), limits.package)) as Record<
             string,
             unknown
@@ -214,7 +215,7 @@ export async function materializeRuntimeWorkspacePackages(
         const generated = { ...manifest, exports: emittedExports(manifest.exports) };
         const json = canonicalBytes(generated);
         outputs.set(`${name}/package.json`, json);
-        for (const ref of originals.get(name)!) {
+        for (const ref of requirePresent(originals.get(name))) {
             if (ref.path === "LICENSE") outputs.set(`${name}/LICENSE`, await files.read(join(sourceRoot, ref.path)));
             else if ((!ref.path.endsWith(".ts") || ref.path.endsWith(".d.ts")) && ref.path !== original.path)
                 outputs.set(
@@ -243,8 +244,8 @@ export async function materializeRuntimeWorkspacePackages(
             sourceRoot: prefix,
             generatedRoot: resolve(outputRoot, name),
             originalManifest: original,
-            generatedManifest: outputRefs.find((ref) => ref.path === "package.json")!,
-            originalSourceRefs: originals.get(name)!,
+            generatedManifest: requirePresent(outputRefs.find((ref) => ref.path === "package.json")),
+            originalSourceRefs: requirePresent(originals.get(name)),
             files: outputRefs,
         });
     }

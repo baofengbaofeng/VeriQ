@@ -9,6 +9,7 @@ import icons from "../../styles/admin-icons.svg?no-inline";
 import logoLight from "../../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../../assets/branding/verifyquality-logo-dark.svg";
 import { ThemeToggle } from "../theme-toggle";
+import { useApplicationTitle } from "../application-title";
 import { PageBreadcrumb } from "../layout";
 import { originalSource } from "./ControlExamples";
 import { getPreviewSelection, previewGroups, previewSidebar, type PreviewLeaf } from "./preview-catalog";
@@ -157,6 +158,7 @@ function PreviewTabs({ selected }: { selected: ReturnType<typeof getPreviewSelec
 }
 
 export function ComponentPreviewPage() {
+    useApplicationTitle();
     const t = usePreviewCopy();
     const title = t("title");
     const body = useRef<HTMLElement>(null);
@@ -174,13 +176,6 @@ export function ComponentPreviewPage() {
             document.getElementById(`preview-${selected.group}-${selected.primary}-panel`)?.focus();
         }
     }, [selected.fragment, selected.group, selected.primary, state]);
-    useEffect(() => {
-        const previous = document.title;
-        document.title = `${title} · VeriQ`;
-        return () => {
-            document.title = previous;
-        };
-    }, [title]);
     return (
         <QueryClientProvider client={client}>
             <SheetLayoutProvider body={body} header={header}>

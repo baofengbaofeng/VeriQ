@@ -2,29 +2,31 @@
  * Real CLI help must expose online claiming and historical report reading; retired offline startup, signed
  * package download, and result import must not enter the command parser.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { execFile, execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { attachmentBatchCount, attachmentBodyBytes } from "@veriq/contracts";
 
 test("MVP CLI exposes connected runtime and historical reports", () => {
     const help = (...args: string[]) =>
         execFileSync(process.execPath, ["--import", "tsx", "src/cli.ts", ...args, "--help"], { encoding: "utf8" });
     const root = help();
-    assert.match(root, /^  runtime +Run and control the online Agent$/m);
-    assert.match(root, /^  results +Historical local reports/m);
-    assert.doesNotMatch(root, /^  (run|bundle|upload)\b/m);
+    assert.match(root, /^ {2}runtime +Run and control the online Agent$/m);
+    assert.match(root, /^ {2}results +Historical local reports/m);
+    assert.doesNotMatch(root, /^ {2}(run|bundle|upload)\b/m);
     const results = help("results");
-    assert.match(results, /^  history \[options\]$/m);
-    assert.match(results, /^  report \[options\] <runId>$/m);
-    assert.match(results, /^  cancel \[options\] <runId>$/m);
-    assert.match(results, /^  recover +Reconcile an interrupted local host/m);
-    assert.doesNotMatch(results, /^  (run|upload)\b/m);
+    assert.match(results, /^ {2}history \[options\]$/m);
+    assert.match(results, /^ {2}report \[options\] <runId>$/m);
+    assert.match(results, /^ {2}cancel \[options\] <runId>$/m);
+    assert.match(results, /^ {2}recover +Reconcile an interrupted local host/m);
+    assert.doesNotMatch(results, /^ {2}(run|upload)\b/m);
 });
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
@@ -266,7 +268,8 @@ test("agent send refuses invalid UTF-8 and oversized files before submitting", a
     const invalid = join(fixture.configDir, "invalid.json");
     const oversized = join(fixture.configDir, "oversized.json");
     await writeFile(invalid, Buffer.from([0x7b, 0xff, 0x7d]));
-    await writeFile(oversized, Buffer.alloc(3 * 1024 * 1024 + 1));
+    await writeFile(oversized, "");
+    await truncate(oversized, attachmentBodyBytes(attachmentBatchCount) + 1);
     const rejected: Array<[string, string]> = [
         [invalid, "AGENT_BODY_INVALID"],
         [oversized, "AGENT_BODY_LIMIT"],
@@ -309,7 +312,7 @@ test("database evidence CLI reads the exact attempt and verifies a named rule th
             ["POST", base + "/verify"],
         ],
     );
-    assert.deepEqual(JSON.parse(fixture.requests[1]!.body!), selection);
+    assert.deepEqual(JSON.parse(requirePresent(requirePresent(fixture.requests[1]).body)), selection);
     assert.ok(fixture.requests.every((request) => request.authorization === `Bearer ${token}` && !request.cookie));
     assert.deepEqual(JSON.parse(verify.stdout), { data: { outcome: "SUPPORTED" } });
 });

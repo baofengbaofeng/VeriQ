@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
 import json
 from pathlib import Path
 import re
@@ -13,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from srv.quality.configured_log_reader import valid_evidence_host
 from srv.quality.database_worker import identifier
+from srv.quality.evidence_process import close_evidence_process
 from srv.reports.services.report import protected_string_variants
 
 if TYPE_CHECKING:
@@ -103,9 +103,7 @@ async def _call(
                 return result
         finally:
             if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    process.kill()
-                await process.communicate()
+                await close_evidence_process(process)
     except (OSError, TimeoutError, ValueError):
         pass
     finally:

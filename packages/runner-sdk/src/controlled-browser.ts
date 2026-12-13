@@ -49,7 +49,7 @@ export function protectBrowserConnection(browserType: BrowserType): () => void {
  * browser's use, close, page authentication, tracing, and retry flows are all retained by Playwright, and this module
  * creates no replacement Browser or results.
  */
-const connectedBrowserTest = baseTest.extend<{}, { veriqControlledBrowserReady: void }>({
+const connectedBrowserTest = baseTest.extend<Record<never, never>, { veriqControlledBrowserReady: undefined }>({
     playwright: [
         async ({ playwright, browserName }, use) => {
             const restore = protectBrowserConnection(playwright[browserName]);
@@ -64,7 +64,7 @@ const connectedBrowserTest = baseTest.extend<{}, { veriqControlledBrowserReady: 
     veriqControlledBrowserReady: [
         async ({ browser }, use) => {
             void browser;
-            await use();
+            await use(undefined);
         },
         { scope: "worker", auto: true },
     ],
@@ -78,10 +78,10 @@ const connectedBrowserTest = baseTest.extend<{}, { veriqControlledBrowserReady: 
  */
 export const controlledBrowserTest =
     process.env.VERIQ_DATASET_PROTECTED === "1"
-        ? connectedBrowserTest.extend<{ _setupArtifacts: void }>({
+        ? connectedBrowserTest.extend<{ _setupArtifacts: undefined }>({
               // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture deps by object destructuring.
               _setupArtifacts: async ({}, use) => {
-                  await use();
+                  await use(undefined);
               },
               context: async ({ browser, locale, timezoneId }, use) => {
                   const context = await browser.newContext({

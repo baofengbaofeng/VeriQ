@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { it, expect } from "vitest";
 import { fixture } from "./helpers.js";
 import { snapshot, id } from "../../compiler/tests/helpers.js";
@@ -37,7 +38,7 @@ it.each(["GET", "POST"] as const)(
                 namespace: "retry-observation",
                 attemptNo: 1,
             };
-            const result = await executeCase(analyze(source).cases[0]!, source, {
+            const result = await executeCase(requirePresent(analyze(source).cases[0]), source, {
                 page: f.page,
                 execution,
                 lifecycle: { authenticate: async () => ({ identityId: "reader" }) },

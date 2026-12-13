@@ -7,6 +7,7 @@
  * The offline host generates an execution variant from an installed and re-verified bundle and uses local storage and
  * the process supervisor to manage the attempt, requiring no AgentClient or platform lease throughout.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile, copyFile, readdir, rm } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
@@ -107,7 +108,7 @@ const aggregate = (outcomes: string[]): Outcome =>
         outcomes.includes(o),
     ) ?? "INCOMPLETE";
 function selectedSuite(checked: Checked): string | undefined {
-    const selection = JSON.parse(checked.contents.get("selection.json")!.toString()) as {
+    const selection = JSON.parse(requirePresent(checked.contents.get("selection.json")).toString()) as {
         suiteVersionId?: string;
     };
     return (
@@ -116,7 +117,7 @@ function selectedSuite(checked: Checked): string | undefined {
         checked.snapshot.assets.some(
             (a) => a.versionId === checked.snapshot.validationTarget?.versionId && a.kind === "SUITE",
         )
-            ? checked.snapshot.validationTarget!.versionId
+            ? requirePresent(checked.snapshot.validationTarget).versionId
             : undefined)
     );
 }
@@ -136,7 +137,7 @@ function compilationSource(checked: Checked, caseVersionId: string): AssetSnapsh
 }
 function variants(checked: Checked, runId: string, config: OfflineConfig): ExecutionSnapshotV1[] {
     const source = checked.snapshot;
-    const selection = JSON.parse(checked.contents.get("selection.json")!.toString()) as {
+    const selection = JSON.parse(requirePresent(checked.contents.get("selection.json")).toString()) as {
         environmentVersionId: string;
         suiteVersionId?: string;
         caseVersionIds?: string[];
@@ -226,7 +227,7 @@ function variants(checked: Checked, runId: string, config: OfflineConfig): Execu
                         namespace: "attempt_" + caseExecutionId.replaceAll("-", ""),
                         attemptNo: 1,
                         suiteEntryIndex: index,
-                        ...(dataRow ? { dataRow, datasetVersionId: datasetId! } : {}),
+                        ...(dataRow ? { dataRow, datasetVersionId: requirePresent(datasetId) } : {}),
                     };
                     if (validateSchema("ExecutionSnapshotV1", execution).length)
                         throw new Error("INVALID_EXECUTION_SNAPSHOT");
@@ -368,7 +369,7 @@ async function attempt(
         let readDataset: ReturnType<typeof signedLegacyDatasetReader> | undefined;
         if (checked.dslOnly) {
             for (const [path, bytes] of Object.entries(release.files)) await write(path, bytes);
-            await write("source/asset-snapshot.json", checked.contents.get("draft/source.json")!);
+            await write("source/asset-snapshot.json", requirePresent(checked.contents.get("draft/source.json")));
         } else {
             const compilation = compilationRoot(checked, execution.caseVersionId);
             const descriptor = bundleJson<CompiledAssetBundle>(checked, `provenance/${compilation}/descriptor.json`);
@@ -383,7 +384,7 @@ async function attempt(
             }
             await write("bundle.json", canonicalBytes(descriptor));
             for (const file of descriptor.files)
-                await write(file.path, checked.contents.get(`compiled/${compilation}/${file.path}`)!);
+                await write(file.path, requirePresent(checked.contents.get(`compiled/${compilation}/${file.path}`)));
             for (const [path, bytes] of Object.entries(release.files)) {
                 if (path === "engine/compiler.tgz") await write(path, bytes);
                 else if (sha256(await readFile(join(work, path))) !== sha256(bytes))
@@ -427,7 +428,7 @@ async function attempt(
                 if (
                     evidence.kind !== "DOWNLOAD" ||
                     evidence.sensitivity !== "CREDENTIAL_RESTRICTED" ||
-                    !containedPath(source ? join(work, "downloads") : tmp!, resolve(evidence.path))
+                    !containedPath(source ? join(work, "downloads") : requirePresent(tmp), resolve(evidence.path))
                 )
                     throw new Error("UNSAFE_EVIDENCE");
                 if (source) pendingDownloads.push(evidence.path);
@@ -544,7 +545,7 @@ async function attempt(
                                           [
                                               privacyReporter,
                                               {
-                                                  outputFile: join(tmp!, "playwright.json"),
+                                                  outputFile: join(requirePresent(tmp), "playwright.json"),
                                               },
                                           ],
                                       ],
@@ -698,7 +699,9 @@ async function attempt(
             retrySafety: caseResult?.retrySafety ?? "UNKNOWN",
             sourceKind: checked.dslOnly ? "DRAFT_DEBUG" : "PUBLISHED",
             variantKey: variantKey(execution),
-            ...((failure ?? caseResult?.errorCode) ? { failureCode: (failure ?? caseResult?.errorCode)! } : {}),
+            ...((failure ?? caseResult?.errorCode)
+                ? { failureCode: requirePresent(failure ?? caseResult?.errorCode) }
+                : {}),
             ...(diagnostics ? { diagnostics } : {}),
         },
     };
@@ -767,11 +770,16 @@ export async function runOffline(
                 finishedAt: startedAt,
                 outcome: "INCOMPLETE",
                 executionChoices,
-                actualEnvironment: executions[0]!.environment,
+                actualEnvironment: requirePresent(executions[0]).environment,
                 attempts: pending,
             };
         };
-        let owner = store.reserve(checked.manifest.workspaceId, runId, attemptId, initial(executions[0]!));
+        let owner = store.reserve(
+            checked.manifest.workspaceId,
+            runId,
+            attemptId,
+            initial(requirePresent(executions[0])),
+        );
         for (const execution of executions) {
             if (attempts.length) {
                 attemptId = randomUUID();
@@ -804,7 +812,7 @@ export async function runOffline(
         }
         const caseOutcomes = executions.map((e) => {
             const rows = attempts.filter((a) => a.execution?.caseExecutionId === e.caseExecutionId);
-            return rows.length === 2 && rows[1]!.outcome === "PASSED"
+            return rows.length === 2 && requirePresent(rows[1]).outcome === "PASSED"
                 ? "UNSTABLE"
                 : (rows.at(-1)?.outcome ?? "CANCELLED");
         });
@@ -823,7 +831,7 @@ export async function runOffline(
             finishedAt: new Date().toISOString(),
             outcome: aggregate(caseOutcomes),
             executionChoices,
-            actualEnvironment: executions[0]!.environment,
+            actualEnvironment: requirePresent(executions[0]).environment,
             attempts: attempts as OfflineResultV1["attempts"],
         };
         if (validateSchema("OfflineResultV1", result).length) throw new Error("INVALID_OFFLINE_RESULT");

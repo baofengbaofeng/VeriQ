@@ -210,6 +210,8 @@ def _authorize(alias: str, job: JobRow) -> None:
     # CLI and MCP load the worker before Django registers its models.
     # pylint: disable-next=import-outside-toplevel
     from srv.accounts.models import EmployeeRow
+
+    # Load resource rows only after the Django application registry is ready.
     from srv.resources.models import ResourceRow  # pylint: disable=import-outside-toplevel
 
     # pylint: disable-next=import-outside-toplevel
@@ -650,6 +652,8 @@ def _retain_compilation(
     # CLI and MCP load the worker before Django registers its models.
     # pylint: disable-next=import-outside-toplevel
     from srv.reports.artifact_orm import store_native_artifact
+
+    # Load resource rows only after the Django application registry is ready.
     from srv.resources.models import ValidationReceiptRow  # pylint: disable=import-outside-toplevel
 
     actor = audit_actor()

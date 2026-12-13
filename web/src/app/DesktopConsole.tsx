@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -236,7 +237,7 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
 }
 
 function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
-    const desktop = useContext(DesktopHost)!;
+    const desktop = requirePresent(useContext(DesktopHost));
     const { items, workspace, choose, view } = useWorkspaceDirectory();
     const { selected } = useWorkspace();
     const navigate = useNavigate();
@@ -282,7 +283,9 @@ function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: ()
                                     stroke="currentColor"
                                     strokeWidth="1.6"
                                 >
-                                    <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                                    <path
+                                        d={"M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"}
+                                    />
                                 </svg>
                                 <span>{item.name}</span>
                             </button>

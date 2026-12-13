@@ -1,7 +1,7 @@
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { Fragment, type ReactNode } from "react";
-import { type ResourceKind } from "@veriq/contracts";
-import { type Workspace } from "../workspaces/adapters";
+import type { ResourceKind } from "@veriq/contracts";
+import type { Workspace } from "../workspaces/adapters";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import type { Resource } from "./adapters";
 import type { StatusTone } from "../../components/StatusTag";

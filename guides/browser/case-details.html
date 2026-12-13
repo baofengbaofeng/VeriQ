@@ -17,6 +17,8 @@
                 <dd>
                     Set Case key, Title, Case kind and Business role. Pin a Catalog version and, when needed, a Fixture
                     version or Dataset version. Dataset bindings provide named dataset versions to the case.
+                    When you change a named dataset version in a case, wait for its details to load before saving,
+                    validating or publishing the draft.
                 </dd>
                 <dt>Steps and inputs</dt>
                 <dd>
@@ -33,7 +35,8 @@
             <p>
                 Edit steps in the side drawer. Save each assertion, observer or extraction in its dialog before
                 saving the step. For fixture inputs and step values, choose <code>json</code> for a nested property
-                or item and enter an object or array such as <code>[{"id":1}]</code>. Correct invalid JSON before saving.
+                or item and enter an object or array such as <code>[{"id":1}]</code>. Correct invalid JSON before
+                saving.
             </p>
             <h2>Example and steps</h2>
             <p>
@@ -74,11 +77,12 @@
                 <dd>
                     填写用例 Key、标题、读写类型和业务角色。固定元素目录版本，按需选择 Fixture
                     版本和数据集版本。可通过数据集绑定为用例提供带别名的数据集版本。
+                    更换用例中绑定的数据集版本后，请等待版本详情加载完成，再保存、校验或发布草稿。
                 </dd>
                 <dt>步骤与输入</dt>
                 <dd>
-                    排列动作顺序，按需添加前置、后置断言、观测或提取。初始变量仅声明类型，实际值在执行时提供。<!--
-                    -->写用例还可设置持久化检查点。
+                    排列动作顺序，按需添加前置、后置断言、观测或提取。初始变量仅声明类型，实际值在执行时提供。
+                    写用例还可设置持久化检查点。
                 </dd>
                 <dt>版本和设置与引用</dt>
                 <dd>查看已发布版本并与草稿比较。在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
@@ -110,8 +114,8 @@
             </ol>
             <h2>结果与影响</h2>
             <p>
-                执行时，该用例打开示例页面并检查姓名输入框。套件和需求关联可以选择这个固定的用例版本。<!--
-                -->编译验证资源，实际结果由执行产生。
+                执行时，该用例打开示例页面并检查姓名输入框。套件和需求关联可以选择这个固定的用例版本。
+                编译验证资源，实际结果由执行产生。
             </p>
         </article>
     </body>

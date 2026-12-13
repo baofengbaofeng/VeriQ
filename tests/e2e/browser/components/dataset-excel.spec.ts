@@ -2,7 +2,7 @@ import { test } from "../support/editor-fixture";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
-import { acknowledgeOperation, editorScope, saveDraft, selectResourceOption } from "../support/editor-fixture";
+import { acknowledgeOperation, editorScope, saveDraft } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 
 const spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -105,7 +105,7 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     });
     expect(created.status(), await created.text()).toBe(201);
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Datasets" }).click();
-    await page.getByRole("link", { name: "Details for Excel employees (employee_xlsx)" }).click();
+    await page.getByRole("link", { name: "Manage Excel employees (employee_xlsx)" }).click();
     const editor = page.getByRole("article");
     await expect(editor.getByRole("heading", { name: "Dataset fields", exact: true })).toBeVisible();
     await expect(editor.getByRole("radiogroup", { name: "Import format" })).toHaveCount(0);
@@ -200,7 +200,7 @@ test("keeps dataset row identity across page size and search changes", async ({ 
     });
     expect(created.status(), await created.text()).toBe(201);
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Datasets" }).click();
-    await page.getByRole("link", { name: "Details for Paged employees (employee_pages)" }).click();
+    await page.getByRole("link", { name: "Manage Paged employees (employee_pages)" }).click();
     const editor = page.getByRole("article");
     const table = editor.getByRole("table", { name: "Dataset rows" });
     const size = editor.getByRole("combobox", { name: "Dataset rows per page", includeHidden: true });

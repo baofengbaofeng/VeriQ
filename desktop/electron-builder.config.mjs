@@ -37,7 +37,7 @@ export function desktopBuilderConfiguration({
         appId: "io.github.baofengbaofeng.veriq",
         productName: "VeriQ",
         executableName: "veriq",
-        artifactName: "VeriQ-${version}-${os}-${arch}.${ext}",
+        artifactName: `VeriQ-\${version}-\${os}-\${arch}.\${ext}`,
         directories: { app: appDirectory, output: outputDirectory },
         files: ["out/**/*", "package.json", "node_modules/**/*"],
         /**

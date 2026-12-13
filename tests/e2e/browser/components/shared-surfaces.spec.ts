@@ -37,7 +37,13 @@ test("console page containers are invisible in both themes", async ({ page }) =>
     ];
     for (const path of routes) {
         await page.goto(path);
-        const surface = page.locator(path === "/account" ? ".vq-account > .vq-profile" : ".vq-content-inner > .panel");
+        const surface = page.locator(
+            path === "/account"
+                ? ".vq-account > .vq-profile"
+                : path.startsWith("/quality/dashboard")
+                  ? ".vq-quality-dashboard"
+                  : ".vq-content-inner > .panel",
+        );
         await expect(surface, path).toBeVisible();
         for (const theme of ["light", "dark"]) {
             await page.locator("html").evaluate((element, theme) => (element.dataset.theme = theme), theme);
@@ -96,7 +102,15 @@ test("authentication adapters use the shared table columns and frame in both the
         await expect(header).toBeEmpty();
         await expect(header).toHaveCSS(
             "background-color",
-            await header.evaluate((element) => getComputedStyle(element.previousElementSibling!).backgroundColor),
+            await header.evaluate(
+                (element) =>
+                    getComputedStyle(
+                        element.previousElementSibling ??
+                            (() => {
+                                throw new Error("Missing test fixture");
+                            })(),
+                    ).backgroundColor,
+            ),
         );
 
         await viewport.evaluate((element) => (element.scrollLeft = 0));
@@ -110,7 +124,7 @@ test("authentication adapters use the shared table columns and frame in both the
         expect(actionBefore.x + actionBefore.width).toBeCloseTo(box.x + box.width, 0);
         expect(await viewport.evaluate((element) => element.scrollWidth)).toBeGreaterThan(box.width + 100);
         await viewport.evaluate((element) => (element.scrollLeft = element.scrollWidth));
-        await expect(row.getByText(versionId)).toBeInViewport();
+        await expect(row.getByText(versionId.slice(-12))).toBeInViewport();
         expect((await row.getByRole("cell").first().boundingBox())?.x).toBeCloseTo(numberBefore.x, 0);
         expect((await row.getByRole("cell").nth(1).boundingBox())?.x).toBeCloseTo(typeBefore.x, 0);
         expect((await actions.boundingBox())?.x).toBeCloseTo(actionBefore.x, 0);
@@ -233,7 +247,7 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await main.focus();
     await expect(main).toBeFocused();
     await expect(agent).toBeVisible();
-    await main.getByRole("heading", { level: 1 }).click();
+    await main.getByRole("navigation", { name: "Breadcrumb" }).click();
     await expect(agent).toBeVisible();
     await expect(composer).toHaveValue("Draft stays visible");
     await page.evaluate(() => {
@@ -270,7 +284,7 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await expect(localizedComposer).toHaveValue("Unsent draft\nSecond line");
     await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
     await localizedComposer.fill("");
-    await main.getByRole("heading", { level: 1 }).click();
+    await main.getByRole("navigation", { name: "面包屑导航" }).click();
     await expect(localized).toHaveCount(0);
     await localizedTrigger.click();
     await expect(localized.locator(".vq-agent-thread-title")).toHaveText(session.title);

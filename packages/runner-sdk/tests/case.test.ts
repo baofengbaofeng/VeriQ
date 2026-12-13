@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import * as sdk from "../src/index.js";
 import { snapshot, id, asset } from "../../compiler/tests/helpers.js";
@@ -42,7 +43,7 @@ function execution(source: ReturnType<typeof snapshot>): ExecutionSnapshotV1 {
 it("requires real authentication lifecycle integration rather than succeeding with an absent provider", async () => {
     expect(sdk).toHaveProperty("executeCase");
     const source = snapshot();
-    const r = await sdk.executeCase(analyze(source).cases[0]!, source, {
+    const r = await sdk.executeCase(requirePresent(analyze(source).cases[0]), source, {
         page: f.page,
         execution: execution(source),
     });
@@ -72,7 +73,7 @@ it("runs compiler output with explicit lifecycle, returns steps and emits redact
         },
     ]);
     const events: unknown[] = [];
-    const r = await sdk.executeCase(analyze(source).cases[0]!, source, {
+    const r = await sdk.executeCase(requirePresent(analyze(source).cases[0]), source, {
         page: f.page,
         execution: execution(source),
         lifecycle: { authenticate: async () => ({ identityId: "test-identity" }) },
@@ -88,7 +89,7 @@ it("runs compiler output with explicit lifecycle, returns steps and emits redact
 it("rejects context source mismatch before authentication", async () => {
     expect(sdk).toHaveProperty("executeCase");
     const source = snapshot();
-    const r = await sdk.executeCase(analyze(source).cases[0]!, source, {
+    const r = await sdk.executeCase(requirePresent(analyze(source).cases[0]), source, {
         page: f.page,
         execution: { ...execution(source), assetSourceHash: "0".repeat(64) },
     });
@@ -97,7 +98,7 @@ it("rejects context source mismatch before authentication", async () => {
 it("blocks off-origin browser navigation redirects", async () => {
     expect(sdk).toHaveProperty("executeCase");
     const source = snapshot([{ id: "open", action: "goto", path: "/redirect" }]);
-    const r = await sdk.executeCase(analyze(source).cases[0]!, source, {
+    const r = await sdk.executeCase(requirePresent(analyze(source).cases[0]), source, {
         page: f.page,
         execution: execution(source),
         lifecycle: { authenticate: async () => ({ identityId: "test" }) },
@@ -108,7 +109,7 @@ it("blocks off-origin browser navigation redirects", async () => {
 it("WRITE cannot pass solely on HTTP 200 or missing checkpoint results", async () => {
     expect(sdk).toHaveProperty("executeCase");
     const source = snapshot();
-    const plan = analyze(source).cases[0]!;
+    const plan = requirePresent(analyze(source).cases[0]);
     plan.document.kind = "WRITE";
     plan.persistenceCheckpointStepId = "absent";
     const r = await sdk.executeCase(plan, source, {
@@ -168,7 +169,7 @@ it.each([
     );
     const analysis = analyze(source);
     expect(analysis.issues).toEqual([]);
-    const r = await sdk.executeCase(analysis.cases[0]!, source, {
+    const r = await sdk.executeCase(requirePresent(analysis.cases[0]), source, {
         page: f.page,
         execution: { ...execution(source), datasetBindings: bindings },
         lifecycle: { authenticate: async () => ({ identityId: "test-identity" }) },
@@ -218,11 +219,13 @@ it.each([false, true])(
         );
         const analysis = analyze(source);
         expect(analysis.issues).toEqual([]);
-        const plan = analysis.cases[0]!;
-        const flow = wrapper ? plan.steps[0]!.children![0]! : plan.steps[0]!;
-        const cancelId = flow.children![1]!.step.id;
+        const plan = requirePresent(analysis.cases[0]);
+        const flow = wrapper
+            ? requirePresent(requirePresent(requirePresent(plan.steps[0]).children)[0])
+            : requirePresent(plan.steps[0]);
+        const cancelId = requirePresent(requirePresent(flow.children)[1]).step.id;
         const controller = new AbortController();
-        const ctx = await f.page.context().browser()!.newContext();
+        const ctx = await requirePresent(f.page.context().browser()).newContext();
         try {
             const result = await sdk.executeCase(plan, source, {
                 page: await ctx.newPage(),
@@ -234,8 +237,8 @@ it.each([false, true])(
                     if (event.type === "STEP_STARTED" && event.stepId === cancelId) controller.abort();
                 },
             });
-            const outer = result.steps[0]!;
-            const children = wrapper ? outer.children[0]!.children : outer.children;
+            const outer = requirePresent(result.steps[0]);
+            const children = wrapper ? requirePresent(outer.children[0]).children : outer.children;
             expect(children.map((s) => s.status)).toEqual(["ERROR", "CANCELLED"]);
             expect(outer).toMatchObject({ status: "ERROR", cancelled: true });
             expect(result).toMatchObject({

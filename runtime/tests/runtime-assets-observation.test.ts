@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import "../scripts/runtime-payload-inputs.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -55,9 +56,10 @@ for (const arch of ["x64", "arm64"] as const)
                 assert.equal(await tx.cleanup(), "CONFIRMED");
             }
         }));
-test("source manifest has exactly nineteen unique actual host keys", () => {
-    assert.equal(ASSET_SOURCES.length, 19);
-    assert.equal(new Set(ASSET_SOURCES.map((s) => s.path)).size, 19);
+test("source manifest has exactly twenty unique actual host keys", () => {
+    assert.equal(ASSET_SOURCES.length, 20);
+    assert.equal(new Set(ASSET_SOURCES.map((s) => s.path)).size, 20);
+    assert.ok(ASSET_SOURCES.some((source) => source.path === "packages/contracts/src/required.ts"));
 });
 for (const bytes of [
     Buffer.from("{}"),
@@ -548,7 +550,9 @@ for (const scenario of [
                 (step) => step.id === "collect" || step.name === "Bound dependency logs and preserve setup failures",
             );
             assert.equal(typeof collector?.run, "string");
-            const code = (collector!.run as string).match(/node --input-type=module <<'JS'\n([\s\S]*?)\nJS/)?.[1];
+            const code = (requirePresent(collector).run as string).match(
+                /node --input-type=module <<'JS'\n([\s\S]*?)\nJS/,
+            )?.[1];
             assert.ok(code);
             // The phase probe observes the source-directory recheck after the trailing evidence is closed;
             // all calls still delegate to the real file system without replacing verification results.
@@ -710,7 +714,7 @@ fixIO.promises.open = async (path, ...args) => {
                 "always() && steps.collect.outputs.ready == 'true' && steps.collect.outputs.upload_root == format('{" +
                     "0}/upload', env.ASSET_ROOT)",
             );
-            assert.equal((upload?.with as Record<string, unknown>)?.path, "${{ env.ASSET_ROOT }}/upload/");
+            assert.equal((upload?.with as Record<string, unknown>)?.path, `\${{ env.ASSET_ROOT }}/upload/`);
             assert.equal((upload?.with as Record<string, unknown>)?.["if-no-files-found"], "error");
             assert.match(
                 markers,
@@ -903,7 +907,9 @@ for (const scenario of [
             const synthetic = scenario === "existing-valid" ? await syntheticCollectorEvidence(root, true) : null;
             const steps = assetWorkflowSteps(join(base, "uv-cache")),
                 collector = steps.find((step) => step.id === "collect");
-            const code = (collector!.run as string).match(/node --input-type=module <<'JS'\n([\s\S]*?)\nJS/)?.[1];
+            const code = (requirePresent(collector).run as string).match(
+                /node --input-type=module <<'JS'\n([\s\S]*?)\nJS/,
+            )?.[1];
             assert.ok(code);
             const trace =
                 `import setupIO from "node:fs"; import {syncBuiltinESMExports as setupSync} from "node:mo` +
@@ -1021,21 +1027,24 @@ for (const scenario of [
                     await assert.rejects(lstat(join(meta, "steps.json")), { code: "ENOENT" });
                 }
             }
-            const env = collector!.env as Record<string, string>;
-            assert.equal(env.ORCHESTRATION_OUTCOME, "${{ steps.observe.outcome }}");
-            assert.equal(env.BIND_OUTCOME, "${{ steps.bind.outcome }}");
-            assert.equal(env.NODE_SETUP_OUTCOME, "${{ steps.node_setup.outcome }}");
-            assert.equal(env.DEPENDENCIES_OUTCOME, "${{ steps.dependencies.outcome }}");
+            const env = requirePresent(collector).env as Record<string, string>;
+            assert.equal(env.ORCHESTRATION_OUTCOME, `\${{ steps.observe.outcome }}`);
+            assert.equal(env.BIND_OUTCOME, `\${{ steps.bind.outcome }}`);
+            assert.equal(env.NODE_SETUP_OUTCOME, `\${{ steps.node_setup.outcome }}`);
+            assert.equal(env.DEPENDENCIES_OUTCOME, `\${{ steps.dependencies.outcome }}`);
             assert.ok(steps.some((step) => step.id === "bind"));
             assert.ok(steps.some((step) => step.id === "node_setup"));
             assert.ok(steps.some((step) => step.id === "dependencies"));
             const upload = steps.find((step) => step.id === "metadata_upload");
             assert.equal(
-                upload!.if,
+                requirePresent(upload).if,
                 "always() && steps.collect.outputs.ready == 'true' && steps.collect.outputs.upload_root == format('{" +
                     "0}/upload', env.ASSET_ROOT)",
             );
-            assert.equal((upload!.with as Record<string, unknown>).path, "${{ env.ASSET_ROOT }}/upload/");
+            assert.equal(
+                (requirePresent(upload).with as Record<string, unknown>).path,
+                `\${{ env.ASSET_ROOT }}/upload/`,
+            );
         } finally {
             await rm(base, { recursive: true, force: true });
         }
@@ -1133,7 +1142,7 @@ emitArchiveFailure(error, 17);
             const lines = child.stderr.trim().split("\n");
             assert.equal(lines.length, 2);
             assert.equal(lines[0], "PAYLOAD_ARCHIVE_UNSUPPORTED phase=INTAKE cleanup=CONFIRMED");
-            assert.equal(JSON.parse(lines[1]!).reason, "TAR_ENTRY_TYPE");
+            assert.equal(JSON.parse(requirePresent(lines[1])).reason, "TAR_ENTRY_TYPE");
         } else assert.equal(child.stderr, "");
     });
 }

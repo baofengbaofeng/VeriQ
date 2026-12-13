@@ -230,8 +230,7 @@ export function createControlledCommandOwner(options) {
             cancelled = true;
             const member = members.at(-1);
             if (
-                !member ||
-                !member.child ||
+                !member?.child ||
                 member.actualExit ||
                 member.child.exitCode !== null ||
                 member.child.signalCode !== null

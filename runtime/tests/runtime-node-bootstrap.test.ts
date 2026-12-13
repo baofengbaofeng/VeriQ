@@ -585,7 +585,7 @@ test("source metadata replacement before registration remains rejected", async (
 /**
  * A complete four-argument call must hand the real private input file to core strict admission, and an error in the
  * official digest or source evidence must not become a successful result through the CLI wrapper; the test builds only
- * small JSON and real nineteen-item source facts, neither generating an official tar substitute nor verifying a
+ * small JSON and real twenty-item source facts, neither generating an official tar substitute nor verifying a
  * nonexistent Chrome body.
  */
 for (const scenario of ["input", "official-hash", "source-ref"] as const)

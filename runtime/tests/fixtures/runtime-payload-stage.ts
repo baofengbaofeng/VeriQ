@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { readFile } from "node:fs/promises";
 import { canonicalBytes } from "@veriq/contracts";
 import type { Arch, FileFact } from "../../scripts/runtime-payload-inputs.ts";
@@ -25,30 +26,33 @@ export async function stageModel(arch: Arch = "x64") {
         if (existing) Object.assign(existing, ref);
         else value.sourceBinding.files.push(ref);
     }
-    Object.assign(value.recipe.source.pnpmLock, value.sourceBinding.files.find((f) => f.path === "pnpm-lock.yaml")!);
+    Object.assign(
+        value.recipe.source.pnpmLock,
+        requirePresent(value.sourceBinding.files.find((f) => f.path === "pnpm-lock.yaml")),
+    );
     value.expected.pnpmLockSha256 = value.recipe.source.pnpmLock.sha256;
-    const pkg = value.nodeEntries.find((e) => e.path.endsWith("/npm/package.json"))!;
+    const pkg = requirePresent(value.nodeEntries.find((e) => e.path.endsWith("/npm/package.json")));
     pkg.body = JSON.stringify({ name: "npm", version: "11.0.0", bin: { npm: "bin/npm-cli.js" } });
     const npmFiles: FileFact[] = value.nodeEntries
         .filter((e) => (e.kind ?? "file") === "file" && e.path.startsWith(value.nodeReceipt.npmRoot + "/"))
         .map(
             (e): FileFact => ({
                 path: e.path.slice(value.nodeReceipt.npmRoot.length + 1),
-                sizeBytes: Buffer.byteLength(e.body!),
-                sha256: hash(Buffer.from(e.body!)),
+                sizeBytes: Buffer.byteLength(requirePresent(e.body)),
+                sha256: hash(Buffer.from(requirePresent(e.body))),
                 mode: e.mode === 0o755 ? 0o755 : 0o644,
             }),
         )
         .sort((a, b) => (a.path < b.path ? -1 : 1));
     const graph = value.nodeReceipt.npmGraph;
-    graph.instances[0]!.ownTreeSha256 = hash(canonicalBytes({ directories: ["bin"], files: npmFiles }));
+    requirePresent(graph.instances[0]).ownTreeSha256 = hash(canonicalBytes({ directories: ["bin"], files: npmFiles }));
     graph.bins.push({
         owner: "p1",
         name: "npm",
         aliasPath: "npm/.bin/npm",
         sourceAlias: null,
         targetPath: "npm/bin/npm-cli.js",
-        targetSha256: npmFiles.find((f) => f.path === "bin/npm-cli.js")!.sha256,
+        targetSha256: requirePresent(npmFiles.find((f) => f.path === "bin/npm-cli.js")).sha256,
         launcher: "node",
         inspection: null,
     });
@@ -108,13 +112,13 @@ export function rehashStageNpm(value: Awaited<ReturnType<typeof stageModel>>) {
         while (current.kind === "link") {
             if (seen.has(current.path)) throw new Error("Fixture link cycle");
             seen.add(current.path);
-            const joined = [...current.path.split("/").slice(0, -1), ...current.target!.split("/")],
+            const joined = [...current.path.split("/").slice(0, -1), ...requirePresent(current.target).split("/")],
                 normalized: string[] = [];
             for (const component of joined) {
                 if (component === "..") normalized.pop();
                 else if (component !== ".") normalized.push(component);
             }
-            current = members.get(normalized.join("/"))!;
+            current = requirePresent(members.get(normalized.join("/")));
             if (!current) throw new Error("Fixture missing terminal");
         }
         const body = Buffer.from(current.body ?? "");
@@ -137,7 +141,7 @@ export function rehashStageNpm(value: Awaited<ReturnType<typeof stageModel>>) {
             )
             .sort((a, b) => b.root.length - a.root.length)[0];
     for (const instance of graph.instances) {
-        const pkg = files.find((file) => file.path === `${instance.root}/package.json`)!;
+        const pkg = requirePresent(files.find((file) => file.path === `${instance.root}/package.json`));
         instance.packageJson = { sizeBytes: pkg.sizeBytes, sha256: pkg.sha256 };
         instance.ownTreeSha256 = hash(
             canonicalBytes({
@@ -153,10 +157,10 @@ export function rehashStageNpm(value: Awaited<ReturnType<typeof stageModel>>) {
         );
     }
     value.nodeReceipt.npmPackageJson = {
-        ...graph.instances.find((instance) => instance.root === "npm")!.packageJson,
+        ...requirePresent(graph.instances.find((instance) => instance.root === "npm")).packageJson,
     };
     value.nodeReceipt.inputLinks = value.nodeEntries
         .filter((entry) => entry.kind === "link")
-        .map((entry) => ({ path: entry.path, target: entry.target! }));
+        .map((entry) => ({ path: entry.path, target: requirePresent(entry.target) }));
     value.bind();
 }

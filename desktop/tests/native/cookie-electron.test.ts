@@ -4,6 +4,7 @@
  * its own non-empty-password Secret Service and Windows uses real DPAPI, and all results represent only that
  * target run without posing as user login or installation acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile } from "node:child_process";
@@ -26,7 +27,7 @@ const value = "VeriQ-public-synthetic-cookie-native-check-2026";
  * as a protected Cookie.
  */
 async function launch(profile: string, phase: string) {
-    await promisify(execFile)(executable!, [resolve("tests/native/cookie-app.cjs"), profile, phase], {
+    await promisify(execFile)(requirePresent(executable), [resolve("tests/native/cookie-app.cjs"), profile, phase], {
         timeout: 15000,
         maxBuffer: 65536,
         windowsHide: true,
@@ -55,26 +56,26 @@ test("real Electron protects Cookie database and restores through exact OS provi
             }
         }
         assert.equal(databases.length, 1);
-        const database = new DatabaseSync(databases[0]!, { readOnly: true, timeout: 3000 });
+        const database = new DatabaseSync(requirePresent(databases[0]), { readOnly: true, timeout: 3000 });
         try {
             const rows = database
                 .prepare("SELECT value, encrypted_value FROM cookies WHERE host_key=? AND name=?")
                 .all("cookie.veriq.invalid", "veriq_cookie_protection_test");
             assert.equal(rows.length, 1);
-            assert.equal(rows[0]!.value, "");
-            const ciphertext = Buffer.from(rows[0]!.encrypted_value as Uint8Array);
+            assert.equal(requirePresent(rows[0]).value, "");
+            const ciphertext = Buffer.from(requirePresent(rows[0]).encrypted_value as Uint8Array);
             assert.equal(ciphertext.subarray(0, 3).toString("ascii"), written.provider);
             assert(ciphertext.length > 32);
             assert.equal(ciphertext.includes(Buffer.from(value)), false);
         } finally {
             database.close();
         }
-        assert.equal((await readFile(databases[0]!)).includes(Buffer.from(value)), false);
+        assert.equal((await readFile(requirePresent(databases[0]))).includes(Buffer.from(value)), false);
         const reopened = await launch(profile, "read");
         assert.equal(reopened.provider, written.provider);
         assert.equal(reopened.restored, true);
         await writeFile(
-            join(evidence!, "cookie-native-database.json"),
+            join(evidence, "cookie-native-database.json"),
             JSON.stringify(
                 {
                     platform: process.platform,

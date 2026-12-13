@@ -3,6 +3,7 @@
  * without socket prefetch; the independent Agent's close test uses private events to control cancellation before
  * future I/O, and real host exit and cleanup facts are recorded separately, so a timeout is not treated as success.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
@@ -72,7 +73,7 @@ test("Windows pipe close finishes when cancellation precedes response draining",
             `once('end',stop);console.log('SERVER_READY');`;
         const operation = promisify(execFile)(role, ["-e", script], {
             cwd: root,
-            env: { SystemRoot: process.env.SystemRoot! },
+            env: { SystemRoot: requirePresent(process.env.SystemRoot) },
             maxBuffer: 65536,
             windowsHide: true,
         });
@@ -85,7 +86,7 @@ test("Windows pipe close finishes when cancellation precedes response draining",
         });
         const ready = new Promise<void>((resolve, reject) => {
             let output = "";
-            child!.stdout!.on("data", (chunk: Buffer) => {
+            requirePresent(requirePresent(child).stdout).on("data", (chunk: Buffer) => {
                 output += chunk.toString("utf8");
                 if (output.includes("SERVER_READY\n") || output.includes("SERVER_READY\r\n")) resolve();
             });

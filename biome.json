@@ -1,10 +1,32 @@
 {
     "$schema": "https://biomejs.dev/schemas/2.6.7/schema.json",
-    "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "useIgnoreFile": true
+    },
     "files": {
+        "maxSize": 2097152,
         "includes": ["**", "!packages/contracts/src/api.generated.ts", "!packages/contracts/src/types.generated.ts"]
     },
-    "formatter": { "enabled": false },
-    "linter": { "enabled": true, "rules": { "preset": "recommended" } },
-    "assist": { "enabled": false }
+    "formatter": {
+        "enabled": false
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "preset": "recommended",
+            "a11y": {
+                "noLabelWithoutControl": {
+                    "level": "error",
+                    "options": {
+                        "inputComponents": ["Checkbox", "Radio"]
+                    }
+                }
+            }
+        }
+    },
+    "assist": {
+        "enabled": false
+    }
 }

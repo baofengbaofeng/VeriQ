@@ -172,7 +172,9 @@ def extract_xmind(raw: bytes, max_text_bytes: int) -> list[dict[str, str | int]]
                 for text in _sheet_lines(sheet):
                     line: dict[str, str | int] = {"line": len(lines) + 1, "text": text}
                     encoded = json.dumps(line, ensure_ascii=False, separators=(",", ":"))
-                    budget -= len(encoded.encode("utf-8")) + 1  # Opening bracket or comma.
+                    budget -= (
+                        len(encoded.encode("utf-8")) + 1
+                    )  # Charge the opening bracket or the next separator.
                     if budget < 0:
                         raise _limit()
                     lines.append(line)

@@ -1,4 +1,4 @@
-import { _electron } from "../../../desktop/tests/fixtures";
+import type { _electron } from "../../../desktop/tests/fixtures";
 import { readFile, appendFile, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -33,7 +33,12 @@ async function identity(pid: number) {
  */
 export async function observeCrashFailure(electron: Desktop, evidence: string) {
     const cleanup = await electron.evaluateHandle(({ BrowserWindow }) => {
-        const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+        const contents = (
+            BrowserWindow.getAllWindows()[0] ??
+            (() => {
+                throw new Error("Missing test fixture");
+            })()
+        ).webContents;
         let records = 0;
         const token = (value: unknown, max: number) =>
             typeof value === "string" && value.length <= max && /^[A-Za-z0-9_.<>-]+$/.test(value) ? value : "unknown";
@@ -93,7 +98,12 @@ export async function observeCrashFailure(electron: Desktop, evidence: string) {
     });
     const pids = await electron.evaluate(({ BrowserWindow }) => ({
         main: process.pid,
-        renderer: BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId(),
+        renderer: (
+            BrowserWindow.getAllWindows()[0] ??
+            (() => {
+                throw new Error("Missing test fixture");
+            })()
+        ).webContents.getOSProcessId(),
     }));
     const owners = await Promise.all([identity(pids.main), identity(pids.renderer)]);
     if (owners.some((owner) => !owner || owner.uid !== process.getuid?.()))

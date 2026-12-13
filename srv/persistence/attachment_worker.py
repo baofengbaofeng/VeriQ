@@ -13,6 +13,7 @@ from srv.persistence.django_orm import orm_alias, run_orm_connection
 
 
 async def serve_attachment_worker(settings: Settings) -> None:
+    """Retry pending uploads in batches across all registered attachment models."""
     alias = orm_alias(settings)
     models = [m for m in apps.get_models() if issubclass(m, OriginalAttachmentRow)]
     cursors = {model: 0 for model in models}

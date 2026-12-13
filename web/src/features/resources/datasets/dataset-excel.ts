@@ -58,7 +58,7 @@ function checkSheetRange(xml: string) {
         const match = /^([A-Z]{1,3})([1-9][0-9]*)$/u.exec(element.getAttribute("r") ?? "");
         if (!match) throw new Error("INVALID_EXCEL");
         let column = 0;
-        for (const letter of match[1]!) column = column * 26 + letter.charCodeAt(0) - 64;
+        for (const letter of match[1]) column = column * 26 + letter.charCodeAt(0) - 64;
         rows = Math.max(rows, Number(match[2]));
         columns = Math.max(columns, column);
         if (rows * columns > maxMaterializedCells) throw new Error("EXCEL_RANGE_LIMIT");

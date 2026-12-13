@@ -6,7 +6,7 @@
 import lockfile from "proper-lockfile";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { DeviceStore, RuntimeClient, type DeviceConfig } from "./enrollment.ts";
+import type { DeviceStore, RuntimeClient, DeviceConfig } from "./enrollment.ts";
 /**
  * The public class DeviceSession represents a single native Agent's exclusive ownership of the configuration directory,
  * and control requests serially draw device credentials through a fair queue. open takes agent-owner with an exclusive

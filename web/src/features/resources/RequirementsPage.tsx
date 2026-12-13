@@ -248,9 +248,8 @@ function RequirementDocuments({
                                     <td className="vq-requirement-count">{row.linkedCaseCount ?? "—"}</td>
                                     <td>
                                         {row.importedBy ? (
-                                            <Tooltip content={row.importedBy.id} disableHoverableContent>
-                                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the submitter ID. */}
-                                                <span tabIndex={0}>{row.importedBy.displayName}</span>
+                                            <Tooltip focusable content={row.importedBy.id} disableHoverableContent>
+                                                <span>{row.importedBy.displayName}</span>
                                             </Tooltip>
                                         ) : (
                                             "—"
@@ -348,7 +347,8 @@ function RequirementDocuments({
                                     {tx(
                                         revision.parseStatus === "FAILED"
                                             ? "Parsing failed. The original files are available below."
-                                            : "The original files are being parsed. This page will update automatically.",
+                                            : "The original files are being parsed. " +
+                                                  "This page will update automatically.",
                                     )}
                                 </p>
                                 {revision.parseStatus === "FAILED" && revision.parseErrorCode && (
@@ -695,7 +695,8 @@ function RequirementImportDialog({
                     invalid={Boolean(fileError)}
                     hint={tx(
                         fileError ||
-                            "Import up to 10 Markdown, Excel, Word or XMind files together as one test requirement (10 MiB per file).",
+                            "Import up to 10 Markdown, Excel, Word or XMind files together as one test " +
+                                "requirement (10 MiB per file).",
                     )}
                 >
                     <Input
@@ -725,11 +726,8 @@ function RequirementImportDialog({
                                 <svg aria-hidden="true" width="18" height="18" className="vq-requirement-file-icon">
                                     <use href={`${icons}#${fileType(file.name)?.icon}`} />
                                 </svg>
-                                <Tooltip content={file.name} disableHoverableContent>
-                                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full filename. */}
-                                    <span className="vq-requirement-filename" tabIndex={0}>
-                                        {file.name}
-                                    </span>
+                                <Tooltip focusable content={file.name} disableHoverableContent>
+                                    <span className="vq-requirement-filename">{file.name}</span>
                                 </Tooltip>
                                 <IconButton
                                     tone="danger"

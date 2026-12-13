@@ -161,7 +161,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await confirmButton.click();
     try {
         await expect(confirm).toBeHidden();
-        await expect(page.getByRole("dialog", { name: "Operation in progress", exact: true })).toBeVisible();
+        await expect(page.getByRole("dialog", { name: "Operation feedback", exact: true })).toBeVisible();
         await expect.poll(() => revoked).toEqual([other.id, other.id]);
     } finally {
         releaseRevocation();

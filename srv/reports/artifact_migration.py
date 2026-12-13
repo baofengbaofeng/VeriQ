@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from functools import partial
 from uuid import uuid4
 
+from django.db.models import QuerySet
+
 from srv.config.settings import Settings
 from srv.persistence.django_orm import run_orm_transaction
 from srv.reports.artifact_orm import native_artifact_store, queue_native_artifact_deletion
@@ -21,7 +23,7 @@ class _Copy:
     target_id: str
 
 
-def _live_files(alias: str):
+def _live_files(alias: str) -> "QuerySet[ArtifactRow]":
     return (
         ArtifactRow.objects.using(alias)
         .filter(storage_backend="FILE", has_expired_at=False, has_deleted_at=False)

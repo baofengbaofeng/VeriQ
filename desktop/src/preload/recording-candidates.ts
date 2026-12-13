@@ -1,7 +1,10 @@
+import { requirePresent } from "@veriq/contracts/required";
 import type { RecordingCandidate } from "../shared/recording";
 import schema from "@veriq/contracts/schemas/platform-v1.schema.json";
 
-const validRoles: ReadonlySet<string> = new Set(schema.$defs.LocatorV1.oneOf[1]!.properties.role!.enum);
+const validRoles: ReadonlySet<string> = new Set(
+    requirePresent(requirePresent(schema.$defs.LocatorV1.oneOf[1]).properties.role).enum,
+);
 
 /**
  * Derives only the common roles needed by recording from the DOM structure, without reading control values or

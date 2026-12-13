@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyRuntimePayloadInputs } from "../scripts/runtime-payload-inputs.ts";
@@ -5,14 +6,15 @@ import { bindGeneratorSources } from "../scripts/runtime-payload-generation.ts";
 import { fixture } from "./fixtures/runtime-payload.ts";
 import { stageModel } from "./fixtures/runtime-payload-stage.ts";
 
-test("fixed twenty actual generator sources match original input copies", async () => {
+test("fixed twenty-one actual generator sources match original input copies", async () => {
     await fixture(
         async (f) => {
             const report = await verifyRuntimePayloadInputs(await f.save(), f.expected, {
                 inputRoot: f.root,
             });
             const binding = await bindGeneratorSources(report, f.root);
-            assert.equal(binding.files.length, 20);
+            assert.equal(binding.files.length, 21);
+            assert.ok(binding.files.some((file) => file.path === "packages/contracts/src/required.ts"));
             await binding.finish();
         },
         await stageModel(),
@@ -25,7 +27,9 @@ test("fixed twenty actual generator sources match original input copies", async 
 // declarations within a recipe.
 test("forged source copies and synchronized bindings cannot impersonate actual generator code", async () => {
     const value = await stageModel();
-    const source = value.sourceBinding.files.find((file) => file.path.endsWith("runtime-payload-bins.ts"))!;
+    const source = requirePresent(
+        value.sourceBinding.files.find((file) => file.path.endsWith("runtime-payload-bins.ts")),
+    );
     Object.assign(source, value.put(source.path, Buffer.from("export const forged = true;\n")));
     await fixture(async (f) => {
         const report = await verifyRuntimePayloadInputs(await f.save(), f.expected, {
@@ -43,7 +47,7 @@ test("forged source copies and synchronized bindings cannot impersonate actual g
 // or reading arbitrary caller paths.
 test("caller cannot redirect fixed host sources through exported URL objects", async () => {
     const { GENERATOR_SOURCES } = await import("../scripts/runtime-payload-generation.ts");
-    const descriptor: unknown = GENERATOR_SOURCES[0]!.url;
+    const descriptor: unknown = requirePresent(GENERATOR_SOURCES[0]).url;
     const original = descriptor instanceof URL ? descriptor.pathname : null;
     const value = await stageModel();
     try {

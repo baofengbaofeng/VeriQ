@@ -7,6 +7,7 @@
  * After the offline bundle passes signature and member hash verification, installation still cross-checks the
  * dependency closure formed by the manifest, resource versions, and snapshot references.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { analyze, verifyFiles, verifyDistribution } from "@veriq/compiler";
 import {
@@ -108,7 +109,7 @@ export function validateContent(
     )
         throw new Error("INVALID_BUNDLE_MODE");
     const resources = catalogBundleResources(read("resources.json"));
-    if (snapshot.assets.length > 1000 || contents.get("snapshot.json")!.length > 16 * 1024 * 1024)
+    if (snapshot.assets.length > 1000 || requirePresent(contents.get("snapshot.json")).length > 16 * 1024 * 1024)
         throw new Error("BUNDLE_SIZE_LIMIT");
     const assets = new Map(snapshot.assets.map((a) => [a.versionId, a]));
     if (
@@ -164,20 +165,20 @@ export function validateContent(
     } else {
         const engines = read<ApprovedEngineInventoryV1>("engine/inventory.json", "ApprovedEngineInventoryV1").engines;
         engine = engines[0];
-        if (engines.length !== 1 || engine!.engineVersion !== manifest.engineVersion)
+        if (engines.length !== 1 || requirePresent(engine).engineVersion !== manifest.engineVersion)
             throw new Error("BUNDLE_ENGINE_MISMATCH");
         for (const path of ["package.json", "package-lock.json", "dependencies.json"]) {
-            const entry = engine!.files.find((f) => f.path === path),
+            const entry = requirePresent(engine).files.find((f) => f.path === path),
                 raw = contents.get("engine/" + path);
             if (!entry || !raw || raw.length !== entry.sizeBytes || hash(raw) !== entry.sha256)
                 throw new Error("BUNDLE_ENGINE_MISMATCH");
         }
     }
     const rootIds = dslOnly
-        ? [draft!.validationTarget!.versionId]
+        ? [requirePresent(requirePresent(draft).validationTarget).versionId]
         : selection.suiteVersionId
           ? [selection.suiteVersionId]
-          : selection.caseVersionIds!;
+          : requirePresent(selection.caseVersionIds);
     if (
         !rootIds?.length ||
         rootIds.some(
@@ -186,12 +187,12 @@ export function validateContent(
         )
     )
         throw new Error("BUNDLE_SELECTION_MISMATCH");
-    const selectedRoot = assets.get(rootIds[0]!);
+    const selectedRoot = assets.get(requirePresent(rootIds[0]));
     const expectedEntries = dslOnly
-        ? draft!.entryCaseVersionIds
+        ? requirePresent(draft).entryCaseVersionIds
         : selection.suiteVersionId && selectedRoot?.kind === "SUITE"
           ? [...new Set(selectedRoot.document.cases.map((row) => row.versionId))]
-          : selection.caseVersionIds!;
+          : requirePresent(selection.caseVersionIds);
     if (!equal([...snapshot.entryCaseVersionIds].sort(), [...expectedEntries].sort()))
         throw new Error("BUNDLE_SELECTION_MISMATCH");
     const visited = new Set<string>(),
@@ -209,7 +210,7 @@ export function validateContent(
                 ["datasetVersionId", "DATASET"],
                 ["fixtureVersionId", "FIXTURE"],
             ])
-                if (doc[field!]) visit(doc[field!] as string, target);
+                if (doc[requirePresent(field)]) visit(doc[requirePresent(field)] as string, target);
         if (asset.kind === "SUITE")
             for (const row of doc.cases as {
                 versionId: string;
@@ -243,7 +244,7 @@ export function validateContent(
             throw new Error("BUNDLE_ASSET_MISMATCH");
         if (!resources.resources.some((r) => r.id === asset.resourceId && r.kind === catalogKind(asset.kind)))
             throw new Error("BUNDLE_RESOURCES_MISSING");
-        if (dslOnly && asset.versionId === draft!.validationTarget!.versionId) continue;
+        if (dslOnly && asset.versionId === requirePresent(requirePresent(draft).validationTarget).versionId) continue;
         const version = resources.versions.find((v) => v.id === asset.versionId);
         if (
             !version ||
@@ -279,7 +280,7 @@ export function validateContent(
             receipt.engineVersion !== manifest.engineVersion ||
             descriptor.sourceHash !== source.sourceHash ||
             descriptor.engineVersion !== manifest.engineVersion ||
-            hash(contents.get(prefix + "/descriptor.json")!) !== receipt.compiledBundleSha256
+            hash(requirePresent(contents.get(prefix + "/descriptor.json"))) !== receipt.compiledBundleSha256
         )
             throw new Error("BUNDLE_PROVENANCE_MISMATCH");
         const entries = descriptor.entrypoints.map((e) => e.caseVersionId);
@@ -317,7 +318,7 @@ export function validateContent(
                 throw new Error("BUNDLE_COMPILED_MISMATCH");
             }
             for (const path of ["package.json", "package-lock.json", "dependencies.json"])
-                if (!files[path] || !files[path]!.equals(contents.get("engine/" + path)!))
+                if (!files[path]?.equals(requirePresent(contents.get("engine/" + path))))
                     throw new Error("BUNDLE_ENGINE_MISMATCH");
             if (!equal(read("engine/dependencies.json"), descriptor.dependencies))
                 throw new Error("BUNDLE_ENGINE_MISMATCH");
@@ -327,8 +328,8 @@ export function validateContent(
                         engineVersion: descriptor.engineVersion,
                         runnerSdkVersion: descriptor.runnerSdkVersion,
                         dependencies: descriptor.dependencies,
-                        packageJson: files["package.json"]!,
-                        packageLock: files["package-lock.json"]!,
+                        packageJson: requirePresent(files["package.json"]),
+                        packageLock: requirePresent(files["package-lock.json"]),
                         files: Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith("vendor/"))),
                     },
                     manifest.engineVersion,
@@ -346,8 +347,7 @@ export function validateContent(
     }
     const expectedVersionCount = assets.size - (dslOnly ? 1 : 0);
     if (resources.versions.length !== expectedVersionCount) throw new Error("BUNDLE_EXTRA_DEPENDENCY");
-    if (draft && draft.assets.some((a) => !equal(a, assets.get(a.versionId))))
-        throw new Error("BUNDLE_PROVENANCE_MISMATCH");
+    if (draft?.assets.some((a) => !equal(a, assets.get(a.versionId)))) throw new Error("BUNDLE_PROVENANCE_MISMATCH");
     return {
         resources: {
             resources: resources.resources,

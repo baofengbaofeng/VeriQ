@@ -10,7 +10,7 @@ test("browser navigation audit retains a lost receipt across reload and remains 
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: /^(Sign in|登录)$/ }).click();
     await expect(page).toHaveURL(/\/account$/);
     const session = await page.request.get("/api/v1/auth/session");
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": (await session.json()).data.csrfToken };
@@ -24,9 +24,9 @@ test("browser navigation audit retains a lost receipt across reload and remains 
     const actorId = (await created.json()).data.id as string;
     expect((await page.request.post("/api/v1/auth/logout", { headers, data: {} })).ok()).toBe(true);
     await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill(email);
-    await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("textbox", { name: /^(Email|邮箱)$/ }).fill(email);
+    await page.locator('input[type="password"]').fill(password);
+    await page.getByRole("button", { name: /^(Sign in|登录)$/ }).click();
     await expect(page).toHaveURL(/\/account$/);
     let observed: Schemas["UiAuditEvent"] | undefined;
     const sent: { eventId: string; trace: string | undefined }[] = [];

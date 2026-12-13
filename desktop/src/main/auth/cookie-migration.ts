@@ -4,6 +4,7 @@
  * the non-secret reset log preserves interrupted-recovery facts, and deletion is limited to the two known layouts and
  * four fixed members of this application's partition.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { constants } from "node:fs";
 import { open, unlink, type FileHandle } from "node:fs/promises";
 import { join, parse, resolve } from "node:path";
@@ -38,13 +39,18 @@ async function member(directory: string, name: string, retire: boolean): Promise
             parent = next;
         }
         const directoryInfo = await parent.stat();
-        if (directoryInfo.uid !== process.getuid!() || directoryInfo.mode & 0o077)
+        if (directoryInfo.uid !== requirePresent(process.getuid)() || directoryInfo.mode & 0o077)
             throw new Error("COOKIE_STORAGE_NOT_PRIVATE");
         const path = `/proc/self/fd/${parent.fd}/${name}`;
         const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         try {
             const info = await file.stat();
-            if (!info.isFile() || info.uid !== process.getuid!() || info.mode & 0o077 || info.size > limit)
+            if (
+                !info.isFile() ||
+                info.uid !== requirePresent(process.getuid)() ||
+                info.mode & 0o077 ||
+                info.size > limit
+            )
                 throw new Error("COOKIE_STORAGE_NOT_PRIVATE");
             if (retire) {
                 await unlink(path);
@@ -80,12 +86,7 @@ export async function prepareCookieStorage(
     let state: "active" | "resetting" | undefined;
     try {
         const value = await readPrivate<{ version: number; state: string }>(profile, "cookie-protection.json");
-        if (
-            !value ||
-            value.version !== 1 ||
-            !["active", "resetting"].includes(value.state) ||
-            Object.keys(value).length !== 2
-        )
+        if (value?.version !== 1 || !["active", "resetting"].includes(value.state) || Object.keys(value).length !== 2)
             throw new Error("COOKIE_MIGRATION_STATE_INVALID");
         state = value.state as "active" | "resetting";
     } catch (error) {

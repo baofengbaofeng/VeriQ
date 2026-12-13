@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from http_dataset_fixture import install
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Resolve the isolation checks from the test harness before loading the server.
 from database_safety import assert_isolated_database, reset_isolated_tables  # noqa: E402
 
 from srv.config.asgi import control_server, make_asgi_app

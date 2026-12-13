@@ -20,7 +20,11 @@ from urllib.parse import urlsplit
 import httpx
 from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 
-from srv.quality.evidence_process import SSH_FORWARDING_OPTIONS, SSH_PUBLIC_KEY_OPTIONS
+from srv.quality.evidence_process import (
+    SSH_FORWARDING_OPTIONS,
+    SSH_PUBLIC_KEY_OPTIONS,
+    close_evidence_process,
+)
 from srv.quality.source_paths import exact_source_path
 from srv.quality.system_log_sources import (
     SystemLogEvent,
@@ -367,11 +371,7 @@ async def _ssh_files(
             await client.initialize()
             yield client
         finally:
-            if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    process.kill()
-            # Drain the bounded pipe after terminating SSH so a stalled reader cannot block reaping it.
-            await process.communicate()
+            await close_evidence_process(process)
 
 
 def _ssh_redactions(key: str) -> list[str]:

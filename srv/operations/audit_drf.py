@@ -96,14 +96,12 @@ def _audit_query(alias: str) -> QuerySet[AuditRow]:
 
 
 def _query_page(
-    alias: str,
+    query: QuerySet[AuditRow],
     page: Page,
     filters: AuditFilters,
-    workspace_id: str | None,
-    security_detail: bool,
     observed: datetime,
 ) -> dict[str, Any]:
-    query = _visible_audit(alias, workspace_id, security_detail)
+    """Use the authorized query for records and charts, including the same installation for labels."""
     if filters.actors:
         query = query.filter(has_actor_id=True, actor_id__in=filters.actors)
     if filters.sources:
@@ -163,7 +161,7 @@ def _query_page(
         ],
         total,
     )
-    add_audit_labels(alias, data["items"])
+    add_audit_labels(query.db, data["items"])
     if filters.period is not None:
         data["trend"] = _audit_trend(query, filters)
     daily_from, daily_to = filters.daily_range(observed)
@@ -263,11 +261,9 @@ class AuditCollection(NativeAPIView):
         filters = AuditFilters.read(args, observed)
         return Response(
             _query_page(
-                native_state(request).alias,
+                _visible_audit(native_state(request).alias, workspace_id, security_detail),
                 Page.read(args, "audit"),
                 filters,
-                workspace_id,
-                security_detail,
                 observed,
             )
         )

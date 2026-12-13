@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test, expect } from "vitest";
 import { EvidencePolicy } from "../src/evidence.js";
 
@@ -106,7 +107,7 @@ test(
             const client = {
                 request: async (_path: string, _method: string, body: { events: { sequence: number }[] }) => {
                     wire.push(...body.events);
-                    return { acceptedThrough: body.events.at(-1)!.sequence };
+                    return { acceptedThrough: requirePresent(body.events.at(-1)).sequence };
                 },
             };
             const events = new EventBuffer(
@@ -115,7 +116,7 @@ test(
             );
             const analysis = analyze(source);
             expect(analysis.issues).toEqual([]);
-            const result = await executeCase(analysis.cases[0]!, source, {
+            const result = await executeCase(requirePresent(analysis.cases[0]), source, {
                 page: f.page,
                 execution: {
                     schemaVersion: "1.0",
@@ -155,7 +156,7 @@ test(
                 },
                 lifecycle: {
                     authenticate: async (ctx) => {
-                        await ctx.credentials!.resolve(
+                        await requirePresent(ctx.credentials).resolve(
                             {
                                 workspaceId: source.workspaceId,
                                 secretRef: ref,
@@ -184,7 +185,7 @@ test(
             expect(wire).toContainEqual(
                 expect.objectContaining({
                     type: "ASSERTION_RESULT",
-                    stepId: analysis.cases[0]!.steps[0]!.step.id,
+                    stepId: requirePresent(requirePresent(analysis.cases[0]).steps[0]).step.id,
                     sequence: 2,
                     payload: expect.objectContaining({
                         status: "PASSED",

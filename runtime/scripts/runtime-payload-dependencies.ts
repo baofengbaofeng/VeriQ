@@ -1,9 +1,10 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { lstat, mkdir, readdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalBytes } from "@veriq/contracts";
 import { collectLayoutMetadata, classifyCommandResult } from "./runtime-dependency-layout.mjs";
-import { ArchiveTransaction } from "./runtime-payload-transaction.ts";
+import type { ArchiveTransaction } from "./runtime-payload-transaction.ts";
 import { InputReader, contentLimit, decode, fail, freeze, limits, paths, sha } from "./runtime-payload-tree.ts";
 import { checked, document, equal, schemas, setEqual } from "./runtime-payload-receipts.ts";
 import {
@@ -108,13 +109,13 @@ function sourcePolicy(source: SourceBindingV1, build: Omit<Build, "commandEviden
         fail("PAYLOAD_LIMIT");
     for (const ref of source.files)
         if (
-            ["dependencies", "input-evidence"].includes(ref.path.split("/")[0]!) ||
+            ["dependencies", "input-evidence"].includes(requirePresent(ref.path.split("/")[0])) ||
             ref.sizeBytes > contentLimit(ref.path)
         )
             fail("PAYLOAD_PATH");
     for (const path of requiredSources)
         if (!source.files.some((ref) => ref.path === path)) fail("PAYLOAD_RECEIPT_MISMATCH");
-    const lock = source.files.find((ref) => ref.path === "pnpm-lock.yaml")!;
+    const lock = requirePresent(source.files.find((ref) => ref.path === "pnpm-lock.yaml"));
     if (
         build.commit !== source.commit ||
         build.sourceBindingSha256 !== sha(canonicalBytes(source)) ||
@@ -229,7 +230,8 @@ function parents(path: string, directories: Set<string>) {
  */
 function binDeclarations(pkg: Record<string, unknown>) {
     if (pkg.bin === undefined) return [] as [string, string][];
-    const raw = typeof pkg.bin === "string" ? { [String(pkg.name).split("/").pop()!]: pkg.bin } : pkg.bin;
+    const raw =
+        typeof pkg.bin === "string" ? { [requirePresent(String(pkg.name).split("/").pop())]: pkg.bin } : pkg.bin;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("PAYLOAD_BIN_UNSUPPORTED");
     return Object.entries(raw).map(([name, target]) => {
         if (
@@ -319,7 +321,7 @@ export async function withDependencyInputViews<T>(
     // relative to the current producer, and the caller cannot substitute a host code path to select
     // another generation implementation.
     for (const path of requiredSources.filter((path) => path.endsWith(".ts") || path.endsWith(".mjs"))) {
-        const expected = metadata.source.files.find((ref) => ref.path === path)!;
+        const expected = requirePresent(metadata.source.files.find((ref) => ref.path === path));
         const url = path.startsWith(".github/")
             ? new URL(`../../${path}`, import.meta.url)
             : new URL(path.slice("runtime/scripts/".length), import.meta.url);
@@ -359,7 +361,7 @@ export async function withDependencyInputViews<T>(
             observed.stdout.length > 65536 ||
             observed.stderr.length > limits.json ||
             !Number.isSafeInteger(observed.pid) ||
-            observed.pid! <= 0
+            requirePresent(observed.pid) <= 0
         )
             fail("PAYLOAD_INPUT_INVALID");
         const result = {
@@ -384,7 +386,7 @@ export async function withDependencyInputViews<T>(
     };
     const pnpmVersion = await run(host.executable, [host.pnpmCli, "--version"]);
     if (pnpmVersion.stdout.toString().trim() !== "11.25.0") fail("PAYLOAD_RECEIPT_MISMATCH");
-    const lockRef = metadata.source.files.find((ref) => ref.path === "pnpm-lock.yaml")!;
+    const lockRef = requirePresent(metadata.source.files.find((ref) => ref.path === "pnpm-lock.yaml"));
     const originalLock = await source.ref(lockRef, true, limits.javascript, false);
     const lock = lockSections(originalLock);
     await run(host.executable, [
@@ -442,7 +444,7 @@ export async function withDependencyInputViews<T>(
     );
     const generatedFiles = closure.packages.flatMap((pkg) => pkg.generated?.files ?? []);
     const dependencyBytes =
-        selectedFiles.reduce((sum, record) => sum + record.bytes!, 0) +
+        selectedFiles.reduce((sum, record) => sum + requirePresent(record.bytes), 0) +
         generatedFiles.reduce((sum, ref) => sum + ref.sizeBytes, 0);
     if (dependencyBytes > limits.total) fail("PAYLOAD_LIMIT");
     await work.plan(
@@ -472,7 +474,7 @@ export async function withDependencyInputViews<T>(
         const ownFiles = pkg.generated
             ? pkg.generated.files.map((ref) => ({
                   path: ref.path,
-                  source: join(pkg.generated!.generatedRoot, ref.path),
+                  source: join(requirePresent(pkg.generated).generatedRoot, ref.path),
                   expected: ref,
               }))
             : ownRecords
@@ -482,9 +484,9 @@ export async function withDependencyInputViews<T>(
                       source: join(installation, record.path),
                       expected: {
                           path: record.path,
-                          sizeBytes: record.bytes!,
-                          sha256: record.sha256!,
-                          mode: record.mode!,
+                          sizeBytes: requirePresent(record.bytes),
+                          sha256: requirePresent(record.sha256),
+                          mode: requirePresent(record.mode),
                       },
                   }));
         for (const item of ownFiles) {
@@ -559,7 +561,7 @@ export async function withDependencyInputViews<T>(
             const install = pkg.root.lastIndexOf("node_modules/"),
                 aliasPath = `${pkg.root.slice(0, install)}node_modules/.bin/${name}`;
             if (bins.length >= limits.bins) fail("PAYLOAD_BIN_UNSUPPORTED");
-            const bytes = await files.header(fileSources.get(targetPath)!),
+            const bytes = await files.header(requirePresent(fileSources.get(targetPath))),
                 end = bytes.indexOf(10),
                 header = bytes.subarray(0, end < 0 ? bytes.length : end).toString();
             const node =
@@ -569,19 +571,19 @@ export async function withDependencyInputViews<T>(
             let inspection: Ref | null = null;
             if (!node) {
                 if (bytes.subarray(0, 2).toString() === "#!") fail("PAYLOAD_BIN_UNSUPPORTED");
-                const arch = await run("/usr/bin/lipo", ["-archs", fileSources.get(targetPath)!]);
-                const load = await run("/usr/bin/otool", ["-l", fileSources.get(targetPath)!]);
+                const arch = await run("/usr/bin/lipo", ["-archs", requirePresent(fileSources.get(targetPath))]);
+                const load = await run("/usr/bin/otool", ["-l", requirePresent(fileSources.get(targetPath))]);
                 const targetArch = metadata.dependencies.target.arch === "x64" ? "x86_64" : "arm64";
                 if (arch.stdout.toString().trim() !== targetArch) fail("PAYLOAD_BIN_UNSUPPORTED");
                 const text = load.stdout.toString(),
-                    versions = [...text.matchAll(/^\s*(?:minos|version)\s+(\d+\.\d+(?:\.\d+)?)\s*$/gm)].map(
-                        (row) => row[1]!,
+                    versions = [...text.matchAll(/^\s*(?:minos|version)\s+(\d+\.\d+(?:\.\d+)?)\s*$/gm)].map((row) =>
+                        requirePresent(row[1]),
                     );
                 if (
                     versions.length !== 1 ||
-                    Number(versions[0]!.split(".")[0]) > 15 ||
-                    (Number(versions[0]!.split(".")[0]) === 15 &&
-                        versions[0]!
+                    Number(requirePresent(versions[0]).split(".")[0]) > 15 ||
+                    (Number(requirePresent(versions[0]).split(".")[0]) === 15 &&
+                        requirePresent(versions[0])
                             .split(".")
                             .slice(1)
                             .some((part) => Number(part) !== 0))
@@ -603,7 +605,7 @@ export async function withDependencyInputViews<T>(
                     arch: metadata.dependencies.target.arch,
                     path: targetPath,
                     sha256: target.sha256,
-                    minimumOs: versions[0]!,
+                    minimumOs: requirePresent(versions[0]),
                     inspectionEvidence: raw,
                 };
                 inspection = await writeDependencyJson(
@@ -666,14 +668,14 @@ export async function withDependencyInputViews<T>(
             }
         }
         const winners = group.filter((bin) => {
-            const pkg = closure.packages.find((item) => item.id === bin.owner)!;
+            const pkg = requirePresent(closure.packages.find((item) => item.id === bin.owner));
             return actualTargets.has(`${pkg.physicalRoot}/${bin.targetPath.slice(pkg.root.length + 1)}`);
         });
         if (winners.length !== 1 || actualTargets.size !== 1)
             unsupportedDependency("DEPENDENCY_BIN_WINNER_ABSENT_OR_AMBIGUOUS");
-        const winner = winners[0]!,
-            originalAlias = sourcePaths[0]!;
-        const originalRecord = observed.records.find((record) => record.path === originalAlias)!;
+        const winner = requirePresent(winners[0]),
+            originalAlias = requirePresent(sourcePaths[0]);
+        const originalRecord = requirePresent(observed.records.find((record) => record.path === originalAlias));
         (winner as { sourceAlias: string | null }).sourceAlias = alias;
         parents(alias, directories);
         if (originalRecord.kind === "link") {
@@ -689,8 +691,8 @@ export async function withDependencyInputViews<T>(
                 `dependencies/${alias}`,
                 {
                     path: originalAlias,
-                    sizeBytes: originalRecord.bytes!,
-                    sha256: originalRecord.sha256!,
+                    sizeBytes: requirePresent(originalRecord.bytes),
+                    sha256: requirePresent(originalRecord.sha256),
                 },
             );
             inventoryFiles.push({ ...copied, path: alias, mode: copied.mode as FileFact["mode"] });
@@ -717,7 +719,7 @@ export async function withDependencyInputViews<T>(
             specifier: binding.specifier,
         })),
         ...closure.edges.map((edge) => ({
-            consumer: `${instances.find((pkg) => pkg.id === edge.from)!.root}/package.json`,
+            consumer: `${requirePresent(instances.find((pkg) => pkg.id === edge.from)).root}/package.json`,
             specifier: edge.alias,
         })),
     ];
@@ -727,8 +729,8 @@ export async function withDependencyInputViews<T>(
     const witnesses = new Map<string, string[]>();
     for (const edge of closure.edges) {
         if (edge.to === null) continue;
-        const target = closure.packages.find((pkg) => pkg.id === edge.to)!;
-        const consumer = `${instances.find((pkg) => pkg.id === edge.from)!.root}/package.json`;
+        const target = requirePresent(closure.packages.find((pkg) => pkg.id === edge.to));
+        const consumer = `${requirePresent(instances.find((pkg) => pkg.id === edge.from)).root}/package.json`;
         const ownBins = inventoryFiles
             .filter((file) => file.path.startsWith(`${target.root}/bin/`))
             .map((file) => file.path.slice(target.root.length + 1))
@@ -804,14 +806,15 @@ export async function withDependencyInputViews<T>(
                 (row) => row.consumer === request.consumer && row.specifier === specifier,
             );
             if (matching.length !== 1) fail("PAYLOAD_GRAPH_MISMATCH");
-            return matching[0]!;
+            return requirePresent(matching[0]);
         });
         // Some real platform packages have only a subpath such as bin/esbuild and no importable
         // package root, so the actual bin is preferred and the exportable package.json is the
         // fallback. Every candidate goes to real Node; exports are never interpreted here and file
         // existence is never equated with successful resolution.
         const row =
-            rows.find((candidate) => candidate.import.path !== null || candidate.require.path !== null) ?? rows[0]!;
+            rows.find((candidate) => candidate.import.path !== null || candidate.require.path !== null) ??
+            requirePresent(rows[0]);
         const choices = [row.import.path, row.require.path].filter((path): path is string => path !== null);
         const from =
             owner(request.consumer)?.id ??
@@ -840,7 +843,7 @@ export async function withDependencyInputViews<T>(
             from,
             consumer: request.consumer,
             specifier: row.specifier,
-            resolvedFile: choices[0]!,
+            resolvedFile: requirePresent(choices[0]),
             to: expected,
         });
     }

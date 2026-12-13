@@ -1,10 +1,11 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { constants, type BigIntStats } from "node:fs";
 import { createHash } from "node:crypto";
 import { lstat, open, opendir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 import { canonicalBytes } from "@veriq/contracts";
 import { assetBytes } from "./runtime-assets-observation.ts";
-import { ArchiveTransaction } from "./runtime-payload-transaction.ts";
+import type { ArchiveTransaction } from "./runtime-payload-transaction.ts";
 import { contentLimit, fail, limits, relative } from "./runtime-payload-tree.ts";
 import { RuntimePayloadError, type Ref } from "./runtime-payload-inputs.ts";
 
@@ -96,7 +97,7 @@ export class DependencyFiles {
     async fact(path: string, cap = limits.file) {
         let sizeBytes = 0;
         for await (const chunk of this.chunks(path, cap)) sizeBytes += chunk.length;
-        return { path, sizeBytes, sha256: this.digests.get(path)! };
+        return { path, sizeBytes, sha256: requirePresent(this.digests.get(path)) };
     }
 
     /**

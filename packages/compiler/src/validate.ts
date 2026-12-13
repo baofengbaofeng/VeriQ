@@ -4,6 +4,7 @@
  * Analysis may continue building the plan after reporting issues; emitters must first confirm the issue list is empty.
  */
 
+import { requireDefined, requirePresent } from "@veriq/contracts/required";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import {
@@ -20,7 +21,6 @@ import {
     type AssertionV1,
     type StepV1,
     type ValueType,
-    type CaseDslV1,
     type ParameterTypes,
     type JsonValue,
 } from "@veriq/contracts";
@@ -257,7 +257,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             result.properties = new Map();
             for (const key of new Set(objects.flatMap(Object.keys))) {
                 const present = objects.filter((v) => Object.hasOwn(v, key));
-                const child = dataSymbol(present.map((v) => v[key]!));
+                const child = dataSymbol(present.map((v) => requireDefined(v[key])));
                 child.optional = present.length !== objects.length;
                 result.properties.set(key, child);
             }
@@ -278,15 +278,19 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             ];
             let full: SymbolType | undefined;
             for (const m of matches) {
-                const keys = m[2]!.split(".");
-                let found = scope[m[1] as "data" | "vars"].get(keys.shift()!);
+                const keys = requirePresent(m[2]).split(".");
+                let found = scope[m[1] as "data" | "vars"].get(requirePresent(keys.shift()));
                 let optional = found?.optional ?? false;
                 for (const k of keys) {
                     found = found?.properties?.get(k);
                     optional ||= found?.optional ?? false;
                 }
                 if (!found) {
-                    if (!scope.library || (m[1] === "vars" && scope.localDefinitions?.has(m[2]!.split(".")[0]!)))
+                    if (
+                        !scope.library ||
+                        (m[1] === "vars" &&
+                            scope.localDefinitions?.has(requirePresent(requirePresent(m[2]).split(".")[0])))
+                    )
                         fail(m[1] === "vars" ? "VARIABLE_USED_BEFORE_DEFINED" : "UNKNOWN_DATA_BINDING", p, m[0]);
                     continue;
                 }
@@ -413,7 +417,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     if (Object.hasOwn(declared, key))
                         visit(
                             child,
-                            declared[key]!,
+                            requireDefined(declared[key]),
                             `${pointer}/properties/${pointerKey(key)}`,
                             `${p}/${pointerKey(key)}`,
                         );
@@ -421,7 +425,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                         if (new RegExp(pattern, "u").test(key))
                             visit(
                                 child,
-                                (patterns as Record<string, JsonValue>)[pattern]!,
+                                requireDefined((patterns as Record<string, JsonValue>)[pattern]),
                                 `${pointer}/patternProperties/${pointerKey(pattern)}`,
                                 `${p}/${pointerKey(key)}`,
                             );
@@ -432,7 +436,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     )
                         visit(
                             child,
-                            definition.additionalProperties!,
+                            requirePresent(definition.additionalProperties),
                             `${pointer}/additionalProperties`,
                             `${p}/${pointerKey(key)}`,
                         );
@@ -445,7 +449,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 value.forEach((child, i) => {
                     const prefix = definition.prefixItems;
                     if (Array.isArray(prefix) && i < prefix.length)
-                        visit(child, prefix[i]!, `${pointer}/prefixItems/${i}`, `${p}/${i}`);
+                        visit(child, requireDefined(prefix[i]), `${pointer}/prefixItems/${i}`, `${p}/${i}`);
                     else if (definition.items !== undefined)
                         visit(child, definition.items, `${pointer}/items`, `${p}/${i}`);
                 });
@@ -467,7 +471,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         for (const [key, type] of Object.entries(declared ?? {})) {
             if (!Object.hasOwn(supplied ?? {}, key)) fail("MISSING_PARAMETER", p, key);
             else {
-                const found = binding(supplied![key], scope, p + "/" + pointerKey(key), type);
+                const found = binding(requirePresent(supplied)[key], scope, p + "/" + pointerKey(key), type);
                 data.set(key, found ?? sym(type));
             }
         }
@@ -520,8 +524,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         const result: CompiledAssertion[] = [];
         for (const [i, a] of list.entries()) {
             const path = `${p}/${i}`;
-            if (scope.assertionBudget!.count++ >= MAX_EXPANDED_ASSERTIONS) {
-                if (scope.assertionBudget!.count === MAX_EXPANDED_ASSERTIONS + 1)
+            if (requirePresent(scope.assertionBudget).count++ >= MAX_EXPANDED_ASSERTIONS) {
+                if (requirePresent(scope.assertionBudget).count === MAX_EXPANDED_ASSERTIONS + 1)
                     fail(
                         "EXPANDED_ASSERTION_LIMIT",
                         path,
@@ -610,7 +614,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                             fail("UNKNOWN_DATASET_FIELD", at + "/" + key);
                             return [];
                         }
-                        return datasetFieldTypes(fields[field]!);
+                        return datasetFieldTypes(requirePresent(fields[field]));
                     };
                     let output: ValueType[] = ["array"];
                     if (q.op === "filter") {
@@ -688,8 +692,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 fail("UNKNOWN_PAGE_KEY", path + "/pageKey");
             for (const o of s.observers ?? [])
                 if ("kind" in o && o.kind === "newPage" && typeof o.pageKey === "string") {
-                    if (scope.pages!.has(o.pageKey)) fail("DUPLICATE_PAGE_KEY", path + "/observers");
-                    scope.pages!.add(o.pageKey);
+                    if (requirePresent(scope.pages).has(o.pageKey)) fail("DUPLICATE_PAGE_KEY", path + "/observers");
+                    requirePresent(scope.pages).add(o.pageKey);
                 }
             if ("target" in s) target(s.target, scope, path + "/target");
             for (const k of ["path", "value", "body", "query"] as const)
@@ -787,7 +791,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             const extracts = new Set((s.extract ?? []).map((e) => e.to));
             const usesExtract = (value: unknown): boolean =>
                 typeof value === "string"
-                    ? [...value.matchAll(/\{\{vars\.([A-Za-z_][A-Za-z0-9_]*)/gu)].some((m) => extracts.has(m[1]!))
+                    ? [...value.matchAll(/\{\{vars\.([A-Za-z_][A-Za-z0-9_]*)/gu)].some((m) =>
+                          extracts.has(requirePresent(m[1])),
+                      )
                     : Array.isArray(value)
                       ? value.some(usesExtract)
                       : !!value && typeof value === "object" && Object.values(value).some(usesExtract);
@@ -818,7 +824,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return out;
     }
     for (const a of snapshot.assets) {
-        const p = paths.get(a.versionId)! + "/document";
+        const p = requirePresent(paths.get(a.versionId)) + "/document";
         if (a.kind === "CASE") {
             const d = a.document;
             const c = ref(a.versionId, d.catalogVersionId, "ELEMENT_CATALOG", p + "/catalogVersionId");
@@ -884,7 +890,10 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 if (dataset?.schemaVersion === "1.0") {
                     for (const [key, type] of Object.entries(dataset.columns)) {
                         const present = dataset.rows.filter((row) => Object.hasOwn(row.values, key));
-                        scope.data.set(key, { ...dataSymbol(present.map((row) => row.values[key]!)), type });
+                        scope.data.set(key, {
+                            ...dataSymbol(present.map((row) => requireDefined(row.values[key]))),
+                            type,
+                        });
                     }
                 } else if (dataset?.source.kind === "STATIC") {
                     /**
@@ -932,7 +941,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                             fail("FIXTURE_INPUT_INVALID", p + "/fixtureInput");
                         }
                         const declared = schemaSymbol(f.document.outputSchema);
-                        if (!declared || declared.type !== "object" || declared.alternatives)
+                        if (declared?.type !== "object" || declared.alternatives)
                             fail("FIXTURE_OUTPUT_DECLARATIONS_REQUIRED", p);
                         else
                             for (const [key, symbol] of declared.properties ?? []) {
@@ -1016,7 +1025,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     )
                         fail("MISSING_PERSISTENCE_CHECKPOINT", p + "/persistenceCheckpointStepId");
                 }
-                const checkpoint = expanded.find((_, i) => d.steps[i]!.id === d.persistenceCheckpointStepId);
+                const checkpoint = expanded.find(
+                    (_, i) => requirePresent(d.steps[i]).id === d.persistenceCheckpointStepId,
+                );
                 compiled ??= {
                     caseVersionId: a.versionId,
                     document: d,
@@ -1159,7 +1170,7 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         visit(id);
     if (!snapshot.validationTarget && suiteRoot) visit(suiteRoot.versionId);
     for (const a of snapshot.assets)
-        if (!reachable.has(a.versionId)) fail("UNREACHABLE_ASSET", paths.get(a.versionId)!);
+        if (!reachable.has(a.versionId)) fail("UNREACHABLE_ASSET", requirePresent(paths.get(a.versionId)));
     return { issues, cases };
 }
 /**

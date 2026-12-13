@@ -279,6 +279,8 @@ class DefectAttachmentDetail(AttachmentDownloadView):
     def get(
         self, request: Request, workspace_id: str, defect_id: str, attachment_id: str
     ) -> Response:
+        """Check the owning defect before streaming the requested attachment."""
+
         def lookup() -> DefectAttachmentRow:
             workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
             alias = native_state(request).alias

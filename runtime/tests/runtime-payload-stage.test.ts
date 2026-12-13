@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { once as event } from "node:events";
@@ -532,10 +533,10 @@ await import('./scripts/stage-macos-runtime.mjs');process.disconnect();`;
                     });
                     let stdout = "",
                         stderr = "";
-                    child.stdout!.on("data", (chunk: Buffer) => {
+                    requirePresent(child.stdout).on("data", (chunk: Buffer) => {
                         stdout += chunk.toString();
                     });
-                    child.stderr!.on("data", (chunk: Buffer) => {
+                    requirePresent(child.stderr).on("data", (chunk: Buffer) => {
                         stderr += chunk.toString();
                     });
                     const closed = event(child, "close");
@@ -551,11 +552,11 @@ await import('./scripts/stage-macos-runtime.mjs');process.disconnect();`;
                             await new Promise<void>((resolve) => {
                                 const observe = (chunk: Buffer) => {
                                     if (chunk.toString().includes("PAYLOAD")) {
-                                        child.stderr!.removeListener("data", observe);
+                                        requirePresent(child.stderr).removeListener("data", observe);
                                         resolve();
                                     }
                                 };
-                                child.stderr!.on("data", observe);
+                                requirePresent(child.stderr).on("data", observe);
                                 child.send("probe");
                                 setTimeout(() => {
                                     child.kill("SIGINT");
@@ -634,7 +635,7 @@ test("work cleanup uncertainty after successful publication returns committed in
 test("production native bin cannot publish a shim for a non-executable target", async () => {
     const value = await stageModel();
     const { bytes } = await import("./fixtures/runtime-payload.ts");
-    const bin = value.graph.bins[0]!;
+    const bin = requirePresent(value.graph.bins[0]);
     bin.launcher = "native";
     bin.inspection = value.put(
         "evidence/production-bin-native.json",
@@ -646,7 +647,7 @@ test("production native bin cannot publish a shim for a non-executable target", 
             path: bin.targetPath,
             sha256: bin.targetSha256,
             minimumOs: "15.0",
-            inspectionEvidence: value.recipe.tools[0]!.evidence,
+            inspectionEvidence: requirePresent(value.recipe.tools[0]).evidence,
         }),
     );
     const output = await mkdtemp(join(tmpdir(), "veriq-native-bin-mode-"));
@@ -670,7 +671,7 @@ test("production native bin cannot publish a shim for a non-executable target", 
 test("final npm aliases are ordinary shims and raw multihop origins preserve unchanged targets", async () => {
     const value = await stageModel(),
         root = value.nodeReceipt.npmRoot;
-    const bin = value.nodeReceipt.npmGraph.bins[0]!;
+    const bin = requirePresent(value.nodeReceipt.npmGraph.bins[0]);
     bin.sourceAlias = bin.aliasPath;
     value.nodeEntries.push(
         { path: `${root}/.bin/npm`, kind: "link", target: "../relay.js" },
@@ -714,7 +715,11 @@ test("final npm aliases are ordinary shims and raw multihop origins preserve unc
 test("same-byte output ownership collision rejects instead of silently merging files", async () => {
     const value = await stageModel(),
         path = "node_modules/peer-lib/index.js";
-    value.add("entries", path, value.data.get("trees/dependencies/entry/node_modules/peer-lib/index.js")!);
+    value.add(
+        "entries",
+        path,
+        requirePresent(value.data.get("trees/dependencies/entry/node_modules/peer-lib/index.js")),
+    );
     value.receipts.entries.outputs.push({ path, kind: "chunk", imports: [] });
     const output = await mkdtemp(join(tmpdir(), "veriq-stage-collision-"));
     try {

@@ -1,4 +1,4 @@
-import { resourcePageAt } from "../../../../web/src/features/resources/resource-routes";
+import { resourcePageAt, resourcePages } from "../../../../web/src/features/resources/resource-routes";
 /**
  * These test helpers prepare data through the real editor interface and control API, and start a separate
  * server-side compilation process to generate trusted receipts.
@@ -13,17 +13,46 @@ import { installTemporaryQueryCleanup } from "./temporary-query-cleanup";
 import { withCleanup } from "./case-profile-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 /**
+ * A fresh browser still inherits the fixture employee's saved settings from the previous test.
+ */
+function restoreConsoleDefaults(page: Page, origin: string) {
+    const endpoint = origin + "/api/v1/account/preferences";
+    const changes = new Set<string>();
+    page.context().on("request", (request) => {
+        if (request.url() === endpoint && request.method() === "PATCH") {
+            for (const key of Object.keys(request.postDataJSON())) changes.add(key);
+        }
+    });
+    return async () => {
+        const defaults = { language: "en", theme: "light", timeZone: "UTC" };
+        const data = Object.fromEntries(Object.entries(defaults).filter(([key]) => changes.has(key)));
+        if (!Object.keys(data).length || page.isClosed()) return;
+        const session = await page.request.get(origin + "/api/v1/auth/session");
+        if (session.status() === 401) return;
+        expect(session.ok()).toBeTruthy();
+        const { csrfToken, user } = (await session.json()).data;
+        if (user.email !== "browser-admin@example.com") return;
+        const restored = await page.request.patch(endpoint, {
+            headers: { Origin: origin, "X-CSRF-Token": csrfToken },
+            data,
+        });
+        expect(restored.status()).toBe(200);
+    };
+}
+
+/**
  * Resource cases explicitly release the temporary queries they obtained through real APIs before the browser
  * closes, avoiding page destruction that skips component unmount and then crowds the employee quota of later
  * cases.
  */
-export const test = baseTest.extend<{ temporaryQueries: void }>({
+export const test = baseTest.extend<{ temporaryQueries: undefined }>({
     temporaryQueries: [
         async ({ page, baseURL }, use, testInfo) => {
             if (!baseURL) throw new Error("Temporary query cleanup requires the test origin");
             const timeout = testInfo.project.use.actionTimeout || testInfo.timeout;
             const cleanup = await installTemporaryQueryCleanup(page, new URL(baseURL).origin, timeout);
-            await withCleanup(() => use(), cleanup);
+            const restore = restoreConsoleDefaults(page, new URL(baseURL).origin);
+            await withCleanup(() => withCleanup(() => use(undefined), cleanup), restore);
         },
         { auto: true },
     ],
@@ -58,6 +87,22 @@ export async function editorScope(
     await expect(page.locator("dl")).toBeVisible();
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
+    // This administrator is reused across browser contexts, including retries after a worker was interrupted.
+    // A new context alone cannot reset server-side preferences.
+    if (
+        (await page.locator("html").getAttribute("lang")) !== "en" ||
+        (await page.locator("html").getAttribute("data-theme")) === "dark"
+    ) {
+        const reset = await page.request.patch("/api/v1/account/preferences", {
+            headers,
+            data: { language: "en", theme: "light" },
+        });
+        expect(reset.status()).toBe(200);
+        if (!entry) {
+            await page.reload();
+            await expect(page.locator("dl")).toBeVisible();
+        }
+    }
     const response = await page.request.post("/api/v1/workspaces", {
         headers,
         data: { key, name: key },
@@ -224,9 +269,11 @@ export async function applyDocument(page: Page, content: ResourceDocumentV1) {
         .click();
     await expect(page.locator('ul[role="alert"]')).toHaveCount(0);
 }
-export async function queueValidation(page: Page): Promise<S["JobDTO"]> {
+export async function queueValidation(page: Page, automatic = false): Promise<S["JobDTO"]> {
     const response = page.waitForResponse((r) => r.url().endsWith("/validate") && r.request().method() === "POST");
-    await page.getByRole("button", { name: "Compile and validate" }).click();
+    await page
+        .getByRole("button", { name: automatic ? "Publish version" : "Compile and validate", exact: true })
+        .click();
     const queued = await response;
     expect(queued.status(), await queued.text()).toBe(202);
     return (await queued.json()).data;
@@ -305,18 +352,46 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         });
         expect(code, "Independent compiler worker exit status").toBe(expectedCode);
     };
+    // A previous interrupted case may have left an older validation in the isolated installation.
+    // The one-shot worker consumes the next queued job, so poll the specific receipt owner before asserting success.
+    const compileValidation = async (jobId: string) => {
+        let status: S["JobDTO"];
+        for (let attempt = 0; attempt <= 10; attempt++) {
+            const response = await page.request.get(base + `/jobs/${jobId}`);
+            expect(response.status()).toBe(200);
+            status = (await response.json()).data;
+            expect(status).toMatchObject({ id: jobId, workspaceId: scope.workspaceId, kind: "VALIDATE" });
+            if (status.state === "FINISHED") return status;
+            if (attempt === 10) break;
+            if (status.state === "QUEUED") await compile();
+            else
+                await expect
+                    .poll(async () => {
+                        const current = await page.request.get(base + `/jobs/${jobId}`);
+                        expect(current.status()).toBe(200);
+                        return (await current.json()).data.state;
+                    })
+                    .toBe("FINISHED");
+        }
+        throw new Error(`Validation ${jobId} did not finish after ten worker cycles`);
+    };
     const publish = async (): Promise<S["ResourceVersionDTO"]> => {
         // The standalone detail's route completes before draft loading and tab rendering; confirm the receipt
         // position by route, then wait for the real tab to determine the current edit mode.
-        const onDetailPage = !!resourcePageAt(new URL(page.url()).pathname);
+        const detail = resourcePageAt(new URL(page.url()).pathname);
+        const onDetailPage = !!detail;
         const sourceTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
         if (onDetailPage) await expect(sourceTab).toBeVisible();
         const inJsonMode = onDetailPage && (await sourceTab.getAttribute("aria-selected")) === "true";
-        const job = await queueValidation(page);
-        if (!inJsonMode)
+        // Ordered editors validate and publish with one click. Start listening before the worker can finish.
+        const automatic = detail === resourcePages.CASE || detail === resourcePages.SUITE;
+        const publication = () =>
+            page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
+        const pending = automatic ? publication() : undefined;
+        const job = await queueValidation(page, automatic);
+        if (!inJsonMode && !automatic)
             await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
-        await compile();
-        const status = (await (await page.request.get(base + `/jobs/${job.id}`)).json()).data;
+        const status = await compileValidation(job.id);
         expect(status.outcome).toBe("PASSED");
         const proof = await page.request.get(base + `/jobs/${job.id}/validation-receipt`);
         expect(proof.status(), await proof.text()).toBe(200);
@@ -325,21 +400,27 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(receipt.runtimeId).toBeUndefined();
         expect(receipt.attemptId).toBeUndefined();
         const success = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
-        const validationMessage = inJsonMode ? "Compilation finished · Passed" : "Compilation validated";
-        if (inJsonMode) {
-            await expect(success.getByRole("status")).toHaveText(validationMessage);
-            await expect(success.getByText("Compilation validated", { exact: true })).toHaveCount(0);
-            await expect(success).not.toContainText(receipt.id);
-        } else if (onDetailPage) {
-            await expect(success).toContainText(validationMessage);
-            await expect(success).not.toContainText(receipt.id);
+        if (!automatic) {
+            const validationMessage = inJsonMode ? "Compilation finished · Passed" : "Compilation validated";
+            if (inJsonMode) {
+                await expect(success.getByRole("status")).toHaveText(validationMessage);
+                await expect(success.getByText("Compilation validated", { exact: true })).toHaveCount(0);
+                await expect(success).not.toContainText(receipt.id);
+            } else if (onDetailPage) {
+                await expect(success).toContainText(validationMessage);
+                await expect(success).not.toContainText(receipt.id);
+            }
+            await acknowledgeOperation(page, validationMessage);
+            if (!onDetailPage) await expect(page.getByText(new RegExp(`^${receipt.id} · `))).toBeVisible();
         }
-        await acknowledgeOperation(page, validationMessage);
-        if (!onDetailPage) await expect(page.getByText(new RegExp(`^${receipt.id} · `))).toBeVisible();
-        const response = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
-        await page.getByRole("button", { name: "Publish version" }).click();
+        const response = pending ?? publication();
+        if (!automatic) await page.getByRole("button", { name: "Publish version" }).click();
         const published = await response;
         expect(published.status(), await published.text()).toBe(201);
+        expect(published.request().postDataJSON()).toMatchObject({
+            validationReceiptId: receipt.id,
+            revision: receipt.revision,
+        });
         const version: S["ResourceVersionDTO"] = (await published.json()).data;
         if (inJsonMode) {
             await expect(success).toContainText("Version published");
@@ -353,12 +434,12 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
             const originalName = await page.getByRole("tab", { selected: true }).textContent();
             await page.getByRole("tab", { name: "Versions", exact: true }).click();
             await expect(page.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
-                `v${version.versionNo} · ${version.id}`,
+                `v${version.versionNo} · ${version.id.slice(-12)}`,
             );
             if (originalName) await page.getByRole("tab", { name: originalName.trim(), exact: true }).click();
         }
         return version;
     };
     const close = () => rm(profile, { recursive: true, force: true });
-    return { compile, publish, close };
+    return { compile, compileValidation, publish, close };
 }

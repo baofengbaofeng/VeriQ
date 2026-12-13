@@ -5,6 +5,7 @@ Employee REST and MCP present the same data with different field scopes.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import Case, CharField, OuterRef, Q, QuerySet, Subquery, Value, When
@@ -57,24 +58,30 @@ def get_workspace_plan(alias: str, workspace_id: str, plan_id: str) -> Execution
     return plan
 
 
+@dataclass(frozen=True, kw_only=True)
+class PlanFilters:
+    """Validated plan list criteria shared by the employee and MCP projections."""
+
+    archived: bool | None = None
+    name: str | None = None
+    suite_resource_id: str | None = None
+    overlap_policies: list[str] | None = None
+
+
 def plan_page(
     alias: str,
     workspace_id: str,
     page: Page,
-    *,
-    archived: bool | None = None,
-    name: str | None = None,
-    suite_resource_id: str | None = None,
-    overlap_policies: list[str] | None = None,
+    filters: PlanFilters,
 ) -> tuple[list[ExecutionPlanRow], int]:
     """Count matches using name, archive, overlap policy, and multi-field literal search conditions.
 
     Read the requested page once, ordered by plan business ID.
     """
     plans = workspace_plans(alias, workspace_id)
-    if suite_resource_id is not None:
+    if filters.suite_resource_id is not None:
         versions = ResourceVersionRow.objects.using(alias).filter(
-            workspace_id=workspace_id, resource_id=suite_resource_id, kind="SUITE"
+            workspace_id=workspace_id, resource_id=filters.suite_resource_id, kind="SUITE"
         )
         environment = ResourceVersionRow.objects.using(alias).filter(
             workspace_id=workspace_id,
@@ -101,15 +108,15 @@ def plan_page(
                 ),
             )
         )
-    if archived is not None:
-        plans = plans.filter(archived=archived)
-    if name is not None:
-        plans = plans.filter(name=name)
+    if filters.archived is not None:
+        plans = plans.filter(archived=filters.archived)
+    if filters.name is not None:
+        plans = plans.filter(name=filters.name)
     policy = Cast(KeyTextTransform("overlapPolicy", "selection"), CharField())
-    if overlap_policies or page.q or page.sort:
+    if filters.overlap_policies or page.q or page.sort:
         plans = plans.alias(policy_text=policy)
-    if overlap_policies:
-        plans = plans.filter(policy_text__in=overlap_policies)
+    if filters.overlap_policies:
+        plans = plans.filter(policy_text__in=filters.overlap_policies)
     if page.q:
         term = page.q.lower()
         labels = Case(

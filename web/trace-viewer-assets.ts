@@ -85,7 +85,8 @@ function reportViewerFiles() {
     worker = replaceOnce(
         worker,
         "if(!r)throw Error(`trace parameter is missing`)",
-        "if(!r?.startsWith(`blob:${self.location.origin}/`))throw Error(`Expected an in-memory trace from the report`)",
+        `if(!r?.startsWith(\`blob:\${self.location.origin}/\`))` +
+            `throw Error(\`Expected an in-memory trace from the report\`)`,
     );
     worker = replaceOnce(
         worker,

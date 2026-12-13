@@ -4,6 +4,7 @@
  * and never forwards any device credential to the worker process.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { createServer, type Server, type Socket } from "node:net";
 import { chmod, unlink, mkdtemp, lstat, rmdir } from "node:fs/promises";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
@@ -182,13 +183,17 @@ export class AttemptBroker {
             socket.setTimeout(this.socketTimeoutMs, () => socket.destroy());
         });
         await new Promise<void>((resolve, reject) => {
-            this.server!.once("error", reject);
-            this.server!.listen(this.path, resolve);
+            requirePresent(this.server).once("error", reject);
+            requirePresent(this.server).listen(this.path, resolve);
         });
         await chmod(this.path, 0o600);
         if (this.parent) {
             const socket = await lstat(this.path);
-            if (!socket.isSocket() || (socket.mode & 0o777) !== 0o600 || socket.uid !== process.getuid!())
+            if (
+                !socket.isSocket() ||
+                (socket.mode & 0o777) !== 0o600 ||
+                socket.uid !== requirePresent(process.getuid)()
+            )
                 throw new Error("IPC_SOCKET_UNSAFE");
             this.socketIdentity = { dev: socket.dev, ino: socket.ino };
         }
@@ -206,7 +211,7 @@ export class AttemptBroker {
             return;
         }
         for (const socket of this.sockets) socket.destroy();
-        if (this.server) await new Promise<void>((resolve) => this.server!.close(() => resolve()));
+        if (this.server) await new Promise<void>((resolve) => requirePresent(this.server).close(() => resolve()));
         if (this.parent) {
             try {
                 const current = await lstat(this.path).catch((error: NodeJS.ErrnoException) => {

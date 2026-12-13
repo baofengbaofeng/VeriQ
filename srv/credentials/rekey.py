@@ -68,6 +68,7 @@ async def rekey(
     from srv.credentials.service import EVIDENCE_CONNECTION_PURPOSE, configured_keyring
     from srv.quality.models import EvidenceConnectionRow
 
+    # Keep the lazy import exception local to the transaction dependencies.
     # pylint: enable=import-outside-toplevel
 
     editor = audit_actor()

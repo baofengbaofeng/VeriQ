@@ -4,6 +4,7 @@
  * streaming digest of the same entity before retirement, and an unknown permission, link, name, or close error keeps
  * failing, providing no arbitrary root rm.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { constants } from "node:fs";
 import { open, opendir, lstat, rename, unlink, rmdir, type FileHandle } from "node:fs/promises";
 import { join, parse, resolve } from "node:path";
@@ -42,7 +43,7 @@ async function parent(directory: string): Promise<FileHandle> {
             handle = child;
         }
         const info = await handle.stat();
-        if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o7777) !== 0o700)
+        if (!info.isDirectory() || info.uid !== requirePresent(process.getuid)() || (info.mode & 0o7777) !== 0o700)
             throw new Error("LOCAL_RETENTION_DIRECTORY_UNSAFE");
         return handle;
     } catch (error) {
@@ -101,7 +102,7 @@ async function retireFile(
         const before = await file.stat();
         if (
             !before.isFile() ||
-            before.uid !== process.getuid!() ||
+            before.uid !== requirePresent(process.getuid)() ||
             before.nlink !== 1 ||
             before.size !== expected.sizeBytes ||
             !((before.mode & 0o7777) === 0o600 || (isolated && (before.mode & 0o7777) === 0o400))
@@ -214,13 +215,13 @@ export async function retireInventory(profile: string, bundleId: string, files: 
             if (!missing(error)) throw error;
         });
         if (original && old) throw new Error("LOCAL_RETENTION_NAMESPACE_CONFLICT");
-        if (!original && !old) return;
+        const observed = original ?? old;
+        if (!observed) return;
         const name = original ? bundleId : retiring;
         tree = await open(pathAt(held, name), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-        const owned = await tree.stat(),
-            observed = original ?? old!;
+        const owned = await tree.stat();
         if (
-            owned.uid !== process.getuid!() ||
+            owned.uid !== requirePresent(process.getuid)() ||
             !owned.isDirectory() ||
             owned.ino !== observed.ino ||
             owned.dev !== observed.dev ||
@@ -243,7 +244,11 @@ export async function retireInventory(profile: string, bundleId: string, files: 
         let count = 0;
         const walk = async (current: FileHandle, relative: string, remove: boolean): Promise<void> => {
             const info = await current.stat();
-            if (info.uid !== process.getuid!() || !info.isDirectory() || ![0o500, 0o700].includes(info.mode & 0o7777))
+            if (
+                info.uid !== requirePresent(process.getuid)() ||
+                !info.isDirectory() ||
+                ![0o500, 0o700].includes(info.mode & 0o7777)
+            )
                 throw new Error("LOCAL_RETENTION_DIRECTORY_UNSAFE");
             if (remove) await current.chmod(0o700);
             const cursor = await opendir(`/proc/self/fd/${current.fd}`),
@@ -287,7 +292,7 @@ export async function retireInventory(profile: string, bundleId: string, files: 
                         !expected ||
                         !item.isFile() ||
                         item.isSymbolicLink() ||
-                        item.uid !== process.getuid!() ||
+                        item.uid !== requirePresent(process.getuid)() ||
                         item.nlink !== 1 ||
                         item.size !== expected.sizeBytes ||
                         ![0o400, 0o600].includes(item.mode & 0o7777)

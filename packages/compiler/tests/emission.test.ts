@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import ts from "typescript";
 import { expect, it } from "vitest";
@@ -112,11 +113,11 @@ it("emits deterministic exact bytes and strict wire descriptor", () => {
     expect(validateSchema("CompiledAssetBundle", first.bundle)).toEqual([]);
     expect(first.bundle.entrypoints).toEqual([{ caseVersionId: id(1), path: `cases/${id(1)}.test.ts` }]);
     for (const file of first.bundle.files) {
-        expect(hash(first.files[file.path]!)).toBe(file.sha256);
-        expect(first.files[file.path]!.byteLength).toBe(file.sizeBytes);
+        expect(hash(requirePresent(first.files[file.path]))).toBe(file.sha256);
+        expect(requirePresent(first.files[file.path]).byteLength).toBe(file.sizeBytes);
     }
     expect(compileAssets(snapshot(), distribution())).toEqual(first.bundle);
-    const decoded = new TextDecoder().decode(first.files[first.bundle.entrypoints[0]!.path]);
+    const decoded = new TextDecoder().decode(first.files[requirePresent(first.bundle.entrypoints[0]).path]);
     const result = ts.transpileModule(decoded, {
         compilerOptions: {
             module: ts.ModuleKind.NodeNext,
@@ -160,7 +161,7 @@ it("rejects duplicate entry mapping and missing entry files", () => {
         ),
     ).toThrow("DUPLICATE_ENTRYPOINT");
     const bad = structuredClone(r.bundle);
-    bad.entrypoints[0]!.path = "missing.ts";
+    requirePresent(bad.entrypoints[0]).path = "missing.ts";
     expect(() => assembleExecution(bad, execution(), r.files)).toThrow("MISSING_ENTRYPOINT_FILE");
 });
 it("emits a real nonexecuting validation library for initial catalog", () => {
@@ -175,7 +176,7 @@ it("emits a real nonexecuting validation library for initial catalog", () => {
     const r = compileFiles(rehash(s), distribution());
     expect(r.bundle.validationOnly).toBe(true);
     expect(r.bundle.entrypoints).toEqual([]);
-    expect(r.files["validation.ts"]!.byteLength).toBeGreaterThan(0);
+    expect(requirePresent(r.files["validation.ts"]).byteLength).toBeGreaterThan(0);
     expect(() => assembleExecution(r.bundle, execution(), r.files)).toThrow("VALIDATION_ONLY");
 });
 it("rejects altered dependency bytes and engine mismatch", () => {
@@ -239,9 +240,9 @@ it("does not mutate input and emitted bytes are independent copies", () => {
     const d = distribution();
     const before = structuredClone(s);
     const r = compileFiles(s, d);
-    r.files["vendor/sdk.tgz"]![0] = 0;
+    requirePresent(r.files["vendor/sdk.tgz"])[0] = 0;
     expect(s).toEqual(before);
-    expect(d.files["vendor/sdk.tgz"]![0]).not.toBe(0);
+    expect(requirePresent(d.files["vendor/sdk.tgz"])[0]).not.toBe(0);
 });
 it("emits a canonical-schema-valid source sidecar for every asset kind", () => {
     const documents = [
@@ -301,7 +302,7 @@ it("emits a canonical-schema-valid source sidecar for every asset kind", () => {
             versionId: id(8),
             revision: 3,
         };
-        if (kind === "ENVIRONMENT") s.authAdapters = execution().authAdapters!;
+        if (kind === "ENVIRONMENT") s.authAdapters = requirePresent(execution().authAdapters);
         const result = compileFiles(rehash(s), distribution());
         const context = JSON.parse(new TextDecoder().decode(result.files["source/asset-snapshot.json"]));
         expect(validateSchema("AssetSnapshotV1", context), kind).toEqual([]);
@@ -316,7 +317,7 @@ it("emits a canonical-schema-valid source sidecar for every asset kind", () => {
                 }),
             );
             s.validationTarget = {
-                resourceId: s.assets[2]!.resourceId,
+                resourceId: requirePresent(s.assets[2]).resourceId,
                 versionId: id(8),
                 revision: 2,
             };
@@ -330,7 +331,7 @@ it("emits a canonical-schema-valid source sidecar for every asset kind", () => {
         ).toEqual([]);
         const e = execution();
         e.assetSourceHash = s.sourceHash;
-        expect(assembleExecution(r.bundle, e, r.files).entrypoint).toBe(r.bundle.entrypoints[0]!.path);
+        expect(assembleExecution(r.bundle, e, r.files).entrypoint).toBe(requirePresent(r.bundle.entrypoints[0]).path);
     }
 });
 it("rejects ambiguous matching suite roots after removal of validation metadata", () => {
@@ -362,7 +363,7 @@ it("rejects unauthorized execution origins and duplicate secret bindings", () =>
     e.environment.apiBaseURL = "https://other.test";
     expect(() => assembleExecution(r.bundle, e, r.files)).toThrow("UNAUTHORIZED_ORIGIN");
     const other = execution();
-    other.secretVersions.push({ ...other.secretVersions[0]! });
+    other.secretVersions.push({ ...requirePresent(other.secretVersions[0]) });
     expect(() => assembleExecution(r.bundle, other, r.files)).toThrow("DUPLICATE_SECRET_REFERENCE");
 });
 it("checks the selected frozen data row and permits a suite role/browser variant", () => {
@@ -390,7 +391,7 @@ it("checks the selected frozen data row and permits a suite role/browser variant
         }),
     );
     s.validationTarget = {
-        resourceId: s.assets[3]!.resourceId,
+        resourceId: requirePresent(s.assets[3]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -433,9 +434,9 @@ it("rejects a case-to-file mapping swapped between valid manifested files", () =
     s.assets.push(second);
     s.entryCaseVersionIds.push(id(10));
     const r = compileFiles(rehash(s), distribution());
-    [r.bundle.entrypoints[0]!.path, r.bundle.entrypoints[1]!.path] = [
-        r.bundle.entrypoints[1]!.path,
-        r.bundle.entrypoints[0]!.path,
+    [requirePresent(r.bundle.entrypoints[0]).path, requirePresent(r.bundle.entrypoints[1]).path] = [
+        requirePresent(r.bundle.entrypoints[1]).path,
+        requirePresent(r.bundle.entrypoints[0]).path,
     ];
     const e = execution();
     e.assetSourceHash = s.sourceHash;
@@ -444,8 +445,8 @@ it("rejects a case-to-file mapping swapped between valid manifested files", () =
 });
 it("rejects portable filename collisions while compiling", () => {
     const d = distribution();
-    d.files["vendor/SDK.tgz"] = d.files["vendor/sdk.tgz"]!.slice();
-    const integrity = d.dependencies[0]!.integrity;
+    d.files["vendor/SDK.tgz"] = requirePresent(d.files["vendor/sdk.tgz"]).slice();
+    const integrity = requirePresent(d.dependencies[0]).integrity;
     d.dependencies.push({ name: "helper", version: "0.1.0", integrity });
     const lock = JSON.parse(new TextDecoder().decode(d.packageLock));
     lock.packages["node_modules/helper"] = {
@@ -482,7 +483,7 @@ it("I1 compiles one CASE entrypoint for multiple suite-only data contexts and co
         ],
     );
     s.validationTarget = {
-        resourceId: s.assets[4]!.resourceId,
+        resourceId: requirePresent(s.assets[4]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -510,7 +511,7 @@ it("I3 accepts both no-row and exact-row alternatives of matching suite variants
         }),
     ]);
     s.validationTarget = {
-        resourceId: s.assets[3]!.resourceId,
+        resourceId: requirePresent(s.assets[3]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -604,7 +605,7 @@ it("I3 keeps role, browser and data matching coupled to a complete variant", () 
         }),
     ]);
     s.validationTarget = {
-        resourceId: s.assets[3]!.resourceId,
+        resourceId: requirePresent(s.assets[3]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -650,7 +651,7 @@ it("I1 compilation rejects a well-formed override dataset that violates the CASE
         { datasetVersionId: id(3) },
     );
     s.validationTarget = {
-        resourceId: s.assets[4]!.resourceId,
+        resourceId: requirePresent(s.assets[4]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -698,11 +699,11 @@ it("I2 emits the locator-dependent assertion in the post-extraction plan", () =>
     const r = compileFiles(rehash(s), distribution());
     const file = ts.createSourceFile(
         "case.test.ts",
-        new TextDecoder().decode(r.files[r.bundle.entrypoints[0]!.path]),
+        new TextDecoder().decode(r.files[requirePresent(r.bundle.entrypoints[0]).path]),
         ts.ScriptTarget.ES2023,
         true,
     );
-    const registration = file.statements.find(ts.isExpressionStatement)!.expression as ts.CallExpression;
+    const registration = requirePresent(file.statements.find(ts.isExpressionStatement)).expression as ts.CallExpression;
     const jsonCall = registration.arguments[0] as ts.CallExpression;
     const plan = JSON.parse((jsonCall.arguments[0] as ts.StringLiteral).text);
     expect(plan.steps[0].responseAssertions).toEqual([]);
@@ -729,7 +730,7 @@ it("requires exact frozen adapter configuration and assigned secrets", () => {
         },
     ];
     expect(assembleExecution(r.bundle, e, r.files).snapshot.authAdapters).toEqual(e.authAdapters);
-    e.authAdapters[0]!.configuration.identityPath = "/other";
+    requirePresent(e.authAdapters[0]).configuration.identityPath = "/other";
     expect(() => assembleExecution(r.bundle, e, r.files)).toThrow("AUTH_ADAPTER_HASH_MISMATCH");
 });
 it("cold assembly validates declared initial values and complete fixture schemas", () => {
@@ -768,7 +769,7 @@ it("cold assembly validates declared initial values and complete fixture schemas
     e.assetSourceHash = s.sourceHash;
     e.environment.fixtureBaseURL = e.environment.apiBaseURL;
     e.environment.fixtureIdentity = {
-        authAdapterVersionId: e.environment.roles[0]!.authAdapterVersionId,
+        authAdapterVersionId: e.environment.roles[0].authAdapterVersionId,
         secretRef: "fixture",
         secretVersionId: id(26),
     };
@@ -786,7 +787,7 @@ it("cold assembly validates declared initial values and complete fixture schemas
 
 it("emits hash-listed expected plan from the same expanded compiler analysis", () => {
     const result = compileFiles(snapshot(), distribution());
-    const metadata = result.files["metadata/expected-plans.json"]!;
+    const metadata = requirePresent(result.files["metadata/expected-plans.json"]);
     expect(metadata).toBeDefined();
     const plans = JSON.parse(new TextDecoder().decode(metadata));
     expect(plans.cases[0].caseVersionId).toBe(id(1));
@@ -823,11 +824,11 @@ it("marks deferred request-count assertions FINALIZE in expected execution metad
             ],
         },
     ]);
-    const compiled = analyze(source).cases[0]!.steps[0]!;
-    const count = compiled.responseAssertions.find((a) => a.assertion.type === "requestCount")!;
-    const visible = compiled.responseAssertions.find((a) => a.assertion.type === "ui")!;
+    const compiled = requirePresent(requirePresent(analyze(source).cases[0]).steps[0]);
+    const count = requirePresent(compiled.responseAssertions.find((a) => a.assertion.type === "requestCount"));
+    const visible = requirePresent(compiled.responseAssertions.find((a) => a.assertion.type === "ui"));
     const result = compileFiles(source, distribution());
-    const plans = JSON.parse(new TextDecoder().decode(result.files["metadata/expected-plans.json"]!));
+    const plans = JSON.parse(new TextDecoder().decode(requirePresent(result.files["metadata/expected-plans.json"])));
     expect(plans.cases[0].steps[0].assertions).toContainEqual({
         id: count.assertion.id,
         severity: "BLOCK",
@@ -847,7 +848,8 @@ it("derives retry write potential from compiled source rather than a claimed run
             snapshot([{ id: "request", action: "apiRequest", method, path: "/record" }]),
             distribution(),
         );
-        const plan = JSON.parse(new TextDecoder().decode(result.files["metadata/expected-plans.json"]!)).cases[0];
+        const plan = JSON.parse(new TextDecoder().decode(requirePresent(result.files["metadata/expected-plans.json"])))
+            .cases[0];
         expect(plan.hasPotentialWrites).toBe(method === "POST");
     }
 });
@@ -874,7 +876,7 @@ it("emits descriptor-pinned human report labels from the actual expanded analysi
     const output = compileFiles(source, distribution());
     const bytes = output.files["metadata/report-display.json"];
     expect(bytes, "human report metadata must be emitted by the real compiler").toBeDefined();
-    const display = JSON.parse(new TextDecoder().decode(bytes!));
+    const display = JSON.parse(new TextDecoder().decode(requirePresent(bytes)));
     expect(display.cases[0].title).toBe("Read");
     expect(display.cases[0].steps[0]).toMatchObject({ sourceId: "open", action: "goto" });
     expect(display.cases[0].steps[0].assertions[0]).toMatchObject({
@@ -883,7 +885,9 @@ it("emits descriptor-pinned human report labels from the actual expanded analysi
         operator: "textContains",
         expectedSource: "REQ-visible",
     });
-    expect(output.bundle.files.find((f) => f.path === "metadata/report-display.json")?.sha256).toBe(hash(bytes!));
+    expect(output.bundle.files.find((f) => f.path === "metadata/report-display.json")?.sha256).toBe(
+        hash(requirePresent(bytes)),
+    );
     expect(validateSchema("ReportDisplayV1", display)).toEqual([]);
 });
 
@@ -891,7 +895,7 @@ it("shared verification binds CASE entrypoints to their canonical files before a
     const compiled = compileFiles(snapshot(), distribution());
     expect(() => verifyFiles(compiled.bundle, compiled.files)).not.toThrow();
     const redirected = structuredClone(compiled.bundle);
-    redirected.entrypoints[0]!.path = "package.json";
+    requirePresent(redirected.entrypoints[0]).path = "package.json";
     expect(() => verifyFiles(redirected, compiled.files)).toThrow("ENTRYPOINT_MAPPING_MISMATCH");
     expect(() => verifyFiles({ ...compiled.bundle, validationOnly: true }, compiled.files)).toThrow(
         "INVALID_CompiledAssetBundle",
@@ -902,7 +906,7 @@ it("shared verification preserves the canonical validation-only library", () => 
     source.assets = [catalog()];
     source.entryCaseVersionIds = [];
     source.validationTarget = {
-        resourceId: source.assets[0]!.resourceId,
+        resourceId: source.assets[0].resourceId,
         versionId: id(2),
         revision: 1,
     };
@@ -912,10 +916,10 @@ it("shared verification preserves the canonical validation-only library", () => 
     delete withoutMode.validationOnly;
     expect(() => verifyFiles(withoutMode, compiled.files)).toThrow("INVALID_CompiledAssetBundle");
     const relocated = structuredClone(compiled.bundle);
-    relocated.files.find((f) => f.path === "validation.ts")!.path = "other.ts";
+    requirePresent(relocated.files.find((f) => f.path === "validation.ts")).path = "other.ts";
     const files: Record<string, Uint8Array> = {
         ...compiled.files,
-        "other.ts": compiled.files["validation.ts"]!,
+        "other.ts": requirePresent(compiled.files["validation.ts"]),
     };
     delete files["validation.ts"];
     expect(() => verifyFiles(relocated, files)).toThrow("MISSING_VALIDATION_FILE");
@@ -998,7 +1002,9 @@ it("connected snapshot never writes dataset marker in case and validation artifa
                 await writeFile(file, content);
                 expect((await readFile(file)).includes(Buffer.from(marker)), path).toBe(false);
             }
-            const retained = JSON.parse(Buffer.from(output.files["source/asset-snapshot.json"]!).toString());
+            const retained = JSON.parse(
+                Buffer.from(requirePresent(output.files["source/asset-snapshot.json"])).toString(),
+            );
             expect(retained.schemaVersion).toBe("2.0");
             expect(retained.sourceHash).toBe(input.sourceHash);
         } finally {

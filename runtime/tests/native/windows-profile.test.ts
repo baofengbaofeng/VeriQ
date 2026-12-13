@@ -4,6 +4,7 @@
  * root, do not read real profiles, and do not let a single ACL check replace the original bytes and lifecycle
  * evidence from an actual failed commit.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, copyFile, realpath } from "node:fs/promises";
@@ -24,7 +25,7 @@ import { loadRuntimeDistribution } from "../../src/distribution/runtime.ts";
 
 assert.equal(process.platform, "win32");
 const native = windowsNative();
-const powershell = join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe");
+const powershell = join(requirePresent(process.env.SystemRoot), "System32/WindowsPowerShell/v1.0/powershell.exe");
 const powershellEnvironment = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath")),
     PSModulePath: join(dirname(powershell), "Modules"),
@@ -221,7 +222,7 @@ test("Windows DeviceStore rejects existing public credentials without changing b
         const store = new DeviceStore(profile);
         assert.deepEqual(await store.load(), device);
         await promisify(execFile)(
-            join(process.env.SystemRoot!, "System32/icacls.exe"),
+            join(requirePresent(process.env.SystemRoot), "System32/icacls.exe"),
             [path, "/grant", "*S-1-1-0:(R)"],
             { timeout: 5000, maxBuffer: 65536, windowsHide: true },
         );

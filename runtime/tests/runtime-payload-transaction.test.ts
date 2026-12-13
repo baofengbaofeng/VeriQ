@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
@@ -236,9 +237,11 @@ for (const scenario of [
                     else if (scenario === "lock-replaced")
                         assert.equal(await readFile(join(output, ".veriq-candidate.lock"), "utf8"), "outside sentinel");
                     else if (scenario === "root-replaced") {
-                        const scratch = (await readdir(output)).find(
-                            (p) => p.startsWith(".veriq-candidate-") && !p.endsWith(".lock"),
-                        )!;
+                        const scratch = requirePresent(
+                            (await readdir(output)).find(
+                                (p) => p.startsWith(".veriq-candidate-") && !p.endsWith(".lock"),
+                            ),
+                        );
                         assert.equal(await readFile(join(output, scratch, "sentinel"), "utf8"), "outside sentinel");
                     } else assert.deepEqual(await readdir(output), []);
                 }
@@ -272,7 +275,7 @@ test("shared member link and body limits accumulate across archive admissions", 
         [80, 79, 90],
     ])
         assert.throws(
-            () => ranges.add(start!, data!, end!, 100),
+            () => ranges.add(requirePresent(start), requirePresent(data), requirePresent(end), 100),
             (e: unknown) => e instanceof RuntimePayloadError && e.code === "PAYLOAD_ARCHIVE_RANGE",
         );
 });
@@ -311,8 +314,8 @@ test("prepare CLI consumes exactly five explicit flags and rejects malformed arg
                 );
                 let stdout = "",
                     stderr = "";
-                child.stdout!.on("data", (v) => (stdout += v));
-                child.stderr!.on("data", (v) => (stderr += v));
+                child.stdout.on("data", (v) => (stdout += v));
+                child.stderr.on("data", (v) => (stderr += v));
                 const [code] = await once(child, "close");
                 return { code, stdout, stderr };
             };
@@ -408,8 +411,8 @@ await import('./scripts/prepare-macos-runtime-archives.mjs');process.removeListe
                 });
                 let stdout = "",
                     stderr = "";
-                child.stdout!.on("data", (v) => (stdout += v));
-                child.stderr!.on("data", (v) => (stderr += v));
+                requirePresent(child.stdout).on("data", (v) => (stdout += v));
+                requirePresent(child.stderr).on("data", (v) => (stderr += v));
                 const closed = once(child, "close");
                 try {
                     await once(child, "message");

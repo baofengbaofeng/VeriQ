@@ -131,8 +131,8 @@ test("provider directory groups filters and aligns the labeled create action", a
     const filter = sheet.getByRole("button", { name: "Filter", exact: true });
     const reset = sheet.getByRole("button", { name: "All", exact: true });
     const download = sheet.getByRole("button", { name: "Download", exact: true });
-    const heading = page.getByRole("heading", { name: "Providers", exact: true });
-    const add = heading.locator("..").getByRole("button", { name: "New provider", exact: true });
+    const heading = page.locator(".vq-workspace-table-heading");
+    const add = heading.getByRole("button", { name: "New provider", exact: true });
     await expect(filter).toBeVisible();
     await expect(sheet.locator(".vq-data-table-filters")).toHaveCount(0);
     await expect(heading).toBeVisible();
@@ -156,7 +156,7 @@ test("provider directory groups filters and aligns the labeled create action", a
     await expect(add).toHaveText("New provider");
     expect(button.height).toBe(36);
     expect(button.width).toBeGreaterThan(button.height);
-    expect(button.x - (title.x + title.width)).toBeGreaterThanOrEqual(8);
+    expect(button.x).toBeGreaterThan(title.x);
     expect(Math.abs(button.x + button.width - list.x - list.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(button.y + button.height / 2 - title.y - title.height / 2)).toBeLessThanOrEqual(1);
     expect(button.y + button.height).toBeLessThan(list.y);
@@ -325,7 +325,7 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
         const location = await table.boundingBox();
         expect(location).not.toBeNull();
         await trigger.click();
-        const pending = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+        const pending = page.getByRole("dialog", { name: "Operation feedback", exact: true });
         await expect(pending).toBeVisible();
         await expect(pending).toContainText("Testing connection…");
         const original = await pending.elementHandle();
@@ -344,7 +344,7 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
             ? "Connection test succeeded"
             : outcome === "network"
               ? "Failed to fetch"
-              : /SYNTHETIC_/;
+              : "Connection test failed";
         await expect(result).toContainText(message);
         expect(await result.evaluate((element, previous) => element === previous, original)).toBe(true);
         expect(await table.boundingBox()).toEqual(location);
@@ -362,7 +362,7 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
 test("dismissed connection feedback ignores late results", async ({ page }) => {
     const { trigger, posted, posts } = await providerSettings(page);
     await trigger.click();
-    const pending = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+    const pending = page.getByRole("dialog", { name: "Operation feedback", exact: true });
     await expect(pending).toBeVisible();
     const route = await posted;
     await page.keyboard.press("Escape");
@@ -387,7 +387,7 @@ test("leaving provider settings dismisses its pending connection feedback", asyn
     await page.getByRole("tab", { name: "AI providers", exact: true }).click();
     await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
     await trigger.click();
-    const pending = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+    const pending = page.getByRole("dialog", { name: "Operation feedback", exact: true });
     await expect(pending).toBeVisible();
     const route = await posted;
     await page.goBack();

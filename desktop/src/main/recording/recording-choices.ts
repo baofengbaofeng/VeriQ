@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import type { DatasetV1, DatasetV2 } from "@veriq/contracts";
 import { object } from "../../shared/ipc-payload.js";
 import { locatorLabel, type RecordingCandidate } from "../../shared/recording";
@@ -37,7 +38,7 @@ function locators(items: RecordingCandidate[]) {
 export function stepChoices(steps: DraftStep[], currentId: string, field: ChoiceSelector["field"]) {
     const index = steps.findIndex((entry) => entry.step.id === currentId);
     if (index < 0) throw new Error("RECORDING_STEP_NOT_FOUND");
-    const current = steps[index]!;
+    const current = requirePresent(steps[index]);
     if (field === "stepLocators") return locators(current.recording?.candidates ?? []);
     if (["network", "requests", "responses", "sources"].includes(field)) {
         const ids = (current.step.observers ?? []).flatMap((o) => ("kind" in o ? [] : [o.id]));

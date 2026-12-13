@@ -12,7 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlatformComponents } from "@veriq/contracts";
 import { ApiError, inheritAgentFormSignal } from "../../transport/api";
-import { type Workspace } from "../workspaces/adapters";
+import type { Workspace } from "../workspaces/adapters";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { Button, IconButton } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
@@ -616,7 +616,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                                 {t(
                                                     providers.view.search || adapterFilter || statusFilter
                                                         ? "noMatchingProviders"
-                                                        : "empty",
+                                                        : "noProviders",
                                                 )}
                                             </TableStateCell>
                                         </tr>

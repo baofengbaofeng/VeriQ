@@ -18,7 +18,9 @@ export function webFormHref(reference: WorkspaceFormReference) {
     return target.href;
 }
 
-/** Navigate only after the card has re-read its private turn. Navigating itself submits no business operation. */
+/**
+ * Navigate only after the card has re-read its private turn. Navigating itself submits no business operation.
+ */
 export function useWebFormLauncher(workspaceId: string): FormLauncher {
     const navigate = useNavigate();
     const { user } = useContext(Auth);
@@ -33,7 +35,9 @@ export function useWebFormLauncher(workspaceId: string): FormLauncher {
     };
 }
 
-/** Only writes from the authorized destination carry the turn attribution; the shell and other pages stay independent. */
+/**
+ * Only the authorized destination attributes writes to this turn.
+ */
 export function AgentFormPageScope({ children }: { children: ReactNode }) {
     const { user } = useContext(Auth);
     const { selected, signal } = useWorkspace();

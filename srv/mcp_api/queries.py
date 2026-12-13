@@ -64,6 +64,7 @@ def object_schema(fields: JsonObject, required: tuple[str, ...] = ()) -> JsonObj
     }
 
 
+# Keep authorization context and the requested operation explicit at this boundary.
 def orm_query_operation(  # pylint: disable=too-many-arguments
     operation_id: str,
     read: WorkspaceReadOperation,

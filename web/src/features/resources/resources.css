@@ -30,6 +30,15 @@
     flex: 1;
     min-width: 160px;
 }
+.vq-dataset-import-column-editor input {
+    min-inline-size: 0;
+    padding: 4px 6px;
+}
+.vq-value label,
+.vq-value input,
+.vq-value select {
+    min-width: 0;
+}
 .vq-actions label input,
 .vq-actions label select {
     width: 100%;
@@ -116,6 +125,9 @@ fieldset.vq-dataset-control-lock {
     justify-content: space-between;
     gap: 12px;
     margin-block-end: calc(12px + var(--vq-section-heading-extra-space, 0px));
+}
+.vq-resource-list-heading > h3 {
+    margin: 0;
 }
 .vq-dataset-field-section > .vq-dataset-field-header h3 {
     margin: 0;
@@ -504,10 +516,6 @@ fieldset.vq-dataset-control-lock {
     align-items: center;
     inline-size: max-content;
 }
-.vq-dataset-import-column-editor input {
-    min-inline-size: 0;
-    padding: 4px 6px;
-}
 .vq-dataset-import-column-editor button {
     inline-size: 24px;
     min-block-size: 24px;
@@ -524,6 +532,9 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-resource-draft-field {
     display: contents;
+}
+.vq-resource-list-heading > button {
+    margin: 0;
 }
 .vq-resource-draft-field[data-invalid="true"]
     > :is(.vq-value, .vq-data-table, fieldset)
@@ -544,12 +555,6 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-resource-list-heading:not(:last-child) {
     margin-block-end: calc(12px + var(--vq-section-heading-extra-space, 0px));
-}
-.vq-resource-list-heading > h3 {
-    margin: 0;
-}
-.vq-resource-list-heading > button {
-    margin: 0;
 }
 .vq-resource-row-action {
     display: inline-grid;
@@ -598,6 +603,14 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-dataset-cell > :is(.vq-value, details, .vq-dataset-cell-state) {
     flex: 1;
+    min-width: 0;
+}
+.vq-value {
+    padding: 14px;
+    border: 1px solid var(--vq-border);
+    border-radius: 6px;
+    display: grid;
+    gap: 10px;
     min-width: 0;
 }
 .vq-dataset-cell > .vq-value {
@@ -658,6 +671,13 @@ fieldset.vq-dataset-control-lock {
     padding-block: 6px;
     cursor: pointer;
 }
+.vq-fields > .vq-section,
+.vq-fields > .vq-value,
+.vq-fields > small,
+.vq-fields > div:not(.vq-actions, .vq-field),
+.vq-fields > details {
+    grid-column: 1 / -1;
+}
 .vq-dataset-cell > details > .vq-value {
     padding: 6px;
 }
@@ -671,13 +691,6 @@ fieldset.vq-dataset-control-lock {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
     margin-top: 12px;
-}
-.vq-fields > .vq-section,
-.vq-fields > .vq-value,
-.vq-fields > small,
-.vq-fields > div:not(.vq-actions, .vq-field),
-.vq-fields > details {
-    grid-column: 1 / -1;
 }
 .vq-item {
     padding: 16px;
@@ -699,19 +712,6 @@ fieldset.vq-dataset-control-lock {
     max-width: none;
     grid-template-columns: 1.2fr 1fr 1.5fr auto;
     align-items: end;
-}
-.vq-value {
-    padding: 14px;
-    border: 1px solid var(--vq-border);
-    border-radius: 6px;
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-}
-.vq-value label,
-.vq-value input,
-.vq-value select {
-    min-width: 0;
 }
 .vq-drop {
     outline: 3px solid var(--vq-brand);

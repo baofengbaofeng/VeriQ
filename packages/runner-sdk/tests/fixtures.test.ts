@@ -1,8 +1,6 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createServer } from "node:http";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fixture } from "./helpers.js";
 import { id, hash } from "../../compiler/tests/helpers.js";
 import { canonicalBytes, type ExecutionSnapshotV1 } from "@veriq/contracts";
@@ -148,7 +146,7 @@ test("auth uses verified ordinary identity and scopes bearer to exact API origin
         });
         try {
             await apiRequest(stepContext, "GET", "/api-check");
-            expect(f.requests.at(-1)!.authorization).toBeUndefined();
+            expect(requirePresent(f.requests.at(-1)).authorization).toBeUndefined();
         } finally {
             stepContext.dispose();
         }
@@ -245,7 +243,7 @@ test("session business login transfers only verified cookies and fixture session
     const { startDemo } = await import("../../../fixtures/test-support/demo.mjs");
     const { authenticateBusiness, authenticatedRequest } = await import("../src/fixtures/auth.js");
     const demo = await startDemo();
-    const page = await f.page.context().browser()!.newPage();
+    const page = await requirePresent(f.page.context().browser()).newPage();
     try {
         const e = execution(demo.origin),
             configuration = {
@@ -254,8 +252,8 @@ test("session business login transfers only verified cookies and fixture session
                 identityPath: "/me",
                 identityPointer: "/id",
             };
-        e.authAdapters![0]!.configuration = configuration;
-        e.authAdapters![0]!.contentHash = hash(canonicalBytes(configuration));
+        requirePresent(requirePresent(e.authAdapters)[0]).configuration = configuration;
+        requirePresent(requirePresent(e.authAdapters)[0]).contentHash = hash(canonicalBytes(configuration));
         const context = {
             page,
             execution: e,
@@ -266,7 +264,11 @@ test("session business login transfers only verified cookies and fixture session
                 }),
             },
         };
-        const fixtureAuth = await authenticatedRequest(context, e.environment.fixtureIdentity!, demo.origin);
+        const fixtureAuth = await authenticatedRequest(
+            context,
+            requirePresent(e.environment.fixtureIdentity),
+            demo.origin,
+        );
         expect(fixtureAuth.identityId).toBe("fixture-service");
         expect(await page.context().cookies()).toEqual([]);
         await fixtureAuth.dispose();
@@ -386,7 +388,7 @@ test("built-in lifecycle compensates after cancellation closes the business brow
     const { snapshot, asset, rehash } = await import("../../compiler/tests/helpers.js");
     const { analyze } = await import("../../compiler/src/index.js");
     const demo = await startDemo(),
-        page = await f.page.context().browser()!.newPage();
+        page = await requirePresent(f.page.context().browser()).newPage();
     const source = snapshot(
         [
             { id: "open", action: "goto", path: "/?namespace=attempt-a" },
@@ -423,7 +425,7 @@ test("built-in lifecycle compensates after cancellation closes the business brow
             fixtureInput: { name: "Ada" },
         },
     );
-    const catalog = source.assets.find((a) => a.kind === "ELEMENT_CATALOG")!;
+    const catalog = requirePresent(source.assets.find((a) => a.kind === "ELEMENT_CATALOG"));
     if (catalog.kind !== "ELEMENT_CATALOG") throw Error();
     catalog.document.elements.push({
         key: "save",
@@ -434,7 +436,7 @@ test("built-in lifecycle compensates after cancellation closes the business brow
     e.assetSourceHash = source.sourceHash;
     const controller = new AbortController();
     try {
-        const running = executeCase(analyze(source).cases[0]!, source, {
+        const running = executeCase(requirePresent(analyze(source).cases[0]), source, {
             page,
             execution: e,
             lifecycle: createHttpLifecycle(),

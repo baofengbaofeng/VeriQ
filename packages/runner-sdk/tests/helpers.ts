@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createServer } from "node:http";
 import { chromium } from "@playwright/test";
 import type { AssertionV1, StepV1, CatalogElementV1 } from "@veriq/contracts";
@@ -55,15 +56,15 @@ export async function fixture() {
             req.on("end", () => resolve(s));
         });
         requests.push({
-            method: req.method!,
-            path: req.url!,
+            method: requirePresent(req.method),
+            path: requirePresent(req.url),
             body,
             ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
         });
-        await hooks.get(req.url!)?.();
-        if (responses.has(req.url!)) {
+        await hooks.get(requirePresent(req.url))?.();
+        if (responses.has(requirePresent(req.url))) {
             res.setHeader("content-type", "application/json");
-            res.end(JSON.stringify(responses.get(req.url!)));
+            res.end(JSON.stringify(responses.get(requirePresent(req.url))));
             return;
         }
         if (req.url === "/slow-download") {

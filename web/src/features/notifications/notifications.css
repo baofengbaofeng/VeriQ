@@ -11,8 +11,8 @@
     inset-block-start: 3px;
     inset-inline-end: 3px;
 }
-.vq-sidebar-account-row:hover .vq-user-trigger > .vq-notification-dot,
-.vq-user-trigger[aria-expanded="true"] > .vq-notification-dot {
+.vq-user-trigger[aria-expanded="true"] > .vq-notification-dot,
+.vq-sidebar-account-row:hover .vq-user-trigger > .vq-notification-dot {
     visibility: hidden;
 }
 .vq-menu-unread {
@@ -36,7 +36,7 @@
 .vq-notification-viewport {
     container-type: inline-size;
 }
-@container (width < 600px) {
+@container (max-width: 599.98px) {
     .vq-notification-table {
         --vq-table-row-number-width: 28px;
     }
@@ -60,7 +60,7 @@
         gap: 2px;
     }
 }
-@container (width < 480px) {
+@container (max-width: 479.98px) {
     table.vq-notification-table[data-vq-table] > thead > tr > th {
         white-space: normal;
     }

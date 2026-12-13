@@ -1,3 +1,4 @@
+import { keyedItems } from "../../components/keyed-items";
 import { useLocalSort } from "../../components/table-sort";
 import { UuidText } from "@veriq/ui";
 import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
@@ -103,21 +104,23 @@ function RequestCorrelation({
                     {requests.length > 0 && (
                         <section className="report-matched-requests" aria-label={t("observerRequests")}>
                             <h3>{t("observerRequests")}</h3>
-                            <ol role="list">
-                                {requests.map(({ id, details }, index) => (
-                                    <li key={`${id}-${index}`}>
-                                        <dl className="report-matched-request">
-                                            {details.map(({ key, label, value }) => (
-                                                <div key={key} data-request-field={key}>
-                                                    <dt>{t(label)}</dt>
-                                                    <dd>
-                                                        <code>{value}</code>
-                                                    </dd>
-                                                </div>
-                                            ))}
-                                        </dl>
-                                    </li>
-                                ))}
+                            <ol>
+                                {keyedItems(requests, ({ id, details }) => id || JSON.stringify(details)).map(
+                                    ({ item: { details }, key }) => (
+                                        <li key={key}>
+                                            <dl className="report-matched-request">
+                                                {details.map(({ key, label, value }) => (
+                                                    <div key={key} data-request-field={key}>
+                                                        <dt>{t(label)}</dt>
+                                                        <dd>
+                                                            <code>{value}</code>
+                                                        </dd>
+                                                    </div>
+                                                ))}
+                                            </dl>
+                                        </li>
+                                    ),
+                                )}
                             </ol>
                         </section>
                     )}

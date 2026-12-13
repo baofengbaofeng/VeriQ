@@ -67,6 +67,9 @@ export function actualDistribution(root: string): EngineDistribution {
                     type: "module",
                     exports: {
                         ".": { types: "./src/index.d.ts", default: "./src/index.js" },
+                        ...(local === "contracts"
+                            ? { "./required": { types: "./src/required.d.ts", default: "./src/required.js" } }
+                            : {}),
                     },
                     dependencies,
                 }),

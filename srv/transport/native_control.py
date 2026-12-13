@@ -94,6 +94,7 @@ class _NativeRequest(HttpRequest):
     veriq: NativeRequestState
 
 
+# Adapt the Django query collection to the pagination reader.
 class DjangoQueryArguments:  # pylint: disable=too-few-public-methods
     """Preserve all parameter values from the original request; unified pagination.
 

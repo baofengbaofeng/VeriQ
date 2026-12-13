@@ -141,7 +141,9 @@
     scrollbar-gutter: stable both-edges;
 }
 
-/* Cap each dimension independently, including when the viewport is smaller than the usual minimum. */
+/*
+ * Cap each dimension independently, including when the viewport is smaller than the usual minimum.
+ */
 .vq-workspace-dialog[data-vq-confirmation] {
     --vq-confirmation-max-width: calc(100dvw / 3);
     --vq-confirmation-max-height: calc(100dvh / 3);

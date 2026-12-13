@@ -88,7 +88,9 @@ export function StatusPage({ kind, onRetry }: { kind: StatusPageKind; onRetry?: 
     );
 }
 
-/** A rendering error exits the broken console subtree. Reload starts a fresh application for the same URL. */
+/**
+ * A rendering error exits the broken console subtree. Reload starts a fresh application for the same URL.
+ */
 export class ConsoleRenderBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     state = { failed: false };
 

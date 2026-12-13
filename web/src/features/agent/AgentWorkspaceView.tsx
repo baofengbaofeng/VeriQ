@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { Tooltip } from "../../components/Tooltip";
 import { Button, IconButton } from "../../components/Button";
 import { Spinner } from "../../components/Spinner";
@@ -628,7 +629,8 @@ function WorkspaceConversation({
     const selectedSession = useQuery({
         queryKey: ["workspace", workspace.id, "agent", owner, "session", selected?.id],
         enabled: !!selected && !listedSession,
-        queryFn: ({ signal: request }) => adapter.session(selected!.id, AbortSignal.any([selected!.signal, request])),
+        queryFn: ({ signal: request }) =>
+            adapter.session(requirePresent(selected).id, AbortSignal.any([requirePresent(selected).signal, request])),
     });
     const selectedTitle = listedSession?.title ?? selectedSession.data?.title ?? "";
     const directory = archived ? archivedSessions : activeSessions;

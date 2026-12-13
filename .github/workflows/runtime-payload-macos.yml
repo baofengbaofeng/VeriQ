@@ -40,6 +40,7 @@ on:
             - runtime/src/distribution/manifest-v2.ts
             - runtime/src/distribution/node-version.ts
             - packages/contracts/src/index.ts
+            - packages/contracts/src/required.ts
             - packages/contracts/src/validators.ts
             - packages/contracts/schemas/platform-v1.schema.json
             - pnpm-lock.yaml
@@ -72,6 +73,7 @@ on:
             - runtime/src/distribution/manifest-v2.ts
             - runtime/src/distribution/node-version.ts
             - packages/contracts/src/index.ts
+            - packages/contracts/src/required.ts
             - packages/contracts/src/validators.ts
             - packages/contracts/schemas/platform-v1.schema.json
             - pnpm-lock.yaml
@@ -165,7 +167,7 @@ jobs:
                   const meta = join(process.env.ASSET_ROOT, "metadata");
                   // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
                   // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
-                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // authentication scope of the twenty declared sources and two producers is not expanded, and the
                   // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
@@ -256,14 +258,14 @@ jobs:
                   import { fileURLToPath, pathToFileURL } from "node:url";
                   import { ASSET_SOURCES } from "./scripts/runtime-assets-observation.ts";
                   // The source evidence binds the actual checkout and this workflow execution identity, and re-verifies
-                  // the original nineteen source bytes before and after both real CLIs; these CI outer facts only
+                  // the twenty source files before and after both real CLIs; these CI outer facts only
                   // corroborate the observation source and cannot replace the publisher signature, approved layout, or
                   // target execution acceptance.
                   const root = process.env.ASSET_ROOT, meta = join(root, "metadata"), sourceRoot = join(root, "source");
                   process.umask(0o077);
                   // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
                   // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
-                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // authentication scope of the twenty declared sources and two producers is not expanded, and the
                   // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
@@ -314,7 +316,7 @@ jobs:
                   assert.equal(process.platform, "darwin"); assert.equal(process.arch, process.env.EXPECTED_ARCH); assert.equal(process.versions.node, "24.22.1");
                   const os = execFileSync("sw_vers", ["-productVersion"], { encoding: "utf8" }).trim(); assert.match(os, /^15\.[0-9]+(?:\.[0-9]+)?$/);
                   const files = await Promise.all(ASSET_SOURCES.map(async source => ref(source.path, await readFile(fileURLToPath(source.url)))));
-                  assert.equal(files.length, 19); assert.equal(new Set(files.map(f => f.path)).size, 19);
+                  assert.equal(files.length, 20); assert.equal(new Set(files.map(f => f.path)).size, 20);
                   const facts = { schemaVersion: 1, kind: "ASSET_OBSERVER_SOURCE", commit: head(), runId: process.env.GITHUB_RUN_ID, runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT), arch: process.arch, osVersion: os, nodeVersion: "24.22.1", nodeSha256: hash(await readFile(process.execPath)), files };
                   await mkdir(join(sourceRoot, "evidence"), { mode: 0o700 });
                   const factsBytes = Buffer.from(JSON.stringify(facts));
@@ -421,7 +423,7 @@ jobs:
                   const same = (a, b) => ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(key => a[key] === b[key]);
                   // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
                   // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
-                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // authentication scope of the twenty declared sources and two producers is not expanded, and the
                   // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
@@ -563,7 +565,7 @@ jobs:
                           }
                           binding = await bindCiProcess("bootstrap");
                           const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim(), commit = process.env.GITHUB_SHA;
-                          const source = await json(join(meta, "source.json")); assert.equal(source.commit, commit); assert.equal(source.files.length, 19);
+                          const source = await json(join(meta, "source.json")); assert.equal(source.commit, commit); assert.equal(source.files.length, 20);
                           const producerPaths = ["runtime/scripts/runtime-node-bootstrap.ts", "runtime/scripts/prepare-macos-node-bootstrap.mjs"];
                           const producer2Refs = [];
                           for (const path of producerPaths) {
@@ -970,7 +972,7 @@ jobs:
                       compare(bootstrap.argv, [process.execPath, "--import", "tsx", "scripts/prepare-macos-node-bootstrap.mjs", "--assets", join(root, "acquisition/acquired/assets-input.json"), "--input-root", join(root, "acquisition/acquired"), "--output-parent", join(root, "bootstrap"), "--candidate", "prepared"]);
                       if (bootstrap.cwd !== cwd || bootstrap.elapsedMs > 306000) missing();
                       const binding = await json("bootstrap/source-binding.json"), source = await json("source.json"), space = await json("bootstrap/launch-space.json");
-                      if (binding.kind !== "NODE_BOOTSTRAP_CI_SOURCE" || binding.commit !== process.env.GITHUB_SHA || binding.runId !== process.env.GITHUB_RUN_ID || binding.runAttempt !== Number(process.env.GITHUB_RUN_ATTEMPT) || binding.arch !== process.env.EXPECTED_ARCH || binding.producer2Refs?.length !== 2 || source.commit !== binding.commit || source.files?.length !== 19 || !/^\d+$/.test(space.availableBytes) || space.policy !== "ACTUAL_REMAINING_TRANSACTION_PLAN") missing();
+                      if (binding.kind !== "NODE_BOOTSTRAP_CI_SOURCE" || binding.commit !== process.env.GITHUB_SHA || binding.runId !== process.env.GITHUB_RUN_ID || binding.runAttempt !== Number(process.env.GITHUB_RUN_ATTEMPT) || binding.arch !== process.env.EXPECTED_ARCH || binding.producer2Refs?.length !== 2 || source.commit !== binding.commit || source.files?.length !== 20 || !/^\d+$/.test(space.availableBytes) || space.policy !== "ACTUAL_REMAINING_TRANSACTION_PLAN") missing();
                       for (const [index, path] of ["runtime/scripts/runtime-node-bootstrap.ts", "runtime/scripts/prepare-macos-node-bootstrap.mjs"].entries()) if (binding.producer2Refs[index].path !== path || !/^[a-f0-9]{64}$/.test(binding.producer2Refs[index].sha256) || !Number.isSafeInteger(binding.producer2Refs[index].sizeBytes) || binding.producer2Refs[index].sizeBytes <= 0 || binding.producer2Refs[index].sizeBytes > 4 * 1024 ** 2) missing();
                       const stdout = await raw("bootstrap/result.stdout.json"), stderr = await raw("bootstrap/prepare.log");
                       const required = ["bootstrap/execution.json", "bootstrap/source-binding.json", "bootstrap/launch-space.json", "bootstrap/result.stdout.json", "bootstrap/prepare.log"];

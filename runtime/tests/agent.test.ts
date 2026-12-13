@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -344,7 +345,10 @@ test("a new device preserves the previous device's pending request and claims wi
         supervisor: new ExecutionSupervisor({ root, client, minimumFreeBytes: 1 } as never),
     } as never);
     const [saved] = await readdir(join(root, "unresolved-claims"));
-    assert.deepEqual(JSON.parse(await readFile(join(root, "unresolved-claims", saved!), "utf8")), previous);
+    assert.deepEqual(
+        JSON.parse(await readFile(join(root, "unresolved-claims", requirePresent(saved)), "utf8")),
+        previous,
+    );
 });
 
 test("restart replays a newly published request after a lost claim reply", async (t) => {

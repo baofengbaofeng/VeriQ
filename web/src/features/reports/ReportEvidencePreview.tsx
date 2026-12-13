@@ -67,8 +67,12 @@ function isolatedHtml(text: string) {
     }
     // The opaque-origin frame displays the document without running code or loading external resources.
     const policy =
-        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'";
-    return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${fragment.innerHTML}`;
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src " +
+        "data:; media-src data:; base-uri 'none'; form-action 'none'";
+    return (
+        `<!doctype html><meta charset="utf-8">` +
+        `<meta http-equiv="Content-Security-Policy" content="${policy}">${fragment.innerHTML}`
+    );
 }
 
 type Content =
@@ -160,12 +164,14 @@ export function ReportEvidencePreview({
         .filter(Boolean)
         .join(" ");
     const fitWidth = imageSize
-        ? `min(${imageSize.width}px, var(--report-preview-content-width), var(--report-preview-content-height) * ${imageSize.width / imageSize.height})`
+        ? `min(${imageSize.width}px, var(--report-preview-content-width), ` +
+          `var(--report-preview-content-height) * ${imageSize.width / imageSize.height})`
         : undefined;
     const imageStyle: CSSProperties | undefined = fitWidth ? { inlineSize: `calc(${zoom} * ${fitWidth})` } : undefined;
     const imageDialogStyle: CSSProperties | undefined = fitWidth
         ? {
-              inlineSize: `calc(2 * var(--report-preview-padding) + max(200px, ${fitWidth}) + ${zoom - 1} * ${fitWidth})`,
+              inlineSize:
+                  `calc(2 * var(--report-preview-padding) + ` + `max(200px, ${fitWidth}) + ${zoom - 1} * ${fitWidth})`,
           }
         : undefined;
 

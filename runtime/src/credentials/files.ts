@@ -3,6 +3,7 @@
  * children through its kernel reference, and Windows reuses the same-handle native validation; this layer does not
  * acquire transaction locks or automatically retry commits, so it can be reused within one profile transaction.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { constants } from "node:fs";
 import { open, opendir, mkdir, rename, unlink, type FileHandle } from "node:fs/promises";
 import { join, parse, resolve } from "node:path";
@@ -94,7 +95,7 @@ export class VaultFiles {
                 parent = child;
             }
             const st = await parent.stat();
-            if (!st.isDirectory() || st.uid !== process.getuid!() || (st.mode & 0o777) !== 0o700)
+            if (!st.isDirectory() || st.uid !== requirePresent(process.getuid)() || (st.mode & 0o777) !== 0o700)
                 throw new Error("VAULT_DIRECTORY_NOT_PRIVATE");
             return new VaultFiles(directory, parent);
         } catch (error) {
@@ -111,7 +112,7 @@ export class VaultFiles {
             const st = await fd.stat();
             if (
                 !st.isFile() ||
-                st.uid !== process.getuid!() ||
+                st.uid !== requirePresent(process.getuid)() ||
                 (st.mode & 0o777) !== 0o600 ||
                 st.size > fileLimit(name)
             )
@@ -259,7 +260,7 @@ export class VaultFiles {
         } catch (error) {
             if (!missing(error)) throw error;
         }
-        const path = `/proc/self/fd/${this.handle!.fd}/${temporary}`;
+        const path = `/proc/self/fd/${requirePresent(this.handle).fd}/${temporary}`;
         const fd = await open(
             path,
             constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
@@ -271,7 +272,7 @@ export class VaultFiles {
             await fd.sync();
             await rename(path, this.path(name));
             committed = true;
-            await this.handle!.sync();
+            await requirePresent(this.handle).sync();
         } catch (error) {
             if (committed) throw new Error("VAULT_COMMIT_UNCONFIRMED");
             throw error;
@@ -321,7 +322,7 @@ export class VaultFiles {
                 await fd.close();
             }
             try {
-                await this.handle!.sync();
+                await requirePresent(this.handle).sync();
             } catch {
                 throw new Error("VAULT_COMMIT_UNCONFIRMED");
             }

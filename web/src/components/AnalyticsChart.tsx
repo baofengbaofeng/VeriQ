@@ -20,7 +20,9 @@ type Props = AnalyticsPlotProps & {
     footer?: ReactNode;
 };
 
-/** Keep the time selector and plot in place through loading, empty and error states. */
+/**
+ * Keep the time selector and plot in place through loading, empty and error states.
+ */
 export function AnalyticsChart({
     title,
     description,

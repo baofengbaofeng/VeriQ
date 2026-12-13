@@ -4,6 +4,7 @@
  * Generated TS source is verified by sha256/size; views depend only on the ResourceAdapter interface.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import type { FileEntry, PlatformComponents, ResourceKind } from "@veriq/contracts";
 import type { TemporaryTableTransport } from "../temporary-tables/temporary-table";
 import { pageQueryString, type Page, type CollectionQuery, type PageQuery } from "../../lib/page-query";
@@ -303,7 +304,9 @@ export class LocalResourceAdapter implements ResourceAdapter {
     version = async (id: string, versionId: string, signal?: AbortSignal) => {
         this.check(signal);
         this.requireVersion(id, versionId);
-        return structuredClone(this.snapshot.versions.find((row) => row.resourceId === id && row.id === versionId)!);
+        return structuredClone(
+            requirePresent(this.snapshot.versions.find((row) => row.resourceId === id && row.id === versionId)),
+        );
     };
     versions: ResourceAdapter["versions"] = (...args) => this.requireHost().versions(...args);
     dependents: ResourceAdapter["dependents"] = (...args) => this.requireHost().dependents(...args);

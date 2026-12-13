@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { tableCapacityBytes as capacity } from "../../shared/table-transfer";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalBytes, validateDataset, validateSchema, type DatasetV2 } from "@veriq/contracts";
@@ -197,7 +198,7 @@ export class LocalTables {
         let source: RecordingChoiceSource | undefined;
         if (kind === "RECORDING_SOURCE") {
             if (entries.length !== 1) throw new Error("INVALID_CHOICE_SOURCE");
-            const raw = object(object(entries[0]!.value).source);
+            const raw = object(object(requirePresent(entries[0]).value).source);
             if (raw.type === "workspace") {
                 object(raw, ["type", "document", "variables", "phases", "candidates"]);
                 const phases = object(raw.phases, ["steps", "prepare", "SUCCESS", "FAILURE", "CANCELLED"]);
@@ -287,17 +288,17 @@ export class LocalTables {
                 position: (i) => i,
             };
             if (entry.kind === "FORM_ROWS") {
-                fields.type = (i) => String(object(entry.rows[i]!.value).type ?? "");
-                fields.exact = (i) => object(entry.rows[i]!.value).exact as boolean | undefined;
+                fields.type = (i) => String(object(requirePresent(entry.rows[i]).value).type ?? "");
+                fields.exact = (i) => object(requirePresent(entry.rows[i]).value).exact as boolean | undefined;
             }
             if (entry.kind === "DATASET_ROWS" && typeof query.sort === "string" && query.sort.length <= 2048) {
-                const data = (i: number) => object(object(entry.rows[i]!.value).row);
+                const data = (i: number) => object(object(requirePresent(entry.rows[i]).value).row);
                 fields.order = (i) => {
                     const value = data(i).order;
                     return typeof value === "number" ? value : undefined;
                 };
                 for (const term of query.sort.split(",")) {
-                    const key = term.split(":")[0]!;
+                    const key = requirePresent(term.split(":")[0]);
                     if (!/^value[.][A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(key)) continue;
                     fields[key] = (i) => {
                         const value = object(data(i).values)[key.slice(6)];
@@ -315,7 +316,7 @@ export class LocalTables {
             const items = matches
                 .sort(compare)
                 .slice(start, end)
-                .map((i) => entry.rows[i]!);
+                .map((i) => requirePresent(entry.rows[i]));
             return { revision, page, size, total, totalPages: Math.ceil(total / size), items };
         }
         const filtered = Boolean(q) || rowType !== undefined;
@@ -351,8 +352,7 @@ export class LocalTables {
 export function localPreflight(input: unknown) {
     const { dataset, columns } = parseSchema("TableImportPreviewRequest", input);
     if (
-        !dataset ||
-        dataset.schemaVersion !== "2.0" ||
+        dataset?.schemaVersion !== "2.0" ||
         !dataset.source ||
         typeof dataset.source !== "object" ||
         Array.isArray(dataset.source) ||

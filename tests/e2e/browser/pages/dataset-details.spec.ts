@@ -56,7 +56,7 @@ test("dataset details use a dedicated page with breadcrumbs, refresh and draft e
     const url = `${listPath}/${id}?workspaceId=${scope.workspaceId}`;
     await page.goto(listPath);
     await chooseWorkspace(page, scope.workspaceId);
-    const details = page.getByRole("link", { name: `Details for ${datasetName} (${datasetKey})` });
+    const details = page.getByRole("link", { name: `Manage ${datasetName} (${datasetKey})` });
     await expect(details).toHaveAttribute("href", url);
     await details.press("Enter");
     await expect(page).toHaveURL(new RegExp(url.replace("?", "\\?") + "$"));

@@ -169,11 +169,11 @@ export function CatalogElements({
                 }
                 exportColumns={[
                     { label: tx("元素 Key / Element key"), value: ({ index }) => values[index]?.key },
-                    { label: tx("定位方式 / Locator"), value: ({ index }) => locatorLabel(values[index]!.locator.by) },
-                    { label: tx("Locator value"), value: ({ index }) => locatorValue(values[index]!) },
+                    { label: tx("定位方式 / Locator"), value: ({ index }) => locatorLabel(values[index].locator.by) },
+                    { label: tx("Locator value"), value: ({ index }) => locatorValue(values[index]) },
                     { label: tx("父作用域 Key / Parent scope"), value: ({ index }) => values[index]?.scope },
                     { label: tx("记录 Key / Record key"), value: ({ index }) => values[index]?.recordKey },
-                    { label: tx("精确匹配 / Exact"), value: ({ index }) => exactValue(values[index]!) },
+                    { label: tx("精确匹配 / Exact"), value: ({ index }) => exactValue(values[index]) },
                 ]}
             >
                 {table.error && <TemporaryTableStatus state={table} />}
@@ -358,7 +358,7 @@ function ElementDialog({
                         form.clearErrors();
                         setError("");
                         void form.handleSubmit((data) => {
-                            const element = formJson(data.content.document.elements[0]!);
+                            const element = formJson(data.content.document.elements[0]);
                             const issues = validateSchema("CatalogElementV1", element, true);
                             if (issues.length) {
                                 const fields = [

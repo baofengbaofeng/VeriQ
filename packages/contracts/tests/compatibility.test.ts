@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -17,8 +18,10 @@ describe("shared schema behavior", () => {
         expect(validateSchema(schema, value).length === 0).toBe(valid);
     });
     test("CaseDslV1 public validation interface", () => {
-        expect(validateCaseSchema(fixtures[0]!.value)).toEqual([]);
-        expect(validateCaseSchema(fixtures.find((x) => x.name === "unknown-action")!.value).length).toBeGreaterThan(0);
+        expect(validateCaseSchema(requirePresent(fixtures[0]).value)).toEqual([]);
+        expect(
+            validateCaseSchema(requirePresent(fixtures.find((x) => x.name === "unknown-action")).value).length,
+        ).toBeGreaterThan(0);
     });
     test("Python and Node validate the same samples", () => {
         const python = execFileSync(
@@ -47,8 +50,8 @@ describe("shared schema behavior", () => {
         expect(validateSchema("JsonValue", value).length).toBeGreaterThan(0);
     });
     test("serialization validates both directions", () => {
-        expect(parseContract("CaseDslV1", serializeContract("CaseDslV1", fixtures[0]!.value))).toEqual(
-            fixtures[0]!.value,
+        expect(parseContract("CaseDslV1", serializeContract("CaseDslV1", requirePresent(fixtures[0]).value))).toEqual(
+            requirePresent(fixtures[0]).value,
         );
         expect(() => serializeContract("CaseDslV1", {})).toThrow();
         expect(() => parseContract("CaseDslV1", '{"number":NaN}')).toThrow();

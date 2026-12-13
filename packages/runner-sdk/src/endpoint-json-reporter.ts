@@ -4,6 +4,7 @@
  * before and after each publish a bounded full residual scan runs, the host independently verifies the disk file, and
  * the CLI exit code never serves as a confidentiality or delivery permission.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import type { FullConfig, FullResult, Reporter } from "@playwright/test/reporter";
 import { constants, type Stats } from "node:fs";
 import { open, lstat, rename, unlink, type FileHandle } from "node:fs/promises";
@@ -312,7 +313,12 @@ export default class EndpointJsonReporter implements Reporter {
             )
                 fail();
             const json = configured.filter(([name]) => name === "json");
-            if (json.length !== 1 || !object(json[0]![1]) || json[0]![1].outputFile !== this.outputFile) fail();
+            if (
+                json.length !== 1 ||
+                !object(requirePresent(json[0])[1]) ||
+                requirePresent(json[0])[1].outputFile !== this.outputFile
+            )
+                fail();
             this.endpoints = [
                 ...new Set(
                     [...config.projects, ...config.filteredProjects]
@@ -332,10 +338,11 @@ export default class EndpointJsonReporter implements Reporter {
      * state, and any uncertainty returns only the public failed status, with the independent host gate still a
      * required condition for report delivery.
      */
-    async onEnd(_result: FullResult): Promise<void | { status: "failed" }> {
+    async onEnd(_result: FullResult): Promise<undefined | { status: "failed" }> {
         try {
             if (!this.ready) fail();
             await finalize(this.outputFile, this.endpoints);
+            return undefined;
         } catch {
             return { status: "failed" };
         }

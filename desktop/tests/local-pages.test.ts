@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -73,7 +74,10 @@ test("temporary previews authorize the scope, revision and TTL before searching 
     const query = { page: 3, size: 10, q: "MATCH" };
     assert.equal(tables.query("alice", context.id, 1, query).items[0]?.id, "41");
     assert.throws(() => tables.query("bob", context.id, 1, query), /NOT_FOUND/);
-    assert.throws(() => tables.replace("alice", context.id, 1, [rows[0]!, rows[0]!]), /INVALID/);
+    assert.throws(
+        () => tables.replace("alice", context.id, 1, [requirePresent(rows[0]), requirePresent(rows[0])]),
+        /INVALID/,
+    );
     tables.replace("alice", context.id, 1, rows.slice(0, 1));
     assert.throws(() => tables.query("alice", context.id, 1, query), /STALE/);
     time += 31 * 60 * 1000;
@@ -104,14 +108,14 @@ test("installed resource queries return current page headers and fetch only the 
     }) as { total: number; items: object[] };
     assert.equal(page.total, 40);
     assert.equal(page.items.length, 10);
-    assert.equal("content" in page.items[0]!, false);
+    assert.equal("content" in requirePresent(page.items[0]), false);
     const filtered = queryResources(source, {
         collection: "versionOptions",
         query: { excludeArchived: true },
     }) as typeof page;
     assert.equal(filtered.total, 20);
-    const resourceId = resources[1]!.id,
-        versionId = versions[1]!.id;
+    const resourceId = requirePresent(resources[1]).id,
+        versionId = requirePresent(versions[1]).id;
     const scoped = queryResources(source, { collection: "versionOptions", query: { resourceId } }) as typeof page;
     assert.equal(scoped.total, 1);
     const referenced = {
@@ -148,18 +152,27 @@ test("installed resource queries return current page headers and fetch only the 
         collection: "sourcePage",
         resourceId,
         versionId,
-        query: { exactPath: files[29]!.path },
+        query: { exactPath: requirePresent(files[29]).path },
     }) as typeof page;
     assert.deepEqual(exact.items, [files[29]]);
     assert.throws(
-        () => queryResources(installed, { collection: "sourcePage", resourceId: resources[0]!.id, versionId }),
+        () =>
+            queryResources(installed, {
+                collection: "sourcePage",
+                resourceId: requirePresent(resources[0]).id,
+                versionId,
+            }),
         /NOT_FOUND/,
     );
-    const selected = queryResources(source, { collection: "versionOption", versionId: versions[1]!.id });
-    assert.deepEqual((selected as (typeof versions)[number]).content, versions[1]!.content);
+    const selected = queryResources(source, { collection: "versionOption", versionId: requirePresent(versions[1]).id });
+    assert.deepEqual((selected as (typeof versions)[number]).content, requirePresent(versions[1]).content);
     assert.throws(
         () =>
-            queryResources(source, { collection: "version", resourceId: resources[0]!.id, versionId: versions[1]!.id }),
+            queryResources(source, {
+                collection: "version",
+                resourceId: requirePresent(resources[0]).id,
+                versionId: requirePresent(versions[1]).id,
+            }),
         /NOT_FOUND/,
     );
 });

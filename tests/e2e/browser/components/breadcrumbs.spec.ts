@@ -2,7 +2,8 @@
  * The browser accesses each menu and guest page from the real sign-in entry, verifying that breadcrumbs are
  * navigable, change with path and language, and are presented uniformly on the content canvas.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { expect, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
 import { profileButton, setConsoleTheme } from "../support/console-controls";
 
@@ -86,12 +87,15 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
     ];
     for (const [path, name] of routes) {
         await page.goto(path);
-        await expectBreadcrumb(page, name);
+        if (name === "Page not found") {
+            await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+            await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+        } else await expectBreadcrumb(page, name);
     }
 
     await page.goto("/resources/datasets");
     const breadcrumb = await expectBreadcrumb(page, "Datasets");
-    await expect(breadcrumb.getByText("Authoring", { exact: true })).toBeVisible();
+    await expect(breadcrumb.getByText("Test design", { exact: true })).toBeVisible();
     await expect(breadcrumb.getByRole("link")).toHaveCount(1);
     await expect(breadcrumb.locator('li > svg[aria-hidden="true"]').first()).toHaveCSS("width", "16px");
     await expect(breadcrumb).toHaveCSS("background-color", "rgb(249, 250, 251)");
@@ -126,7 +130,10 @@ test("public and standalone pages show one breadcrumb and keep the console menu 
         ["/invitations/accept", "Accept Workspace invitation"],
     ]) {
         await page.goto(path);
-        await expectBreadcrumb(page, name);
+        if (name === "Page not found") {
+            await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+            await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+        } else await expectBreadcrumb(page, name);
         await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
     }
 

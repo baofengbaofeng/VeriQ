@@ -4,6 +4,7 @@
  * reject non-private files and ancestor reparse paths, a failure must not overwrite original bytes, and a successful
  * chmod must not pose as isolation.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, readFile, readdir, rm, symlink, lstat, realpath } from "node:fs/promises";
@@ -125,7 +126,7 @@ for (const operation of ["read", "update"] as const) {
             const path = join(profile, name);
             native.writePrivate(path, original);
             await promisify(execFile)(
-                join(process.env.SystemRoot!, "System32", "icacls.exe"),
+                join(requirePresent(process.env.SystemRoot), "System32", "icacls.exe"),
                 [path, "/grant", "*S-1-1-0:(R)"],
                 { windowsHide: true, timeout: 5000, maxBuffer: 65536 },
             );

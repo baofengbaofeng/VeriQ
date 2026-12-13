@@ -8,7 +8,7 @@ import { AnalyticsChart, Button, Tooltip } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useDisplayTimeZone, useTableTimestamp } from "../../i18n/display-time-zone";
 import { dateRangeInstants } from "../../components/collection-dates";
-import { type CollectionPeriod } from "../../components/collection-periods";
+import type { CollectionPeriod } from "../../components/collection-periods";
 import { getSystemAudit, getWorkspaceAudit } from "../../generated/control-client";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel } from "../../components/ui";

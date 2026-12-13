@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
+import { test } from "../support/editor-fixture";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 
@@ -17,6 +19,7 @@ const header = {
         reasons: ["CURRENT_RUNTIME_AUTHORITY_REVOKED", "EXECUTION_NOT_FORMAL", "OUTCOME_NOT_PASSED", "RUN_NOT_PASSED"],
     },
 };
+const liveHeader = { ...header, run: { ...header.run, state: "RUNNING", outcome: undefined } };
 const failureGroups = [
     { kind: "FAILURE", code: "FAILED", occurrences: 10 },
     ...Array.from({ length: 9 }, (_, i) => ({ kind: "FAILURE", code: `FAILURE_${i + 1}`, occurrences: 1 })),
@@ -40,7 +43,7 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
                 return data({ ...pageData(), sourceConfigured: true });
             case "/report/header":
                 return reportAllowed ? data(header) : denied();
-            case "/report/events/stream":
+            case "/events/stream":
                 return reportAllowed
                     ? route.fulfill({
                           contentType: "text/event-stream",
@@ -200,7 +203,7 @@ test("eight diagnostic pages load while just one owns the live report stream", a
     await context.route(`**${runPath}/report/header`, (route) =>
         revoke
             ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Forbidden" } })
-            : route.fulfill({ json: { data: header } }),
+            : route.fulfill({ json: { data: liveHeader } }),
     );
     await context.route("**/attempts/*/history?*", (route) =>
         route.fulfill({ json: { data: { items: [], hasMore: false, nextSequence: 0 } } }),
@@ -211,9 +214,9 @@ test("eight diagnostic pages load while just one owns the live report stream", a
         await Promise.all(
             pages.map((tab) => expect(tab.getByRole("tab", { name: "Attempt 1 · Failed" })).toBeVisible()),
         );
-        expect(streamRequests).toBe(1);
+        await expect.poll(() => streamRequests).toBe(1);
         revoke = true;
-        const pollingPage = pages.find((tab) => tab !== streamingPage)!;
+        const pollingPage = requirePresent(pages.find((tab) => tab !== streamingPage));
         await expect(pollingPage.getByRole("alert")).toHaveText("Forbidden", { timeout: 12_000 });
         await expect(pollingPage.getByRole("tab", { name: "Attempt 1 · Failed" })).toHaveCount(0);
     } finally {
@@ -234,7 +237,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
     let summaryReads = 0;
     await page.route(`**${runPath}/report/header`, (route) => {
         summaryReads++;
-        return route.abort();
+        return route.fulfill({ json: { data: liveHeader } });
     });
     await page.route(`**${runPath}/events/stream`, async (route) => {
         await closeStream.promise;
@@ -336,7 +339,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(badges.nth(2)).toHaveText("Chromium version at Runtime startup · 158.0.8127.18");
         await expect(badges.first().locator("code")).toHaveText(caseExecutionId);
         await expect(badges.first().locator("code")).toHaveCSS("font-family", /monospace/u);
-        await expect(detail.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
+        await expect(detail.getByRole("tablist")).toHaveAttribute("aria-orientation", "horizontal");
         await expect(first).toHaveAttribute("aria-selected", "true");
         await expect(retry).toHaveAttribute("aria-selected", "false");
         await expect(page.locator("main h1")).toHaveClass("vq-visually-hidden");
@@ -369,7 +372,9 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(duration.locator("span")).toHaveText(["45", "ms"]);
         const earlierDuration = eventTable.locator("tbody tr").nth(1).locator(".report-duration-pill");
         await expect(earlierDuration).toHaveText("25 ms");
-        expect((await duration.boundingBox())!.width).toBe((await earlierDuration.boundingBox())!.width);
+        expect(requirePresent(await duration.boundingBox()).width).toBe(
+            requirePresent(await earlierDuration.boundingBox()).width,
+        );
         const severity = assertion.nth(6).locator(".vq-state");
         await expect(severity).toHaveText("Block");
         await expect(severity).toHaveAttribute("data-tone", "danger");
@@ -385,9 +390,17 @@ test("diagnostic attempt tabs load independently of the report summary and reque
             }),
         ).toBe(1);
         expect(await eventTable.evaluate((table) => table.scrollWidth)).toBeGreaterThan(
-            await eventTable.evaluate((table) => table.parentElement!.clientWidth),
+            await eventTable.evaluate(
+                (table) =>
+                    (
+                        table.parentElement ??
+                        (() => {
+                            throw new Error("Missing test fixture");
+                        })()
+                    ).clientWidth,
+            ),
         );
-        const eventViewport = detail.locator(".report-event-viewport");
+        const eventViewport = detail.locator(".vq-data-table:has(.report-event-table)");
         await expect(eventViewport).toHaveCSS("border-left-width", "1px");
         await expect(eventViewport).toHaveCSS("border-right-width", "1px");
         const initialViewport = await eventViewport.boundingBox();
@@ -401,12 +414,18 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         const requestCell = observer.getByRole("cell").last();
         await expect(requestHeading).toHaveCSS("position", "static");
         await expect(requestCell).toHaveCSS("position", "static");
-        const initialRequestX = (await requestCell.boundingBox())!.x;
+        const initialRequestX = requirePresent(await requestCell.boundingBox()).x;
         await eventTable.evaluate((table) => {
-            const viewport = table.parentElement!;
+            const viewport =
+                table.parentElement ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })();
             viewport.scrollLeft = viewport.scrollWidth;
         });
-        await expect.poll(async () => (await requestCell.boundingBox())!.x).toBeLessThan(initialRequestX - 100);
+        await expect
+            .poll(async () => requirePresent(await requestCell.boundingBox()).x)
+            .toBeLessThan(initialRequestX - 100);
         expect(await eventViewport.boundingBox()).toEqual(initialViewport);
         const requestButton = observer.getByRole("button", { name: "View request correlation" });
         await expect(requestButton.locator("svg")).toHaveCount(1);
@@ -463,12 +482,16 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(sourceLines).toHaveText(source ?? "");
         const sourceHeight = () =>
             technical.locator(".monaco-editor").evaluate((editor) => {
-                const body = editor.closest(".vq-sheet-body")!;
+                const body =
+                    editor.closest(".vq-sheet-body") ??
+                    (() => {
+                        throw new Error("Missing test fixture");
+                    })();
                 const { paddingTop, paddingBottom } = getComputedStyle(body);
                 const available = body.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
                 return { height: editor.clientHeight, available };
             });
-        const viewport = page.viewportSize()!;
+        const viewport = requirePresent(page.viewportSize());
         await expect
             .poll(async () => {
                 const { height, available } = await sourceHeight();
@@ -497,7 +520,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(badges.nth(1)).toHaveText("Retry attempt (demo)");
         await expect(detail.getByText("First attempt (demo)")).toHaveCount(0);
         expect(displayReads).toEqual([attemptId, retryId]);
-        expect(summaryReads).toBe(0);
+        expect(summaryReads).toBe(1);
     } finally {
         closeStream.resolve();
     }
@@ -518,7 +541,12 @@ test("evidence screenshots scale within the preview dialog and remain available 
             const canvas = document.createElement("canvas");
             canvas.width = width;
             canvas.height = height;
-            canvas.getContext("2d")!.fillRect(0, 0, width, height);
+            (
+                canvas.getContext("2d") ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).fillRect(0, 0, width, height);
             return canvas.toDataURL("image/png").split(",")[1];
         });
     }, images);
@@ -548,7 +576,7 @@ test("evidence screenshots scale within the preview dialog and remain available 
     await page.getByRole("button", { name: "Evidence", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Evidence", exact: true });
     await expect(drawer.getByRole("columnheader", { name: "Size (KB)" })).toBeVisible();
-    expect((await drawer.boundingBox())!.width).toBeLessThanOrEqual(560);
+    expect(requirePresent(await drawer.boundingBox()).width).toBeLessThanOrEqual(560);
     for (const [i, { width, height }] of images.entries()) {
         const row = drawer.getByRole("table").locator("tbody tr").nth(i);
         const button = row.getByRole("button", { name: "Preview Screenshot", exact: true });
@@ -570,11 +598,15 @@ test("evidence screenshots scale within the preview dialog and remain available 
             expect(imageBox.height).toBeLessThan(height);
         }
         await preview.getByRole("button", { name: "Zoom in screenshot", exact: true }).click();
-        await expect.poll(async () => (await image.boundingBox())!.width).toBeGreaterThan(imageBox.width);
-        await expect.poll(async () => (await preview.boundingBox())!.width).toBeGreaterThan(dialogBox.width);
-        await expect.poll(async () => (await preview.boundingBox())!.height).toBeGreaterThan(dialogBox.height);
+        await expect.poll(async () => requirePresent(await image.boundingBox()).width).toBeGreaterThan(imageBox.width);
+        await expect
+            .poll(async () => requirePresent(await preview.boundingBox()).width)
+            .toBeGreaterThan(dialogBox.width);
+        await expect
+            .poll(async () => requirePresent(await preview.boundingBox()).height)
+            .toBeGreaterThan(dialogBox.height);
         await preview.getByRole("button", { name: "Zoom out screenshot", exact: true }).click();
-        await expect.poll(async () => (await image.boundingBox())!.width).toBeCloseTo(imageBox.width, 0);
+        await expect.poll(async () => requirePresent(await image.boundingBox()).width).toBeCloseTo(imageBox.width, 0);
         await preview.getByRole("button", { name: "Close", exact: true }).click();
         await expect(button).toBeFocused();
     }
@@ -590,13 +622,19 @@ test("evidence previews render HTML safely and preserve read-only source and log
         {
             id: "html",
             kind: "HTML",
-            text: '<!doctype html><style>h1{color:rgb(10, 20, 30)}</style><h1>Evidence report</h1><script>document.body.textContent="Unexpected script";</script><img src="https://invalid.example/beacon"><a href="https://invalid.example/other">Related page</a>',
+            text:
+                "<!doctype html><style>h1{color:rgb(10, 20, 30)}</style><h1>Evidence " +
+                'report</h1><script>document.body.textContent="Unexpected script";</script>' +
+                '<img src="https://invalid.example/beacon"><a ' +
+                'href="https://invalid.example/other">Related page</a>',
         },
         { id: "json", kind: "DOWNLOAD", text: '{"count":9007199254740993,"tree":{"enabled":true},"count":2}' },
         {
             id: "xml",
             kind: "JUNIT",
-            text: '<?xml version="1.0"?><testsuite name="checkout"><testcase><system-out>A  <b/>   B</system-out></testcase></testsuite>',
+            text:
+                '<?xml version="1.0"?><testsuite name="checkout"><testcase><system-out>A  ' +
+                "<b/>   B</system-out></testcase></testsuite>",
         },
         { id: "log", kind: "LOG", text: "    first  line\n\n  next\tfield\n" },
         { id: "source", kind: "SOURCE", text: 'export function run() {\n    return "result";\n}' },
@@ -835,6 +873,8 @@ test("run evidence previews and downloads on the current page while attempt evid
     ];
     const artifacts = Array.from({ length: 12 }, (_, index) => ({
         id: `evidence-${index + 1}`,
+        filename: `file-${index + 1}`,
+        caseTitle: index >= 10 ? "Second case" : "First case",
         attemptId: [otherAttempt, retryId][index - 10] ?? attemptId,
         caseExecutionId: index >= 10 ? otherCase : caseExecutionId,
         attemptNo: index === 11 ? 2 : 1,
@@ -850,7 +890,7 @@ test("run evidence previews and downloads on the current page while attempt evid
         return route.fulfill({ contentType: "text/plain", body: "Retained log for the first attempt" });
     });
     await page.context().route("**/attempts/*/artifacts?*", (route) => {
-        const selected = new URL(route.request().url()).pathname.split("/").at(-2)!;
+        const selected = requirePresent(new URL(route.request().url()).pathname.split("/").at(-2));
         attemptEvidenceReads.push(selected);
         return route.fulfill({
             json: { data: pageData(artifacts.filter((artifact) => artifact.attemptId === selected)) },
@@ -880,17 +920,19 @@ test("run evidence previews and downloads on the current page while attempt evid
         });
     });
     await page.goto(reportPath);
-    const evidenceTab = page.getByRole("tab", { name: "All evidence", exact: true });
+    const evidenceTab = page.getByRole("tab", { name: "File evidence", exact: true });
     await evidenceTab.click();
-    const evidencePanel = page.getByRole("tabpanel", { name: "All evidence", exact: true });
+    const evidencePanel = page.getByRole("tabpanel", { name: "File evidence", exact: true });
     const table = evidencePanel.getByRole("table", { name: "Run evidence" });
-    await expect(table.getByRole("cell", { name: "evidence-1", exact: true })).toBeVisible();
-    const expired = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "evidence-1", exact: true }) });
+    await expect(table.getByRole("cell", { name: "file-1", exact: true })).toBeVisible();
+    const expired = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "file-1", exact: true }) });
     await expect(expired.getByRole("button")).toHaveCount(0);
-    await expect(table.getByRole("cell", { name: otherCase })).toHaveCount(0);
+    await expired.getByText("file-1", { exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText("evidence-1");
+    await expect(table.getByRole("cell", { name: "Second case" })).toHaveCount(0);
     await evidencePanel.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(table.getByRole("cell", { name: "evidence-11", exact: true })).toBeVisible();
-    await expect(table.getByRole("cell", { name: otherCase })).toHaveCount(2);
+    await expect(table.getByRole("cell", { name: "file-11", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "Second case" })).toHaveCount(2);
     expect(
         evidenceQueries.filter((query) => !query.has("caseExecutionId")).map((query) => query.get("page")),
     ).toContain("2");
@@ -918,10 +960,10 @@ test("run evidence previews and downloads on the current page while attempt evid
     await detail.close();
     await expect(attemptsTab).toHaveAttribute("aria-selected", "true");
     await evidenceTab.click();
-    await expect(table.getByRole("cell", { name: "evidence-11", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "file-11", exact: true })).toBeVisible();
     const evidenceRow = table
         .getByRole("row")
-        .filter({ has: page.getByRole("cell", { name: "evidence-11", exact: true }) });
+        .filter({ has: page.getByRole("cell", { name: "file-11", exact: true }) });
     await expect(evidenceRow.getByRole("link")).toHaveCount(0);
     const previewButton = evidenceRow.getByRole("button", { name: "Preview Log", exact: true });
     await previewButton.click();
@@ -946,7 +988,7 @@ test("run evidence previews and downloads on the current page while attempt evid
     );
     await setConsoleTheme(page, true);
     await chooseLanguage(page, "zh");
-    await expect(page.getByRole("tab", { name: "全部证据", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "文件证据", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "执行尝试", exact: true }).click();
     const localized = page.getByRole("link", { name: "尝试 2 通过", exact: true });
     await expect(localized.locator(":scope > span")).toHaveText(["尝试 2", "通过"]);
@@ -974,9 +1016,10 @@ test("read-only report viewers see evidence metadata without raw file actions", 
         }),
     );
     await page.goto(reportPath);
-    await page.getByRole("tab", { name: "All evidence", exact: true }).click();
+    await page.getByRole("tab", { name: "File evidence", exact: true }).click();
     const row = page.getByRole("table", { name: "Run evidence" }).locator("tbody tr");
-    await expect(row).toContainText("restricted-log");
+    await row.locator("td").filter({ hasText: "Log" }).first().locator("span").hover();
+    await expect(page.getByRole("tooltip")).toHaveText("restricted-log");
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link")).toHaveCount(0);
 });
@@ -1015,7 +1058,15 @@ test("all evidence filters by a searchable run case and multiple states and type
         const page = Number(params.get("page") ?? 1);
         const size = Number(params.get("size"));
         return route.fulfill({
-            json: { data: { items: rows.slice((page - 1) * size, page * size), page, size, total: rows.length, totalPages: Math.ceil(rows.length / size) } },
+            json: {
+                data: {
+                    items: rows.slice((page - 1) * size, page * size),
+                    page,
+                    size,
+                    total: rows.length,
+                    totalPages: Math.ceil(rows.length / size),
+                },
+            },
         });
     });
     await page.route(`**${runPath}/report/artifacts?*`, (route) => {
@@ -1044,8 +1095,8 @@ test("all evidence filters by a searchable run case and multiple states and type
         });
     });
     await page.goto(reportPath);
-    await page.getByRole("tab", { name: "All evidence", exact: true }).click();
-    const panel = page.getByRole("tabpanel", { name: "All evidence" });
+    await page.getByRole("tab", { name: "File evidence", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "File evidence" });
     const table = panel.getByRole("table", { name: "Run evidence" });
     await panel.getByRole("button", { name: "Next", exact: true }).click();
     await expect(table.locator("tbody tr")).toHaveCount(2);
@@ -1065,10 +1116,10 @@ test("all evidence filters by a searchable run case and multiple states and type
         reset.boundingBox(),
     ]);
     const centerY = (box: NonNullable<typeof searchBox>) => box.y + box.height / 2;
-    expect(centerY(searchBox!)).toBeCloseTo(centerY(filterBox!), 0);
-    expect(centerY(filterBox!)).toBeCloseTo(centerY(resetBox!), 0);
-    expect(searchBox!.x + searchBox!.width).toBeLessThan(filterBox!.x);
-    expect(filterBox!.x + filterBox!.width).toBeLessThan(resetBox!.x);
+    expect(centerY(requirePresent(searchBox))).toBeCloseTo(centerY(requirePresent(filterBox)), 0);
+    expect(centerY(requirePresent(filterBox))).toBeCloseTo(centerY(requirePresent(resetBox)), 0);
+    expect(requirePresent(searchBox).x + requirePresent(searchBox).width).toBeLessThan(requirePresent(filterBox).x);
+    expect(requirePresent(filterBox).x + requirePresent(filterBox).width).toBeLessThan(requirePresent(resetBox).x);
     await controls.evaluate((row) => {
         row.style.removeProperty("inline-size");
     });
@@ -1086,17 +1137,21 @@ test("all evidence filters by a searchable run case and multiple states and type
     const checkout = page.getByRole("option", { name: /Checkout basket/ });
     await expect(checkout).toBeVisible();
     const uuidTail = checkout.locator(".vq-combobox-option-prefix");
-    await expect(uuidTail).toHaveText(caseExecutionId.split("-").at(-1)!);
+    await expect(uuidTail).toHaveText(requirePresent(caseExecutionId.split("-").at(-1)));
     await expect(uuidTail).toHaveCSS("font-family", /monospace/);
     await expect(checkout).toHaveText(`${caseExecutionId.split("-").at(-1)} · Checkout basket`);
     await expect(checkout).not.toContainText(caseExecutionId);
     await checkout.hover();
     const tip = page.locator(".vq-tooltip").filter({ hasText: "Checkout basket" });
     await expect(tip).toBeVisible();
-    await expect.poll(() => tip.evaluate((bubble) => {
-        const { x, y, width, height } = bubble.getBoundingClientRect();
-        return bubble.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-    })).toBe(true);
+    await expect
+        .poll(() =>
+            tip.evaluate((bubble) => {
+                const { x, y, width, height } = bubble.getBoundingClientRect();
+                return bubble.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }),
+        )
+        .toBe(true);
     await expect(page.getByRole("tooltip")).toHaveText(`${caseExecutionId} · Checkout basket`);
     await expect(page.getByRole("option", { name: /Payment declined$/ })).toBeVisible();
     await expect(page.getByRole("option", { name: /Unnamed case$/ })).toBeVisible();
@@ -1115,9 +1170,12 @@ test("all evidence filters by a searchable run case and multiple states and type
     await expect(table.locator("tbody tr")).toHaveCount(6);
     await filter.click();
     const status = page.getByRole("menuitem", { name: "Status", exact: true });
-    await status.locator(":scope > span").first().evaluate((label) => {
-        label.textContent = "Long status category label ".repeat(20);
-    });
+    await status
+        .locator(":scope > span")
+        .first()
+        .evaluate((label) => {
+            label.textContent = "Long status category label ".repeat(20);
+        });
     const arrows = page.locator(".vq-table-filter-category > svg");
     await expect(arrows).toHaveCount(2);
     const [statusArrow, kindArrow] = await arrows.evaluateAll((items) =>
@@ -1270,7 +1328,7 @@ test("combined report filters, standalone detail and Back preserve the matching 
     });
     await page.goto(`/reports?workspaceId=${workspace.id}`);
     const history = page.getByRole("table", { name: "Run history" });
-    await expect(history.getByRole("cell", { name: imported.id, exact: true })).toBeVisible();
+    await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Run history" })).toHaveCount(0);
     await expect(page.getByText("Workspace audit", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -1308,8 +1366,8 @@ test("combined report filters, standalone detail and Back preserve the matching 
     await end.fill("2026-12-02T10:00");
     await filter.getByRole("button", { name: "Apply filters" }).click();
     await expect.poll(() => queries.at(-1)?.get("to")).toBe("2026-12-02T02:00:00.000Z");
-    await expect(history.getByRole("cell", { name: imported.id, exact: true })).toHaveCount(0);
-    const applied = queries.at(-1)!;
+    await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toHaveCount(0);
+    const applied = requirePresent(queries.at(-1));
     expect(applied.get("from")).toBe("2026-12-01T02:00:00.000Z");
     expect(applied.get("sources")?.split(",").sort()).toEqual(["CONNECTED_LOCAL", "MANAGED_CLOUD"]);
     expect(applied.get("states")?.split(",").sort()).toEqual(["FINISHED", "QUEUED"]);
@@ -1336,7 +1394,7 @@ test("combined report filters, standalone detail and Back preserve the matching 
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect.poll(() => queries.at(-1)?.has("outcomes")).toBe(false);
     expect(queries.at(-1)?.get("page")).toBe("1");
-    await expect(history.getByRole("cell", { name: imported.id, exact: true })).toBeVisible();
+    await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toBeVisible();
 });
 
 for (const [language, theme] of [
@@ -1386,16 +1444,25 @@ for (const [language, theme] of [
             await expect(loading).toHaveText("");
             await expect(loading.locator("svg")).toBeVisible();
             loadReport.resolve();
-            await page.getByRole("tab", { name: zh ? "全部证据" : "All evidence", exact: true }).click();
+            await page.getByRole("tab", { name: zh ? "文件证据" : "File evidence", exact: true }).click();
             const picker = page.getByRole("combobox", { name: zh ? "搜索用例" : "Search cases", exact: true });
             await picker.click();
             const popup = page.locator(".vq-workspace-combobox-popup");
             const pickerSpinner = popup.getByRole("status");
             await expect(pickerSpinner).toHaveText("");
             await expect(pickerSpinner.locator("svg")).toBeVisible();
-            const [glyph, bounds] = await Promise.all([pickerSpinner.locator("svg").boundingBox(), popup.boundingBox()]);
-            expect(glyph!.x + glyph!.width / 2).toBeCloseTo(bounds!.x + bounds!.width / 2, 0);
-            expect(glyph!.y + glyph!.height / 2).toBeCloseTo(bounds!.y + bounds!.height / 2, 0);
+            const [glyph, bounds] = await Promise.all([
+                pickerSpinner.locator("svg").boundingBox(),
+                popup.boundingBox(),
+            ]);
+            expect(requirePresent(glyph).x + requirePresent(glyph).width / 2).toBeCloseTo(
+                requirePresent(bounds).x + requirePresent(bounds).width / 2,
+                0,
+            );
+            expect(requirePresent(glyph).y + requirePresent(glyph).height / 2).toBeCloseTo(
+                requirePresent(bounds).y + requirePresent(bounds).height / 2,
+                0,
+            );
             loadPicker.resolve();
             await expect(popup.getByRole("option", { name: /Recovered case$/ })).toBeVisible();
             await expect(pickerSpinner).toHaveCount(0);
@@ -1483,8 +1550,8 @@ for (const [language, theme] of [
             summary.locator("header").boundingBox(),
             framedTables.first().boundingBox(),
         ]);
-        expect(headingBox!.x).toBeCloseTo(tableBox!.x, 0);
-        expect(headingBox!.width).toBeCloseTo(tableBox!.width, 0);
+        expect(requirePresent(headingBox).x).toBeCloseTo(requirePresent(tableBox).x, 0);
+        expect(requirePresent(headingBox).width).toBeCloseTo(requirePresent(tableBox).width, 0);
         for (const table of await framedTables.all()) {
             await expect(table).toHaveCSS("border-top-width", "1px");
         }
@@ -1524,8 +1591,8 @@ for (const [language, theme] of [
         await displayRequest;
         const zh = language === "zh";
         const caseLabel = zh ? "用例执行" : "Case execution";
-        const queued = `${caseLabel} ${caseExecutionId}`;
-        const passed = `${caseLabel} ${historical}`;
+        const queued = `${caseLabel} ${caseExecutionId.slice(-12)}`;
+        const passed = `${caseLabel} ${historical.slice(-12)}`;
         const attemptsTab = zh ? "执行尝试" : "Execution attempts";
         await page.getByRole("tab", { name: attemptsTab, exact: true }).click();
         const attemptsTable = page.getByRole("table", { name: attemptsTab, exact: true });

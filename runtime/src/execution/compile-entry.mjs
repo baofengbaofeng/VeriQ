@@ -99,7 +99,7 @@ else
             );
             result = { kind: "READY" };
         }
-    } catch (error) {
+    } catch {
         if (invocation.kind !== "VALIDATE" && invocation.localDraftCompile !== true)
             throw new Error("COMPILED_PROVENANCE_MISMATCH");
         const code = diagnostics?.[0]?.code ?? "COMPILATION_FAILED";

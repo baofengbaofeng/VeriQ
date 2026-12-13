@@ -15,7 +15,9 @@ type SettingsProps = {
 
 const bridge = window.veriq;
 
-/** The host owns applied values. Drafts live only for this dialog and survive failed submissions. */
+/**
+ * The host owns applied values. Drafts live only for this dialog and survive failed submissions.
+ */
 export function DesktopSettings({ state, busy, action, close, clear, workspace }: SettingsProps) {
     const { language } = useAppLocale();
     const label = (zh: string, en: string) => (language === "zh" ? zh : en);
@@ -109,7 +111,8 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                     <p>
                         {label(
                             "源码版仅直连启动器指定的本机服务，重启后恢复默认地址。",
-                            "The source build connects directly to local servers selected by the launcher. Restarting restores its default.",
+                            "The source build connects directly to local servers selected by the " +
+                                "launcher. Restarting restores its default.",
                         )}
                     </p>
                 ) : (
@@ -126,7 +129,8 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                         <p>
                             {label(
                                 "留空使用系统代理。HTTPS 使用系统信任库验证证书。",
-                                "Leave blank to use the system proxy. HTTPS verifies certificates using the system trust store.",
+                                "Leave blank to use the system proxy. HTTPS verifies certificates using the " +
+                                    "system trust store.",
                             )}
                         </p>
                     </>
@@ -189,8 +193,11 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                                 <summary>{label("凭据与升级", "Credentials and updates")}</summary>
                                 <p>
                                     {label(
-                                        "先停止在线领取与执行。迁移会核验系统保险库和加密数据，再移除旧明文。仅在初始化中断且没有凭据时恢复空保险库。",
-                                        "Stop online polling and execution first. Migration verifies encrypted data before removing legacy plaintext. Recover an empty vault only after interrupted initialization without credentials.",
+                                        "先停止在线领取与执行。迁移会核验系统保险库和加密数据，再移除旧明文。" +
+                                            "仅在初始化中断且没有凭据时恢复空保险库。",
+                                        "Stop online polling and execution first. Migration verifies encrypted data " +
+                                            "before removing legacy plaintext. Recover an empty vault only after " +
+                                            "interrupted initialization without credentials.",
                                     )}
                                 </p>
                                 <Button tone="secondary" onClick={() => run("migrateCredentials")}>
@@ -202,7 +209,8 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                                 <p>
                                     {label(
                                         "升级前先恢复隔离或未知进程。卸载默认保留配置、凭据与历史。",
-                                        "Recover quarantined or unknown processes before updating. Uninstall retains settings, credentials and history.",
+                                        "Recover quarantined or unknown processes before updating. Uninstall " +
+                                            "retains settings, credentials and history.",
                                     )}
                                 </p>
                                 <Button tone="secondary" onClick={() => void action(() => bridge.installUpdate())}>
@@ -223,7 +231,8 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                     <p>
                         {label(
                             "HTTPS 绑定从已认证的平台刷新。本机 HTTP 开发环境需独立核对管理员提供的公钥指纹。",
-                            "HTTPS refreshes trust from the authenticated platform. For local HTTP, independently verify the fingerprint provided by your administrator.",
+                            "HTTPS refreshes trust from the authenticated platform. For local HTTP, " +
+                                "independently verify the fingerprint provided by your administrator.",
                         )}
                     </p>
                     <label>

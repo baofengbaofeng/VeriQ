@@ -89,11 +89,13 @@
 }
 
 .vq-sheet-resize-track {
+    /* biome-ignore lint/complexity/noImportantStyles: Override the inline position of the panel group. */
     position: absolute !important;
     inset-inline-end: -1px;
     top: 0;
     bottom: 0;
     z-index: 2;
+    /* biome-ignore lint/complexity/noImportantStyles: Override the inline width of the panel group. */
     width: var(--vq-sheet-max) !important;
     pointer-events: none;
 }

@@ -804,10 +804,8 @@ async def test_history_caller_and_usage_share_the_period_and_filter_scope(site):
         assert data["total"] == 1 and [row["id"] for row in data["items"]] == [generations[1]["id"]]
         aggregated = await c.get(base + "/generations/usage", params=filters)
         assert aggregated.status_code == 200, aggregated.text
-        assert (
-            sum(row["inputTokens"] for row in aggregated.json()["data"]["points"])
-            == (generations[1]["inputTokens"])
-        )
+        points = aggregated.json()["data"]["points"]
+        assert sum(row["inputTokens"] for row in points) == generations[1]["inputTokens"]
         for invalid in (
             {"purpose": "CASE_DRAFT,CONVERSATION"},
             {"status": "SUCCEEDED,FAILED"},

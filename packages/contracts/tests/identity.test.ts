@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import { expect, test } from "vitest";
 import { validateSchema, assetSourceBytes, type BrowserSsoAuthConfigV1 } from "../src/index.js";
 import source from "../fixtures/asset-source.json" with { type: "json" };
@@ -100,7 +101,7 @@ test("source identity binds optional registry configurations", () => {
 });
 test("fixture contracts admit explicit inputs and isolated service identities", () => {
     const c = {
-        ...source.snapshot.assets[0]!.document,
+        ...requirePresent(source.snapshot.assets[0]).document,
         fixtureInput: { name: "{{data.name}}" },
     };
     expect(validateSchema("CaseDslV1", c)).toEqual([]);

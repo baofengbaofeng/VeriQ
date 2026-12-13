@@ -40,6 +40,9 @@ In shared data tables, size sequence, timestamp, status, count and action column
 
 Across same-origin Web tabs, keep at most one inbox stream. Waiting tabs poll and re-read their authorized inbox on account-scoped invalidation signals. Verify that another tab takes over when the stream owner closes. The Web notifications list stays within the table viewport. Long summaries truncate and keep the row background and plain text on hover. Message cells are plain text. Read status uses a badge. Filter by any selected notification types before pagination, independently of the account-wide unread count. New unread messages observed after the initial authorized inbox snapshot appear in an Info Alert centered horizontally within the main content area near the bottom of the viewport, capped at 550px. Verify first-load silence, live updates, and the Go to action separately.
 
+When changing macOS packaging dependencies, check the 20 asset source files and 21 generator inputs against
+the workflow, both binding tests and the desktop installation acceptance guide.
+
 Verify that the signed-out desktop uses the shared authentication layout, with browser OAuth, local guides and an
 offline Desktop tools entry. Check the same connection dialog from the sign-in gear and both account menus.
 Only launcher-approved loopback origins are selectable in the source build. Verify both languages, themes and the return to sign-in without exposing credentials.
@@ -67,6 +70,9 @@ metadata routine when the runtime identity cannot inspect triggers directly.
 Model call verification covers out-of-transaction HTTP, budget reservation before the call, permission and input recheck after the call, known and unknown usage, and idempotent replay. The local simulator in `srv/tests/ai/test_generation.py` verifies both the OpenAI-compatible and Anthropic protocols.
 
 Dataset connection, precheck, and copying belong to `srv/resources/datasets/`. Temporary table queries shared by scenarios such as Agent messages and resource editing belong to `srv/table_queries/`. DRF validates the request and then calls the public operations in `native_queries.py`; domain operations perform counting and paging under the working-copy revision lock, and quotas read the latest commit after acquiring the employee row lock. When creating large batches of temporary rows, verify uncommitted rollback and result auditing after a client disconnect; snapshot copying and paging should complete within the database.
+
+Case draft actions wait for all named dataset version lookups. Delay the detail response in the browser journey,
+verify that saving is disabled, then check the saved ID and removal of obsolete HTTP arguments.
 
 Web temporary table editing actions wait for the query result of the current data source and page, preserving the disabled state during initial loading. Real browser regression must suspend the first page query, check that the add-row button never becomes briefly enabled during that time, and resume operations after a valid result arrives.
 
@@ -131,6 +137,8 @@ Deployment accounts use a server-backed Enabled or Disabled filter combined with
 In the device management dialog, the member sharing table keeps its accessible name without a visible heading above it.
 
 The Web workspace picker remembers the last authorized workspace for the current employee in the current browser tab. Refreshing rechecks access through the directory or workspace detail. Explicit links take precedence, and a remembered workspace that is no longer accessible falls back to the first authorized workspace.
+
+Verify that each Web tab shows `VeriQ · workspace name · sign-in tagline` using the current authorized name. Omit the workspace segment when unavailable and in every desktop mode. Check that the tagline tracks the interface language and sign-out clears the name.
 Device settings show the sharing label and both regular-weight radio options on one line. Place Revoke device to the right of Save sharing. Show the Basic Table 2 member picker only for member sharing. Verify page-scoped select-all, retained selections across pages, individual removal, the private state with no members selected, and confirmation before revocation.
 Keep the authenticated employee's existing explicit device grant in both sharing modes. The member picker disables their own row's selection and removal controls. Verify that direct self-removal receives 409 before grant, trust, delivery, audit, or receipt writes and that other members can still be removed.
 

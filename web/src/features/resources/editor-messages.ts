@@ -227,7 +227,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Case settings": ["用例设置", "Case settings"],
     "Case kind help": [
         "READ 用于读取、检查页面或数据。WRITE 用于提交或修改数据，需要指定用于确认持久化结果的步骤。",
-        "Use READ to inspect pages or data. Use WRITE to submit or modify data and select a step that verifies persistence.",
+        "Use READ to inspect pages or data. Use WRITE to submit or modify data and " +
+            "select a step that verifies persistence.",
     ],
     "Use a path starting with /.": ["填写以 / 开头的路径。", "Use a path starting with /."],
     "Enter the fixture lifetime in seconds.": ["以秒为单位填写夹具有效期。", "Enter the fixture lifetime in seconds."],
@@ -274,7 +275,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "No named datasets": ["暂无命名数据集", "No named datasets"],
     "Case dataset alias format": [
         "以英文字母或下划线开头，可包含数字、点和连字符，最多 160 个字符",
-        "Start with an ASCII letter or underscore. Letters, digits, underscores, dots and hyphens are allowed, up to 160 characters",
+        "Start with an ASCII letter or underscore. Letters, digits, underscores, " +
+            "dots and hyphens are allowed, up to 160 characters",
     ],
     "Case dataset alias reserved": ["此别名已在当前用例中使用", "This alias is already used in the case"],
     "Case dataset version required to add alias": [

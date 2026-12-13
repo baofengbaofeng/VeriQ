@@ -4,6 +4,7 @@
  * modify the host credential backend, and does not misrepresent an independent test path as installed
  * product integration.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFile, lstat } from "node:fs/promises";
@@ -651,8 +652,8 @@ function validRemoveSequence(records: readonly DiagnosticRecord[]): boolean {
     const removes = records.filter((record) => record.stage === "OP" && record.nativeOperation === "remove");
     return (
         removes.length <= 2 &&
-        (!removes.length || removes[0]!.state === "entered") &&
-        (removes.length < 2 || removes[1]!.state !== "entered")
+        (!removes.length || requirePresent(removes[0]).state === "entered") &&
+        (removes.length < 2 || requirePresent(removes[1]).state !== "entered")
     );
 }
 
@@ -718,7 +719,7 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
             const predicates = ["array", "unique"];
             const index = predicates.includes(h.phase) ? predicates.indexOf(h.phase) : 2;
             for (let n = 0; n < Math.min(index + 1, 2); n++) {
-                const key = predicates[n]!;
+                const key = requirePresent(predicates[n]);
                 if (n < index && h[key] !== true) return;
                 if (key in h) fields.push(key);
                 else if (n < index) return;
@@ -731,7 +732,7 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
             if (index >= 0) {
                 if (h.readStatus !== 0) return;
                 for (let n = 0; n < Math.min(index + 1, 2); n++) {
-                    const key = predicates[n]!;
+                    const key = requirePresent(predicates[n]);
                     if (n < index && h[key] !== true) return;
                     if (key in h) fields.push(key);
                     else if (n < index) return;
@@ -746,7 +747,7 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
         if (index >= 0) {
             if (h.readStatus !== 0) return;
             for (let n = 0; n < Math.min(index + 1, 4); n++) {
-                const key = predicates[n]!;
+                const key = requirePresent(predicates[n]);
                 if (n < index && h[key] !== true) return;
                 if (key in h) fields.push(key);
                 else if (n < index) return;
@@ -1001,7 +1002,7 @@ export function createDarwinDiagnosticFilter() {
                             );
                             if (
                                 !item ||
-                                (item.stage === "HR" && admittedReads.has(item.read!)) ||
+                                (item.stage === "HR" && admittedReads.has(requirePresent(item.read))) ||
                                 (item.nativeOperation === "remove" && !validRemoveSequence([...records, item]))
                             )
                                 rejected = true;
@@ -1015,7 +1016,7 @@ export function createDarwinDiagnosticFilter() {
                                     incomplete = true;
                                 } else {
                                     if (item.stage === "HR") {
-                                        admittedReads.add(item.read!);
+                                        admittedReads.add(requirePresent(item.read));
                                         incomplete ||= item.transport !== "AVAILABLE";
                                     }
                                     records.push(item);
@@ -1174,8 +1175,8 @@ export function collectDarwinDiagnostics(streams: Buffer[]) {
                         throw new Error();
                     const reads = records.filter((record) => record?.stage === "HR");
                     if (
-                        new Set(reads.map((record) => record!.read)).size !== reads.length ||
-                        (reads.some((record) => record!.transport !== "AVAILABLE") && !item.incomplete)
+                        new Set(reads.map((record) => requirePresent(record).read)).size !== reads.length ||
+                        (reads.some((record) => requirePresent(record).transport !== "AVAILABLE") && !item.incomplete)
                     )
                         throw new Error();
                     const safe: DiagnosticSummary = {
@@ -1225,7 +1226,7 @@ export async function dedicatedFixture() {
         !info.isFile() ||
         info.isSymbolicLink() ||
         info.size > 4096 ||
-        info.uid !== process.getuid!() ||
+        info.uid !== requirePresent(process.getuid)() ||
         info.mode & 0o077
     )
         throw new Error("DARWIN_VAULT_SESSION_CONFIG_INVALID");

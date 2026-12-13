@@ -3,6 +3,7 @@
  * still pass compile semantic checks, and that standalone libraries and execution matrices have different
  * requirements.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import remote from "../../contracts/fixtures/http-dataset.json" with { type: "json" };
@@ -30,12 +31,12 @@ function diagnostics(document: unknown) {
 }
 
 test("datasetV2 validates sparse rows and typed values", () => {
-    const sparse = structuredClone(fixtures[0]!.document);
-    const numeric = fixtures[1]!;
-    const x: Record<string, unknown> = sparse.source.rows[0]!.values;
+    const sparse = structuredClone(requirePresent(fixtures[0]).document);
+    const numeric = requirePresent(fixtures[1]);
+    const x: Record<string, unknown> = requirePresent(sparse.source.rows[0]).values;
     expect(diagnostics(sparse)).toEqual([]);
     expect(diagnostics(numeric.document)).toEqual([
-        expect.objectContaining({ ...numeric.issue, path: "/assets/0/document" + numeric.issue!.path }),
+        expect.objectContaining({ ...numeric.issue, path: "/assets/0/document" + requirePresent(numeric.issue).path }),
     ]);
     Object.assign(x, { label: null });
     expect(diagnostics(sparse)).toEqual([]);
@@ -58,7 +59,7 @@ test("datasetV2 validates sparse rows and typed values", () => {
 test("tree rejects unresolved and cyclic parent links", () => {
     for (const { document, issue } of fixtures.slice(2, 4)) {
         expect(diagnostics(document)).toEqual([
-            expect.objectContaining({ ...issue, path: "/assets/0/document" + issue!.path }),
+            expect.objectContaining({ ...issue, path: "/assets/0/document" + requirePresent(issue).path }),
         ]);
     }
 });
@@ -71,7 +72,7 @@ test("legacy dataset validates with its original shape and semantics", () => {
 });
 
 test("empty static dataset validates on its own", () => {
-    expect(diagnostics(fixtures.at(-1)!.document)).toEqual([]);
+    expect(diagnostics(requirePresent(fixtures.at(-1)).document)).toEqual([]);
 });
 
 test("tree validates one hundred levels and rejects a deeper child", () => {
@@ -81,7 +82,7 @@ test("tree validates one hundred levels and rejects a deeper child", () => {
         parentKey: i === 0 ? null : `node_${i - 1}`,
         order: 0,
     }));
-    const document = { ...fixtures[2]!.document, source: { kind: "STATIC", rows } };
+    const document = { ...requirePresent(fixtures[2]).document, source: { kind: "STATIC", rows } };
     expect(diagnostics({ ...document, source: { kind: "STATIC", rows: rows.slice(0, 100) } })).toEqual([]);
     expect(diagnostics(document)).toEqual([
         expect.objectContaining({
@@ -96,7 +97,7 @@ test("tree rejects duplicate row keys and undeclared value fields", () => {
         { key: "node", values: {}, parentKey: null, order: 0 },
         { key: "node", values: { "unknown/key": true }, parentKey: null, order: 0 },
     ];
-    const document = { ...fixtures[2]!.document, source: { kind: "STATIC", rows } };
+    const document = { ...requirePresent(fixtures[2]).document, source: { kind: "STATIC", rows } };
     expect(diagnostics(document)).toEqual([
         expect.objectContaining({ code: "DATASET_DUPLICATE_ROW_KEY", path: "/assets/0/document/source/rows/1/key" }),
         expect.objectContaining({
@@ -107,7 +108,7 @@ test("tree rejects duplicate row keys and undeclared value fields", () => {
 });
 
 test("the suite rejects an empty dataset used as its matrix driver", () => {
-    const data = asset(3, "DATASET", fixtures.at(-1)!.document);
+    const data = asset(3, "DATASET", requirePresent(fixtures.at(-1)).document);
     const suite = asset(4, "SUITE", { schemaVersion: "1.0", cases: [{ versionId: id(1), datasetVersionId: id(3) }] });
     expect(analyze(snapshot(undefined, [data, suite])).issues).toEqual([
         expect.objectContaining({ code: "DATASET_EMPTY_MATRIX", path: "/assets/3/document/cases/0/datasetVersionId" }),
@@ -115,7 +116,7 @@ test("the suite rejects an empty dataset used as its matrix driver", () => {
 });
 
 test("the case accepts a typed string from its matrix and detects sparse bindings", () => {
-    const document = fixtures[0]!.document;
+    const document = requirePresent(fixtures[0]).document;
     const data = asset(3, "DATASET", document);
     expect(
         analyze(

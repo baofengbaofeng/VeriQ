@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { execFileSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { Header, type HeaderData } from "tar";
@@ -114,18 +115,20 @@ export function archiveModel(arch: Arch = "x64") {
     ];
     value.nodeReceipt.inputLinks = nodeEntries
         .filter((e) => e.kind === "link")
-        .map((e) => ({ path: e.path, target: e.target! }));
+        .map((e) => ({ path: e.path, target: requirePresent(e.target) }));
     value.chromeLayout.layout.frameworkRoots = [`browser/${framework}`];
     value.chromeLayout.layout.allowedLinks = chromeEntries
         .filter((e) => e.kind === "link")
-        .map((e) => ({ path: `browser/${e.path}`, target: e.target! }));
+        .map((e) => ({ path: `browser/${e.path}`, target: requirePresent(e.target) }));
     const bind = (node = tarBytes(nodeEntries), chrome = zipBytes(chromeEntries)) => {
         Object.assign(value.recipe.node.file, value.put(value.recipe.node.file.path, node));
         Object.assign(value.recipe.chrome.file, value.put(value.recipe.chrome.file.path, chrome));
         value.nodeReceipt.archiveSha256 = hash(node);
         for (const instance of value.nodeReceipt.npmGraph.instances)
             instance.lockSnapshot = `node-archive:${hash(node)}:.`;
-        const npm = Buffer.from(nodeEntries.find((e) => e.path.endsWith("/npm/package.json"))!.body!);
+        const npm = Buffer.from(
+            requirePresent(requirePresent(nodeEntries.find((e) => e.path.endsWith("/npm/package.json"))).body),
+        );
         Object.assign(value.nodeReceipt.npmPackageJson, {
             sizeBytes: npm.length,
             sha256: hash(npm),

@@ -29,7 +29,8 @@ async def test_expired_claims_manual_edits_and_workspace_scope(migrated_settings
                 [(workspace, "own"), (other, "other")],
             )
             cursor.execute(
-                "INSERT INTO veriq_workspace_members (workspace_id,user_id,role,status) VALUES (%s,%s,'OWNER','ACTIVE')",
+                "INSERT INTO veriq_workspace_members (workspace_id,"
+                "user_id,role,status) VALUES (%s,%s,'OWNER','ACTIVE')",
                 [workspace, employee],
             )
             for identifier in (doc, legacy):
@@ -88,26 +89,30 @@ async def test_expired_claims_manual_edits_and_workspace_scope(migrated_settings
         final = store.claim_next(alias)
         assert final and final.parse_cycle == 2
         with pytest.raises(Problem, match="Parsing must finish"):
-            store.save_manual(alias, workspace, doc, employee, 0, "premature")
+            store.save_manual(alias, workspace, doc, employee, store.MarkdownEdit(0, "premature"))
         assert store.finish_claim(alias, final, text="Automatic")
         assert not store.finish_claim(alias, final, error_code="STALE")
         assert store.get_parsing(alias, other, doc) is None
         with pytest.raises(Problem, match="Workspace permission"):
-            store.save_manual(alias, other, doc, employee, 0, "forbidden")
+            store.save_manual(alias, other, doc, employee, store.MarkdownEdit(0, "forbidden"))
         with pytest.raises(Problem, match="blank"):
-            store.save_manual(alias, workspace, doc, employee, 0, " ")
-        stored = store.save_manual(alias, workspace, doc, employee, 0, "Edited")
+            store.save_manual(alias, workspace, doc, employee, store.MarkdownEdit(0, " "))
+        stored = store.save_manual(alias, workspace, doc, employee, store.MarkdownEdit(0, "Edited"))
         assert (stored.automatic_text, stored.manual_text, stored.edit_revision) == (
             "Automatic",
             "Edited",
             1,
         )
         with pytest.raises(Problem, match="changed"):
-            store.save_manual(alias, workspace, doc, employee, 0, "stale edit")
+            store.save_manual(alias, workspace, doc, employee, store.MarkdownEdit(0, "stale edit"))
         assert store.get_parsing(alias, workspace, doc).manual_text == "Edited"
         assert store.get_parsing(alias, workspace, legacy) is None
         historical = store.save_manual(
-            alias, workspace, legacy, employee, 0, "Edited legacy", legacy_text="Historical"
+            alias,
+            workspace,
+            legacy,
+            employee,
+            store.MarkdownEdit(0, "Edited legacy", legacy_text="Historical"),
         )
         assert (historical.automatic_text, historical.edit_revision) == ("Historical", 1)
 

@@ -10,7 +10,11 @@ from urllib.parse import urlencode
 
 from srv.core.contracts import MAX_SAFE_INTEGER, _schema
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
-from srv.execution.services.run_queries_orm import get_workspace_run, list_workspace_runs
+from srv.execution.services.run_queries_orm import (
+    RunFilters,
+    get_workspace_run,
+    list_workspace_runs,
+)
 from srv.execution.services.runs import RUN_ORDERS, run_representation
 from srv.reports.services.run_diagnostics import (
     DIAGNOSTIC_ITEM_KINDS,
@@ -135,8 +139,10 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
             alias,
             workspace.business_id,
             page_args(args),
-            order=args.get("order", "CREATED_DESC"),
-            outcome=args.get("outcome"),
+            RunFilters(
+                order=args.get("order", "CREATED_DESC"),
+                outcome=args.get("outcome"),
+            ),
         )
         return {**result, "items": [run_summary(row) for row in result["items"]]}
 

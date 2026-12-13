@@ -13,7 +13,7 @@ export { Spinner } from "./components/Spinner";
 export { installBrowserDiagnostics } from "./transport/browser-logging";
 export { useOperationFeedback } from "./components/operation-feedback";
 export { ApiError, installHostTransport, scopeAgentFormSignal, type HostTransport } from "./transport/api";
-export { type Workspace } from "./features/workspaces/adapters";
+export type { Workspace } from "./features/workspaces/adapters";
 export { canonicalBytes } from "@veriq/contracts";
 export { WorkspaceIdentityManager } from "./features/workspaces/identities/IdentityManager";
 export { ResourceWorkspaceView } from "./features/resources/ResourceWorkspaceView";
@@ -59,6 +59,7 @@ import "./styles/web-theme.css";
 import "./features/accounts/auth.css";
 export { Icon as NavigationIcon } from "./app/layout";
 export { AuthFrame } from "./app/auth-layout";
+export { useApplicationTitle } from "./app/application-title";
 export { AuthCard } from "./features/accounts/AuthCard";
 export { DesktopConsole } from "./app/DesktopConsole";
 
@@ -85,7 +86,7 @@ export {
     type TemporaryRow,
     type TemporaryContext,
 } from "./features/temporary-tables/temporary-table";
-export { type Page, type PageQuery, type CollectionQuery } from "./lib/page-query";
+export type { Page, PageQuery, CollectionQuery } from "./lib/page-query";
 export { useCollectionPage, CollectionControls } from "./components/collection-page";
 export type { ResourceVersionOption, ResourceVersionDetail } from "./features/resources/adapters";
 

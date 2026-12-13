@@ -3,6 +3,7 @@
  * version, with no fallback to the latest version and no cross-workspace reads (store/INVALID_SECRET_REFERENCE).
  */
 
+import { requireDefined } from "@veriq/contracts/required";
 import type { JsonValue } from "@veriq/contracts";
 import { validateSchema } from "@veriq/contracts";
 import { readPrivate, updatePrivate } from "../host/private-files.ts";
@@ -89,7 +90,7 @@ export class SecretStore {
         try {
             const data = await readPrivate<Record<string, JsonValue>>(this.directory, "local-secrets.json");
             if (!Object.hasOwn(data, pin)) throw new Error();
-            return data[pin]!;
+            return requireDefined(data[pin]);
         } catch {
             throw new Error("LOCAL_CREDENTIAL_MISSING");
         }

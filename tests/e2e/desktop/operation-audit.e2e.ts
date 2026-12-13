@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../packages/contracts/src/required.ts";
 import { test, expect, _electron } from "../../../desktop/tests/fixtures";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -142,7 +143,7 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
             .toMatchObject({ items: expect.not.arrayContaining([expect.objectContaining({ delivery: "pending" })]) });
         await window.evaluate((origin) => window.veriq.configure(origin, ""), issuer.origin);
         await expect.poll(() => batches.flat().find(({ action }) => action === "configure")).toBeDefined();
-        const original = batches.flat().find(({ action }) => action === "configure")!;
+        const original = requirePresent(batches.flat().find(({ action }) => action === "configure"));
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
         await window.getByText("Local operation audit", { exact: true }).click();
         await window.getByRole("searchbox", { name: "Search audit operations" }).fill("configure");
@@ -179,14 +180,14 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
                 ]),
             ),
         ).rejects.toThrow("IPC_PAYLOAD_INVALID");
-        await app!.close();
+        await requirePresent(app).close();
         app = undefined;
 
         const attempts = batches.flat().filter(({ id }) => id === original.id).length;
         acknowledge = true;
         window = await launch();
         await signIn(window);
-        await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 650));
+        await requirePresent(app).evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 650));
         await expect.poll(() => window.evaluate(() => innerWidth)).toBe(1000);
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
         await window.getByText("Local operation audit", { exact: true }).press("Enter");

@@ -218,6 +218,35 @@ def _search_notices(
     )
 
 
+def _inbox_position(alias: str, employee: str) -> int:
+    """Use the same sequence for the inbox cutoff and the signed read-through watermark."""
+    return (
+        InboxRow.objects.using(alias)
+        .filter(user_id=employee)
+        .values_list("sequence", flat=True)
+        .first()
+        or 0
+    )
+
+
+def _notification_page(
+    query: QuerySet[NotificationRow], page: Page
+) -> tuple[list[NotificationRow], int]:
+    """Load the filtered page while leaving the separate unread queryset unpaged."""
+    total = query.count()
+    offset = (page.page - 1) * page.size
+    rows = (
+        list(
+            query.select_related("event__workspace").order_by(
+                *page.ordering("-created_at", "-sequence", "-id")
+            )[offset : offset + page.size]
+        )
+        if offset < total
+        else []
+    )
+    return rows, total
+
+
 class InboxCollection(_InboxView):
     """Provide the current employee's visible notification page, unread total.
 
@@ -244,13 +273,7 @@ class InboxCollection(_InboxView):
         current = database_utc(state.alias)
         deliver_due(state.alias, current, state.actor)
         employee = native_employee(request).business_id
-        position = (
-            InboxRow.objects.using(state.alias)
-            .filter(user_id=employee)
-            .values_list("sequence", flat=True)
-            .first()
-            or 0
-        )
+        position = _inbox_position(state.alias, employee)
         scoped = _visible_notices(request).filter(sequence__lte=position)
         unread_notices = scoped.filter(has_read_at=False)
         query = unread_notices if unread else scoped
@@ -258,17 +281,7 @@ class InboxCollection(_InboxView):
             query = query.filter(event__kind__in=kinds)
         if page.q:
             query = _search_notices(query, employee, page.q.lower())
-        total = query.count()
-        offset = (page.page - 1) * page.size
-        rows = (
-            list(
-                query.select_related("event__workspace").order_by(
-                    *page.ordering("-created_at", "-sequence", "-id")
-                )[offset : offset + page.size]
-            )
-            if offset < total
-            else []
-        )
+        rows, total = _notification_page(query, page)
         return Response(
             {
                 **page.result(_items(rows, current, request), total),

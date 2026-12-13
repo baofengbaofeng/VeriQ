@@ -46,6 +46,11 @@
     padding: 4px 8px 4px 12px;
 }
 
+.vq-requirement-originals-popover li {
+    padding-block: 3px;
+    white-space: nowrap;
+}
+
 .vq-requirement-selection > li + li {
     border-block-start: 1px solid var(--vq-border);
 }
@@ -75,11 +80,6 @@
     color: var(--vq-text);
     background: var(--vq-surface);
     box-shadow: var(--vq-overlay-shadow, 0 4px 12px rgb(16 24 40 / 12%));
-}
-
-.vq-requirement-originals-popover li {
-    padding-block: 3px;
-    white-space: nowrap;
 }
 
 .vq-requirement-detail {
@@ -197,7 +197,9 @@
     min-inline-size: 0;
 }
 
-/* Keep long case names scrollable in the narrow drawer while the action stays in reach. */
+/*
+ * Keep long case names scrollable in the narrow drawer while the action stays in reach.
+ */
 .vq-requirement-links .table-scroll .vq-table-action-column {
     position: sticky;
     inset-inline-end: 0;

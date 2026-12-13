@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { projectPage } from "@veriq/runtime/local-storage";
 import type { PageQuery } from "../../shared/local-query";
 import { session, WebContentsView, type BrowserWindow, type IpcMainEvent, type Session } from "electron";
@@ -280,7 +281,7 @@ export class RecordingView {
                 active.owner.window.webContents.send("veriq:recording-notice", {
                     ...header,
                     preview: {
-                        count: table?.rows.length ?? options!.length,
+                        count: table?.rows.length ?? requirePresent(options).length,
                         ...(table ? { columns: table.columns } : {}),
                     },
                 });
@@ -298,10 +299,12 @@ export class RecordingView {
         const value = this.owned(scope, sessionId).capture;
         if (!value || value.id !== captureId) throw new Error("CAPTURE_NOT_FOUND");
         if (query === undefined) return { options: value.options, table: value.table };
-        const rows = (value.table?.rows ?? value.options!.map((row) => [row.label, row.value])).map((cells, index) => ({
-            key: "row_" + (index + 1),
-            cells,
-        }));
+        const rows = (value.table?.rows ?? requirePresent(value.options).map((row) => [row.label, row.value])).map(
+            (cells, index) => ({
+                key: "row_" + (index + 1),
+                cells,
+            }),
+        );
         return projectPage(rows, query, (row) => row.cells, undefined, { position: (row) => Number(row.key.slice(4)) });
     }
     private clearCapture(active: ActiveRecording) {

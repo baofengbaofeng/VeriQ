@@ -4,6 +4,7 @@
  * encryption, atomic publication, locking, and recovery are all executed by production code, and
  * assertions cannot rely on fixtures keeping business secrets themselves.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -164,7 +165,7 @@ test("encrypted DeviceStore rotation resumes the same request after a lost HTTP 
                     data: {
                         runnerId: device.runnerId,
                         workspaceId: device.workspaceId,
-                        deviceToken: candidate!.replacementToken,
+                        deviceToken: requirePresent(candidate).replacementToken,
                         expiresAt: device.expiresAt,
                     },
                 }),
@@ -265,7 +266,7 @@ test("post-commit retirement failure resumes cleanup without resurrecting delete
         const store = new SecretStore(directory, { backend });
         await store.set(reference, "retire-me");
         const vault = join(directory, "vault");
-        const file = (await readdir(vault)).find((name) => name.startsWith("record-"))!;
+        const file = requirePresent((await readdir(vault)).find((name) => name.startsWith("record-")));
         await chmod(join(vault, file), 0o400);
         try {
             await assert.rejects(
@@ -402,7 +403,7 @@ test("migration refuses durable quarantined and recovering worker ownership", as
                 reason: "UNKNOWN_PROCESS",
                 stoppedAt: new Date().toISOString(),
             },
-            local.active()!,
+            requirePresent(local.active()),
         );
         try {
             assert.equal(local.active()?.state, "QUARANTINED");
@@ -410,7 +411,7 @@ test("migration refuses durable quarantined and recovering worker ownership", as
                 new CredentialProfile(directory, { backend }).migrate(),
                 /VAULT_RUNTIME_RECOVERY_REQUIRED/,
             );
-            local.claimRecovery(local.active()!);
+            local.claimRecovery(requirePresent(local.active()));
             assert.equal(local.active()?.state, "RECOVERING");
             await assert.rejects(
                 new CredentialProfile(directory, { backend }).migrate(),
@@ -707,7 +708,7 @@ test("initialization retirement uncertainty preserves exact late key cleanup wit
             new SecretStore(directory, { backend }).set(reference, "unpublished"),
             /VAULT_MUTATION_UNCONFIRMED/,
         );
-        const [oldScope, oldKey] = [...backend.keys.entries()][0]!;
+        const [oldScope, oldKey] = requirePresent([...backend.keys.entries()][0]);
         backend.keys.clear();
         backend.uncertain = false;
         let uncertainDelete = true;

@@ -28,6 +28,7 @@ class AgentSessionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     archived: models.BooleanField[bool, bool] = models.BooleanField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The session table exposes a unique business ID for turn relations.
 
@@ -55,6 +56,7 @@ class AgentTurnRow(PublishedRow):
     status: models.CharField[str, str] = models.CharField(max_length=16)
     workspace_capability: models.CharField[str, str] = models.CharField(max_length=48)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Turn authorization queries and history projection share the original physical rows.
 
@@ -100,6 +102,7 @@ class AgentHistoryTurnRow(AttributedRow):
     workspace_capability: models.CharField[str, str] = models.CharField(max_length=48)
     has_workspace_capability: models.BooleanField[bool, bool] = models.BooleanField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """History projection and lightweight turns reuse the physical table.
 
@@ -136,6 +139,7 @@ class AgentTaskRow(AttributedRow):
     )
     has_next_check_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The task mapping reuses private session and run business IDs.
 
@@ -169,6 +173,7 @@ class FormReceiptRow(AttributedRow):
     has_revision: models.BooleanField[bool, bool] = models.BooleanField()
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """A receipt links the settled operation by turn business ID.
 
@@ -191,6 +196,7 @@ class AgentSettingsRow(AttributedRow):
     agent_provider_id: models.CharField[str, str] = models.CharField(max_length=36)
     has_agent_provider_id: models.BooleanField[bool, bool] = models.BooleanField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Each workspace settings row maps both provider IDs independently.
 
@@ -201,12 +207,15 @@ class AgentSettingsRow(AttributedRow):
 
 
 class AgentAttachmentRow(OriginalAttachmentRow):
-    """Original file for one immutable turn."""
+    """Retain the original uploaded file for one immutable Agent turn."""
 
     turn: models.ForeignKey[AgentHistoryTurnRow, AgentHistoryTurnRow] = models.ForeignKey(
         AgentHistoryTurnRow, db_column="turn_id", on_delete=models.DO_NOTHING
     )
     position: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(OriginalAttachmentRow.Meta):
+        """Use the existing veriq_agent_attachments table."""
+
         db_table = "veriq_agent_attachments"

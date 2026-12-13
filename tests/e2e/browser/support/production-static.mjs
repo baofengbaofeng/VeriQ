@@ -25,18 +25,22 @@ try {
     // downgrading official configuration to development mode. Unlike development proxy tests, there is no Vite
     // service here.
     // Each script instance starts with empty Cookie storage and cannot borrow a previous sign-in state.
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme: "light" });
+    // English locators must not depend on the preferred language of the host's browser.
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme: "light", locale: "en-US" });
     const page = await context.newPage();
     // Visit the registered sign-in path directly to verify the server's deep-link entry, then wait for the
     // actual frontend and session probe to finish before filling the form; do not inject a fake user into the
     // page, simulate routes, or intercept API responses. Form actions use existing stable accessible-name
     // locators. Automatic waiting comes from Playwright visibility assertions, adding no fixed delays.
     await page.goto(`${origin}/login`);
+    const titleWithoutWorkspace = "VeriQ · Reproducible verification, reliable software quality.";
+    await expect(page).toHaveTitle(titleWithoutWorkspace);
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("admin@example.com");
     await page.getByLabel("Password").fill("Long password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
+    await expect(page).toHaveTitle(titleWithoutWorkspace);
     // After successful sign-in, verify the session Cookie the browser actually stores; Secure, HttpOnly, and
     // Strict must all be preserved. Reading flags only from the HTTP response string is insufficient to prove
     // the real page can use that session.
@@ -80,7 +84,9 @@ try {
         resume.resolve();
     }
     await expect(page.getByRole("heading", { name: "Execution plans" })).toBeVisible();
+    await expect(page).toHaveTitle(titleWithoutWorkspace);
     await profile.press("Enter");
+    await page.getByRole("menuitem", { name: "Theme", exact: true }).press("ArrowRight");
     await expect(darkMode).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     // Request the entry with the same browser context and verify no-cache, avoiding the page appearing

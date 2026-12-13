@@ -181,19 +181,30 @@ def retry_parsing(
     return row
 
 
+@dataclass(frozen=True, repr=False)
+class MarkdownEdit:
+    """Bind the replacement text to its exact edit revision and optional historical source."""
+
+    expected_revision: int
+    text: str
+    legacy_text: str | None = None
+
+
 def save_manual(
     alias: str,
     workspace: str,
     document_id: str,
     employee: str,
-    expected_revision: int,
-    text: str,
-    *,
-    legacy_text: str | None = None,
+    edit: MarkdownEdit,
 ) -> RequirementParsingRow:
     """Save a complete edit while locking its parent, including the first edit of a historic revision."""
+    text, expected_revision, legacy_text = edit.text, edit.expected_revision, edit.legacy_text
     _validate_text(text)
-    if type(expected_revision) is not int or expected_revision < 0:
+    if (
+        not isinstance(expected_revision, int)
+        or isinstance(expected_revision, bool)
+        or expected_revision < 0
+    ):
         raise Problem(400, "INVALID_REQUEST", "A nonnegative edit revision is required")
     with transaction.atomic(using=alias):
         authorize_workspace_member(alias, employee, workspace, Permission.EDIT, write=True)

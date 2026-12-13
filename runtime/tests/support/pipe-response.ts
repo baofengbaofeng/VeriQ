@@ -4,6 +4,7 @@
  * substitute for a complete response, and diagnostics record only events and byte counts without emitting frame
  * content.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 
@@ -80,7 +81,7 @@ export async function expectedPipeResponse(
             socket.on("error", (error: NodeJS.ErrnoException) => {
                 record({
                     event: "error",
-                    code: /^[A-Z0-9_]+$/.test(error.code ?? "") ? error.code! : "UNKNOWN_ERROR",
+                    code: /^[A-Z0-9_]+$/.test(error.code ?? "") ? requirePresent(error.code) : "UNKNOWN_ERROR",
                     totalBytes,
                     newlineComplete: complete,
                 });

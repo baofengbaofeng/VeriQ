@@ -27,7 +27,12 @@ from srv.mcp_api.queries import (
 )
 from srv.accounts.oauth_orm import resolve_native_oauth
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
-from srv.quality.database_evidence import database_evidence, verify_database_evidence
+from srv.quality.database_evidence import (
+    EvidenceAccess,
+    Verification,
+    database_evidence,
+    verify_database_evidence,
+)
 from srv.quality.evidence_connections import connection_page
 from srv.quality.evidence_sources import (
     evidence_source,
@@ -244,7 +249,12 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
 
     def database_page(alias: str, employee: str, args: JsonObject) -> JsonObject:
         return database_evidence(
-            alias, args["workspaceId"], args["runId"], employee, settings=settings, attempt_id=args.get("attemptId")
+            alias,
+            args["workspaceId"],
+            args["runId"],
+            employee,
+            settings=settings,
+            attempt_id=args.get("attemptId"),
         )
 
     async def verify(
@@ -268,14 +278,18 @@ def evidence_operations(settings: "Settings") -> list[RegisteredOperation]:
 
         employee = await run_orm_transaction(alias, authorize)
         snapshot = await verify_database_evidence(
-            alias,
-            settings,
-            args["workspaceId"],
-            args["runId"],
-            employee,
+            Verification(
+                alias,
+                settings,
+                args["workspaceId"],
+                args["runId"],
+                EvidenceAccess(
+                    employee,
+                    authorize,
+                    refresh=refresh_original,
+                ),
+            ),
             args["change"],
-            authorize,
-            refresh=refresh_original,
         )
         return snapshot, session_id
 

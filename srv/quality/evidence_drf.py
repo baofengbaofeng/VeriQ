@@ -13,7 +13,12 @@ from srv.accounts.auth.oauth import OAuthVerifier
 from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.persistence.django_orm import run_orm_transaction
-from srv.quality.database_evidence import database_evidence, verify_database_evidence
+from srv.quality.database_evidence import (
+    EvidenceAccess,
+    Verification,
+    database_evidence,
+    verify_database_evidence,
+)
 from srv.quality.evidence_connections import (
     KINDS,
     ConnectionTarget,
@@ -334,14 +339,18 @@ class VerifyRunDatabaseEvidence(_EvidenceView):
 
         async def verify() -> None:
             response.data = await verify_database_evidence(
-                state.alias,
-                self.installation,
-                workspace.business_id,
-                run_id.lower(),
-                employee,
+                Verification(
+                    state.alias,
+                    self.installation,
+                    workspace.business_id,
+                    run_id.lower(),
+                    EvidenceAccess(
+                        employee,
+                        authorize,
+                        refresh=lambda: self.refresh_oauth(request),
+                    ),
+                ),
                 change,
-                authorize,
-                refresh=lambda: self.refresh_oauth(request),
             )
 
         state.after_commit = verify

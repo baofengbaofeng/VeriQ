@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, opendir, readlink } from "node:fs/promises";
@@ -191,7 +192,7 @@ function component(value: string, code: MacRuntimeManifestErrorCode) {
         value === "." ||
         value === ".." ||
         /\.asar$/i.test(value) ||
-        /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])$/i.test(value.split(".")[0]!.trimEnd())
+        /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])$/i.test(requirePresent(value.split(".")[0]).trimEnd())
     )
         fail(code);
 }
@@ -618,16 +619,16 @@ function resolveLinks(manifest: Readonly<MacRuntimeManifestV2>, policy: Policy) 
         [".", []],
         ...manifest.directories.map((path): [string, string[]] => [path, []]),
     ]);
-    for (const path of manifest.directories) graph.get(dirname(path))!.push(path);
+    for (const path of manifest.directories) requirePresent(graph.get(dirname(path))).push(path);
     for (const link of manifest.links) {
-        const root = policy.layout.frameworkRoots.find((root) => link.path.startsWith(root + "/"))!;
+        const root = requirePresent(policy.layout.frameworkRoots.find((root) => link.path.startsWith(root + "/")));
         const rootDepth = root.split("/").length;
-        let current = dirname(link.path).split("/");
+        const current = dirname(link.path).split("/");
         let pending: (string | { leave: string })[] = [...link.target.split("/"), { leave: link.path }];
         let hops = 1;
         const active = new Set([link.path]);
         while (pending.length) {
-            const part = pending.shift()!;
+            const part = requirePresent(pending.shift());
             if (typeof part !== "string") {
                 active.delete(part.leave);
                 continue;
@@ -658,7 +659,7 @@ function resolveLinks(manifest: Readonly<MacRuntimeManifestV2>, policy: Policy) 
             }
         }
         const endpoint = current.join("/");
-        if (directories.has(endpoint)) graph.get(dirname(link.path))!.push(endpoint);
+        if (directories.has(endpoint)) requirePresent(graph.get(dirname(link.path))).push(endpoint);
         else if (!files.has(endpoint)) fail("MAC_LINK_TARGET");
     }
     /**
@@ -667,14 +668,15 @@ function resolveLinks(manifest: Readonly<MacRuntimeManifestV2>, policy: Policy) 
      * topology elimination is not recursive, and the graph size is constrained by the total entry and link budgets.
      */
     const indegree = new Map([...graph.keys()].map((path) => [path, 0]));
-    for (const edges of graph.values()) for (const path of edges) indegree.set(path, indegree.get(path)! + 1);
+    for (const edges of graph.values())
+        for (const path of edges) indegree.set(path, requirePresent(indegree.get(path)) + 1);
     const queue = [...indegree].filter(([, degree]) => degree === 0).map(([path]) => path);
     let visited = 0;
     for (let i = 0; i < queue.length; i++) {
-        const path = queue[i]!;
+        const path = requirePresent(queue[i]);
         visited++;
-        for (const child of graph.get(path)!) {
-            const next = indegree.get(child)! - 1;
+        for (const child of requirePresent(graph.get(path))) {
+            const next = requirePresent(indegree.get(child)) - 1;
             indegree.set(child, next);
             if (!next) queue.push(child);
         }
@@ -698,7 +700,7 @@ export async function verifyMacRuntimeManifestV2(
         const manifestPath = join(root, manifestName);
         const manifestInfo = await lstat(manifestPath, { bigint: true });
         const raw = await readRegular(manifestPath, manifestInfo, { manifest: true });
-        const manifest = parseWithPolicy(raw.bytes!, policy);
+        const manifest = parseWithPolicy(requirePresent(raw.bytes), policy);
         const files = new Map(manifest.files.map((file) => [file.path, file]));
         const directories = new Set(manifest.directories);
         const links = new Map(manifest.links.map((link) => [link.path, link.target]));
@@ -714,7 +716,7 @@ export async function verifyMacRuntimeManifestV2(
         let declaredTotal = 0;
         const stack = [""];
         while (stack.length) {
-            const prefix = stack.pop()!;
+            const prefix = requirePresent(stack.pop());
             const directory = await opendir(join(root, prefix)).catch((error) =>
                 ioError(error, "MAC_INVENTORY_CHANGED"),
             );

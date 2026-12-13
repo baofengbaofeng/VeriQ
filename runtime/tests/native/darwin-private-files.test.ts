@@ -10,6 +10,7 @@
  * pass evidence. Imports all point to currently existing source, so first-round failures do not come from an
  * unimplemented addon or build entry.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -389,7 +390,7 @@ test("exclusive regular FD reaches only explicitly mapped CLI and remains parent
             const info = fstatSync(file.fd);
             assert.equal(info.isFile(), true);
             assert.equal(info.mode & 0o777, 0o600);
-            assert.equal(info.uid, process.getuid!());
+            assert.equal(info.uid, requirePresent(process.getuid)());
             assert.equal(info.nlink, 1);
             assert.throws(() => session.createExclusive("cli.log"), failure("DARWIN_PRIVATE_IO", "create.open"));
             const child = spawnSync(
@@ -612,7 +613,7 @@ test("read-only rejection preserves bytes and modes and rejects a real wrong-own
             before,
         );
         await chmod(path, 0o600);
-        assert.notEqual(process.getuid!(), 0);
+        assert.notEqual(requirePresent(process.getuid)(), 0);
         execFileSync("sudo", ["-n", "chown", "0", path]);
         try {
             assert.throws(
@@ -620,7 +621,7 @@ test("read-only rejection preserves bytes and modes and rejects a real wrong-own
                 (error: unknown) => error instanceof Error && (error as NodeJS.ErrnoException).code !== "ENOENT",
             );
         } finally {
-            execFileSync("sudo", ["-n", "chown", String(process.getuid!()), path]);
+            execFileSync("sudo", ["-n", "chown", String(requirePresent(process.getuid)()), path]);
         }
         assert.equal(session.read("owned-wrong-uid.json", 64).toString(), "public-owner-fixture");
     }),
@@ -1117,9 +1118,9 @@ for (const order of ["prod-first", "fault-first"]) {
                 "d.openPrivateDirectory(directory,false),fault=loaded.fault.openPrivateDirectory(directory,false" +
                 ");",
             "try{",
-            '    loaded.fault.setFault("replace.write","error",1);prod.replace("production",`.${randomUUID()}.tm' +
+            `    loaded.fault.setFault("replace.write","error",1);prod.replace("production",\`.\${randomUUID()}.tm` +
                 'p`,Buffer.from("public"),64);assert.equal(prod.read("production",64).toString(),"public");',
-            '    assert.throws(()=>fault.replace("fault",`.${randomUUID()}.tmp`,Buffer.from("public"),64),error=' +
+            `    assert.throws(()=>fault.replace("fault",\`.\${randomUUID()}.tmp\`,Buffer.from("public"),64),error=` +
                 '>error.code==="DARWIN_PRIVATE_IO"&&error.phase==="replace.write");assert.deepEqual(Object.keys(' +
                 'loaded.prod),["openPrivateDirectory","privateCookieFile","retirePrivateEvidence","retirePriva' +
                 'teInventory"]);',
@@ -1927,7 +1928,7 @@ test("cookie wrong-owner metadata is an error and never an absent or retired fil
     cookieFixture(false, async (_root, directory, native) => {
         const path = join(directory, "Cookies");
         await writeFile(path, "public-owner", { mode: 0o600 });
-        assert.notEqual(process.getuid!(), 0);
+        assert.notEqual(requirePresent(process.getuid)(), 0);
         const before = await stat(path);
         execFileSync("sudo", ["-n", "chown", "0", path]);
         try {
@@ -1942,7 +1943,7 @@ test("cookie wrong-owner metadata is an error and never an absent or retired fil
                 );
             assert.equal((await stat(path)).ino, before.ino);
         } finally {
-            execFileSync("sudo", ["-n", "chown", String(process.getuid!()), path]);
+            execFileSync("sudo", ["-n", "chown", String(requirePresent(process.getuid)()), path]);
         }
         assert.equal(readFileSync(path, "utf8"), "public-owner");
     }),

@@ -41,7 +41,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
             )
             tables = {name: (comment, sequence) for name, comment, sequence in cursor.fetchall()}
             assert tables.keys() == expected_tables() | {RECORDER_TABLE}
-            assert len(expected_tables()) == 93
+            assert len(expected_tables()) == 99
             for name in expected_tables():
                 comment, sequence = tables[name]
                 assert sequence == (
@@ -70,7 +70,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
                 "WHERE constraint_schema=DATABASE()"
             )
             constraints = cursor.fetchall()
-            assert len(constraints) == 153
+            assert len(constraints) == 161
             assert all(name.startswith("fk_") for (name,) in constraints)
             cursor.execute(
                 "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE()"

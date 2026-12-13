@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { CollectionControls, latestTask, useCollectionPage, type Page, type PageQuery } from "@veriq/web/desktop";
 import type { ChoiceSelector, RecordingChoiceSource } from "../../../shared/local-query";
@@ -113,7 +114,7 @@ export function useSourcePage(selector?: ChoiceSelector, explicit?: Reader, enab
         queryKey: ["recording-choices", reader?.sourceKey ?? reader?.key, selector],
         gcTime: 0,
         enabled: !!reader && enabled,
-        queryFn: ({ pageParam }) => reader!.page(selector, pageParam),
+        queryFn: ({ pageParam }) => requirePresent(reader).page(selector, pageParam),
     });
     const previous = useRef<Reader>();
     useEffect(() => {

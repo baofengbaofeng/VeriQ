@@ -2,7 +2,9 @@ const indentation = "  ";
 const maxIndentDepth = 80;
 const newLineAt = (depth: number) => `\n${indentation.repeat(depth)}`;
 
-/** Change only the whitespace between tokens. Evidence can contain duplicate keys or numbers outside the safe range. */
+/**
+ * Change only the whitespace between tokens. Evidence can contain duplicate keys or numbers outside the safe range.
+ */
 export function formatEvidenceJson(text: string): string {
     try {
         JSON.parse(text);

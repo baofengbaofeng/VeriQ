@@ -6,6 +6,7 @@
  * An unknown process must be isolated from capacity.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { readFileSync, statSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { access, chmod, mkdir, readFile, rename, writeFile, open } from "node:fs/promises";
@@ -84,9 +85,9 @@ function inspect(pid: number): Proc | undefined {
         return {
             uid: statSync(`/proc/${pid}`).uid,
             pid,
-            state: fields[0]!,
+            state: requirePresent(fields[0]),
             group: Number(fields[2]),
-            startTime: fields[19]!,
+            startTime: requirePresent(fields[19]),
         };
     } catch (error) {
         if (["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
@@ -179,7 +180,7 @@ export class ProcessSupervisor {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
         const journal: Journal = {
-            uid: process.getuid!(),
+            uid: requirePresent(process.getuid)(),
             attemptId: id,
             nonce: randomUUID(),
             state: "SPAWNING",
@@ -220,7 +221,7 @@ export class ProcessSupervisor {
             rejectLine(new Error("PROCESS_OUTPUT_LIMIT"));
             control.write("STOP\n");
         };
-        child.stdout!.on("data", (chunk: Buffer) => {
+        requirePresent(child.stdout).on("data", (chunk: Buffer) => {
             bytes += chunk.length;
             if (bytes > 65536) {
                 overflow();
@@ -232,7 +233,7 @@ export class ProcessSupervisor {
                 output = "";
             }
         });
-        child.stderr!.on("data", (chunk: Buffer) => {
+        requirePresent(child.stderr).on("data", (chunk: Buffer) => {
             bytes += chunk.length;
             if (bytes > 65536) overflow();
         });
@@ -311,7 +312,7 @@ export class ProcessSupervisor {
         }, 5000);
         try {
             journal.pid = await started;
-            journal.guardianPid = child.pid!;
+            journal.guardianPid = requirePresent(child.pid);
             const worker = inspect(journal.pid),
                 guardian = inspect(journal.guardianPid);
             if (!worker || !guardian || worker.uid !== journal.uid || guardian.uid !== journal.uid)
@@ -396,14 +397,14 @@ export class ProcessSupervisor {
             if (
                 !journal ||
                 journal.attemptId !== id ||
-                journal.uid !== process.getuid!() ||
+                journal.uid !== requirePresent(process.getuid)() ||
                 journal.state !== "STOPPED" ||
                 typeof journal.nonce !== "string" ||
                 !/^[0-9a-f-]{36}$/.test(journal.nonce) ||
                 !Number.isSafeInteger(journal.pid) ||
-                journal.pid! <= 1 ||
+                requirePresent(journal.pid) <= 1 ||
                 !Number.isSafeInteger(journal.guardianPid) ||
-                journal.guardianPid! <= 1 ||
+                requirePresent(journal.guardianPid) <= 1 ||
                 typeof journal.startTime !== "string" ||
                 !/^[0-9]+$/.test(journal.startTime) ||
                 typeof journal.guardianStartTime !== "string" ||
@@ -441,7 +442,7 @@ export class ProcessSupervisor {
     }
     private async provedStopped(journal: Journal): Promise<boolean> {
         if (!(await this.hasProof(journal))) return false;
-        const guardian = inspect(journal.guardianPid!);
+        const guardian = inspect(requirePresent(journal.guardianPid));
         return !guardian || guardian.startTime !== journal.guardianStartTime || ["Z", "X"].includes(guardian.state);
     }
     private releaseHandles(id: string) {
@@ -476,7 +477,7 @@ export class ProcessSupervisor {
         if (
             journal.attemptId !== id ||
             !journal.nonce ||
-            journal.uid !== process.getuid!() ||
+            journal.uid !== requirePresent(process.getuid)() ||
             !journal.pid ||
             !journal.startTime ||
             !journal.guardianPid ||

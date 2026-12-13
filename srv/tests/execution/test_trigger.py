@@ -58,7 +58,9 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     assert [item["id"] for item in filtered.json()["data"]["items"]] == [plan_id]
     no_matches = await c.get(collection, params={"overlapPolicy": "QUEUE", "q": "New"})
     assert no_matches.json()["data"]["total"] == 0
-    option = await c.get(f"/api/v1/workspaces/{ws}/resource-version-options/{original['suiteVersionId']}")
+    option = await c.get(
+        f"/api/v1/workspaces/{ws}/resource-version-options/{original['suiteVersionId']}"
+    )
     suite_id = option.json()["data"]["resourceId"]
     using_suite = await c.get(collection, params={"suiteResourceId": suite_id, "size": 1})
     page = using_suite.json()["data"]
@@ -75,7 +77,9 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
         "resourceName": environment["resourceName"],
         "versionNo": environment["versionNo"],
     }
-    foreign_page = await c.get(collection.replace(ws, foreign), params={"suiteResourceId": suite_id})
+    foreign_page = await c.get(
+        collection.replace(ws, foreign), params={"suiteResourceId": suite_id}
+    )
     assert foreign_page.json()["data"]["total"] == 0
     for invalid in (
         [("suiteResourceId", "invalid")],
@@ -93,7 +97,9 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     assert (await c.request("DELETE", detail, json={"revision": 1})).status_code == 409
     assert (await c.request("DELETE", detail, json={"revision": 2})).status_code == 200
     assert (await c.get(detail)).json()["data"]["archived"] is True
-    archived = await c.get(collection, params={"suiteResourceId": suite_id, "archived": "true", "q": "New"})
+    archived = await c.get(
+        collection, params={"suiteResourceId": suite_id, "archived": "true", "q": "New"}
+    )
     assert [row["id"] for row in archived.json()["data"]["items"]] == [plan_id]
 
 
@@ -970,14 +976,14 @@ async def test_native_cancel_service_scope_rolls_back_with_notification(site, mo
     )
     assert denied.status_code == 403 and denied.json()["code"] == "EXECUTION_SCOPE_FORBIDDEN"
 
-    from srv.notifications import notification_write_orm
+    from srv.execution.services import run_commands_orm
 
     def fail_notification(*args, **kwargs):
         raise RuntimeError("Synthetic notification write failure")
 
     headers = {"Authorization": "Bearer " + operator["token"]}
     with monkeypatch.context() as failure:
-        failure.setattr(notification_write_orm, "record_run_finished", fail_notification)
+        failure.setattr(run_commands_orm, "record_run_finished", fail_notification)
         failed = await c.post(path, json={"reason": "Roll back"}, headers=headers)
     assert failed.status_code == 500
     alias = orm_alias(db.settings)

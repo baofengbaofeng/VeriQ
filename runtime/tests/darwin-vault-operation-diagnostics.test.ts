@@ -4,6 +4,7 @@
  * original error, omits cleanup, accepts private fields, or overwrites the first observation boundary,
  * the following behavioral assertions must fail directly.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as vault from "./fixtures/darwin-vault.ts";
@@ -680,7 +681,7 @@ test("native facts remain separate from primary body secondary cleanup and canon
     assert.equal(JSON.stringify(summary.records[1]), JSON.stringify(failed));
     const fresh = nativeSummary(nativeRecord("seed", "helper-frame"));
     assert.equal(fresh.rejected, false);
-    assert.deepEqual(Object.keys(fresh.records[0]!), [
+    assert.deepEqual(Object.keys(requirePresent(fresh.records[0])), [
         "schemaVersion",
         "stage",
         "state",
@@ -1170,7 +1171,7 @@ test("reference lookup evidence preserves metadata failures and actual data stat
             assert.deepEqual(summary.records, [record]);
             assert.deepEqual(collect(summary).fixtures, [summary]);
             if (["lookup", "array", "unique"].includes(helper.phase)) {
-                assert.ok(!("readStatus" in summary.records[0]!.helper!));
+                assert.ok(!("readStatus" in requirePresent(requirePresent(summary.records[0]).helper)));
             }
         }
     }
@@ -1265,7 +1266,7 @@ test("first remove status preserves pre-call unknown and exact original API resu
         assert.equal(summary.incomplete, false);
         assert.deepEqual(summary.records, [entered, terminal]);
         assert.deepEqual(collect(summary).fixtures, [summary]);
-        if (!("osStatus" in terminal)) assert.ok(!("osStatus" in summary.records[1]!));
+        if (!("osStatus" in terminal)) assert.ok(!("osStatus" in requirePresent(summary.records[1])));
         if (terminal.state === "failed") assert.equal(summary.firstFailure, "REFUSED");
     }
     const summaries = [1, 2].map((fixture) => {

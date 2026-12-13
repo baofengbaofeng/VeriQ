@@ -4,6 +4,7 @@
  * the exact profile and the old and new manifests, and does not guess from the latest version or re-invoke a business
  * update function.
  */
+import { requireDefined, requirePresent } from "@veriq/contracts/required";
 import { randomBytes, randomUUID, createHash, createHmac } from "node:crypto";
 import { join } from "node:path";
 import lockfile from "proper-lockfile";
@@ -85,8 +86,7 @@ function parseManifest(wire: string): Manifest {
         return fail("profile-corrupt");
     }
     if (
-        !value ||
-        value.version !== 1 ||
+        value?.version !== 1 ||
         !UUID.test(value.profileId) ||
         !UUID.test(value.keyVersion) ||
         !HASH.test(value.keyHash) ||
@@ -128,8 +128,7 @@ function parseInitialization(wire: string): Initialization {
         return fail("initialization-corrupt");
     }
     if (
-        !value ||
-        value.version !== 1 ||
+        value?.version !== 1 ||
         !UUID.test(value.profileId) ||
         !["pending", "active"].includes(value.state) ||
         Object.keys(value).sort().join() !== "next,previous,profileId,state,version" ||
@@ -169,10 +168,10 @@ function businessReference(slot: string): SecretReference {
     if (!Array.isArray(tuple) || tuple.length !== 4 || !tuple.every((value) => typeof value === "string"))
         fail("profile-corrupt");
     return {
-        issuerId: tuple[0]!,
-        workspaceId: tuple[1]!,
-        secretRef: tuple[2]!,
-        versionId: tuple[3]!,
+        issuerId: requirePresent(tuple[0]),
+        workspaceId: requirePresent(tuple[1]),
+        secretRef: requirePresent(tuple[2]),
+        versionId: requirePresent(tuple[3]),
     };
 }
 function binding(
@@ -278,7 +277,8 @@ export class CredentialTransaction {
     async set(ref: SecretReference, value: JsonValue): Promise<void> {
         const aggregate: Record<string, JsonValue> = Object.create(null) as Record<string, JsonValue>;
         for (const [slot, entry] of Object.entries(this.manifest.entries)) {
-            if (entry.purpose === "business") aggregate[slot] = (await this.read(slot, businessReference(slot)))!;
+            if (entry.purpose === "business")
+                aggregate[slot] = requireDefined(await this.read(slot, businessReference(slot)));
         }
         aggregate[businessSlot(ref)] = value;
         if (Buffer.byteLength(JSON.stringify(aggregate)) > QUOTA) throw new Error("CONFIGURATION_LIMIT");
@@ -394,8 +394,7 @@ export class CredentialTransaction {
                 return fail("migration-corrupt");
             }
             if (
-                !journal ||
-                journal.version !== 1 ||
+                journal?.version !== 1 ||
                 journal.profileId !== this.manifest.profileId ||
                 journal.keyVersion !== this.manifest.keyVersion ||
                 !["copying", "verified"].includes(journal.phase) ||
@@ -433,7 +432,7 @@ export class CredentialTransaction {
                 payloads.push({ entry, reference, value });
             };
             if (source["local-secrets.json"] !== undefined) {
-                const wire = source["local-secrets.json"]!;
+                const wire = source["local-secrets.json"];
                 if (Buffer.byteLength(wire) > QUOTA) throw new Error("CONFIGURATION_LIMIT");
                 let values: Record<string, JsonValue>;
                 try {
@@ -453,7 +452,7 @@ export class CredentialTransaction {
             }
             let deviceReference: Reference | undefined;
             if (source["device.json"] !== undefined) {
-                const wire = source["device.json"]!;
+                const wire = source["device.json"];
                 if (Buffer.byteLength(wire) > 65536) throw new Error("CONFIGURATION_LIMIT");
                 let value: DeviceConfig;
                 try {
@@ -473,7 +472,7 @@ export class CredentialTransaction {
                 add("device", "device", deviceReference, value as JsonValue);
             }
             if (source["rotation.json"] !== undefined) {
-                const wire = source["rotation.json"]!;
+                const wire = source["rotation.json"];
                 if (Buffer.byteLength(wire) > 65536 || !deviceReference) fail("migration-source-corrupt");
                 let value: Rotation;
                 try {
@@ -537,8 +536,7 @@ async function recover(files: VaultFiles, manifest: Manifest, key: Buffer): Prom
         return fail("journal-corrupt");
     }
     if (
-        !journal ||
-        journal.version !== 1 ||
+        journal?.version !== 1 ||
         journal.profileId !== manifest.profileId ||
         journal.keyVersion !== manifest.keyVersion ||
         !["preparing", "prepared"].includes(journal.phase) ||
@@ -682,7 +680,7 @@ export class CredentialProfile {
                     fail("initialization-data-present");
                 if (journal) {
                     if (journal.profileId !== manifest.profileId) fail("initialization-conflict");
-                    const previous = journal.previous.at(-1)!;
+                    const previous = requirePresent(journal.previous.at(-1));
                     if (
                         manifest.keyVersion === previous.keyVersion &&
                         manifest.keyHash === previous.keyHash &&

@@ -1,6 +1,7 @@
 """Process policies shared by the evidence Git and SSH readers."""
 
 import asyncio
+from contextlib import suppress
 from asyncio.subprocess import Process
 import os
 import signal
@@ -55,3 +56,11 @@ async def read_git_output(
                 pass
             await process.communicate()
     return None
+
+
+async def close_evidence_process(process: Process) -> None:
+    """Drain bounded output after stopping an evidence worker, including on cancellation."""
+    if process.returncode is None:
+        with suppress(ProcessLookupError):
+            process.kill()
+    await process.communicate()

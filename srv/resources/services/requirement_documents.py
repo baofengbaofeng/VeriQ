@@ -1,6 +1,6 @@
 """Import and read immutable test requirements through shared workspace operations."""
 
-from typing import Any
+from typing import TypedDict, Unpack, Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.db.models import (
@@ -73,25 +73,29 @@ def parsed_documents(alias: str, workspace: str) -> QuerySet[RequirementDocument
     )
 
 
-def list_requirement_documents(
-    alias: str,
-    workspace: str,
-    page: Page,
-    *,
-    parsed_only: bool = False,
-    parse_statuses: tuple[str, ...] = (),
-    submitter_ids: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    """Read the requested revision page, searching only within the authorized workspace."""
+class RequirementFilters(TypedDict, total=False):
+    """Keep optional parameters explicit for list_requirement_documents callers."""
+
+    parsed_only: bool
+    parse_statuses: tuple[str, ...]
+    submitter_ids: tuple[str, ...]
+
+
+def _filtered_documents(
+    alias: str, workspace: str, page: Page, options: RequirementFilters
+) -> QuerySet[RequirementDocumentRow]:
+    """Resolve parsing state and search on the full authorized set before slicing the page."""
     records = (
         parsed_documents(alias, workspace)
-        if parsed_only
+        if options.get("parsed_only", False)
         else RequirementDocumentRow.objects.using(alias).filter(
             workspace_id=workspace, deleted=False
         )
     )
-    if submitter_ids:
-        records = records.filter(created_by__in=[f"USER:{user.lower()}" for user in submitter_ids])
+    if options.get("submitter_ids", ()):
+        records = records.filter(
+            created_by__in=[f"USER:{user.lower()}" for user in options.get("submitter_ids", ())]
+        )
     if any(field.lstrip("-") == "parse_status" for field in page.sort):
         public_state = (
             RequirementParsingRow.objects.using(alias)
@@ -108,13 +112,14 @@ def list_requirement_documents(
         records = records.alias(
             parse_status=Coalesce(Subquery(public_state.values("public")[:1]), Value("PARSED"))
         )
-    if parse_statuses:
-        matching = [key for key, status in _PUBLIC_STATES.items() if status in parse_statuses]
+    statuses = options.get("parse_statuses", ())
+    if statuses:
+        matching = [key for key, status in _PUBLIC_STATES.items() if status in statuses]
         parsing = RequirementParsingRow.objects.using(alias).filter(
             workspace_id=workspace, document_id=OuterRef("business_id"), deleted=False
         )
         # Revisions imported before the parsing worker have no state row and are parsed.
-        if "PARSED" in parse_statuses:
+        if "PARSED" in statuses:
             records = records.filter(~Exists(parsing.exclude(state__in=matching)))
         else:
             records = records.filter(Exists(parsing.filter(state__in=matching)))
@@ -127,6 +132,17 @@ def list_requirement_documents(
             | Q(search_name__contains=needle)
             | Q(search_title__contains=needle)
         )
+    return records
+
+
+def list_requirement_documents(
+    alias: str,
+    workspace: str,
+    page: Page,
+    **options: Unpack[RequirementFilters],
+) -> dict[str, Any]:
+    """Read the requested revision page, searching only within the authorized workspace."""
+    records = _filtered_documents(alias, workspace, page, options)
     total = records.count()
     start = (page.page - 1) * page.size
     if start >= total:
@@ -161,6 +177,14 @@ def list_requirement_documents(
         )
         .order_by(*page.ordering())[start : start + page.size]
     )
+    items = _project_documents(alias, workspace, rows)
+    return page.result(items, total)
+
+
+def _project_documents(
+    alias: str, workspace: str, rows: QuerySet[RequirementDocumentRow]
+) -> list[dict[str, Any]]:
+    """Resolve submitter labels and current parsing state for just the selected revisions."""
     states = dict(
         RequirementParsingRow.objects.using(alias)
         .filter(
@@ -188,17 +212,22 @@ def list_requirement_documents(
         if importer := importers.get(row.created_by):
             item["importedBy"] = importer
         items.append(item)
-    return page.result(items, total)
+    return items
+
+
+class DocumentOptions(TypedDict, total=False):
+    """Keep optional parameters explicit for get_requirement_document callers."""
+
+    originals: bool
+    allow_pending: bool
+    for_agent: bool
 
 
 def get_requirement_document(
     alias: str,
     workspace: str,
     document: str,
-    *,
-    originals: bool = False,
-    allow_pending: bool = False,
-    for_agent: bool = False,
+    **options: Unpack[DocumentOptions],
 ) -> dict[str, Any]:
     """Retrieve exact source evidence by immutable revision ID."""
     row = (
@@ -231,22 +260,22 @@ def get_requirement_document(
             source=row.source_fragments,
             markdown=(parsing.manual_text if parsing else "") or automatic,
         )
-        if for_agent and parsing and parsing.manual_text:
+        if options.get("for_agent", False) and parsing and parsing.manual_text:
             # Ground the Agent in the accepted edit. Frozen locations remain available for linking.
             result.pop("source")
-        if allow_pending:
+        if options.get("allow_pending", False):
             result.update(
                 automaticMarkdown=automatic, editRevision=parsing.edit_revision if parsing else 0
             )
             if parsing and parsing.manual_text:
                 result["editedMarkdown"] = parsing.manual_text
-    elif not allow_pending:
+    elif not options.get("allow_pending", False):
         raise Problem(
             409, "REQUIREMENT_NOT_PARSED", "Only parsed requirement revisions can be used"
         )
     elif parsing and parsing.error_code:
         result["parseErrorCode"] = parsing.error_code
-    if originals:
+    if options.get("originals", False):
         attachments = (
             RequirementAttachmentRow.objects.using(alias)
             .filter(document=row, deleted=False)
@@ -260,71 +289,16 @@ def get_requirement_document(
     return result
 
 
-def import_requirement_document(
-    alias: str, settings: Settings, workspace: str, employee: str, data: dict[str, Any]
-) -> dict[str, Any]:
-    """Store a new document revision under the installation write lock.
-
-    Replaying the employee request returns the original revision, even after a newer import.
-    """
-    uploads = [data["file"]] if "file" in data else data["files"]
-    originals, source_format, digest, fragments = stage_requirement_sources(uploads)
-    key, name = data["key"], originals[0].name
-    title = data.get("title", name)
-    if not isinstance(title, str) or not title.strip() or len(title) > 200:
-        raise Problem(400, "INVALID_REQUEST", "Requirement title must contain 1 to 200 characters")
-    if "title" in data:
-        title = title.strip()
-    identifier = str(
-        uuid5(
-            NAMESPACE_URL, f"veriq:requirement:{workspace}:{employee}:{data['requestId'].lower()}"
-        )
-    )
-    rows = RequirementDocumentRow.objects.using(alias)
-    previous = rows.filter(workspace_id=workspace, business_id=identifier, deleted=False).first()
-    if previous is not None:
-        if (
-            previous.key,
-            previous.title or previous.source_name,
-            previous.source_name,
-            previous.source_format,
-            previous.content_hash,
-        ) != (key, title, name, source_format, digest):
-            raise Problem(
-                409, "IDEMPOTENCY_CONFLICT", "This request ID already represents different intent"
-            )
-        parsing = get_parsing(alias, workspace, previous.business_id)
-        return {
-            **_metadata(previous),
-            # Replay the import receipt; completion and edits are read from the detail endpoint.
-            "parseStatus": (
-                "PARSED"
-                if parsing is None or (parsing.state == "SUCCEEDED" and not parsing.attempt_count)
-                else "PENDING"
-            ),
-        }
-    latest = (
-        rows.filter(workspace_id=workspace, key=key)
-        .order_by("-revision")
-        .values_list("revision", flat=True)
-        .first()
-    )
-    actor = "USER:" + employee
-    row = rows.create(
-        workspace_id=workspace,
-        business_id=identifier,
-        key=key,
-        title=title,
-        revision=(latest or 0) + 1,
-        source_name=name,
-        source_format=source_format,
-        content_hash=digest,
-        source_fragments=fragments,
-        created_at=database_utc(alias),
-        created_by=actor,
-        updated_by=actor,
-    )
-    create_pending(alias, row, actor)
+def _save_originals(
+    alias: str,
+    settings: Settings,
+    row: RequirementDocumentRow,
+    originals: list[OriginalSource],
+    actor: str,
+) -> None:
+    """Preserve source order and the legacy single-file identifier within the import transaction."""
+    identifier = row.business_id
+    workspace = row.workspace_id
     for index, original in enumerate(originals):
         attachment_id = (
             identifier if len(originals) == 1 else str(uuid5(UUID(identifier), str(index)))
@@ -338,7 +312,94 @@ def import_requirement_document(
             updated_by=actor,
         )
         schedule_publication(alias, settings, attachment)
+
+
+def _import_receipt(
+    alias: str, previous: RequirementDocumentRow, intent: tuple[str, str, str, str, str]
+) -> dict[str, Any]:
+    """Refuse conflicting request keys even after a revision has been parsed or edited."""
+    if (
+        previous.key,
+        previous.title or previous.source_name,
+        previous.source_name,
+        previous.source_format,
+        previous.content_hash,
+    ) != intent:
+        raise Problem(
+            409, "IDEMPOTENCY_CONFLICT", "This request ID already represents different intent"
+        )
+    parsing = get_parsing(alias, previous.workspace_id, previous.business_id)
+    return {
+        **_metadata(previous),
+        # Replay the import receipt; completion and edits are read from the detail endpoint.
+        "parseStatus": (
+            "PARSED"
+            if parsing is None or (parsing.state == "SUCCEEDED" and not parsing.attempt_count)
+            else "PENDING"
+        ),
+    }
+
+
+def import_requirement_document(
+    alias: str, settings: Settings, workspace: str, employee: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Store a new document revision under the installation write lock.
+
+    Replaying the employee request returns the original revision, even after a newer import.
+    """
+    originals, source_format, digest, fragments = stage_requirement_sources(
+        [data["file"]] if "file" in data else data["files"]
+    )
+    key = data["key"]
+    title = data.get("title", originals[0].name)
+    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        raise Problem(400, "INVALID_REQUEST", "Requirement title must contain 1 to 200 characters")
+    if "title" in data:
+        title = title.strip()
+    identifier = str(
+        uuid5(
+            NAMESPACE_URL, f"veriq:requirement:{workspace}:{employee}:{data['requestId'].lower()}"
+        )
+    )
+    previous = (
+        RequirementDocumentRow.objects.using(alias)
+        .filter(workspace_id=workspace, business_id=identifier, deleted=False)
+        .first()
+    )
+    if previous is not None:
+        return _import_receipt(
+            alias, previous, (key, title, originals[0].name, source_format, digest)
+        )
+    actor = "USER:" + employee
+    row = RequirementDocumentRow.objects.using(alias).create(
+        workspace_id=workspace,
+        business_id=identifier,
+        key=key,
+        title=title,
+        revision=_next_revision(alias, workspace, key),
+        source_name=originals[0].name,
+        source_format=source_format,
+        content_hash=digest,
+        source_fragments=fragments,
+        created_at=database_utc(alias),
+        created_by=actor,
+        updated_by=actor,
+    )
+    create_pending(alias, row, actor)
+    _save_originals(alias, settings, row, originals, actor)
     record_domain_audit(
         alias, actor, "requirement.imported", identifier, actor_id=employee, workspace_id=workspace
     )
     return {**_metadata(row), "parseStatus": "PENDING"}
+
+
+def _next_revision(alias: str, workspace: str, key: str) -> int:
+    """Allocate the next revision while the caller holds the installation write lock."""
+    latest = (
+        RequirementDocumentRow.objects.using(alias)
+        .filter(workspace_id=workspace, key=key)
+        .order_by("-revision")
+        .values_list("revision", flat=True)
+        .first()
+    )
+    return (latest or 0) + 1

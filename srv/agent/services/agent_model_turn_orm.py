@@ -320,12 +320,6 @@ class _Admission:
         self, pending: "_ReservedTurn", intent: _Intent, model_input: "_ModelInput"
     ) -> TurnReservation:
         """Write the turn, its fence and reservation audit as one business operation."""
-        turn_id, observed, usage, input_bound = (
-            pending.identifier,
-            pending.observed,
-            pending.usage,
-            pending.input_bound,
-        )
         provider = model_input.provider
         metadata: dict[str, Any] = {}
         if intent.references or intent.domains != (Domain.GENERAL,):
@@ -336,18 +330,18 @@ class _Admission:
         for item in attachments:
             item["attachmentId"] = str(uuid4())
         turn = AgentHistoryTurnRow.objects.using(self.alias).create(
-            business_id=turn_id,
+            business_id=pending.identifier,
             session_id=self.owner.business_id,
             request_id=self.request.body["requestId"].lower(),
             text=self.request.body["text"],
-            created_at=observed,
+            created_at=pending.observed,
             status="RUNNING",
             receipt=metadata or None,
             provider_id=provider.business_id,
             has_provider_id=True,
             provider_revision=provider.revision,
             has_provider_revision=True,
-            attempt_id=usage.business_id,
+            attempt_id=pending.usage.business_id,
             has_attempt_id=True,
             related_run_id="",
             has_related_run_id=False,
@@ -383,18 +377,18 @@ class _Admission:
             self.alias,
             self.actor,
             "agent.call_reserved",
-            turn_id,
+            pending.identifier,
             actor_id=self.employee.business_id,
             workspace_id=self.request.scope.workspace_id,
         )
         return TurnReservation(
-            turn_id,
+            pending.identifier,
             self.owner.business_id,
-            usage.business_id,
+            pending.usage.business_id,
             self.employee.business_id,
             provider.business_id,
             provider.revision,
-            input_bound,
+            pending.input_bound,
             intent.evidence_view,
             model_input.config,
             model_input.key,

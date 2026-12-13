@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
@@ -44,7 +45,7 @@ test(
             assert.equal(response.status, 200);
             const actual = new URL(response.url);
             assert.match(actual.pathname, /^\/[0-9a-f]{32}\/trace\/index.html$/);
-            const trace = new URL(actual.searchParams.get("trace")!, actual);
+            const trace = new URL(requirePresent(actual.searchParams.get("trace")), actual);
             const served = await fetch(trace);
             assert.equal(served.status, 200);
             assert.deepEqual(Buffer.from(await served.arrayBuffer()), original);

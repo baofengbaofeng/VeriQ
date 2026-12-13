@@ -1,8 +1,9 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { constants, type BigIntStats } from "node:fs";
 import { mkdir, lstat, open, readdir, readlink, realpath, unlink, symlink, chmod } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, posix, relative as nativeRelative } from "node:path";
+import { isAbsolute, join, posix, relative as nativeRelative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalBytes } from "@veriq/contracts";
 import { DependencyFiles } from "./runtime-dependency-files.ts";
@@ -106,7 +107,7 @@ class NativeBuildFiles extends DependencyFiles {
         if (process.platform !== "win32") return super.fact(path, cap);
         let sizeBytes = 0;
         for await (const bytes of this.chunks(path, cap)) sizeBytes += bytes.length;
-        return { path, sizeBytes, sha256: this.nativeObserved.get(path)!.digest! };
+        return { path, sizeBytes, sha256: requirePresent(requirePresent(this.nativeObserved.get(path)).digest) };
     }
     override async directory(path: string): Promise<void> {
         if (process.platform !== "win32") return super.directory(path);
@@ -189,8 +190,10 @@ function excludedOptional(lock: ReturnType<typeof lockSections>, alias: string, 
     for (const name of ["os", "cpu"]) {
         const row = new RegExp(`^ {8}${name}: \\[([^\\]]*)\\]\\s*$`, "m").exec(body);
         if (row) {
-            fields[name] = row[1]!.split(",").map((item) => item.trim().replace(/^['"]|['"]$/g, ""));
-            if (fields[name]!.some((item) => !/^!?[a-z0-9_-]+$/i.test(item)))
+            fields[name] = requirePresent(row[1])
+                .split(",")
+                .map((item) => item.trim().replace(/^['"]|['"]$/g, ""));
+            if (requirePresent(fields[name]).some((item) => !/^!?[a-z0-9_-]+$/i.test(item)))
                 throw new Error("RUNTIME_V1_OPTIONAL_METADATA_UNSUPPORTED");
         } else if (new RegExp(`^ {8}${name}:`, "m").test(body))
             throw new Error("RUNTIME_V1_OPTIONAL_METADATA_UNSUPPORTED");
@@ -357,7 +360,7 @@ export async function prepareRuntimeV1Dependencies(
         if (actual.sha256 !== ref.sha256 || actual.sizeBytes !== ref.sizeBytes)
             throw new Error("RUNTIME_V1_INSTALL_SOURCE_CHANGED");
     }
-    const lockRef = source.files.find((file) => file.path === "pnpm-lock.yaml")!;
+    const lockRef = requirePresent(source.files.find((file) => file.path === "pnpm-lock.yaml"));
     const lock = lockSections(await sourceFiles.read(join(installation, lockRef.path)));
     const generated = await materializeRuntimeWorkspacePackages({
         sourceRoot: options.sourceRoot,
@@ -597,7 +600,7 @@ export async function prepareRuntimeV1Dependencies(
                     }
                 }
                 if (candidates.length !== 1) throw new Error("RUNTIME_V1_LOCK_SNAPSHOT_AMBIGUOUS");
-                snapshot = candidates[0]!;
+                snapshot = requirePresent(candidates[0]);
             }
             const item = { id: `p${packages.length + 1}`, physical, root, manifest, snapshot };
             packages.push(item);
@@ -632,7 +635,7 @@ export async function prepareRuntimeV1Dependencies(
         }
     }
     const tsx = await discover("tsx", "runtime");
-    if (!tsx || tsx.manifest.version !== "4.23.15") throw new Error("RUNTIME_V1_TSX_ROOT_MISSING");
+    if (tsx?.manifest.version !== "4.23.15") throw new Error("RUNTIME_V1_TSX_ROOT_MISSING");
     roots.push({ consumer: "package.json", specifier: "tsx", to: tsx.id });
     const edges: Array<{
         from: string;
@@ -643,7 +646,7 @@ export async function prepareRuntimeV1Dependencies(
         absence: unknown;
     }> = [];
     for (let index = 0; index < packages.length; index++) {
-        const pkg = packages[index]!;
+        const pkg = requirePresent(packages[index]);
         for (const declaration of dependencyDeclarations(pkg.manifest)) {
             if (edges.length >= limits.edges) throw new Error("RUNTIME_V1_DEPENDENCY_LIMIT");
             const target = await discover(declaration.alias, pkg.physical);
@@ -683,8 +686,12 @@ export async function prepareRuntimeV1Dependencies(
                     join(installation, record.path),
                     layoutRoot,
                     path,
-                    { path: record.path, sizeBytes: record.bytes!, sha256: record.sha256! },
-                    process.platform === "win32" || !(record.mode! & 0o111) ? 0o644 : 0o755,
+                    {
+                        path: record.path,
+                        sizeBytes: requirePresent(record.bytes),
+                        sha256: requirePresent(record.sha256),
+                    },
+                    process.platform === "win32" || !(requirePresent(record.mode) & 0o111) ? 0o644 : 0o755,
                 ),
             );
         }
@@ -693,7 +700,8 @@ export async function prepareRuntimeV1Dependencies(
     for (const pkg of packages) {
         const raw = pkg.manifest.bin;
         if (raw === undefined) continue;
-        const declarations = typeof raw === "string" ? { [String(pkg.manifest.name).split("/").at(-1)!]: raw } : raw;
+        const declarations =
+            typeof raw === "string" ? { [requirePresent(String(pkg.manifest.name).split("/").at(-1))]: raw } : raw;
         if (!declarations || typeof declarations !== "object" || Array.isArray(declarations))
             throw new Error("RUNTIME_V1_BIN_DECLARATION_INVALID");
         for (const [name, value] of Object.entries(declarations)) {
@@ -783,7 +791,9 @@ export async function prepareRuntimeV1Dependencies(
         );
         for (const record of originalAliases) {
             if (record.kind === "link")
-                actualTargets.add(posix.normalize(posix.join(posix.dirname(record.path), record.target!)));
+                actualTargets.add(
+                    posix.normalize(posix.join(posix.dirname(record.path), requirePresent(record.target))),
+                );
             else {
                 const bytes = await observedFiles.read(join(installation, record.path), limits.package);
                 const lines = bytes
@@ -797,17 +807,19 @@ export async function prepareRuntimeV1Dependencies(
                         "",
                     ).exec(line);
                     if (!match) throw new Error("RUNTIME_V1_BIN_SHIM_UNSUPPORTED");
-                    actualTargets.add(posix.normalize(posix.join(posix.dirname(record.path), match[1]!)));
+                    actualTargets.add(
+                        posix.normalize(posix.join(posix.dirname(record.path), requirePresent(match[1]))),
+                    );
                 }
                 if (!lines.length) throw new Error("RUNTIME_V1_BIN_SHIM_UNSUPPORTED");
             }
         }
         const winners = group.filter((bin) => {
-            const pkg = packages.find((item) => item.id === bin.owner)!;
+            const pkg = requirePresent(packages.find((item) => item.id === bin.owner));
             return actualTargets.has(`${pkg.physical}/${bin.targetPath.slice(pkg.root.length + 1)}`);
         });
         if (winners.length !== 1 || actualTargets.size !== 1) throw new Error("RUNTIME_V1_BIN_WINNER_AMBIGUOUS");
-        const winner = winners[0]!;
+        const winner = requirePresent(winners[0]);
         binAliases.push({
             alias,
             owner: winner.owner,
@@ -873,15 +885,17 @@ export async function prepareRuntimeV1Dependencies(
     };
     for (const root of roots) addRequest(root.consumer, root.specifier);
     for (const edge of edges.filter((edge) => edge.to !== null)) {
-        const from = packages.find((pkg) => pkg.id === edge.from)!,
-            target = packages.find((pkg) => pkg.id === edge.to)!;
+        const from = requirePresent(packages.find((pkg) => pkg.id === edge.from)),
+            target = requirePresent(packages.find((pkg) => pkg.id === edge.to));
         addRequest(`${from.root}/package.json`, edge.alias);
         for (const bin of bins.filter((bin) => bin.owner === target.id))
             addRequest(`${from.root}/package.json`, `${edge.alias}/${bin.targetPath.slice(target.root.length + 1)}`);
         addRequest(`${from.root}/package.json`, `${edge.alias}/package.json`);
     }
     const request = await writeReleaseJson(options.workRoot, "resolver-requests.json", requests);
-    const resolverRef = source.files.find((file) => file.path === "runtime/scripts/runtime-dependency-resolver.mjs")!;
+    const resolverRef = requirePresent(
+        source.files.find((file) => file.path === "runtime/scripts/runtime-dependency-resolver.mjs"),
+    );
     const resolverPath = join(options.sourceRoot, resolverRef.path),
         resultPath = join(options.workRoot, "resolver-result.json");
     const resultCommand = await command(
@@ -937,7 +951,8 @@ export async function prepareRuntimeV1Dependencies(
         return (
             successes.length > 0 &&
             successes.every(
-                (item) => owner(item.path!)?.id === id && outputFiles.some((file) => file.path === item.path),
+                (item) =>
+                    owner(requirePresent(item.path))?.id === id && outputFiles.some((file) => file.path === item.path),
             )
         );
     };
@@ -948,13 +963,13 @@ export async function prepareRuntimeV1Dependencies(
         if (!row || !resolvedTo(row, root.to, true)) throw new Error("RUNTIME_V1_LITERAL_ROOT_RESOLUTION_FAILED");
     }
     for (const edge of edges.filter((edge) => edge.to !== null)) {
-        const consumer = `${packages.find((pkg) => pkg.id === edge.from)!.root}/package.json`;
+        const consumer = `${requirePresent(packages.find((pkg) => pkg.id === edge.from)).root}/package.json`;
         if (
             !result.resolutions.some(
                 (row) =>
                     row.consumer === consumer &&
                     packageAlias(row.specifier) === edge.alias &&
-                    resolvedTo(row, edge.to!, false),
+                    resolvedTo(row, requirePresent(edge.to), false),
             )
         )
             throw new Error("RUNTIME_V1_EDGE_RESOLUTION_FAILED");

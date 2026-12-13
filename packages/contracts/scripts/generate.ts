@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { compile } from "json-schema-to-typescript";
 import openapiTS, { astToString } from "openapi-typescript";
@@ -22,7 +23,9 @@ const types = await compile(definitions, "ContractDefinitions", {
     enableConstEnums: false,
     additionalProperties: false,
 });
-const aliasTypes = aliases.map(([name, value]) => `export type ${name} = ${value.$ref!.split("/").at(-1)};`).join("\n");
+const aliasTypes = aliases
+    .map(([name, value]) => `export type ${name} = ${requirePresent(value.$ref).split("/").at(-1)};`)
+    .join("\n");
 const api = astToString(
     await openapiTS(new URL("openapi/platform.yaml", directory), {
         inject:

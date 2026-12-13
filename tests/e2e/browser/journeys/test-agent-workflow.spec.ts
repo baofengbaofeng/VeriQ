@@ -83,10 +83,7 @@ async function startModel(port: number) {
     return { server, requests };
 }
 
-test("Agent sends files, keeps manual titles, and applies a draft only after review", async ({
-    page,
-    baseURL,
-}) => {
+test("Agent sends files, keeps manual titles, and applies a draft only after review", async ({ page, baseURL }) => {
     test.setTimeout(180_000);
     const port = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
     const { server, requests } = await startModel(port);

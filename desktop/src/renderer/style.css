@@ -77,6 +77,16 @@ body {
     font: inherit;
     font-weight: 400;
 }
+.desktop-content input,
+.desktop-content textarea,
+.desktop-content select {
+    max-width: 100%;
+}
+.recording-workspace input:not(.vq-choice),
+.recording-workspace select,
+.recording-workspace textarea {
+    padding: 5px 7px;
+}
 .desktop-settings-content > label textarea {
     min-height: 108px;
 }
@@ -397,11 +407,6 @@ body {
 .desktop-content table {
     width: 100%;
 }
-.desktop-content input,
-.desktop-content textarea,
-.desktop-content select {
-    max-width: 100%;
-}
 
 .desktop-content:has(.recording-workspace) {
     height: 100dvh;
@@ -520,11 +525,6 @@ body {
 .recording-workspace button {
     min-height: 28px;
     padding: 4px 8px;
-}
-.recording-workspace input:not(.vq-choice),
-.recording-workspace select,
-.recording-workspace textarea {
-    padding: 5px 7px;
 }
 .recording-workspace .recording-inline {
     display: flex;

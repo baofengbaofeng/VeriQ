@@ -109,6 +109,15 @@
 .vq-ai-request-references {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.vq-ai-form-row > .vq-field > label {
+    margin: 0;
+    min-inline-size: 0;
+}
+.vq-ai-review .vq-field > label,
+.vq-ai-workbench .vq-ai-call-filters .vq-field > label {
+    margin: 0;
+    min-inline-size: 0;
+}
 .vq-ai-workbench .vq-ai-request .vq-field > label {
     margin: 0;
     min-inline-size: 0;
@@ -181,11 +190,6 @@
 .vq-ai-review > .vq-field {
     min-inline-size: 0;
 }
-.vq-ai-workbench .vq-ai-call-filters .vq-field > label,
-.vq-ai-review .vq-field > label {
-    margin: 0;
-    min-inline-size: 0;
-}
 .vq-ai-workbench .vq-ai-call-filters {
     justify-content: flex-start;
 }
@@ -234,10 +238,6 @@
     row-gap: 4px;
     min-inline-size: 0;
 }
-.vq-ai-form-row > .vq-field > label {
-    margin: 0;
-    min-inline-size: 0;
-}
 .vq-ai-form-row > .vq-field > .vq-field-implicit {
     display: contents;
 }
@@ -273,6 +273,18 @@
     align-items: start;
 }
 /*
+ * * Buttons share equal-width columns sized by the widest label and may wrap within a column when space
+ * * narrows, keeping the hit areas of side-by-side actions at the same height.
+ */
+.vq-ai-provider-buttons {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    inline-size: max-content;
+    max-inline-size: 100%;
+}
+/*
  * * Create and edit share bottom alignment on the last row; the card's padding still provides stable
  * * space between the buttons and the card edge.
  */
@@ -305,18 +317,6 @@
     .vq-ai-form-row {
         grid-template-columns: minmax(0, 1fr);
     }
-}
-/*
- * * Buttons share equal-width columns sized by the widest label and may wrap within a column when space
- * * narrows, keeping the hit areas of side-by-side actions at the same height.
- */
-.vq-ai-provider-buttons {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 0.5rem;
-    inline-size: max-content;
-    max-inline-size: 100%;
 }
 .vq-ai-provider-buttons > .vq-btn {
     grid-column: auto;

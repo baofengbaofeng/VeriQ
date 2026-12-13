@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { expect, test } from "vitest";
 import { validate } from "../src/index.js";
 import { snapshot, asset, id, rehash, hash } from "./helpers.js";
@@ -26,7 +27,7 @@ test("fixture inputs validate binding scope before fixture outputs become variab
         fixtureInput: { name: "{{vars.code}}" },
     });
     expect(validate(s).some((x) => x.code === "VARIABLE_USED_BEFORE_DEFINED")).toBe(true);
-    const c = s.assets[0]!;
+    const c = s.assets[0];
     if (c.kind !== "CASE") throw Error();
     c.document.fixtureInput = { name: 123 };
     rehash(s);
@@ -52,7 +53,7 @@ test("source registry rejects unrelated configs and altered content hashes", () 
     ];
     rehash(s);
     expect(validate(s).some((x) => x.code === "UNRELATED_AUTH_ADAPTER")).toBe(true);
-    s.authAdapters[0]!.contentHash = "a".repeat(64);
+    requirePresent(s.authAdapters[0]).contentHash = "a".repeat(64);
     rehash(s);
     expect(validate(s).some((x) => x.code === "AUTH_ADAPTER_HASH_MISMATCH")).toBe(true);
 });
@@ -89,7 +90,7 @@ function initialSource(
 test("declared initial fixture inputs compile while undeclared future outputs and static mismatches fail", () => {
     const s = initialSource();
     expect(validate(s)).toEqual([]);
-    const c = s.assets[0]!;
+    const c = s.assets[0];
     if (c.kind !== "CASE") throw Error();
     c.document.fixtureInput = { name: "{{vars.code}}" };
     rehash(s);
@@ -125,7 +126,7 @@ test("dynamic fixture inputs preserve local refs and defer only value-dependent 
         else: { properties: { constant: { const: 2 } } },
     });
     expect(validate(s)).toEqual([]);
-    const c = s.assets[0]!;
+    const c = s.assets[0];
     if (c.kind !== "CASE") throw Error();
     c.document.fixtureInput = { name: "{{vars.private}}", constant: 0 };
     rehash(s);
@@ -135,7 +136,7 @@ test.each([{ constant: 1 }, { name: "{{vars.private}}", constant: 1, extra: true
     "dynamic fixture input still enforces unconditional keys: %j",
     (input) => {
         const s = initialSource();
-        const c = s.assets[0]!;
+        const c = s.assets[0];
         if (c.kind !== "CASE") throw Error();
         c.document.fixtureInput = input;
         rehash(s);
@@ -158,7 +159,7 @@ test("dynamic fixture schemas check known data siblings", () => {
             rows: [{ key: "row", values: { count: 0 } }],
         }),
     );
-    const c = s.assets[0]!;
+    const c = s.assets[0];
     if (c.kind !== "CASE") throw Error();
     c.document.datasetVersionId = id(4);
     c.document.fixtureInput = {

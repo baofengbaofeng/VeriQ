@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 import httpx
@@ -264,8 +265,17 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await agent_once(profile, release)
-            stdout, stderr = await asyncio.wait_for(ci.communicate(), 100)
+            try:
+                await agent_once(profile, release)
+                stdout, stderr = await asyncio.wait_for(ci.communicate(), 100)
+            except BaseException:
+                # An aborted Agent cannot finish the run that the CI client is polling. Reap the client and
+                # drain its pipes before pytest closes the event loop, including on timeout or cancellation.
+                if ci.returncode is None:
+                    with suppress(ProcessLookupError):
+                        ci.kill()
+                await ci.communicate()
+                raise
             status = await external.get(run["statusUrl"], headers=headers)
             assert status.json()["data"].get("outcome") == "PASSED", status.text
             assert ci.returncode == 0, stdout.decode() + stderr.decode()

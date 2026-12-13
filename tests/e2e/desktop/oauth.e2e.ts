@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../packages/contracts/src/required.ts";
 import { test, expect, _electron } from "../../../desktop/tests/fixtures";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -121,6 +122,8 @@ for (const language of ["zh", "en"] as const) {
             await expect(page.getByRole("button", { name: /使用浏览器登录|Sign in with browser/ })).toBeVisible();
             await expect(page.locator('input[type="password"], .desktop-sidebar, .desktop-header')).toHaveCount(0);
             await expect(page.locator(".vq-auth-logo")).toBeVisible();
+            const tagline = (await page.locator(".vq-auth-tagline").textContent()) ?? "";
+            await expect(page).toHaveTitle(`VeriQ · ${tagline}`);
             await expect(page.locator(".vq-auth-card h1")).toBeVisible();
             await page.locator(".vq-theme-toggle[aria-pressed]").click();
             await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -174,6 +177,7 @@ for (const language of ["zh", "en"] as const) {
                 .getByRole("button", { name: /确定|OK/ })
                 .click();
             await expect(page.getByRole("button", { name: "Release checks" })).toBeVisible();
+            await expect(page).toHaveTitle(`VeriQ · ${tagline}`);
             await fromMenu();
             await page.getByRole("button", { name: /开始新对话|Start a conversation/ }).click();
             await expect(page.getByRole("button", { name: "Release review" })).toBeVisible();
@@ -184,7 +188,7 @@ for (const language of ["zh", "en"] as const) {
             const rail = page.locator(".vq-desktop-tasks");
             await expect(rail.getByText(/^(执行报告|Execution report)$/)).toBeVisible();
             await expect(rail.locator('[data-state="RUNNING"]')).toBeVisible();
-            finish!();
+            requirePresent(finish)();
             await expect(rail.locator('[data-state="SUCCEEDED"]')).toBeVisible();
             await page.getByRole("link", { name: "Review account" }).click();
             const detail = page.locator(".vq-desktop-page");
@@ -208,18 +212,22 @@ for (const language of ["zh", "en"] as const) {
                 new RegExp("veriq://guide/desktop/test-agent.html[?]lang=" + language),
             );
             await expect(frame).toHaveAttribute("src", new RegExp("theme=" + theme));
-            await expect(frame.contentFrame().locator("article:visible h1")).toContainText("Agent");
+            const article = frame.contentFrame().locator("article:visible");
+            await expect(article.locator("h1")).toContainText("Agent");
+            await expect(article).toContainText(
+                language === "zh" ? "窗口标题保持不变" : "Switching workspaces leaves the title unchanged",
+            );
             expect(
-                await page
-                    .frames()
-                    .find((item) => item.url().startsWith("veriq://guide/"))!
-                    .evaluate(() => "veriq" in window),
+                await requirePresent(page.frames().find((item) => item.url().startsWith("veriq://guide/"))).evaluate(
+                    () => "veriq" in window,
+                ),
             ).toBe(false);
             await page.getByRole("link", { name: /查看全部指南|View all guides/ }).click();
             await expect(frame.contentFrame().locator('a[href*="page=web-account"]')).toBeVisible();
             await page.keyboard.press("Escape");
             await page.getByRole("button", { name: /网页模式|Web mode/ }).click();
             await expect(page.locator(".vq-header")).toBeVisible();
+            await expect(page).toHaveTitle(`VeriQ · ${tagline}`);
             await fromMenu();
             await help.click();
             await expect(frame).toHaveAttribute("src", /guide\/desktop\/web-account.html/);

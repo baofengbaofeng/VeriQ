@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -14,7 +15,7 @@ test("doctor accepts stable Node24 and keeps browser readiness independent", asy
         version: string;
         supported: boolean;
     }[];
-    const original = Object.getOwnPropertyDescriptor(process.versions, "node")!;
+    const original = requirePresent(Object.getOwnPropertyDescriptor(process.versions, "node"));
     try {
         for (const { version, supported } of [...cases, { version: "24.20.0\n", supported: false }]) {
             Object.defineProperty(process.versions, "node", { ...original, value: version });
@@ -22,7 +23,7 @@ test("doctor accepts stable Node24 and keeps browser readiness independent", asy
                 executablePath: "/absent/veriq-browser",
                 signal: AbortSignal.abort(),
             });
-            const node = result.checks.find((item) => item.name === "Node")!;
+            const node = requirePresent(result.checks.find((item) => item.name === "Node"));
             assert.equal(node.ok, supported, JSON.stringify(version));
             assert.equal(node.detail, version);
             assert.equal(result.ok, false);

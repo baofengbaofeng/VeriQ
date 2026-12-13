@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -60,12 +61,12 @@ test("missing duplicate and wrong official roles are rejected", () => {
     const [main, renderer] = validMetrics();
     for (const metrics of [
         [],
-        [main!],
-        [renderer!],
-        [main!, main!, renderer!],
-        [main!, renderer!, renderer!],
-        [{ ...main!, type: "Tab" }, renderer!],
-        [main!, { ...renderer!, type: "GPU" }],
+        [requirePresent(main)],
+        [requirePresent(renderer)],
+        [requirePresent(main), requirePresent(main), requirePresent(renderer)],
+        [requirePresent(main), requirePresent(renderer), requirePresent(renderer)],
+        [{ ...requirePresent(main), type: "Tab" }, requirePresent(renderer)],
+        [requirePresent(main), { ...requirePresent(renderer), type: "GPU" }],
     ]) {
         assert.throws(() => rendererTarget(source(metrics)), /METRIC_ROLE_MISMATCH/);
     }
@@ -80,7 +81,7 @@ test("both official creation times must be positive and finite", () => {
     for (const index of [0, 1]) {
         for (const creationTime of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
             const metrics = validMetrics();
-            metrics[index] = { ...metrics[index]!, creationTime };
+            metrics[index] = { ...requirePresent(metrics[index]), creationTime };
             assert.throws(() => rendererTarget(source(metrics)), /METRIC_TIME_INVALID/);
         }
     }
@@ -95,7 +96,10 @@ test("changed official identity or app window is rejected on revalidation", () =
     const initial = rendererTarget(source());
     for (const index of [0, 1]) {
         const metrics = validMetrics();
-        metrics[index] = { ...metrics[index]!, creationTime: metrics[index]!.creationTime + 1 };
+        metrics[index] = {
+            ...requirePresent(metrics[index]),
+            creationTime: requirePresent(metrics[index]).creationTime + 1,
+        };
         assert.throws(() => rendererTarget(source(metrics), initial), /METRIC_IDENTITY_CHANGED/);
     }
     assert.throws(() => rendererTarget(source(validMetrics(), 2), initial), /METRIC_IDENTITY_CHANGED/);
@@ -104,17 +108,17 @@ test("changed official identity or app window is rejected on revalidation", () =
         { pid: process.pid, type: "Browser", creationTime: 1000 },
         { pid: rendererPid + 1, type: "Tab", creationTime: 2000 },
     ]);
-    const movedWindow = moved.BrowserWindow.getAllWindows()[0]!;
+    const movedWindow = requirePresent(moved.BrowserWindow.getAllWindows()[0]);
     movedWindow.webContents.getOSProcessId = () => rendererPid + 1;
     moved.BrowserWindow.getAllWindows = () => [movedWindow];
     assert.throws(() => rendererTarget(moved, initial), /METRIC_IDENTITY_CHANGED/);
     assert.throws(() => rendererTarget(source(), { ...initial, mainPid: process.pid + 1 }), /METRIC_IDENTITY_CHANGED/);
     const multiple = source();
-    const window = multiple.BrowserWindow.getAllWindows()[0]!;
+    const window = requirePresent(multiple.BrowserWindow.getAllWindows()[0]);
     multiple.BrowserWindow.getAllWindows = () => [window, window];
     assert.throws(() => rendererTarget(multiple), /APP_WINDOW_REQUIRED/);
     const other = source();
-    const otherWindow = other.BrowserWindow.getAllWindows()[0]!;
+    const otherWindow = requirePresent(other.BrowserWindow.getAllWindows()[0]);
     otherWindow.webContents.getURL = () => "http://127.0.0.1/";
     other.BrowserWindow.getAllWindows = () => [otherWindow];
     assert.throws(() => rendererTarget(other), /APP_WINDOW_REQUIRED/);

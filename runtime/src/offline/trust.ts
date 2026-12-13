@@ -3,6 +3,7 @@
  * independent of device logout, and only explicit profile deletion clears the trust (trust/INVALID_ISSUER).
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash, createPublicKey } from "node:crypto";
 import { controlOrigin, RuntimeClient, type DeviceConfig } from "../agent/enrollment.ts";
 import { readPrivate, updatePrivate } from "../host/private-files.ts";
@@ -95,7 +96,7 @@ export class TrustStore {
         try {
             const cache = await readPrivate<Cache>(this.directory, "trust.json");
             if (cache.version !== 2 || !Object.hasOwn(cache.issuers, id)) throw new Error();
-            const value = cache.issuers[id]!;
+            const value = requirePresent(cache.issuers[id]);
             const result = validateIssuer(value);
             for (const key of result.keys) if (cache.revokedFingerprints.includes(key.fingerprint)) key.revoked = true;
             return result;
@@ -160,7 +161,7 @@ export class TrustStore {
                 ? cache.authenticated[value.issuerId]
                 : undefined;
             if (explicit) {
-                const key = value.keys[0]!;
+                const key = requirePresent(value.keys[0]);
                 if (cache.revokedFingerprints.includes(key.fingerprint)) throw new Error("ISSUER_KEY_REVOKED");
                 const existing = prior?.keys.find((k) => k.keyId === key.keyId);
                 if (existing && existing.publicKey !== key.publicKey) throw new Error("ISSUER_REPLACEMENT");

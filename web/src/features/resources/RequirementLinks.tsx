@@ -200,7 +200,12 @@ export function RequirementLinks({
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
                             >
-                                <path d="m10 13 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 2 1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" />
+                                <path
+                                    d={
+                                        "m10 13 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0" +
+                                        "m2 2 1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"
+                                    }
+                                />
                             </svg>
                         </IconButton>
                     )
@@ -294,13 +299,16 @@ export function RequirementLinks({
                                                 onConfirm={(trigger) => remove(row, trigger)}
                                             >
                                                 {tx(
-                                                    "Remove the link to {{name}}? The case and its test results will be kept.",
+                                                    "Remove the link to {{name}}? " +
+                                                        "The case and its test results will be kept.",
                                                     { name: `${row.caseName} · v${row.version}` },
                                                 )}
                                                 {row.documentId !== revision.documentId &&
                                                     " " +
                                                         tx(
-                                                            "This link was created in an earlier revision. Removing it also affects revisions that inherit it.",
+                                                            "This link was created in an earlier revision. " +
+                                                                "Removing it also affects " +
+                                                                "revisions that inherit it.",
                                                         )}
                                             </ConfirmDialog>
                                         </TableActionCell>

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { trackZipClosure, closeUntransferredZipFd } from "./runtime-payload-zip.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, open as openFd, fstat, createReadStream } from "node:fs";
@@ -207,7 +208,7 @@ export async function stageMacRuntimePayload(
             files.push(fact);
             generated.push({ fact, bytes: content });
         };
-        const nodeMembers = intake.receipt.archives.find((archive) => archive.kind === "node")!.members;
+        const nodeMembers = requirePresent(intake.receipt.archives.find((archive) => archive.kind === "node")).members;
         const node = nodeMembers.find((member) => member.path === report.nodeReceipt.nodeMember);
         if (node?.kind !== "file" || !(node.mode & 0o111)) throw new RuntimePayloadError("PAYLOAD_ARCHIVE_UNSUPPORTED");
         for (const [role, name] of [
@@ -274,7 +275,8 @@ export async function stageMacRuntimePayload(
                 ]);
             }
         }
-        for (const member of intake.receipt.archives.find((archive) => archive.kind === "chrome")!.members) {
+        for (const member of requirePresent(intake.receipt.archives.find((archive) => archive.kind === "chrome"))
+            .members) {
             const path = `browser/${member.path}`;
             if (member.kind === "directory") {
                 parents(path);
@@ -308,9 +310,9 @@ export async function stageMacRuntimePayload(
             [report.trees.dependencies.receipt.graph, "dependencies", report.trees.dependencies.inventory],
         ] as const)
             for (const bin of graph.bins) {
-                const owner = graph.instances.find((instance) => instance.id === bin.owner)!;
-                const pkg = inventory.files.find((file) => file.path === `${owner.root}/package.json`)!;
-                const target = inventory.files.find((file) => file.path === bin.targetPath)!;
+                const owner = requirePresent(graph.instances.find((instance) => instance.id === bin.owner));
+                const pkg = requirePresent(inventory.files.find((file) => file.path === `${owner.root}/package.json`));
+                const target = requirePresent(inventory.files.find((file) => file.path === bin.targetPath));
                 const origins: Origin[] = [
                     {
                         input,
@@ -341,7 +343,7 @@ export async function stageMacRuntimePayload(
                     origins.push({
                         input,
                         path: bin.sourceAlias,
-                        sha256: link ? sha(Buffer.from(link.target)) : file!.sha256,
+                        sha256: link ? sha(Buffer.from(link.target)) : requirePresent(file).sha256,
                         transform: "bin-shim-v1",
                     });
                 }
@@ -390,7 +392,7 @@ export async function stageMacRuntimePayload(
             sizeBytes: descriptor.bytes.length,
             sha256: sha(descriptor.bytes),
         }));
-        if (descriptorRefs[2]!.sha256 !== intake.receiptSha256) final.fail("PAYLOAD_SOURCE_CHANGED");
+        if (requirePresent(descriptorRefs[2]).sha256 !== intake.receiptSha256) final.fail("PAYLOAD_SOURCE_CHANGED");
         const inputReceipts = [
             ...evidence.map((ref) => ({ ...ref, path: `input-evidence/refs/${ref.path}` })),
             ...descriptorRefs,
@@ -454,7 +456,11 @@ export async function stageMacRuntimePayload(
         if (checked.manifestSha256 !== receipt.runtimeManifestSha256) final.fail("PAYLOAD_STATIC_VERIFY_FAILED");
         for (const ref of evidence) await copyPayloadFile(final, inputRoot, ref, `input-evidence/refs/${ref.path}`);
         for (let index = 0; index < descriptors.length; index++)
-            await final.write(descriptorRefs[index]!.path, once(descriptors[index]!.bytes), descriptorRefs[index]);
+            await final.write(
+                requirePresent(descriptorRefs[index]).path,
+                once(requirePresent(descriptors[index]).bytes),
+                descriptorRefs[index],
+            );
         const receiptFact = await final.write("payload-receipt.json", once(receiptBytes));
         // After the temporary D3a and out-of-package receipt are written, the original input and actual
         // generated code are rechecked before crossing the publication boundary. publishRuntime must
@@ -542,7 +548,7 @@ function verifyConsumers(report: InputInspection, output: readonly OutputFact[],
  * or complete ZIP syntax decoder to hide I's deferred-mode fallback.
  */
 async function explicitZipModes(intake: IntakeResult, tx: ArchiveTransaction) {
-    const archive = intake.receipt.archives.find((item) => item.kind === "chrome")!;
+    const archive = requirePresent(intake.receipt.archives.find((item) => item.kind === "chrome"));
     const path = join(intake.directory, archive.snapshot.path);
     let fd: number | undefined = await new Promise<number>((resolve, reject) =>
         openFd(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK, (error, value) =>
@@ -554,7 +560,7 @@ async function explicitZipModes(intake: IntakeResult, tx: ArchiveTransaction) {
     const abort = () => closure?.request();
     try {
         const before = await new Promise<import("node:fs").Stats>((resolve, reject) =>
-            fstat(fd!, (error, value) => (error ? reject(error) : resolve(value))),
+            fstat(requirePresent(fd), (error, value) => (error ? reject(error) : resolve(value))),
         );
         if (!before.isFile() || before.nlink !== 1 || before.size !== archive.snapshot.sizeBytes)
             tx.fail("PAYLOAD_SOURCE_CHANGED");

@@ -4,6 +4,7 @@
  * contracts, compiler, and the offline dependency closure, and HTTP responses represent only the local Node
  * control fixture rather than Python/MySQL service acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { chromiumForTest } from "../support/chromium.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign, createHash, randomUUID } from "node:crypto";
@@ -22,7 +23,7 @@ import {
 } from "node:fs/promises";
 import { constants, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, basename, relative } from "node:path";
+import { join, dirname, basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -142,7 +143,7 @@ export async function fixture(
         ],
     };
     const trust = new TrustStore(join(dir, "trust"));
-    await trust.bind(issuer, "https://control.test", issuer.keys[0]!.fingerprint);
+    await trust.bind(issuer, "https://control.test", requirePresent(issuer.keys[0]).fingerprint);
     async function archive(
         opts: {
             extra?: string;
@@ -266,7 +267,7 @@ export async function fixture(
         );
         const suite = opts.suite || opts.inconsistent === "suiteSwap";
         if (suite) {
-            const first = source.assets.find((a) => a.kind === "CASE")!;
+            const first = requirePresent(source.assets.find((a) => a.kind === "CASE"));
             source.assets.push(
                 asset(10, "CASE", { ...first.document, caseKey: "second" }),
                 asset(20, "SUITE", {
@@ -314,7 +315,7 @@ export async function fixture(
                     "node_modules/@veriq/runner-sdk": {
                         version: "0.1.0",
                         resolved: "file:vendor/sdk.tgz",
-                        integrity: dependencies[0]!.integrity,
+                        integrity: requirePresent(dependencies[0]).integrity,
                     },
                 },
             }),
@@ -423,8 +424,17 @@ export async function fixture(
             files["folder/b.txt"] = Buffer.from("b");
         }
         if (opts.inconsistent) {
-            const update = (path: string, change: (value: any) => void) => {
-                const value = JSON.parse(files[path]!.toString());
+            const update = (
+                path: string,
+                change: (value: {
+                    engines: [{ compilerVersion: string; runnerSdkVersion: string }];
+                    entrypoints: [{ caseVersionId: string; path: string }, { path: string }];
+                    dependencies: [{ version: string }];
+                    validationOnly: boolean;
+                    compiledBundleSha256: string;
+                }) => void,
+            ) => {
+                const value = JSON.parse(requirePresent(files[path]).toString());
                 change(value);
                 put(path, value);
                 return value;
@@ -463,12 +473,12 @@ export async function fixture(
                     if (opts.inconsistent === "dependencies") v.dependencies[0].version = "9.9.9";
                 });
                 update(`provenance/${target}/receipt.json`, (v) => {
-                    v.compiledBundleSha256 = sha(files[path]!);
+                    v.compiledBundleSha256 = sha(requirePresent(files[path]));
                 });
             }
         }
         if (opts.dslOnly) {
-            const draft = JSON.parse(files[`provenance/${id(1)}/source.json`]!.toString());
+            const draft = JSON.parse(requirePresent(files[`provenance/${id(1)}/source.json`]).toString());
             if (opts.dslError) {
                 const changed = draft.assets.find((a: { versionId: string }) => a.versionId === id(1));
                 changed.document.steps = [{ id: "click", action: "click", target: "missing" }];
@@ -487,7 +497,7 @@ export async function fixture(
                 environmentVersionId: id(3),
                 validationStatus: "UNVALIDATED_DEBUG",
             });
-            const resources = JSON.parse(files["resources.json"]!.toString());
+            const resources = JSON.parse(requirePresent(files["resources.json"]).toString());
             resources.versions = resources.versions.filter((v: { id: string }) => v.id !== id(1));
             for (const resource of resources.resources)
                 if (resource.latestVersionId === id(1)) delete resource.latestVersionId;
@@ -513,7 +523,7 @@ export async function fixture(
             createdAt: "2020-01-01T00:00:00Z",
             expiresAt: opts.expired ? "2021-01-01T00:00:00Z" : "2099-01-01T00:00:00Z",
             sourceHash: source.sourceHash,
-            snapshotSha256: sha(files["snapshot.json"]!),
+            snapshotSha256: sha(requirePresent(files["snapshot.json"])),
             engineVersion: "0.1.0",
             validationStatus: opts.debug || opts.dslOnly ? "UNVALIDATED_DEBUG" : "VALIDATED",
             files: Object.entries(files).map(([path, body]) => ({
@@ -595,8 +605,8 @@ export async function buildBusinessEngine(root: string) {
         engineVersion: "0.1.0",
         runnerSdkVersion: "0.1.0",
         dependencies: approved.entry.dependencies,
-        packageJson: approved.files["package.json"]!,
-        packageLock: approved.files["package-lock.json"]!,
+        packageJson: requirePresent(approved.files["package.json"]),
+        packageLock: requirePresent(approved.files["package-lock.json"]),
         files: Object.fromEntries(Object.entries(approved.files).filter(([path]) => path.startsWith("vendor/"))),
     };
     if (process.platform === "darwin")
@@ -674,7 +684,7 @@ export async function onlineBusiness(
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(chunk);
         const bytes = Buffer.concat(chunks);
-        const path = req.url!.split("?")[0]!;
+        const path = requirePresent(requirePresent(req.url).split("?")[0]);
         const reply = (data: unknown, status = 200) => {
             res.statusCode = status;
             res.setHeader("Content-Type", "application/json");
@@ -693,7 +703,7 @@ export async function onlineBusiness(
                 return;
             }
             if (path.includes("/content/")) {
-                const value = contents.get(path.split("/").pop()!);
+                const value = contents.get(requirePresent(path.split("/").pop()));
                 assert(value);
                 res.end(value);
                 return;
@@ -759,7 +769,7 @@ export async function onlineBusiness(
                 return;
             }
             if (path.startsWith(`${uploadsPath}/`)) {
-                const upload = uploads.get(path.split("/").pop()!)!;
+                const upload = requirePresent(uploads.get(requirePresent(path.split("/").pop())));
                 upload.bytes = Buffer.concat([upload.bytes, bytes]);
                 reply({
                     artifactId: path.split("/").pop(),
@@ -888,7 +898,7 @@ export async function onlineBusiness(
             ],
             { fixtureVersionId: id(3) },
         );
-        const output = compileFiles(source, distribution!);
+        const output = compileFiles(source, distribution);
         const store = new DeviceStore(join(root, "device"));
         await store.save({
             server: origin,
@@ -1122,7 +1132,7 @@ export async function onlineBusiness(
         assert.equal(serviceWorkerHits, 0);
         loseActivation = true;
         const lost = {
-            ...previous!,
+            ...requirePresent(previous),
             attemptId: id(84),
             ...businessLeaseWindow(),
         };
@@ -1136,8 +1146,8 @@ export async function onlineBusiness(
         assert.equal(recovered.stop.processStopScope, "NO_PROCESS_SPAWNED");
         assert.equal(fixtures.length, 2);
         assert.deepEqual(supervisor.processes.active(), []);
-        assert.equal(results[0]!.completion!.businessOutcome, "FAILED");
-        assert.equal(results[1]!.completion!.businessOutcome, "PASSED");
+        assert.equal(requirePresent(requirePresent(results[0]).completion).businessOutcome, "FAILED");
+        assert.equal(requirePresent(requirePresent(results[1]).completion).businessOutcome, "PASSED");
         assert.equal(new Set(fixtures).size, 2);
         assert.deepEqual(cookies, ["", ""]);
         assert(!JSON.stringify(events).includes("private-cleanup-token"));
@@ -1443,10 +1453,14 @@ export async function visitBusinessArtifacts(
         const names = (await readdir(join(canonicalTmp, directory)))
             .filter((name) => new RegExp(`^${pathHash}_[a-f0-9]{7}_playwrightconfig\\.(js|map)$`).test(name))
             .sort();
-        if (names.length !== 2 || !names[0]!.endsWith(".js") || names[1] !== names[0]!.slice(0, -3) + ".map")
+        if (
+            names.length !== 2 ||
+            !requirePresent(names[0]).endsWith(".js") ||
+            names[1] !== requirePresent(names[0]).slice(0, -3) + ".map"
+        )
             throw new Error("OPERATIONAL_INPUT_UNCONFIRMED");
-        const js = await businessInputFile(join(canonicalTmp, directory, names[0]!)),
-            map = await businessInputFile(join(canonicalTmp, directory, names[1]!));
+        const js = await businessInputFile(join(canonicalTmp, directory, requirePresent(names[0]))),
+            map = await businessInputFile(join(canonicalTmp, directory, names[1]));
         const mapping = JSON.parse(map.bytes.toString("utf8")),
             newline = js.bytes.indexOf(10);
         if (
@@ -1463,8 +1477,8 @@ export async function visitBusinessArtifacts(
         )
             throw new Error("OPERATIONAL_INPUT_UNCONFIRMED");
         config = { path: configPath, file: source };
-        inputs.set(join(directory, names[0]!), js);
-        inputs.set(join(directory, names[1]!), map);
+        inputs.set(join(directory, requirePresent(names[0])), js);
+        inputs.set(join(directory, names[1]), map);
     } catch {
         inputs.clear();
         config = undefined;
@@ -1503,7 +1517,7 @@ export async function visitBusinessArtifacts(
                 const name = relative(tmp, path),
                     input = inputs.get(name);
                 if (input) {
-                    await unchanged(config!.path, config!.file);
+                    await unchanged(requirePresent(config).path, requirePresent(config).file);
                     await unchanged(join(canonicalTmp, name), input);
                 } else await inspect(await readBoundedFile(path, 32 * 1024 * 1024), name);
             }

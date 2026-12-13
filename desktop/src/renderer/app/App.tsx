@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@veriq/ui";
 import {
     AccountPreferences,
+    useApplicationTitle,
     useSavePreference,
     NavigationIcon,
     AuthCard,
@@ -108,6 +109,7 @@ const labels = {
  * only Agent facts, and closing the window or switching pages does not change execution ownership.
  */
 export function App() {
+    useApplicationTitle();
     const [language, setLanguage] = useState<"zh" | "en">(appI18n.language.startsWith("zh") ? "zh" : "en"),
         t = labels[language];
     const [offlineTools, setOfflineTools] = useState(false);

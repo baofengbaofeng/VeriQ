@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { selectableColumns } from "../src/main/recording/recording-choices";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -54,10 +55,10 @@ test("select binds the fixed matrix version and resolves the chosen column for e
     const draft = newRecordingDraft();
     const bound = bindSelectColumn(draft, event, version, "city");
     assert.equal(bound.datasetVersionId, version.id);
-    const step = bound.steps[0]!.step;
+    const step = requirePresent(bound.steps[0]).step;
     assert.ok(step.action === "selectOption");
     assert.equal(resolveBinding(step.value, { data: { city: "hangzhou" }, vars: {} }), "hangzhou");
-    assert.deepEqual(bound.steps[0]!.recording?.candidates, event.candidates);
+    assert.deepEqual(requirePresent(bound.steps[0]).recording?.candidates, event.candidates);
     assert.equal(bindSelectColumn(bound, event, version, "city"), bound);
     assert.throws(() => bindSelectColumn({ ...draft, datasetVersionId: "another" }, event, version, "city"));
     assert.throws(() => bindSelectColumn(draft, event, version, "not-valid!"));

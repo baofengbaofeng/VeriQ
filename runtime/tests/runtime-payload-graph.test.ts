@@ -1,9 +1,10 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { symlink, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyRuntimePayloadInputs as verify, RuntimePayloadError } from "../scripts/runtime-payload-inputs.ts";
-import { fixture, model, bytes, rehashPackages } from "./fixtures/runtime-payload.ts";
+import { fixture, type model, bytes, rehashPackages } from "./fixtures/runtime-payload.ts";
 /**
  * Graph counterexamples always retain real package files and correct outer digests, changing only the relation
  * records that need checking; without per-declaration edge coverage, instance identity, resolution ownership, or bin
@@ -12,13 +13,15 @@ import { fixture, model, bytes, rehashPackages } from "./fixtures/runtime-payloa
 const failure = (e: unknown) => e instanceof RuntimePayloadError;
 const changes: Record<string, (f: ReturnType<typeof model>) => void> = {
     missingEdge: (f: ReturnType<typeof model>) => f.graph.edges.pop(),
-    duplicateEdge: (f: ReturnType<typeof model>) => f.graph.edges.push({ ...f.graph.edges[0]! }),
-    wrongVersion: (f: ReturnType<typeof model>) => (f.graph.instances[0]!.version = "9.0.0"),
-    wrongPackageHash: (f: ReturnType<typeof model>) => (f.graph.instances[0]!.ownTreeSha256 = "f".repeat(64)),
-    binWrongOwner: (f: ReturnType<typeof model>) => (f.graph.bins[0]!.owner = "p2"),
-    resolutionWrongOwner: (f: ReturnType<typeof model>) => (f.graph.resolutionProof.resolutions[0]!.to = "p5"),
+    duplicateEdge: (f: ReturnType<typeof model>) => f.graph.edges.push({ ...requirePresent(f.graph.edges[0]) }),
+    wrongVersion: (f: ReturnType<typeof model>) => (requirePresent(f.graph.instances[0]).version = "9.0.0"),
+    wrongPackageHash: (f: ReturnType<typeof model>) =>
+        (requirePresent(f.graph.instances[0]).ownTreeSha256 = "f".repeat(64)),
+    binWrongOwner: (f: ReturnType<typeof model>) => (requirePresent(f.graph.bins[0]).owner = "p2"),
+    resolutionWrongOwner: (f: ReturnType<typeof model>) =>
+        (requirePresent(f.graph.resolutionProof.resolutions[0]).to = "p5"),
     missingRootBinding: (f: ReturnType<typeof model>) => f.graph.rootBindings.pop(),
-    missingImportReceipt: (f: ReturnType<typeof model>) => f.receipts.entries.outputs[0]!.imports.pop(),
+    missingImportReceipt: (f: ReturnType<typeof model>) => requirePresent(f.receipts.entries.outputs[0]).imports.pop(),
 };
 for (const [name, change] of Object.entries(changes))
     test(`static graph rejects ${name}`, async () =>
@@ -59,7 +62,7 @@ test("optional overrides optional peers and npm alias edges stay explicit", asyn
                 peerDependenciesMeta: { missing: { optional: true } },
             }),
         );
-        const edge = f.graph.edges[0]!;
+        const edge = requirePresent(f.graph.edges[0]);
         edge.kind = "optional";
         f.graph.edges.push({
             from: "p2",
@@ -70,12 +73,12 @@ test("optional overrides optional peers and npm alias edges stay explicit", asyn
             absence: "OPTIONAL_PEER_ABSENT",
         });
         f.receipts.dependencies.optionalDecisions = [
-            { from: "p2", alias: "host", action: "include", evidence: f.recipe.tools[0]!.evidence },
+            { from: "p2", alias: "host", action: "include", evidence: requirePresent(f.recipe.tools[0]).evidence },
             {
                 from: "p2",
                 alias: "missing",
                 action: "absent-optional-peer",
-                evidence: f.recipe.tools[0]!.evidence,
+                evidence: requirePresent(f.recipe.tools[0]).evidence,
             },
         ];
         f.put(
@@ -86,10 +89,10 @@ test("optional overrides optional peers and npm alias edges stay explicit", asyn
                 dependencies: { aliasHost: "npm:host@2.0.0" },
             }),
         );
-        f.graph.edges[1]!.alias = "aliasHost";
-        f.graph.edges[1]!.requested = "npm:host@2.0.0";
-        f.graph.edges[1]!.kind = "dependency";
-        f.graph.resolutionProof.resolutions[1]!.specifier = "aliasHost";
+        requirePresent(f.graph.edges[1]).alias = "aliasHost";
+        requirePresent(f.graph.edges[1]).requested = "npm:host@2.0.0";
+        requirePresent(f.graph.edges[1]).kind = "dependency";
+        requirePresent(f.graph.resolutionProof.resolutions[1]).specifier = "aliasHost";
         rehashPackages(f);
         const report = await verify(await f.save(), f.expected, { inputRoot: f.root });
         assert.equal(report.trees.dependencies.receipt.graph.instances.filter((p) => p.name === "peer-lib").length, 2);
@@ -104,7 +107,7 @@ test("optional overrides optional peers and npm alias edges stay explicit", asyn
  */
 test("bin sourceAlias logical link is checked without dereferencing", async () =>
     fixture(async (f) => {
-        const bin = f.graph.bins[0]!;
+        const bin = requirePresent(f.graph.bins[0]);
         bin.sourceAlias = bin.aliasPath;
         f.inventories.dependencies.directories.push("node_modules/.bin");
         f.inventories.dependencies.links.push({
@@ -115,7 +118,7 @@ test("bin sourceAlias logical link is checked without dereferencing", async () =
         await symlink("../tsx/dist/loader.mjs", join(f.root, f.recipe.dependencies.root, bin.aliasPath));
         assert.equal((await verify(b, f.expected, { inputRoot: f.root })).trees.dependencies.linkCount, 1);
         await rm(join(f.root, f.recipe.dependencies.root, bin.aliasPath));
-        f.inventories.dependencies.links[0]!.target = "../unowned";
+        requirePresent(f.inventories.dependencies.links[0]).target = "../unowned";
         const bad = await f.save();
         await symlink("../unowned", join(f.root, f.recipe.dependencies.root, bin.aliasPath));
         await assert.rejects(verify(bad, f.expected, { inputRoot: f.root }), failure);
@@ -181,7 +184,7 @@ test("third party native bins bind inspection hash arch minOS and evidence", asy
             path: target.path,
             sha256: target.sha256,
             minimumOs: "14.0",
-            inspectionEvidence: f.recipe.tools[0]!.evidence,
+            inspectionEvidence: requirePresent(f.recipe.tools[0]).evidence,
         };
         const inspectionRef = f.put("evidence/esbuild-inspection.json", bytes(inspection));
         f.graph.bins.push({
@@ -204,7 +207,7 @@ test("third party native bins bind inspection hash arch minOS and evidence", asy
             { unexpected: "secret" },
         ]) {
             const ref = f.put(inspectionRef.path, bytes({ ...inspection, ...change }));
-            f.graph.bins[1]!.inspection = ref;
+            requirePresent(f.graph.bins[1]).inspection = ref;
             await assert.rejects(verify(await f.save(), f.expected, { inputRoot: f.root }), failure);
         }
     }));
@@ -216,7 +219,7 @@ test("third party native bins bind inspection hash arch minOS and evidence", asy
  */
 test("AST declarations above sixteen MiB reject before physical body read", async () =>
     fixture(async (f) => {
-        f.inventories.entries.files[0]!.sizeBytes = 16 * 1024 ** 2 + 1;
+        requirePresent(f.inventories.entries.files[0]).sizeBytes = 16 * 1024 ** 2 + 1;
         await assert.rejects(
             verify(await f.save(), f.expected, { inputRoot: f.root }),
             (e: unknown) => e instanceof RuntimePayloadError && e.code === "PAYLOAD_LIMIT",
@@ -273,7 +276,7 @@ test("npm declaration graph requires reachable instances and explicit npm-cli ro
             const graph = f.nodeReceipt.npmGraph;
             if (orphan)
                 graph.instances.push({
-                    ...graph.instances[0]!,
+                    ...requirePresent(graph.instances[0]),
                     id: "p2",
                     root: "npm/node_modules/orphan",
                     name: "orphan",
@@ -316,7 +319,7 @@ test("AST checks literal exports dynamic imports and ignores comment strings", a
             { path: "sub.js", kind: "chunk", imports: [] },
         );
         await verify(await f.save(), f.expected, { inputRoot: f.root });
-        f.receipts.entries.outputs[2]!.imports[1]!.dynamic = false;
+        requirePresent(requirePresent(f.receipts.entries.outputs[2]).imports[1]).dynamic = false;
         await assert.rejects(verify(await f.save(), f.expected, { inputRoot: f.root }), failure);
     }));
 
@@ -330,7 +333,7 @@ test("AST cumulative declarations share sixty-four MiB budget", async () =>
         for (const file of f.inventories.execution.files) file.sizeBytes = 16 * 1024 ** 2;
         const b = f.seal();
         for (const ref of [f.recipe.execution.inventory, f.recipe.execution.buildReceipt])
-            await writeFile(join(f.root, ref.path), f.data.get(ref.path)!);
+            await writeFile(join(f.root, ref.path), requirePresent(f.data.get(ref.path)));
         await assert.rejects(
             verify(b, f.expected, { inputRoot: f.root }),
             (e: unknown) => e instanceof RuntimePayloadError && e.code === "PAYLOAD_LIMIT",

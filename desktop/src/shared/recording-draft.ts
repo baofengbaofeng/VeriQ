@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import definitions from "@veriq/contracts/schemas/platform-v1.schema.json" with { type: "json" };
 import type { CaseDslV1, LocatorV1, StepV1 } from "@veriq/contracts";
 import type { RecordingCandidate } from "./recording.js";
@@ -97,7 +98,8 @@ function shape(required: Fields, optional: Fields = {}): Check {
         Object.keys(value).every(
             (key) =>
                 Object.hasOwn(required, key) ||
-                (Object.hasOwn(optional, key) && (value[key] === undefined || optional[key]!(value[key]))),
+                (Object.hasOwn(optional, key) &&
+                    (value[key] === undefined || requirePresent(optional[key])(value[key]))),
         );
 }
 type Structure = {
@@ -119,7 +121,8 @@ const discriminators = new Set(["id", "action", "type", "kind", "by", "op", "mod
  * and unbound references can be restored in place.
  */
 function editingValue(spec: Structure, value: unknown, frozen: boolean): boolean {
-    if (spec.$ref) return editingValue(contracts[spec.$ref.split("/").at(-1)!]!, value, frozen);
+    if (spec.$ref)
+        return editingValue(requirePresent(contracts[requirePresent(spec.$ref.split("/").at(-1))]), value, frozen);
     const variants = spec.oneOf ?? spec.anyOf;
     if (variants) return variants.some((variant) => editingValue(variant, value, frozen));
     if (Object.hasOwn(spec, "const")) return spec.const === value;
@@ -134,7 +137,7 @@ function editingValue(spec: Structure, value: unknown, frozen: boolean): boolean
                 if (Object.hasOwn(properties, key))
                     return field === undefined
                         ? !(discriminators.has(key) || (frozen && spec.required?.includes(key)))
-                        : editingValue(properties[key]!, field, frozen);
+                        : editingValue(requirePresent(properties[key]), field, frozen);
                 return (
                     typeof spec.additionalProperties === "object" &&
                     editingValue(spec.additionalProperties, field, frozen)
@@ -145,7 +148,7 @@ function editingValue(spec: Structure, value: unknown, frozen: boolean): boolean
             return (
                 Array.isArray(value) &&
                 !!spec.items &&
-                Array.from(value).every((item) => editingValue(spec.items!, item, frozen))
+                Array.from(value).every((item) => editingValue(requirePresent(spec.items), item, frozen))
             );
         case "string":
             return typeof value === "string";
@@ -164,7 +167,7 @@ function editingValue(spec: Structure, value: unknown, frozen: boolean): boolean
 const contract =
     (name: string, frozen = false): Check =>
     (v) =>
-        editingValue(contracts[name]!, v, frozen);
+        editingValue(requirePresent(contracts[name]), v, frozen);
 const currentLocator = contract("LocatorV1", true);
 // Old draft reads preserve retired role names; users can change them to a valid role in the editor, and publishing
 // still validates against the current public contract.

@@ -44,7 +44,7 @@ test("fixture details retain drafts on the standalone page", async ({ page }) =>
     await chooseWorkspace(page, workspaceId);
     const details = page
         .getByRole("table")
-        .getByRole("link", { name: "Details for Drawer fixture (drawer_fixture)", exact: true });
+        .getByRole("link", { name: "Manage Drawer fixture (drawer_fixture)", exact: true });
     await details.press("Enter");
     await expect(page.getByRole("heading", { name, level: 1, exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);

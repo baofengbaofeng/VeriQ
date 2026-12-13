@@ -346,9 +346,13 @@ async def _uploaded_trace(active_run: _OnlineRun) -> AttemptUploadRow:
     run = active_run
     digest = await _upload(run.client, run.credential, run.claim, _RAW_TRACE, "trace.zip", "TRACE")
     upload = await AttemptUploadRow.objects.using(run.alias).aget(
-        workspace_id=run.workspace_id, attempt_id=run.attempt_id, sha256=digest,
+        workspace_id=run.workspace_id,
+        attempt_id=run.attempt_id,
+        sha256=digest,
     )
-    artifact = await ArtifactRow.objects.using(run.alias).aget(workspace_id=run.workspace_id, sha256=digest)
+    artifact = await ArtifactRow.objects.using(run.alias).aget(
+        workspace_id=run.workspace_id, sha256=digest
+    )
     assert upload.complete and artifact.storage_backend == run.database.settings.attachment_backend
     if artifact.storage_backend == "INLINE":
         assert artifact.has_content and artifact.content == _RAW_TRACE

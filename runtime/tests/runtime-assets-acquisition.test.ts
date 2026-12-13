@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import "../scripts/runtime-payload-inputs.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -167,8 +168,8 @@ test("wrong source and altered actual host facts create zero requests", async ()
                 };
                 if (change === "extra") facts.extra = true;
                 if (change === "missing") facts.files = facts.files.slice(1);
-                if (change === "duplicate") facts.files = [...facts.files.slice(1), facts.files[1]!];
-                if (change === "host") facts.files[0] = { ...facts.files[0]!, sha256: "0".repeat(64) };
+                if (change === "duplicate") facts.files = [...facts.files.slice(1), requirePresent(facts.files[1])];
+                if (change === "host") facts.files[0] = { ...requirePresent(facts.files[0]), sha256: "0".repeat(64) };
                 if (change === "workflow") {
                     const index = facts.files.findIndex(
                         (file) => file.path === ".github/workflows/runtime-payload-macos.yml",
@@ -342,7 +343,7 @@ test("actual stored checksum text validates and altered text fails", async () =>
     assert.equal(bytes.length, 3171);
     assert.equal(fact("checksum", bytes).sha256, "fdfbffc969c0f604beff0124d409b33a43b53f5c681d6220f80023e0d6df9dc4");
     checkNodeChecksum(bytes);
-    bytes[0] = bytes[0]! ^ 1;
+    bytes[0] = requirePresent(bytes[0]) ^ 1;
     assert.throws(() => checkNodeChecksum(bytes), { code: "PAYLOAD_ARCHIVE_HASH" });
     checkNodeChecksum(officialNodeChecksumFixture());
 });

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -177,10 +178,10 @@ async function fixture(
     const build = {
         commit: source.commit,
         sourceBindingSha256: sha(canonicalBytes(source)),
-        pnpmLockSha256: refs.find((f) => f.path === "pnpm-lock.yaml")!.sha256,
+        pnpmLockSha256: requirePresent(refs.find((f) => f.path === "pnpm-lock.yaml")).sha256,
         target: { platform: "darwin" as const, arch: "arm64" as const },
-        producer: refs.find((f) => f.path === producer)!,
-        config: refs.find((f) => f.path === config)!,
+        producer: requirePresent(refs.find((f) => f.path === producer)),
+        config: requirePresent(refs.find((f) => f.path === config)),
     };
     const options: EntryInputOptions = {
         source,
@@ -733,7 +734,7 @@ for (const mutation of [
                         if (mutation === "missing-entry") await rm(join(root, "agent.js"));
                         if (mutation === "missing-chunk") {
                             const chunks = await readdir(join(root, "chunks"));
-                            await rm(join(root, "chunks", chunks[0]!));
+                            await rm(join(root, "chunks", requirePresent(chunks[0])));
                         }
                         if (mutation === "extra") await writeFile(join(root, "extra.json"), "{}");
                         if (mutation === "link") {
@@ -956,7 +957,7 @@ for (const [name, entry] of [
             assert.equal(observed?.admitted, true);
             assert.equal(observed?.closeConfirmed, true);
             assert.equal(observed?.exit, name === "build failure" ? 1 : 0);
-            if (name === "build failure") assert(observed!.stderr.length > 0);
+            if (name === "build failure") assert(observed.stderr.length > 0);
         }, entry));
 
 /**
@@ -1156,7 +1157,7 @@ for (const invalid of ["nonempty", "source", "work"])
  */
 test("a source ref at the private transaction root is rejected", async () =>
     fixture(async ({ work, options }) => {
-        const ref = options.source.files.find((r) => r.path === "pnpm-lock.yaml")!;
+        const ref = requirePresent(options.source.files.find((r) => r.path === "pnpm-lock.yaml"));
         await work.observeRefs([ref]);
         await work.snapshot(ref, ref.path);
         const reader = new InputReader(work.scratch, undefined, []);

@@ -2,9 +2,11 @@
  * Verify the issuance receipt and one-time delivery of short-lived device registration tokens through the
  * real control service and browser; test artifacts disable tracing, video, and screenshots.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { errors, expect, test } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { errors, expect } from "@playwright/test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
@@ -41,7 +43,7 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     await accountDialog.getByRole("textbox", { name: "Service account name", exact: true }).fill("Enrollment test");
     await accountDialog.getByRole("button", { name: "Create account", exact: true }).click();
     try {
-        const waiting = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+        const waiting = page.getByRole("dialog", { name: "Operation feedback", exact: true });
         await expect(waiting).toBeVisible();
         await waiting.evaluate((element) => element.setAttribute("data-test-dialog", "creation"));
     } finally {
@@ -81,9 +83,9 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     expect(confirmed).toBe(true);
     await expect(page.getByRole("region", { name: "One-time token", exact: true, includeHidden: true })).toHaveCount(0);
     await acknowledgeOperation(page, "Service token issued");
-    const secretOutput = delivery.locator("output");
+    const secretOutput = delivery.getByRole("textbox", { name: "One-time token", exact: true });
     await expect(secretOutput).toBeVisible();
-    const issuedSecret = (await secretOutput.textContent())?.trim() ?? "";
+    const issuedSecret = await secretOutput.inputValue();
     await dismiss.press("Enter");
     await expect(delivery).toHaveCount(0);
 
@@ -93,7 +95,11 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
      */
     const table = page.getByRole("table", { name: "Service tokens", exact: true });
     const wrapper = page.locator(".vq-data-table").filter({ has: table });
-    await expect(table.getByRole("rowheader", { name: tokenId, exact: true })).toBeVisible();
+    const reference = table.getByRole("rowheader").filter({ hasText: tokenId.slice(-12) });
+    await expect(reference).toBeVisible();
+    await reference.locator("[tabindex]").focus();
+    await expect(page.getByRole("tooltip")).toContainText(tokenId);
+    await page.keyboard.press("Escape");
     await expect(table.getByRole("cell", { name: "Runtime enrollment", exact: true })).toBeVisible();
     await expect(wrapper.getByRole("combobox", { name: "Rows per page", exact: true })).toBeVisible();
     await expect(wrapper.getByRole("searchbox", { name: "Search service tokens", exact: true })).toBeVisible();
@@ -133,7 +139,13 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect(overlap).toContainText("Skip");
     await expect(overlap).toHaveAccessibleDescription("Choose what happens when a prior run is still active.");
     const suite = page.getByRole("combobox", { name: "Suite version", exact: true });
-    await expect.poll(async () => (await suite.boundingBox())?.width ?? 0).toBeGreaterThan(240);
+    const suiteResource = page.getByRole("combobox", { name: "Suite", exact: true });
+    await expect(suite).toBeDisabled();
+    await expect(suiteResource).toBeVisible();
+    expect(requirePresent(await suiteResource.boundingBox()).width).toBeGreaterThan(
+        requirePresent(await suite.boundingBox()).width,
+    );
+    await expect.poll(async () => (await suite.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(56);
     await expect(page.getByText("Suite version", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: testInfo.outputPath("plan-en.png") });
@@ -154,7 +166,13 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect(localized).toBeFocused();
     await expect(localized).toHaveAccessibleDescription("选择上一次运行仍在进行时如何处理。");
     const localizedSuite = page.getByRole("combobox", { name: "套件版本", exact: true });
-    await expect.poll(async () => (await localizedSuite.boundingBox())?.width ?? 0).toBeGreaterThan(240);
+    const localizedSuiteResource = page.getByRole("combobox", { name: "套件", exact: true });
+    await expect(localizedSuite).toBeDisabled();
+    await expect(localizedSuiteResource).toBeVisible();
+    expect(requirePresent(await localizedSuiteResource.boundingBox()).width).toBeGreaterThan(
+        requirePresent(await localizedSuite.boundingBox()).width,
+    );
+    await expect.poll(async () => (await localizedSuite.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(56);
     await expect(page.getByText("套件版本", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.screenshot({ path: testInfo.outputPath("plan-zh.png") });
 });

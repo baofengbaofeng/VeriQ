@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -83,7 +84,7 @@ async function projectionCase(
 test("npm wrong ownTree rejects actual content", async () =>
     projectionCase(
         (value) => {
-            value.nodeReceipt.npmGraph.instances[0]!.ownTreeSha256 = "e".repeat(64);
+            requirePresent(value.nodeReceipt.npmGraph.instances[0]).ownTreeSha256 = "e".repeat(64);
         },
         async () => {},
         "PAYLOAD_GRAPH_MISMATCH",
@@ -91,13 +92,14 @@ test("npm wrong ownTree rejects actual content", async () =>
 test("npm optional peer declaration requires exact real package edge", async () =>
     projectionCase(
         (value) => {
-            value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))!.body = JSON.stringify({
-                name: "npm",
-                version: "11.0.0",
-                bin: { npm: "bin/npm-cli.js" },
-                peerDependencies: { host: "^1" },
-                peerDependenciesMeta: { host: { optional: true } },
-            });
+            requirePresent(value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))).body =
+                JSON.stringify({
+                    name: "npm",
+                    version: "11.0.0",
+                    bin: { npm: "bin/npm-cli.js" },
+                    peerDependencies: { host: "^1" },
+                    peerDependenciesMeta: { host: { optional: true } },
+                });
             rehashStageNpm(value);
         },
         async () => {},
@@ -118,17 +120,17 @@ test("npm ordinary file-link multi-hop materializes terminal bytes with every ra
             const { readFile, lstat } = await import("node:fs/promises");
             assert.equal(await readFile(join(tx.scratch, "views/npm/copy-a.js"), "utf8"), "export {};\n");
             assert.ok((await lstat(join(tx.scratch, "views/npm/copy-a.js"))).isFile());
-            const origins = projection.files.find((file) => file.fact.path === "npm/copy-a.js")!.origins;
+            const origins = requirePresent(projection.files.find((file) => file.fact.path === "npm/copy-a.js")).origins;
             assert.equal(origins.length, 3);
-            assert.equal(origins[0]!.sha256, hash(Buffer.from("copy-b.js")));
-            assert.equal(origins[1]!.sha256, hash(Buffer.from("bin/npm-cli.js")));
+            assert.equal(requirePresent(origins[0]).sha256, hash(Buffer.from("copy-b.js")));
+            assert.equal(requirePresent(origins[1]).sha256, hash(Buffer.from("bin/npm-cli.js")));
         },
     ));
 
 test("npm bin source alias becomes physical normalized audited work-only symlink", async () =>
     projectionCase(
         (value) => {
-            const bin = value.nodeReceipt.npmGraph.bins[0]!;
+            const bin = requirePresent(value.nodeReceipt.npmGraph.bins[0]);
             bin.sourceAlias = bin.aliasPath;
             value.nodeEntries.push({
                 path: `${value.nodeReceipt.npmRoot}/.bin/npm`,
@@ -171,11 +173,12 @@ for (const nativeMode of [0o755, 0o644]) {
         const targetPath = "npm/bin/native",
             body = "synthetic native executable",
             digest = hash(Buffer.from(body));
-        value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))!.body = JSON.stringify({
-            name: "npm",
-            version: "11.0.0",
-            bin: { npm: "bin/npm-cli.js", native: "bin/native" },
-        });
+        requirePresent(value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))).body =
+            JSON.stringify({
+                name: "npm",
+                version: "11.0.0",
+                bin: { npm: "bin/npm-cli.js", native: "bin/native" },
+            });
         value.nodeEntries.push({
             path: `${value.nodeReceipt.npmRoot}/bin/native`,
             body,
@@ -191,7 +194,7 @@ for (const nativeMode of [0o755, 0o644]) {
                 path: targetPath,
                 sha256: digest,
                 minimumOs: "15.0",
-                inspectionEvidence: value.recipe.tools[0]!.evidence,
+                inspectionEvidence: requirePresent(value.recipe.tools[0]).evidence,
             }),
         );
         value.nodeReceipt.npmGraph.bins.push({
@@ -232,7 +235,7 @@ for (const nativeMode of [0o755, 0o644]) {
                     else {
                         const projection = await projectNpm(report, intake, tx);
                         assert.equal(
-                            projection.inventory.files.find((file) => file.path === targetPath)!.sha256,
+                            requirePresent(projection.inventory.files.find((file) => file.path === targetPath)).sha256,
                             digest,
                         );
                     }
@@ -250,7 +253,7 @@ for (const nativeMode of [0o755, 0o644]) {
 test("npm bin multihop original aliases normalize physically but retain original source facts", async () =>
     projectionCase(
         (value) => {
-            const bin = value.nodeReceipt.npmGraph.bins[0]!;
+            const bin = requirePresent(value.nodeReceipt.npmGraph.bins[0]);
             bin.sourceAlias = bin.aliasPath;
             value.nodeEntries.push(
                 {
@@ -269,7 +272,10 @@ test("npm bin multihop original aliases normalize physically but retain original
         async (projection, tx) => {
             const { readlink } = await import("node:fs/promises");
             assert.equal(await readlink(join(tx.scratch, "views/npm/.bin/npm")), "../bin/npm-cli.js");
-            assert.equal(projection.files.find((file) => file.fact.path === "npm/relay.js")!.origins.length, 2);
+            assert.equal(
+                requirePresent(projection.files.find((file) => file.fact.path === "npm/relay.js")).origins.length,
+                2,
+            );
         },
     ));
 
@@ -278,12 +284,13 @@ test("npm same-name same-version peer instances preserve both physical contexts"
         (value) => {
             const graph = value.nodeReceipt.npmGraph,
                 root = value.nodeReceipt.npmRoot;
-            value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))!.body = JSON.stringify({
-                name: "npm",
-                version: "11.0.0",
-                bin: { npm: "bin/npm-cli.js" },
-                dependencies: { left: "npm:peer-lib@1.0.0", right: "npm:peer-lib@1.0.0" },
-            });
+            requirePresent(value.nodeEntries.find((entry) => entry.path.endsWith("/npm/package.json"))).body =
+                JSON.stringify({
+                    name: "npm",
+                    version: "11.0.0",
+                    bin: { npm: "bin/npm-cli.js" },
+                    dependencies: { left: "npm:peer-lib@1.0.0", right: "npm:peer-lib@1.0.0" },
+                });
             for (const [side, instanceId, hostId, hostVersion] of [
                 ["left", "p2", "p4", "1.0.0"],
                 ["right", "p3", "p5", "2.0.0"],
@@ -323,18 +330,18 @@ test("npm same-name same-version peer instances preserve both physical contexts"
                 graph.edges.push(
                     {
                         from: "p1",
-                        alias: side!,
+                        alias: side,
                         kind: "dependency",
                         requested: "npm:peer-lib@1.0.0",
-                        to: instanceId!,
+                        to: instanceId,
                         absence: null,
                     },
                     {
-                        from: instanceId!,
+                        from: instanceId,
                         alias: "host",
                         kind: "peer",
                         requested: "*",
-                        to: hostId!,
+                        to: hostId,
                         absence: null,
                     },
                 );
@@ -342,16 +349,16 @@ test("npm same-name same-version peer instances preserve both physical contexts"
                     {
                         from: "p1",
                         consumer: "npm/package.json",
-                        specifier: side!,
+                        specifier: side,
                         resolvedFile: `${path}/index.js`,
-                        to: instanceId!,
+                        to: instanceId,
                     },
                     {
-                        from: instanceId!,
+                        from: instanceId,
                         consumer: `${path}/package.json`,
                         specifier: "host",
                         resolvedFile: `${host}/index.js`,
-                        to: hostId!,
+                        to: hostId,
                     },
                 );
             }
@@ -403,9 +410,11 @@ test("npm root resolution requires actual ordinary consumer in physical projecti
 test("npm unknown node shebang rejects after binding the real target hash", async () =>
     projectionCase(
         (value) => {
-            const entry = value.nodeEntries.find((member) => member.path.endsWith("/npm/bin/npm-cli.js"))!;
+            const entry = requirePresent(
+                value.nodeEntries.find((member) => member.path.endsWith("/npm/bin/npm-cli.js")),
+            );
             entry.body = "#!/bin/sh\nexit 0\n";
-            value.nodeReceipt.npmGraph.bins[0]!.targetSha256 = hash(Buffer.from(entry.body));
+            requirePresent(value.nodeReceipt.npmGraph.bins[0]).targetSha256 = hash(Buffer.from(entry.body));
             rehashStageNpm(value);
         },
         async () => {},

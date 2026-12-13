@@ -14,6 +14,7 @@ from srv.core.problem import Problem
 from srv.transport.sorting import FIELDS, parse_sort
 
 
+# Pagination needs only the repeated values for each requested key.
 class QueryArguments(Protocol):  # pylint: disable=too-few-public-methods
     """Allow Django and legacy transport to read the same repeated and exact query parameters as-is.
 

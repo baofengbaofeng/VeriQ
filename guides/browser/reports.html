@@ -26,7 +26,8 @@
                 <dt>Run overview and execution attempts</dt>
                 <dd>
                     The view icon opens a separate report page. The summary sits directly on the page and shows
-                    outcome, source, and status as separate badges. Individual cards show the gate at execution, the current gate, the case count, the
+                    outcome, source, and status as separate badges. Individual cards show the gate at execution, the
+                    current gate, the case count, the
                     first-pass and retry-pass counts, and infrastructure errors. Each gate card shows its own reasons.
                     Execution attempts is the first report tab. Each row shows one case execution, diagnosis badges,
                     and all its attempts. Search for a case execution ID or failure code. The Filter menu includes
@@ -40,7 +41,8 @@
                     matched request shows its method, status code, path, and request ID as separate fields. Use
                     <strong>Technical details</strong> to open read-only JSON in an editor that fills the drawer, or
                     <strong>Evidence</strong> to open its attachment table. The report includes tabs for
-                    <strong>Execution attempts</strong>, <strong>System logs</strong>, and <strong>All evidence</strong>. The log tab is available when
+                    <strong>Execution attempts</strong>, <strong>System logs</strong>, and <strong>All
+                    evidence</strong>. The log tab is available when
                     the workspace has a configured log source. Select levels under <strong>Filter → Level</strong>.
                     Scroll horizontally or hover to read a long message, or select the cell text to copy the original
                     message. Select <strong>Recollect</strong> to collect again.
@@ -53,7 +55,8 @@
                     open its details in a new browser tab. The case name, recorded Chromium version, business,
                     cleanup, evidence, and elapsed time appear as badges. Open Evidence or Technical details from
                     that page for the selected attempt’s attachments or read-only JSON.
-                    Hover over an evidence row number to see the ID. With access to raw evidence, use Preview or Download.
+                    Hover over an evidence row number to see the ID. With access to raw evidence, use Preview or
+                    Download.
                     Evidence sizes use KB. HTML renders with scripts and external resources disabled. Complete JSON and
                     XML files open with indentation in the read-only source editor. Text source files also open in the
                     editor. Logs retain their original lines. Zooming a screenshot enlarges the dialog. Playwright Trace
@@ -63,7 +66,8 @@
                 <dd>
                     Open a new private conversation with the Run ID, outcome, gates, case counts, and a sample of failed
                     cases in an editable draft. Authorized, available failure logs and PNG screenshots can be added as
-                    removable attachments. The draft shows the first two files. Select <strong>Show all attachments</strong>
+                    removable attachments. The draft shows the first two files. Select <strong>Show all
+                    attachments</strong>
                     to view or remove the others. Sending PNG screenshots requires a model with image input enabled.
                     You can also remove the screenshots before selecting <strong>Send</strong>.
                 </dd>
@@ -71,14 +75,16 @@
                 <dd>
                     Expand <strong>View context</strong> above the conversation for the run ID and gates. Use
                     <strong>History</strong> to search recent and archived conversations. The draft is kept when you
-                    switch conversations. Open the menu next to <strong>New</strong> for rename, refresh, background tasks,
+                    switch conversations. Open the menu next to <strong>New</strong> for rename, refresh, background
+                    tasks,
                     and archive. The window remembers whether it is open when you reload the current browser tab.
                     If an AI Provider is unconfigured, the window shows a setup message and the settings gear. The
                     conversation, history, new-session controls, and composer appear after configuration. Hover over or
                     focus the attachment button for upload limits.
                     Run status appears on the left as a VeriQ message after the first turn that references that run.
                     Later status changes update the same message in place.
-                    In Agent replies, configuration lookup steps show the resource type, how many results were returned, and up to three names.
+                    In Agent replies, configuration lookup steps show the resource type, how many results were
+                    returned, and up to three names.
                     <strong>Open full report</strong> and <strong>Analyze in background</strong> appear on the right
                     when available.
                 </dd>
@@ -88,7 +94,8 @@
                     order, across pages. Search by case name or execution ID. The dropdown lists 100 cases at a time.
                     Each option shows the final group of its execution UUID, a middle dot, and the case name. Hover to
                     see the full UUID and case name. A centered spinner appears while the picker reads cases.
-                    Search cases, Filter, and All share one row. Filter supports multiple evidence statuses and types. All
+                    Search cases, Filter, and All share one row. Filter supports multiple evidence statuses and types.
+                    All
                     clears the case and evidence filters. Each row shows its source case execution and attempt. With
                     access to restricted evidence, use the Preview or Download icon at the right of the row. Preview
                     opens within the current report. Available files with a supported preview format show both icons.
@@ -127,46 +134,57 @@
             <dl>
                 <dt>运行历史</dt>
                 <dd>
-                    可按运行 ID 搜索。点击「筛选」，可多选来源、状态和结果，并按创建时间过滤。<!--
-                    -->时间使用控制台选定的时区，包含起点，不含终点。「查看全部」重置搜索与筛选。
+                    可按运行 ID 搜索。点击「筛选」，可多选来源、状态和结果，并按创建时间过滤。
+                    时间使用控制台选定的时区，包含起点，不含终点。「查看全部」重置搜索与筛选。
                 </dd>
                 <dt>运行概况与执行尝试</dt>
                 <dd>
-                    点击行末查看图标进入独立报告页。运行摘要直接显示在页面上，结果、来源和状态各用一个徽章展示。<!--
-                    -->执行时门禁、当前门禁、用例数、首次通过数、重试通过数和基础设施错误数分别展示在独立卡片内。<!--
-                    -->两项门禁的原因分别显示在各自的卡片内。<!--
-                    -->「执行尝试」是报告的第一个页签。每行展示一个用例执行、关联诊断和完整的尝试链。可搜索用例执行 ID 或失败代码。<!--
-                    -->筛选支持状态、诊断类型和失败代码。失败代码旁的次数按整次运行统计，筛选后仍保留该用例的全部尝试。<!--
-                    -->点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。点击标签会选中对应尝试，可用纵向页签切换。<!--
-                    -->表格按顺序展示所选尝试的全部保留事件。点击「技术详情」在右推窗查看只读
-                    JSON，编辑器会随右推窗内容区高度伸缩。点击「证据」查看该尝试的附件表。<!--
-                    -->严重程度以徽章展示。耗时胶囊分别显示数值和单位。预期依据、预期、实际和错误代码各占一列。横向滚动到「请求关联」列，点击「查看关联请求」图标，可在浮窗的无边框详情表中查看观察器的匹配规则、匹配数和观察窗口。各匹配请求分字段展示请求方法、状态码、请求路径和请求
-                    ID。<!--
-                    -->通过页签切换执行尝试、系统日志和全部证据。配置日志源后才会显示系统日志页签。<!--
-                    -->「筛选 →
-                    级别」支持多选。长消息可在表格中横向滚动或悬停查看，选中文字可复制原文。点击「重新采集」可再次采集日志。
+                    点击行末查看图标进入独立报告页。运行摘要直接显示在页面上，结果、来源和状态各用一个徽章展示。
+                    执行时门禁、当前门禁、用例数、首次通过数、重试通过数和基础设施错误数分别展示在独立卡片内。
+                    两项门禁的原因分别显示在各自的卡片内。
+                    「执行尝试」是报告的第一个页签。每行展示一个用例执行、关联诊断和完整的尝试链。可搜索用例执行 ID
+                    或失败代码。
+                    筛选支持状态、诊断类型和失败代码。失败代码旁的次数按整次运行统计，
+                    筛选后仍保留该用例的全部尝试。
+                    点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。点击标签会选中对应尝试，
+                    可用纵向页签切换。
+                    表格按顺序展示所选尝试的全部保留事件。点击「技术详情」在右推窗查看只读
+                    JSON，编辑器会随右推窗内容区高度伸缩。点击「证据」查看该尝试的附件表。
+                    严重程度以徽章展示。耗时胶囊分别显示数值和单位。预期依据、预期、实际和错误代码各占一列。
+                    横向滚动到「请求关联」列，点击「查看关联请求」图标，可在浮窗的无边框详情表中查看观察器的匹配规则、
+                    匹配数和观察窗口。各匹配请求分字段展示请求方法、状态码、请求路径和请求
+                    ID。
+                    通过页签切换执行尝试、系统日志和全部证据。配置日志源后才会显示系统日志页签。
+                    「筛选 →
+                    级别」支持多选。长消息可在表格中横向滚动或悬停查看，选中文字可复制原文。
+                    点击「重新采集」可再次采集日志。
                 </dd>
                 <dt>用例、Attempt 与证据</dt>
                 <dd>
-                    执行尝试表按用例执行分行。每次尝试使用双色圆角标签，左侧浅色显示尝试编号，右侧深色显示结果。等待首次执行的用例以用例执行
-                    ID 标识。<!--
-                    -->可用「筛选 → 状态」筛选表格，点击「查看全部」清除筛选与搜索。<!--
-                    -->点击标签在新浏览器标签页打开对应尝试。用例名称、已记录的 Chromium 版本、业务、清理、证据和耗时以徽章展示。<!--
-                    -->步骤与断言表按顺序展示已保留事件。点击「证据」或「技术详情」打开当前尝试的附件或只读 JSON。<!--
-                    -->悬停在编号上可查看证据 ID。有原始证据权限时，可使用预览或下载图标。证据大小以 KB 显示。<!--
-                    -->HTML 以页面形式预览，脚本和外部资源不可用。完整的 JSON 和 XML
-                    在只读源码编辑器中缩进展示。文本源文件也使用只读编辑器，日志保留原始行。<!--
-                    -->放大截图时弹窗也会扩大。Playwright Trace 以四周留白的全屏弹窗打开，沿用控制台的语言和主题。
+                    执行尝试表按用例执行分行。每次尝试使用双色圆角标签，左侧浅色显示尝试编号，右侧深色显示结果。
+                    等待首次执行的用例以用例执行
+                    ID 标识。
+                    可用「筛选 → 状态」筛选表格，点击「查看全部」清除筛选与搜索。
+                    点击标签在新浏览器标签页打开对应尝试。用例名称、已记录的 Chromium 版本、业务、清理、
+                    证据和耗时以徽章展示。
+                    步骤与断言表按顺序展示已保留事件。点击「证据」或「技术详情」打开当前尝试的附件或只读 JSON。
+                    悬停在编号上可查看证据 ID。有原始证据权限时，可使用预览或下载图标。证据大小以 KB 显示。
+                    HTML 以页面形式预览，脚本和外部资源不可用。完整的 JSON 和 XML
+                    在只读源码编辑器中缩进展示。文本源文件也使用只读编辑器，日志保留原始行。
+                    放大截图时弹窗也会扩大。Playwright Trace 以四周留白的全屏弹窗打开，沿用控制台的语言和主题。
                 </dd>
                 <dt>与 Agent 分析报告</dt>
                 <dd>
                     打开新的私有会话，输入框会填入运行 ID、结果、门禁、用例统计和失败用例样例。
-                    可用且有权限读取的失败日志和 PNG 截图可作为附件加入草稿。默认显示前两个附件，点击<strong>显示全部附件</strong>
-                    可查看或移除其他文件。发送 PNG 截图需要启用图片输入的模型，也可在点击<strong>发送</strong>前移除截图。
+                    可用且有权限读取的失败日志和 PNG 截图可作为附件加入草稿。默认显示前两个附件，点击<strong>
+                    显示全部附件</strong>
+                    可查看或移除其他文件。发送 PNG 截图需要启用图片输入的模型，也可在点击<strong>发送</strong>
+                    前移除截图。
                 </dd>
                 <dt>Agent 窗口</dt>
                 <dd>
-                    在对话上方展开<strong>查看上下文</strong>可核对运行 ID 和门禁。点击<strong>历史</strong>可搜索最近及已归档会话，
+                    在对话上方展开<strong>查看上下文</strong>可核对运行 ID 和门禁。点击<strong>历史</strong>
+                    可搜索最近及已归档会话，
                     切换会话时保留各自草稿。<strong>新建</strong>右侧的更多菜单提供重命名、刷新、后台任务和归档。
                     当前浏览器标签页刷新后保留窗口的打开或关闭状态。未配置 AI Provider 时，窗口显示配置提示和设置齿轮。
                     配置后显示会话、历史、新建和输入框。悬停或聚焦附件按钮可查看上传限制。
@@ -176,11 +194,13 @@
                 </dd>
                 <dt>运行证据</dt>
                 <dd>
-                    「全部证据」页签按执行顺序分页展示整次运行的附件，包含各个用例执行及其重试。<!--
-                    -->搜索用例下拉框每批读取 100 条，可按名称或执行 ID 查找。下拉选项将执行 UUID 末组和名称以「 · 」分隔，悬停可查看完整 UUID 和名称。读取期间在下拉框中央显示加载图标。搜索用例、「筛选」和「查看全部」在同一行。<!--
-                    -->「筛选」支持状态和类型多选，「查看全部」清除用例与证据筛选。<!--
-                    -->每条证据标明所属用例执行和尝试。有受限证据访问权限时，可直接使用行末的预览或下载图标。<!--
-                    -->预览在当前报告内打开，支持预览的可用文件才会显示预览图标。
+                    「全部证据」页签按执行顺序分页展示整次运行的附件，包含各个用例执行及其重试。
+                    搜索用例下拉框每批读取 100 条，可按名称或执行 ID 查找。下拉选项将执行 UUID 末组和名称以「 ·
+                    」分隔，悬停可查看完整 UUID 和名称。读取期间在下拉框中央显示加载图标。搜索用例、
+                    「筛选」和「查看全部」在同一行。
+                    「筛选」支持状态和类型多选，「查看全部」清除用例与证据筛选。
+                    每条证据标明所属用例执行和尝试。有受限证据访问权限时，可直接使用行末的预览或下载图标。
+                    预览在当前报告内打开，支持预览的可用文件才会显示预览图标。
                 </dd>
             </dl>
             <h2>购物车断言失败排查示例</h2>

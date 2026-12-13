@@ -144,7 +144,6 @@ def _range_response(
     stream: BinaryIO,
     relative: str,
     headers: dict[str, str],
-    length: int,
     *,
     error_status: int | None = None,
 ) -> HttpResponseBase:
@@ -163,7 +162,7 @@ def _range_response(
             content_type=media_type or "application/octet-stream",
         )
     return StreamingHttpResponse(
-        _FileBody(stream, length),
+        _FileBody(stream, int(headers["Content-Length"])),
         status=status,
         headers=headers,
         content_type=media_type or "application/octet-stream",
@@ -199,9 +198,9 @@ def _file_response(
 ) -> HttpResponseBase:
     if request.method not in {"GET", "HEAD"}:
         return routing_error(request, status=405)
-    if relative not in site.public_files:
-        return routing_error(request, status=404)
     try:
+        if relative not in site.public_files:
+            raise ValueError("Unknown public asset")
         path = _published_file(site.root, relative)
         # The streaming response owns the descriptor after this function returns.
         # pylint: disable-next=consider-using-with
@@ -214,9 +213,7 @@ def _file_response(
         length, modified = facts.st_size, int(facts.st_mtime)
         if error_status is not None:
             headers = {**_headers(request), "Content-Length": str(length)}
-            return _range_response(
-                request, stream, relative, headers, length, error_status=error_status
-            )
+            return _range_response(request, stream, relative, headers, error_status=error_status)
         etag = '"' + site.public_digests[relative] + '"'
         headers = _asset_headers(request, site, relative, modified, etag)
         conditional = _conditional_response(request, etag, modified, headers)
@@ -238,7 +235,7 @@ def _file_response(
             stream.seek(start)
             length = end - start
         headers["Content-Length"] = str(length)
-        return _range_response(request, stream, relative, headers, length)
+        return _range_response(request, stream, relative, headers)
     except BaseException:
         stream.close()
         raise

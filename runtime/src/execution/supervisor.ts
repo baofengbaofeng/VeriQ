@@ -4,6 +4,7 @@
  * crash recovery it reconciles stops, and when the lease is exhausted it must drain the process tree.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { diagnosticFetch } from "../diagnostics/log.ts";
 import {
     mkdtemp,
@@ -43,7 +44,7 @@ import {
 import type { CaseResult } from "@veriq/runner-sdk";
 import { RuntimeError } from "../agent/enrollment.ts";
 import { leaseDeadline } from "../agent/lease.ts";
-import { AgentClient, type Claim } from "../agent/transport.ts";
+import type { AgentClient, Claim } from "../agent/transport.ts";
 import { readPending } from "../agent/pending-claim.ts";
 import { Heartbeat } from "../agent/heartbeat.ts";
 import { isPreSpawnState } from "./pre-spawn.ts";
@@ -54,7 +55,7 @@ import { HttpDatasetTransfers, AttemptBroker, createDarwinBrokerDirectory } from
 import { requireDarwinSource, type DarwinSourceCapability, type DarwinSourceState } from "./darwin-source.ts";
 import { matchesControlledClaim } from "./darwin-proof.ts";
 import { WindowsAttemptJournal } from "./windows-journal.ts";
-import { allocateScratch, monitorStorage, retireScratch, type DataCleanup, type TaskAllocation } from "./storage.ts";
+import { allocateScratch, monitorStorage, retireScratch, type DataCleanup } from "./storage.ts";
 import { storagePauseReason } from "./storage-admission.ts";
 import { loadRelease, sha256 } from "./release.ts";
 import { developmentExecutionPaths, containedPath, type ExecutionPaths } from "./paths.ts";
@@ -233,7 +234,7 @@ export class ExecutionSupervisor {
             published = false;
         try {
             const info = await parent.stat();
-            if (info.uid !== process.getuid!() || (info.mode & 0o777) !== 0o700)
+            if (info.uid !== requirePresent(process.getuid)() || (info.mode & 0o777) !== 0o700)
                 throw new Error("UNSAFE_CONFIGURATION");
             staged = await open(temporary, "wx", 0o600);
             await staged.writeFile(JSON.stringify(value));
@@ -449,7 +450,8 @@ export class ExecutionSupervisor {
             }
             for (const name of processNames) {
                 const match = /^([a-zA-Z0-9_-]{1,100})\.(?:process|drained)\.json$/.exec(name);
-                if (!match || !ids.has(match[1]!)) throw new Error("WINDOWS_ORPHAN_PROCESS_RECOVERY_REQUIRED");
+                if (!match || !ids.has(requirePresent(match[1])))
+                    throw new Error("WINDOWS_ORPHAN_PROCESS_RECOVERY_REQUIRED");
             }
             for (const record of journal.records()) {
                 const stop =
@@ -736,7 +738,8 @@ export class ExecutionSupervisor {
         heartbeat.start();
         let flushTimer: ReturnType<typeof setInterval> | undefined;
         const content = (hash: string) =>
-            `/api/v1/runtime/workspaces/${manifest!.workspaceId}/attempts/${claim.attemptId}/content/${hash}`;
+            `/api/v1/runtime/workspaces/${requirePresent(manifest).workspaceId}/attempts/` +
+            `${claim.attemptId}/content/${hash}`;
         const write = async (path: string, bytes: Uint8Array) => {
             if (
                 path.startsWith("/") ||
@@ -900,11 +903,11 @@ export class ExecutionSupervisor {
                 );
             }, controller.signal);
             broker = new AttemptBroker(join(brokerDirectory?.path ?? tmp, "control.sock"), async (message) => {
-                if (message.type === "compiled" && manifest!.kind === "TEST") {
+                if (message.type === "compiled" && requirePresent(manifest).kind === "TEST") {
                     compiled = true;
                     return {};
                 }
-                if (message.type === "httpDataset") return liveTransfers!.receive(message);
+                if (message.type === "httpDataset") return requirePresent(liveTransfers).receive(message);
                 if (message.type === "dataset") {
                     if (controller.signal.aborted || frozen.schemaVersion !== "2.0")
                         throw new Error("ATTEMPT_STOPPING");
@@ -912,7 +915,10 @@ export class ExecutionSupervisor {
                         if (loading || transfer || validateSchema("StaticDatasetSelection", message.selection).length)
                             throw new Error("INVALID_DATASET_TRANSFER");
                         const selection = message.selection as StaticDatasetSelection;
-                        if ((manifest!.kind === "VALIDATE") !== (selection.selection === "VALIDATION_SOURCE"))
+                        if (
+                            (requirePresent(manifest).kind === "VALIDATE") !==
+                            (selection.selection === "VALIDATION_SOURCE")
+                        )
                             throw new Error("DATASET_NOT_ASSIGNED");
                         if (
                             compiled &&
@@ -938,10 +944,10 @@ export class ExecutionSupervisor {
                         transfer = { bytes, id: randomUUID(), next: 0 };
                     } else if (!transfer || message.id !== transfer.id || message.offset !== transfer.next)
                         throw new Error("INVALID_DATASET_TRANSFER");
-                    const { bytes, id, next } = transfer!;
+                    const { bytes, id, next } = transfer;
                     const part = Buffer.from(bytes.subarray(next, next + 32768)).toString("base64");
-                    transfer!.next = Math.min(next + 32768, bytes.length);
-                    if (transfer!.next === bytes.length) transfer = undefined;
+                    transfer.next = Math.min(next + 32768, bytes.length);
+                    if (transfer.next === bytes.length) transfer = undefined;
                     return { id, size: bytes.length, offset: next, part };
                 }
                 if (message.type === "credential") {
@@ -952,7 +958,7 @@ export class ExecutionSupervisor {
                         versionId: string;
                     };
                     if (
-                        reference.workspaceId !== manifest!.workspaceId ||
+                        reference.workspaceId !== requirePresent(manifest).workspaceId ||
                         !frozen.secretVersions?.some(
                             (s: { secretRef: string; versionId: string }) =>
                                 s.secretRef === reference.secretRef && s.versionId === reference.versionId,
@@ -1037,7 +1043,7 @@ export class ExecutionSupervisor {
                 );
             let playwrightConfig: Record<string, unknown> | undefined;
             if (bundle && execution) {
-                const entry = bundle.entrypoints.find((e) => e.caseVersionId === execution!.caseVersionId);
+                const entry = bundle.entrypoints.find((e) => e.caseVersionId === execution.caseVersionId);
                 if (!entry) throw new Error("MISSING_CASE_ENTRYPOINT");
                 const config = {
                     testDir: "./cases",
@@ -1361,8 +1367,8 @@ export class ExecutionSupervisor {
                 completion = {
                     ...common,
                     kind: "TEST",
-                    retrySafety: caseResult!.retrySafety ?? "UNKNOWN",
-                    businessOutcome: caseResult!.businessOutcome,
+                    retrySafety: requirePresent(caseResult).retrySafety ?? "UNKNOWN",
+                    businessOutcome: requirePresent(caseResult).businessOutcome,
                     caseVersionId: manifest.caseVersionId,
                     expectedPlansSha256: sha256(await readFile(join(work, "metadata/expected-plans.json"))),
                 };
@@ -1414,7 +1420,8 @@ export class ExecutionSupervisor {
                     leaseToken: claim.leaseToken,
                     fencingToken: claim.fencingToken,
                     kind: manifest.kind,
-                    outcome: manifest.kind === "TEST" ? caseResult!.outcome : workerResult.businessOutcome,
+                    outcome:
+                        manifest.kind === "TEST" ? requirePresent(caseResult).outcome : workerResult.businessOutcome,
                     manifestSha256: sha256(completionBytes),
                     lastSequence: events.lastSequence,
                     cleanupStatus,
@@ -1529,7 +1536,7 @@ export class ExecutionSupervisor {
                 },
             );
             if (!response.ok) throw new Error("CREDENTIAL_RESOLUTION_FAILED");
-            const reader = response.body!.getReader();
+            const reader = requirePresent(response.body).getReader();
             let size = 0;
             const chunks: Uint8Array[] = [];
             while (true) {

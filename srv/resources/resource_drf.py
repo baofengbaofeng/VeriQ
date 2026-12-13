@@ -36,6 +36,7 @@ from srv.resources.services.resource import (
 from srv.resources.services.resource_queries import (
     RESOURCE_STATUSES,
     VERSION_OPTION_KINDS,
+    ResourceFilters,
     draft_representation,
     get_workspace_version,
     list_resource_dependents,
@@ -377,8 +378,7 @@ class ResourceDependents(NativeAPIView):
                 workspace_id,
                 resource_id,
                 page,
-                kinds=kinds,
-                status=status,
+                filters=ResourceFilters(kinds=tuple(kinds), statuses=(status,) if status else ()),
             )
         )
 

@@ -5,13 +5,7 @@
 
 import { request, type APIRequestContext, type BrowserContext, type Route } from "@playwright/test";
 import { createHash } from "node:crypto";
-import {
-    canonicalBytes,
-    resolvePointer,
-    type FixtureIdentityV1,
-    type JsonObject,
-    type JsonValue,
-} from "@veriq/contracts";
+import { canonicalBytes, resolvePointer, type FixtureIdentityV1, type JsonValue } from "@veriq/contracts";
 import type { LifecycleContext, FixtureServiceContext } from "../register-case.js";
 import { authorizedURL } from "../request-origin.js";
 import { authenticateBrowserSso } from "./browser-sso.js";

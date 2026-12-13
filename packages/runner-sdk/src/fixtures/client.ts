@@ -3,6 +3,7 @@
  * client factory (client).
  */
 
+import { requireDefined } from "@veriq/contracts/required";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { FixtureV1, JsonObject, JsonValue } from "@veriq/contracts";
@@ -109,7 +110,7 @@ export async function prepareFixture(request: FixtureRequest): Promise<FixtureCo
         fixtureId: result.fixtureId,
         namespace: result.namespace,
         variables: result.variables as JsonObject,
-        cleanupToken: result.cleanupToken!,
+        cleanupToken: requireDefined(result.cleanupToken),
     };
 }
 /**

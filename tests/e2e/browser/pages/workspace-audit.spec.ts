@@ -57,7 +57,7 @@ test("workspace audit reads only its workspace's persisted operations", async ({
                         nodes.map((node) => new Date(node.getAttribute("datetime") ?? "").toISOString()),
                     ),
             )
-            .toEqual(timestamps.slice(-expected));
+            .toEqual(timestamps.slice(-expected).reverse());
         await expect(chart.getByText("Matching records: " + expected)).toBeVisible();
     }
     await search.fill("");

@@ -9,6 +9,7 @@
  * relationships are compared item by item, and only after everything passes are archive members written to the staging
  * directory.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash, verify } from "node:crypto";
 import { readdir, lstat, mkdir, mkdtemp, rename, rm, chmod, writeFile, open, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -25,7 +26,7 @@ import {
 } from "@veriq/contracts";
 import { readBoundedFile } from "../host/private-files.ts";
 import { catalogAssetDocument, validateContent } from "./content.ts";
-import { publicKey, TrustStore } from "./trust.ts";
+import { publicKey, type TrustStore } from "./trust.ts";
 const MAX_ARCHIVE = 64 * 1024 * 1024,
     MAX_OUTPUT = 128 * 1024 * 1024,
     MAX_FILE = 16 * 1024 * 1024,
@@ -239,7 +240,7 @@ export async function verifyBundle(
             const held = await publicationRoot.stat();
             if (
                 !held.isDirectory() ||
-                held.uid !== process.getuid!() ||
+                held.uid !== requirePresent(process.getuid)() ||
                 (held.mode & 0o777) !== 0o700 ||
                 held.dev !== created.dev ||
                 held.ino !== created.ino
@@ -283,7 +284,7 @@ export async function verifyBundle(
                 current.isSymbolicLink() ||
                 current.dev !== held.dev ||
                 current.ino !== held.ino ||
-                held.uid !== process.getuid!()
+                held.uid !== requirePresent(process.getuid)()
             )
                 throw new Error("UNSAFE_DESTINATION");
             try {
@@ -300,9 +301,9 @@ export async function verifyBundle(
             const sealed = await publicationRoot.stat();
             if (
                 !sealed.isDirectory() ||
-                sealed.dev !== stagingIdentity!.dev ||
-                sealed.ino !== stagingIdentity!.ino ||
-                sealed.uid !== stagingIdentity!.uid ||
+                sealed.dev !== stagingIdentity.dev ||
+                sealed.ino !== stagingIdentity.ino ||
+                sealed.uid !== stagingIdentity.uid ||
                 (sealed.mode & 0o777) !== 0o500
             )
                 throw new Error("BUNDLE_SEAL_UNCONFIRMED");
@@ -342,9 +343,9 @@ export async function verifyBundle(
                 }
                 const drafts: S["DraftDTO"][] = [];
                 if (dslOnly) {
-                    const target = snapshot.validationTarget!,
-                        asset = snapshot.assets.find((a) => a.versionId === target.versionId)!;
-                    const frozen = JSON.parse(contents.get("draft/metadata.json")!.toString("utf8")) as {
+                    const target = requirePresent(snapshot.validationTarget),
+                        asset = requirePresent(snapshot.assets.find((a) => a.versionId === target.versionId));
+                    const frozen = JSON.parse(requirePresent(contents.get("draft/metadata.json")).toString("utf8")) as {
                         frozenAt: string;
                     };
                     const { content, sha256 } = catalogAssetDocument(asset);

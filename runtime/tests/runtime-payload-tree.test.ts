@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createServer } from "node:net";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -52,7 +53,7 @@ test("recipe rejects overlapping trees and evidence inside a tree", async () =>
 test("inventory rejects case collisions missing parents and unsafe member paths", async () => {
     for (const path of ["Agent.js", "missing/child.js", "../escape.js", "bad.asar/file"]) {
         await fixture(async (f) => {
-            f.inventories.entries.files.push({ ...f.inventories.entries.files[0]!, path });
+            f.inventories.entries.files.push({ ...requirePresent(f.inventories.entries.files[0]), path });
             await assert.rejects(verify(await f.save(), f.expected, { inputRoot: f.root }), failure);
         });
     }
@@ -87,7 +88,7 @@ test("special Unix socket inode is rejected without opening it", async () =>
             server.listen(path, done);
         });
         try {
-            const template = f.inventories.entries.files[0]!;
+            const template = requirePresent(f.inventories.entries.files[0]);
             f.inventories.entries.files.push({ ...template, path: "special.sock" });
             await assert.rejects(verify(await f.save(), f.expected, { inputRoot: f.root }), failure);
         } finally {
@@ -146,7 +147,7 @@ test("combined five-tree entry declarations reject before body traversal", async
         const input = f.seal();
         for (const kind of ["entries", "execution"] as const)
             for (const ref of [f.recipe[kind].inventory, f.recipe[kind].buildReceipt])
-                await writeFile(join(f.root, ref.path), f.data.get(ref.path)!);
+                await writeFile(join(f.root, ref.path), requirePresent(f.data.get(ref.path)));
         await assert.rejects(
             verify(input, f.expected, { inputRoot: f.root }),
             (e: unknown) => e instanceof RuntimePayloadError && e.code === "PAYLOAD_LIMIT",
@@ -167,7 +168,7 @@ for (const [kind, path, limit] of [
 ] as const)
     test(`fix1 first tree read enforces ${kind}/${path} category`, async () =>
         fixture(async (f) => {
-            f.inventories[kind].files.find((file) => file.path === path)!.sizeBytes = limit + 1;
+            requirePresent(f.inventories[kind].files.find((file) => file.path === path)).sizeBytes = limit + 1;
             await assert.rejects(
                 verify(await f.save(), f.expected, { inputRoot: f.root }),
                 (e: unknown) => e instanceof RuntimePayloadError && e.code === "PAYLOAD_LIMIT",
@@ -217,7 +218,7 @@ test("fix1 evidence repeat admissions do not double-charge", () => {
  */
 test("fix1 real source evidence reuse preserves exact checked records", async () =>
     fixture(async (f) => {
-        const ref = f.recipe.tools[0]!.evidence,
+        const ref = requirePresent(f.recipe.tools[0]).evidence,
             reader = new InputReader(f.root, undefined, []);
         await reader.initialize();
         await reader.ref(ref, false, limits.file);

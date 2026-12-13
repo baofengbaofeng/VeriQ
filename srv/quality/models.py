@@ -36,6 +36,7 @@ class EvidenceConnectionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Map the connection inventory to its migration-owned table."""
 
@@ -59,6 +60,7 @@ class RunLogPollRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Map polling leases to the migration-owned scheduling table."""
 
@@ -81,6 +83,7 @@ class RunSystemLogRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Bind to the physically scoped run log table."""
 
@@ -113,6 +116,7 @@ class ManualExecutionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Use the installed manual scenario table with scoped physical references."""
 
@@ -129,6 +133,7 @@ class ManualStepResultRow(AttributedRow):
     observation: models.TextField[str, str] = models.TextField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Bind observations to the original scoped manual assignment."""
 
@@ -161,6 +166,7 @@ class TestDefectRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Preserve source and retest pointers scoped by physical foreign keys."""
 
@@ -172,7 +178,10 @@ class DefectAttachmentRow(OriginalAttachmentRow):
 
     defect_id: models.BigIntegerField[int, int] = models.BigIntegerField()
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(OriginalAttachmentRow.Meta):
+        """Use the existing veriq_defect_attachments table."""
+
         db_table = "veriq_defect_attachments"
 
 
@@ -192,7 +201,8 @@ class DatabaseEvidenceRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
-        """Use the migration-owned evidence table."""
+        """Map this model to the evidence table maintained by migrations."""
 
         db_table = "veriq_database_evidence"

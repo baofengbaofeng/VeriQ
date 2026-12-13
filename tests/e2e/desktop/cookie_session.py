@@ -311,6 +311,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
         for child in ([command] if command else []) + list(reversed(services)):
             try:
                 child.stop()
+            # Continue stopping the other owned services when one cleanup attempt fails.
             except Exception as error:  # pylint: disable=broad-exception-caught
                 failures.append(type(error).__name__)
         save(

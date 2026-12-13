@@ -11,7 +11,9 @@ export const SortPreferences = createContext<{
     save: (table: TableKey, sort: string) => void;
 } | null>(null);
 
-/** Terms use public column keys. Changing direction preserves priority, removing and adding moves a key last. */
+/**
+ * Terms use public column keys. Changing direction preserves priority, removing and adding moves a key last.
+ */
 export function useTableSort(spec?: SortSpec) {
     const preferences = useContext(SortPreferences);
     const [local, setLocal] = useState<Record<string, string>>({});
@@ -61,7 +63,9 @@ export function SortMenu({ sort }: { sort: TableSort }) {
 }
 
 type Scalar = string | number | boolean | null | undefined;
-/** For complete, unpaged collections only. Keep source indices and domain order intact. */
+/**
+ * For complete, unpaged collections only. Keep source indices and domain order intact.
+ */
 export function useLocalSort<Row>(
     table: TableKey,
     rows: readonly Row[],

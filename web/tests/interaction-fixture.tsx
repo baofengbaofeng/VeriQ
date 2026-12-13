@@ -128,7 +128,7 @@ function BindingFixture() {
                     steps,
                     fixtureInput: choiceFixture ? { destination: "" } : {},
                     initialVariables: Object.fromEntries(
-                        Array.from({ length: choiceFixture ? 60 : 0 }, (_, i) => ["key" + i, "string"]),
+                        Array.from({ length: choiceFixture ? 201 : 0 }, (_, i) => ["key" + i, "string"]),
                     ),
                 },
             },
@@ -274,7 +274,7 @@ function PagedFormFixture({ catalog, wide }: { catalog: boolean; wide: boolean }
                         <button
                             type="button"
                             onClick={() =>
-                                setSnapshot(JSON.stringify(form.getValues().content.document.rows?.slice(25, 27)))
+                                setSnapshot(JSON.stringify(form.getValues().content.document.rows?.slice(10, 12)))
                             }
                         >
                             Inspect saved paths
@@ -580,7 +580,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
             <button type="button" onClick={() => setOpen(true)}>
                 Edit {title.toLowerCase()}
             </button>
-            <Sheet open={open} onOpenChange={setOpen} title={title} size="narrow">
+            <Sheet open={open} onOpenChange={setOpen} title={title} size="narrow" resizable>
                 <FormProvider {...form}>
                     <SettingsTabList
                         tabs={[{ id: "form", label: "Data (Form)", icon: "design" }]}
@@ -750,6 +750,7 @@ if (params.has("review-versions"))
         <QueryClientProvider client={new QueryClient()}>
             <Suspense>
                 <HistoryFixture
+                    active
                     workspaceId="bindings"
                     adapter={new CloudResourceAdapter("bindings")}
                     resource={{
@@ -811,7 +812,13 @@ if (params.has("review-form"))
 if (params.has("review-report"))
     content = (
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <ReportWorkspaceView adapter={new CloudReportAdapter("bindings")} initialRunId="sample" initialAuditOpen />
+            <OperationFeedbackProvider>
+                <ReportWorkspaceView
+                    adapter={new CloudReportAdapter("bindings")}
+                    initialRunId="sample"
+                    initialAuditOpen
+                />
+            </OperationFeedbackProvider>
         </QueryClientProvider>
     );
 if (params.has("binding-race")) content = <BindingFixture />;

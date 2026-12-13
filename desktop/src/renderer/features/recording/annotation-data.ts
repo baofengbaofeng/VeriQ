@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import type { ResourceDocumentV1 } from "@veriq/contracts";
 import type { RecordingCandidate, RecordingTable } from "../../../shared/recording";
 import type { RecordingDraft } from "./draft-model";
@@ -56,7 +57,7 @@ export function tableDataset(table: RecordingTable): Extract<ResourceDocumentV1,
                 kind: "STATIC",
                 rows: table.rows.map((row, index) => ({
                     key: `row_${index + 1}`,
-                    values: Object.fromEntries(keys.map((key, col) => [key, row[col]!])),
+                    values: Object.fromEntries(keys.map((key, col) => [key, requirePresent(row[col])])),
                 })),
             },
         },

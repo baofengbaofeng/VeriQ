@@ -5,7 +5,7 @@
 import { diagnosticFetch } from "../diagnostics/log.ts";
 import { createHash } from "node:crypto";
 import { RuntimeError } from "./enrollment.ts";
-import { DeviceSession } from "./credentials.ts";
+import type { DeviceSession } from "./credentials.ts";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
 /**

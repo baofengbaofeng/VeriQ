@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -26,7 +27,7 @@ const sample = JSON.parse(
  * document inside them, avoiding checking only outer fields and missing the real marker migration.
  */
 test("packaged sample catalog document satisfies the current locator contract", () => {
-    expect(validateSchema("ElementCatalogV1", sample.assets.catalog!.document)).toEqual([]);
+    expect(validateSchema("ElementCatalogV1", requirePresent(sample.assets.catalog).document)).toEqual([]);
 });
 
 test("mirrored sample catalog document satisfies the current locator contract", () => {
@@ -35,7 +36,7 @@ test("mirrored sample catalog document satisfies the current locator contract", 
 });
 
 test("sample catalogs reject the retired locator discriminator without an alias", () => {
-    const catalog = structuredClone(sample.assets.catalog!.document) as ElementCatalogV1;
+    const catalog = structuredClone(requirePresent(sample.assets.catalog).document) as ElementCatalogV1;
     const legacy = { ...catalog, elements: [{ ...catalog.elements[0], locator: { by: "testId", value: "name" } }] };
     expect(validateSchema("ElementCatalogV1", legacy)).not.toEqual([]);
 });
@@ -56,7 +57,7 @@ test("sample package inventory binds every mirrored manifest and asset byte", ()
 });
 
 test("sample case references retain manifest aliases and catalog targets", () => {
-    const document = sample.assets.case!.document as {
+    const document = requirePresent(sample.assets.case).document as {
         catalogVersionId: string;
         datasetVersionId: string;
         fixtureVersionId: string;
@@ -66,7 +67,7 @@ test("sample case references retain manifest aliases and catalog targets", () =>
         expect(document[`${key}VersionId`]).toBe(sample.manifest.versionAliases[key]);
     }
     expect(document.steps.find((step) => step.versionId)?.versionId).toBe(sample.manifest.versionAliases.flow);
-    const catalog = sample.assets.catalog!.document as ElementCatalogV1;
+    const catalog = requirePresent(sample.assets.catalog).document as ElementCatalogV1;
     const targets = new Set(catalog.elements.map((element) => element.key));
     for (const step of document.steps) {
         if (step.target) expect(targets.has(step.target)).toBe(true);

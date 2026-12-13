@@ -269,8 +269,8 @@ export function ActionReceipt({ receipt }: { receipt: Receipt }) {
             <section className="vq-agent-card" aria-label={tx("Resource draft saved")}>
                 <strong>{tx("Resource draft saved")}</strong>
                 <p>
-                    {tx(resourceKinds[receipt.kind])} <span data-vq-identifier>{receipt.resourceId}</span> · {tx("Revision")}{" "}
-                    {receipt.revision}
+                    {tx(resourceKinds[receipt.kind])} <span data-vq-identifier>{receipt.resourceId}</span> ·{" "}
+                    {tx("Revision")} {receipt.revision}
                 </p>
             </section>
         );
@@ -291,7 +291,8 @@ export function ActionReceipt({ receipt }: { receipt: Receipt }) {
         <section className="vq-agent-card" aria-label={tx("Plan saved")}>
             <strong>{tx("Plan saved")}</strong>
             <p>
-                {tx("Plan ID")} <span data-vq-identifier>{receipt.planId}</span> · {tx("Revision")} {receipt.planRevision}
+                {tx("Plan ID")} <span data-vq-identifier>{receipt.planId}</span> · {tx("Revision")}{" "}
+                {receipt.planRevision}
             </p>
         </section>
     );

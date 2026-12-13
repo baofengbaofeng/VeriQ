@@ -37,6 +37,7 @@ export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolea
     const feedback = useOperationFeedback();
     const [preview, setPreview] = useState<Preview>();
     const scope = useRef<AbortSignal>();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Adapter and permission changes revoke pending reads.
     useEffect(() => {
         const controller = new AbortController();
         const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;

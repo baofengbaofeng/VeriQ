@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { employeeAuthorization } from "./support/employee-authorization";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -39,7 +40,7 @@ test("directory preflight cannot switch the host or grant a second workspace", a
     const other = { ...host.workspace, id: runId };
     const read = host.cloud({ operation: "getWorkspace", params: { workspaceId: runId } });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending.shift()!(Response.json({ data: other }));
+    requirePresent(pending.shift())(Response.json({ data: other }));
     assert.deepEqual(await read, other);
     assert.equal(host.workspace?.id, workspaceId);
     await assert.rejects(
@@ -66,7 +67,7 @@ test("original downloads enforce the selected workspace and keep requirement byt
     };
     for (const read of [host.download(requirement), host.cloud(defect)]) {
         await new Promise<void>((resolve) => setImmediate(resolve));
-        pending.shift()!(new Response(Uint8Array.of(1, 2)));
+        requirePresent(pending.shift())(new Response(Uint8Array.of(1, 2)));
         assert.deepEqual(await read, Uint8Array.of(1, 2));
     }
     await assert.rejects(host.cloud(requirement), /IPC_OPERATION_DENIED/);
@@ -94,7 +95,7 @@ test("a healthy report response still delivers frames on its original handle aft
     const host = new HostSession(
         {
             fetch: async (_url: string | Request, init?: RequestInit) => {
-                signal = init!.signal!;
+                signal = requirePresent(requirePresent(init).signal);
                 return new Response(new ReadableStream<Uint8Array>({ start: (controller) => (source = controller) }));
             },
             clearStorageData: async () => {},
@@ -120,7 +121,11 @@ test("a stalled report connection times out before response headers and releases
         {
             fetch: (_url: string | Request, init?: RequestInit) =>
                 new Promise<Response>((_, reject) => {
-                    init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+                    requirePresent(requirePresent(init).signal).addEventListener(
+                        "abort",
+                        () => reject(requirePresent(requirePresent(init).signal).reason),
+                        { once: true },
+                    );
                     started();
                 }),
             clearStorageData: async () => {},
@@ -150,10 +155,10 @@ test("pending report streams reserve the same four-slot budget", async () => {
     await rejected;
     const ids = await Promise.all(opened);
     assert.equal(pending.length, 4);
-    await host.closeStream(ids[0]!);
+    await host.closeStream(requirePresent(ids[0]));
     const replacement = host.openStream(operation);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending.at(-1)!(new Response("data: replacement\n\n"));
+    requirePresent(pending.at(-1))(new Response("data: replacement\n\n"));
     await host.closeStream(await replacement);
     for (const id of ids.slice(1)) await host.closeStream(id);
 });
@@ -171,7 +176,7 @@ test("a late stream response cannot survive session invalidation", async () => {
     const rejected = assert.rejects(stream, /STREAM_SESSION_CHANGED/);
     host.invalidate();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(
+    requirePresent(pending[0])(
         new Response(
             new ReadableStream({
                 cancel() {
@@ -231,14 +236,14 @@ test("a timed-out report stream retries failed connections with the same cursor 
             );
             await new Promise<void>((resolve) => setImmediate(resolve));
             if (sequence === 2) {
-                pending.at(-1)!(new TypeError("Failed to fetch"));
+                requirePresent(pending.at(-1))(new TypeError("Failed to fetch"));
                 return response;
             }
             if (sequence === 3) {
-                pending.at(-1)!(new Response("Gateway unavailable", { status: 503 }));
+                requirePresent(pending.at(-1))(new Response("Gateway unavailable", { status: 503 }));
                 return response;
             }
-            pending.at(-1)!(
+            requirePresent(pending.at(-1))(
                 first
                     ? new Response(
                           new ReadableStream<Uint8Array>({
@@ -284,7 +289,7 @@ test("invalidating an in-flight stream read does not mark it reconnectable", asy
     const { host, pending } = fixture();
     const opened = host.openStream(operation);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(new Response(new ReadableStream<Uint8Array>()));
+    requirePresent(pending[0])(new Response(new ReadableStream<Uint8Array>()));
     const reading = host.pullStream(await opened);
     const rejected = assert.rejects(reading, /STREAM_NOT_FOUND/);
     host.invalidate();
@@ -305,7 +310,7 @@ test("a late JSON authentication failure cannot invalidate the newly signed-in w
     host.user = newUser;
     host.workspace = workspace;
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ code: "AUTHENTICATION_REQUIRED" }, { status: 401 }));
+    requirePresent(pending[0])(Response.json({ code: "AUTHENTICATION_REQUIRED" }, { status: 401 }));
     await rejected;
     assert.equal(host.user, newUser);
     assert.equal(host.workspace, workspace);
@@ -318,7 +323,7 @@ test("a late successful JSON response is withheld after a workspace change", asy
     const rejected = assert.rejects(list, /HOST_SESSION_CHANGED/);
     host.invalidate(false);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ data: { items: [{ id: runId }] } }));
+    requirePresent(pending[0])(Response.json({ data: { items: [{ id: runId }] } }));
     await rejected;
 });
 
@@ -335,7 +340,7 @@ test("successful account replacement retires outstanding workspace requests", as
     const next = host.login();
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[1]!(
+    requirePresent(pending[1])(
         Response.json({
             data: {
                 user: { id: runId, email: "next@example.com", displayName: "Next", disabled: false },
@@ -346,7 +351,7 @@ test("successful account replacement retires outstanding workspace requests", as
     );
     assert.equal((await next).user.id, runId);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ data: { items: [] } }));
+    requirePresent(pending[0])(Response.json({ data: { items: [] } }));
     await rejected;
     assert.equal(host.workspace, undefined);
 });
@@ -359,11 +364,11 @@ test("a signed-in replacement starts only after the older logout has cleared coo
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(pending.length, 1);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ data: {} }));
+    requirePresent(pending[0])(Response.json({ data: {} }));
     await logout;
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[1]!(
+    requirePresent(pending[1])(
         Response.json({
             data: {
                 user: { id: runId, email: "next@example.com", displayName: "Next", disabled: false },
@@ -383,7 +388,7 @@ test("archive keeps the workspace selected and publishes its committed read-only
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(host.workspace?.archived, false);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ data: {} }));
+    requirePresent(pending[0])(Response.json({ data: {} }));
     assert.deepEqual(await archive, {});
     assert.deepEqual(host.workspace, { ...before, archived: true });
 });
@@ -395,7 +400,7 @@ test("replacing the control origin drains old authentication and refuses new req
     const retired = host.retire();
     const lateLogout = assert.rejects(host.logout(), /HOST_SESSION_CHANGED/);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ data: {} }));
+    requirePresent(pending[0])(Response.json({ data: {} }));
     await Promise.all([logout, retired, lateLogout]);
     assert.equal(pending.length, 1);
     assert.equal(host.workspace, undefined);
@@ -416,7 +421,7 @@ test("enrollment rejection preserves ordinary authentication but session rejecti
     const first = host.cloud({ operation: "getAccount" });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[0]!(Response.json({ code: "ENROLLMENT_INVALID" }, { status: 401 }));
+    requirePresent(pending[0])(Response.json({ code: "ENROLLMENT_INVALID" }, { status: 401 }));
     await assert.rejects(first, (error) => {
         assert.ok(error instanceof HostHttpError);
         assert.equal(error.status, 401);
@@ -428,7 +433,7 @@ test("enrollment rejection preserves ordinary authentication but session rejecti
     const second = host.cloud({ operation: "getAccount" });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[1]!(Response.json({ code: "SESSION_EXPIRED" }, { status: 401 }));
+    requirePresent(pending[1])(Response.json({ code: "SESSION_EXPIRED" }, { status: 401 }));
     await assert.rejects(second, /SESSION_EXPIRED/);
     assert.equal(host.user, undefined);
     assert.equal(host.workspace, undefined);
@@ -486,7 +491,7 @@ test("employee cloud transport reads conversation history only through the selec
     try {
         assert.equal(pending.length, 1);
         await new Promise<void>((resolve) => setImmediate(resolve));
-        pending[0]!(Response.json({ data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } }));
+        requirePresent(pending[0])(Response.json({ data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } }));
         assert.deepEqual(await read, { items: [], page: 1, size: 25, total: 0, totalPages: 0 });
         await rejected;
     } finally {
@@ -511,7 +516,7 @@ test("opening reports preserves access-loss status without exposing response con
         let cancelled = false;
         const error = assert.rejects(host.openStream(operation), { message: code });
         await new Promise<void>((resolve) => setImmediate(resolve));
-        pending[0]!(
+        requirePresent(pending[0])(
             new Response(
                 new ReadableStream({
                     cancel() {
@@ -552,9 +557,9 @@ test("only an issued temporary create survives workspace changes for host-owned 
     const old = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
     const alternate = host.select(runId);
     await turn();
-    requests[1]!.reply(Response.json({ data: { ...ws, id: runId } }));
+    requirePresent(requests[1]).reply(Response.json({ data: { ...ws, id: runId } }));
     await alternate;
-    assert.equal(requests[0]!.init.signal?.aborted, false);
+    assert.equal(requirePresent(requests[0]).init.signal?.aborted, false);
     const id = "33333333-3333-4333-8333-333333333333";
     await assert.rejects(
         host.cloud({ operation: "closeTableQuery", params: { workspaceId, queryId: id } }),
@@ -562,30 +567,30 @@ test("only an issued temporary create survives workspace changes for host-owned 
     );
     const again = host.select(workspaceId);
     await turn();
-    requests[2]!.reply(Response.json({ data: ws }));
+    requirePresent(requests[2]).reply(Response.json({ data: ws }));
     await again;
-    requests[0]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    requirePresent(requests[0]).reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(requests[3]?.init.method, "DELETE");
     assert.equal(
         requests[3]?.url,
         "https://platform.example/api/v1/workspaces/" + workspaceId + "/table-queries/" + id,
     );
-    requests[3]!.reply(new Response(null, { status: 204 }));
+    requests[3].reply(new Response(null, { status: 204 }));
     await old;
     const previous = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
     await turn();
     host.invalidate();
     host.workspace = ws;
-    assert.equal(requests[4]!.init.signal?.aborted, true);
-    requests[4]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    assert.equal(requirePresent(requests[4]).init.signal?.aborted, true);
+    requirePresent(requests[4]).reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
     await previous;
     assert.equal(requests.length, 5);
     const retired = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
     await turn();
     await host.retire();
-    assert.equal(requests[5]!.init.signal?.aborted, true);
-    requests[5]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    assert.equal(requirePresent(requests[5]).init.signal?.aborted, true);
+    requirePresent(requests[5]).reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
     await retired;
     assert.equal(requests.length, 6);
 });
@@ -622,7 +627,7 @@ function tableFixture() {
     const host = new HostSession(
         {
             async fetch(url, init) {
-                requests.push({ url: String(url), init: init! });
+                requests.push({ url: String(url), init: requirePresent(init) });
                 const queued = replies.shift();
                 if (queued) return queued;
                 if (init?.method === "DELETE") return new Response(null, { status: 204 });
@@ -711,7 +716,7 @@ for (const status of [204, 404, 410, 503]) {
         );
         await f.select(runId);
         assert.equal(f.deleted().length, 1);
-        assert.equal(f.requests[1]!.init.signal?.aborted, false);
+        assert.equal(requirePresent(f.requests[1]).init.signal?.aborted, false);
         const codes: Record<number, string> = {
             404: "TABLE_QUERY_NOT_FOUND",
             410: "TABLE_QUERY_EXPIRED",
@@ -826,7 +831,7 @@ test("retiring an identity aborts its pending cleanup without retrying on anothe
         const selection = f.select(runId);
         f.answer(reply.promise);
         await selection;
-        const signal = f.requests.at(-1)!.init.signal;
+        const signal = requirePresent(f.requests.at(-1)).init.signal;
         assert.equal(f.deleted().length, 1);
         await f.host[revoke]();
         assert.equal(signal?.aborted, true);
@@ -950,7 +955,7 @@ test("cancelling four pending opens releases their slots before any response hea
     await host.closeStream(await reopened);
 });
 
-test("native database evidence uses fixed employee API routes and rejects an invalid query or foreign scope", async () => {
+test("native evidence uses fixed employee routes and rejects invalid queries or foreign scope", async () => {
     const observed: { url: string; method?: string; body?: string }[] = [];
     const host = new HostSession(
         {
@@ -994,5 +999,5 @@ test("native database evidence uses fixed employee API routes and rejects an inv
             [base + "/verify", "POST"],
         ],
     );
-    assert.deepEqual(JSON.parse(observed[1]!.body!), data);
+    assert.deepEqual(JSON.parse(requirePresent(requirePresent(observed[1]).body)), data);
 });

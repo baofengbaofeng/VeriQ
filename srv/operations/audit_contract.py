@@ -68,22 +68,18 @@ class AuditFilters:
         ):
             raise Problem(400, "INVALID_FILTER", "Use one form of each audit filter")
         period = next(iter(enums(args, "period", PERIODS)), None)
-        start = start_at or (datetime.combine(first, time.min) if first else None)
-        end = end_at or (datetime.combine(last, time.min) if last else None)
-        if period in {"12M", "30D", "7D", "24H"}:
-            end = end or observed
-            start = start or _period_start(period, end)
-            maximum_days = {"12M": 367, "30D": 31, "7D": 8, "24H": 1}[period]
-            if end - start > timedelta(days=maximum_days):
-                raise Problem(400, "INVALID_FILTER", "The audit range exceeds the selected period")
-        if start is not None and end is not None and start >= end:
-            raise Problem(400, "INVALID_FILTER", "The audit date range must be increasing")
+        bounds = _audit_range(
+            start_at or (datetime.combine(first, time.min) if first else None),
+            end_at or (datetime.combine(last, time.min) if last else None),
+            period,
+            observed,
+        )
         return cls(
             actors=actors or ((actor,) if actor else ()),
             sources=tuple(sources or source),
             outcomes=tuple(outcomes or outcome),
-            start=start,
-            end=end,
+            start=bounds[0],
+            end=bounds[1],
             period=period,
         )
 
@@ -101,6 +97,21 @@ class AuditFilters:
             end - timedelta(days=min(30, end.toordinal() - 1)),
         )
         return start, end
+
+
+def _audit_range(
+    start: datetime | None, end: datetime | None, period: str | None, observed: datetime
+) -> tuple[datetime | None, datetime | None]:
+    """Resolve relative boundaries against one observation time and enforce the requested period."""
+    if period in {"12M", "30D", "7D", "24H"}:
+        end = end or observed
+        start = start or _period_start(period, end)
+        maximum_days = {"12M": 367, "30D": 31, "7D": 8, "24H": 1}[period]
+        if end - start > timedelta(days=maximum_days):
+            raise Problem(400, "INVALID_FILTER", "The audit range exceeds the selected period")
+    if start is not None and end is not None and start >= end:
+        raise Problem(400, "INVALID_FILTER", "The audit date range must be increasing")
+    return start, end
 
 
 def _period_start(period: str, end: datetime) -> datetime:

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -76,8 +77,8 @@ async function withCli(
             stdio: ["ignore", "pipe", "pipe", "ipc", fd],
         });
         exit = new Promise((resolve, reject) => {
-            child!.once("exit", resolve);
-            child!.once("error", reject);
+            requirePresent(child).once("exit", resolve);
+            requirePresent(child).once("error", reject);
         });
         await run({ child, fd, root, exit });
     } finally {
@@ -674,15 +675,15 @@ test(
             );
             let output = "";
             let errors = "";
-            owner.stdout!.on("data", (bytes) => {
+            requirePresent(owner.stdout).on("data", (bytes) => {
                 output += bytes.toString();
             });
-            owner.stderr!.on("data", (bytes) => {
+            requirePresent(owner.stderr).on("data", (bytes) => {
                 errors += bytes.toString();
             });
             exit = new Promise((resolve, reject) => {
-                owner!.once("exit", resolve);
-                owner!.once("error", reject);
+                requirePresent(owner).once("exit", resolve);
+                requirePresent(owner).once("error", reject);
             });
             assert.equal(await exit, 0, errors);
             assert.deepEqual(JSON.parse(output), {
@@ -960,10 +961,10 @@ test("native node imports shared MJS and verifies a real preloaded CLI", async (
         });
         let output = "";
         let errors = "";
-        driverChild.stdout!.on("data", (bytes) => {
+        driverChild.stdout.on("data", (bytes) => {
             output += bytes.toString();
         });
-        driverChild.stderr!.on("data", (bytes) => {
+        driverChild.stderr.on("data", (bytes) => {
             errors += bytes.toString();
         });
         const code = await new Promise((resolve, reject) => {

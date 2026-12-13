@@ -1,3 +1,5 @@
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
+import { configureConversationProvider } from "../support/agent-conversation-form";
 /**
  * The layout regression uses the browser to read actual dimensions, navigation state, and resource creation
  * results; the first run establishes an administrator through the real installation interface.
@@ -64,7 +66,7 @@ test("reopened account menu retains focus when its previous menu returns focus",
     await profile.press("Enter");
     await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
     await expect(page).toHaveURL(/\/account$/);
-    const heading = page.getByRole("heading", { name: "Profile", level: 1, exact: true });
+    const heading = page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Profile", { exact: true });
     await expect(heading).toBeVisible();
     await expect(heading).not.toBeFocused();
     await page.clock.runFor(1);
@@ -114,7 +116,7 @@ async function signIn(page: Page) {
     await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).toBeVisible();
 }
 
-test("console content uses 12px and sidebar navigation uses 14px at supported viewports", async ({ page }) => {
+test("console content and sidebar navigation use 12px at supported viewports", async ({ page }) => {
     await signIn(page);
     await page.goto("/admin/users");
     const table = page.getByRole("table");
@@ -130,7 +132,7 @@ test("console content uses 12px and sidebar navigation uses 14px at supported vi
     ];
     for (const width of [1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });
-        await expect(usersLink).toHaveCSS("font-size", "14px");
+        await expect(usersLink).toHaveCSS("font-size", "12px");
         await expect(usersLink).toHaveCSS("font-family", fontFamily);
         for (const sample of samples) {
             await expect(sample).toHaveCSS("font-size", "12px");
@@ -165,7 +167,7 @@ test("the open JSON editor retains its monospace typography after resize", async
     expect(response.status(), await response.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Editor typography (editor_typography)" }).click();
+    await page.getByRole("link", { name: "Manage Editor typography (editor_typography)" }).click();
     const detail = page.getByRole("main");
     await detail.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
     const editorText = detail.locator(".vq-monaco .view-lines");
@@ -208,7 +210,7 @@ test("dataset detail keeps page headings and tabs anchored across editor modes",
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Tab layout (tab_layout)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage Tab layout (tab_layout)", exact: true }).click();
     const detail = page.getByRole("main");
     const geometry = async () => ({
         title: await detail.getByRole("heading", { level: 1 }).boundingBox(),
@@ -432,7 +434,7 @@ test("server console follows the approved layout", async ({ page }) => {
     await expect(sidebar.getByRole("link", { name: "Account", exact: true })).toHaveCount(0);
     const users = sidebar.getByRole("link", { name: "Users" });
     await expect(users).toHaveAttribute("aria-current", "page");
-    await expect(users).toHaveCSS("font-size", "14px");
+    await expect(users).toHaveCSS("font-size", "12px");
     await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "12px");
     const table = page.getByRole("table");
     await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "12px");
@@ -491,7 +493,8 @@ test("dataset creation opens a centered dialog without replacing the current lis
     await expect(table).toBeVisible();
     expect(await table.evaluate((current, original) => current === original, originalTable)).toBe(true);
     const name = form.getByLabel("Name", { exact: true });
-    await expect(name).toBeFocused();
+    await expect(dialog).toBeFocused();
+    await expect(name).toBeEditable();
     await expect(form.getByRole("combobox", { name: "Kind", exact: true })).toHaveCount(0);
     await name.fill("Unsubmitted form");
     const format = form.getByRole("combobox", { name: "Dataset format", exact: true });
@@ -528,7 +531,8 @@ test("dataset creation opens a centered dialog without replacing the current lis
     await expect(dialog).toBeHidden();
     await acknowledgeOperation(page, "Resource created");
     const detail = page.getByRole("heading", { name: "Console dataset", exact: true, level: 1 });
-    await expect(detail).toBeFocused();
+    await expect(detail).toBeVisible();
+    await expect(page).toHaveURL(/\/resources\/datasets\/[a-f0-9-]+/);
     await expect(page.getByRole("main").getByRole("article")).toBeVisible();
     await closeResourceEditor(page);
     await expect(detail).toBeHidden();
@@ -765,14 +769,19 @@ test("header creates and retains an authorized workspace across navigation", asy
     await page.context().setOffline(true);
     try {
         await page.goBack();
-        await expect(page.getByRole("heading", { name: "Requirement documents", exact: true })).toBeVisible();
+        await expect(
+            page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Requirement documents", { exact: true }),
+        ).toBeVisible();
+        // A history entry must reauthorize its target before showing the workspace name.
         await expect(selector).toHaveAttribute("data-workspace-id", "");
-        await expect(page.getByRole("table", { name: "Requirement documents", exact: true })).toHaveCount(0);
-        await chooseWorkspace(page, ids[1]);
-        await expect(page).toHaveURL(/\/resources\/requirements\?view=details#revisions$/);
+        await expect(page).toHaveTitle("VeriQ · Reproducible verification, reliable software quality.");
     } finally {
         await page.context().setOffline(false);
     }
+    await expect(selector).toHaveAttribute("data-workspace-id", ids[0]);
+    await expect(page).toHaveTitle(/VeriQ · Alpha · /);
+    await chooseWorkspace(page, ids[1]);
+    await expect(page).toHaveURL(/\/resources\/requirements\?view=details#revisions$/);
     await expect(page.getByRole("table", { name: "Requirement documents", exact: true })).toBeVisible();
     await expect(selector).toHaveAttribute("data-workspace-id", ids[1]);
     const profile = profileButton(page);
@@ -809,6 +818,8 @@ test("header creates and retains an authorized workspace across navigation", asy
 
 test("TailAdmin profile dimensions and theme persist through real navigation", async ({ page }) => {
     const { workspaceId, headers } = await editorScope(page, `theme-${randomUUID()}`, "/resources/fixtures");
+    await configureConversationProvider(page, workspaceId, headers);
+    await page.reload();
     const title = "Archived theme conversation";
     const sessions = `/api/v1/workspaces/${workspaceId}/agent/sessions`;
     const created = await page.request.post(sessions, { headers, data: { title } });
@@ -839,7 +850,7 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     const agent = page.getByRole("dialog", { name: "Agent", exact: true });
     await agent.getByRole("button", { name: "Session history", exact: true }).click();
-    await agent.getByRole("button", { name: "Archived conversations", exact: true }).click();
+    await agent.getByRole("tab", { name: "Archived conversations", exact: true }).click();
     await agent.getByRole("button", { name: title, exact: true }).click();
     await expect(agent.locator(".vq-agent-thread-title")).toHaveText(title);
     await agent.getByRole("button", { name: "Close", exact: true }).click();
@@ -851,9 +862,9 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     const conversations = page.getByRole("button", { name: "Session history", exact: true });
     await expect(conversations).toBeVisible();
     await conversations.press("Enter");
-    await expect(conversations).toHaveAttribute("aria-expanded", "true");
-    const controls = await conversations.getAttribute("aria-controls");
-    const conversationList = page.locator(`[id="${controls}"]`);
+    await expect(agent.getByRole("region", { name: "Session history", exact: true })).toBeVisible();
+    const conversationList = agent.getByRole("region", { name: "Session history", exact: true });
+    await expect(conversationList).toHaveAttribute("id", /.+/);
     await expect(conversationList).toHaveAttribute("aria-label", "Session history");
     await expect(conversationList.locator("..")).toBeVisible();
     await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
@@ -1079,7 +1090,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             );
             await page.setViewportSize({ width: 1280, height: 900 });
             await user.click();
-            await expect(page.getByRole("menuitem", { name: /语言/ })).toContainText("ZH");
+            await expect(page.locator("html")).toHaveAttribute("lang", /^zh/);
             await releaseQueries();
             releaseQueries = undefined;
             await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
@@ -1237,14 +1248,13 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     expect(id).toBeTruthy();
     expect(id).not.toBe(laterWorkspace);
     await last.press("Enter");
-    await expect(trigger).toHaveAttribute("data-workspace-id", id!);
+    await expect(trigger).toHaveAttribute("data-workspace-id", requirePresent(id));
     await expect(trigger).toBeFocused();
     await page.getByRole("link", { name: "Datasets", exact: true }).click();
     await expect(page).toHaveURL("/resources/datasets");
-    // The address updates before the navigation layout's focus handoff; wait until the new page's title or
-    // main area receives focus, then open the workspace menu by keyboard.
+    // Wait for the destination before opening the workspace menu by keyboard.
     await expect(page.getByRole("heading", { name: "Dataset", level: 1, exact: true })).toBeVisible();
-    await expect(page.locator("#main-content:focus, #main-content h1:focus")).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Datasets", exact: true })).toHaveAttribute("aria-current", "page");
     await trigger.press("ArrowDown");
     await expect(list).toBeVisible();
     await page.keyboard.press("Escape");

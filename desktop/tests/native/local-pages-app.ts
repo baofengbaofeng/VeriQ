@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { RecordingDrafts } from "../../src/main/recording/recording-drafts";
 import { scopedLocalCommand } from "../../src/main/local/local-selection";
 import { app, BrowserWindow, ipcMain, protocol } from "electron";
@@ -11,7 +12,7 @@ import { LocalTables } from "../../src/main/local/local-tables";
  * Use the production preload and the main process's temporary query handler, and the independent test window
  * loads only the fixed local document and creates no cloud session.
  */
-const profile = process.argv.at(-1)!;
+const profile = requirePresent(process.argv.at(-1));
 app.setPath("userData", profile);
 protocol.registerSchemesAsPrivileged([{ scheme: "veriq", privileges: { standard: true, secure: true } }]);
 app.whenReady().then(async () => {
@@ -38,7 +39,7 @@ app.whenReady().then(async () => {
     Reflect.set(globalThis, "releaseCloudReceipt", delayed.resolve);
     const uploads = new LocalTableUploads();
     ipcMain.on(tableUploadChannel, (event, input) => {
-        void uploads.accept(event.ports[0]!, async (read) => {
+        void uploads.accept(requirePresent(event.ports[0]), async (read) => {
             if (!event.senderFrame) throw new Error("IPC_SENDER_DENIED");
             authorizeSender(
                 { id: event.sender.id, frame: event.senderFrame, url: event.senderFrame.url },

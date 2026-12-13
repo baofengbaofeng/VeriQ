@@ -2,6 +2,7 @@
  * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
  * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { expect, test, type Page } from "@playwright/test";
 
 const workspaceId = "00000000-0000-4000-8000-000000000098";
@@ -118,7 +119,7 @@ async function isolatedApi(
             },
             [`/workspaces/${workspaceId}/resources/suite-resource`]: { id: "suite-resource", name: "Pinned suite" },
             [`/workspaces/${workspaceId}/resources/env-resource`]: { id: "env-resource", name: "Pinned environment" },
-            [`/workspaces/${workspaceId}/resources/suite-resource/versions`]: paged([
+            [`/workspaces/${workspaceId}/resource-version-options`]: paged([
                 { id: "suite-version-newer", versionNo: 2 },
             ]),
         };
@@ -130,21 +131,22 @@ async function isolatedApi(
 test("plan list leads to an editing dialog and failure preserves the selected plan", async ({ page }) => {
     await isolatedApi(page);
     await page.goto(`/execution-plans?workspaceId=${workspaceId}&planId=${plan.id}`);
-    await expect(page.getByRole("heading", { name: "Execution plans", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Plan list", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("dialog", { name: plan.name, exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Plan list", exact: true, includeHidden: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
     await expect(page.getByRole("textbox", { name: "Plan name", exact: true })).toHaveCount(0);
     const edit = page.getByRole("button", { name: "Edit", exact: true });
     await edit.click();
     const dialog = page.getByRole("dialog", { name: "Edit plan", exact: true });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: "Suite resource", exact: true })).toContainText("Pinned suite");
-    await expect(dialog.getByRole("combobox", { name: "Environment resource", exact: true })).toContainText(
-        "Pinned environment",
-    );
+    await expect(dialog.getByRole("combobox", { name: "Suite", exact: true })).toHaveValue("Pinned suite");
+    await expect(dialog.getByRole("combobox", { name: "Environment", exact: true })).toHaveValue("Pinned environment");
     const suiteVersion = dialog.getByRole("combobox", { name: "Suite version", exact: true });
-    await expect(suiteVersion).toContainText("1 — suite-version");
+    await expect(suiteVersion).toHaveValue("v1");
     await suiteVersion.click();
-    await expect(page.getByRole("option", { name: "2 — suite-version-newer", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "v2", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("plan-edit-dialog.png") });
     await dialog.getByRole("textbox", { name: "Plan name", exact: true }).fill("Retained plan input");
@@ -156,7 +158,7 @@ test("plan list leads to an editing dialog and failure preserves the selected pl
     await expect(dialog.getByRole("button", { name: "Save plan", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(edit).toBeFocused();
+    await expect(page.getByRole("button", { name: "Create plan", exact: true })).toBeFocused();
 });
 
 test("execution plan overlap feedback uses the console language", async ({ page }) => {
@@ -184,7 +186,10 @@ test("plan service accounts and tokens are separate tasks and failed creation re
     await expect(dialog.getByRole("button", { name: "Create account", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
-    await expect(page.getByRole("combobox", { name: "Service account", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Synthetic service", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
 
@@ -192,7 +197,10 @@ for (const locale of ["en", "zh"])
     test(`device page starts with registered devices and approval is a short dialog (${locale})`, async ({ page }) => {
         const writes = await isolatedApi(page, "OWNER", locale);
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.addInitScript((language) => localStorage.setItem("veriq.theme", language === "zh" ? "dark" : "light"), locale);
+        await page.addInitScript(
+            (language) => localStorage.setItem("veriq.theme", language === "zh" ? "dark" : "light"),
+            locale,
+        );
         await page.goto("/runtimes");
         await expect(
             page.getByRole("tab", { name: locale === "en" ? "Registered devices" : "已登记设备", exact: true }),
@@ -200,10 +208,11 @@ for (const locale of ["en", "zh"])
         await expect(
             page.getByRole("textbox", { name: locale === "en" ? "Approval code" : "设备审批码", exact: true }),
         ).toHaveCount(0);
-        const approvalName = locale === "en" ? "Approve device" : "审批设备";
+        const approvalName = locale === "en" ? "New device approval" : "新增设备审批";
         await expect(page.getByRole("tab", { name: approvalName, exact: true })).toHaveCount(0);
         const entry = page.getByRole("button", { name: approvalName, exact: true });
         await expect(entry).toHaveClass(/vq-btn-primary/);
+        await expect(entry.locator("svg")).toBeVisible();
         await page.screenshot({ path: test.info().outputPath(`device-list-${locale}.png`) });
         await entry.press("Enter");
         const dialog = page.getByRole("dialog", {
@@ -249,7 +258,9 @@ for (const locale of ["en", "zh"])
         const helpTitle = { name: locale === "en" ? "Execution devices" : "执行设备", exact: true };
         await expect(guide.frameLocator("iframe").getByRole("heading", helpTitle)).toBeVisible();
         const opened = page.waitForEvent("popup");
-        await guide.getByRole("link", { name: locale === "en" ? "View all guides" : "查看全部指南", exact: true }).click();
+        await guide
+            .getByRole("link", { name: locale === "en" ? "View all guides" : "查看全部指南", exact: true })
+            .click();
         const index = await opened;
         await expect(index.frameLocator("#guide-frame").getByRole("heading", helpTitle)).toBeVisible();
         await index.close();
@@ -263,7 +274,7 @@ test("viewer has a list without creation and approval controls", async ({ page }
     await expect(page.getByRole("tab", { name: "Service accounts", exact: true })).toHaveCount(0);
     await page.goto("/runtimes");
     await expect(page.getByRole("table", { name: "Registered devices", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve device", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New device approval", exact: true })).toHaveCount(0);
 });
 
 test("registered device access settings open in a centered dialog and return focus to the device", async ({ page }) => {
@@ -271,9 +282,9 @@ test("registered device access settings open in a centered dialog and return foc
     await page.goto("/runtimes");
     await expect(page.getByRole("row", { name: new RegExp(runtime.name) })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save sharing", exact: true })).toHaveCount(0);
-    const manage = page.getByRole("button", { name: "Manage device", exact: true });
+    const manage = page.getByRole("button", { name: "Device sharing", exact: true });
     await manage.click();
-    const dialog = page.getByRole("dialog", { name: runtime.name, exact: true });
+    const dialog = page.getByRole("dialog", { name: "Device sharing", exact: true });
     await expect(dialog).toHaveAttribute("data-vq-dialog", "center");
     await expect(dialog).toBeFocused();
     const offset = await dialog.evaluate((element) => {
@@ -285,14 +296,14 @@ test("registered device access settings open in a centered dialog and return foc
     });
     expect(offset).toBeLessThan(1);
     await expect(dialog.getByRole("button", { name: "Save sharing", exact: true })).toBeVisible();
-    const sharing = dialog.getByRole("checkbox", { name: "Share with the Workspace", exact: true });
+    const sharing = dialog.getByRole("radio", { name: "Share with the Workspace", exact: true });
     await expect(sharing).not.toBeFocused();
     await sharing.check();
     await sharing.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(manage).toBeFocused();
     await manage.click();
-    await expect(dialog.getByRole("checkbox", { name: "Share with the Workspace", exact: true })).toBeChecked();
+    await expect(dialog.getByRole("radio", { name: "Share with the Workspace", exact: true })).not.toBeChecked();
     const revoke = dialog.getByRole("button", { name: "Revoke device", exact: true });
     await revoke.click();
     const confirmation = page.getByRole("dialog", { name: "Revoke device", exact: true });
@@ -325,13 +336,7 @@ test("registered device table keeps its columns and resets the backend query", a
     await expect(table.getByRole("columnheader", { name: "Sharing" })).toBeVisible();
     await expect(table.getByRole("columnheader", { name: "Last seen" })).toBeVisible();
     await expect(table.locator("time")).toHaveAttribute("datetime", runtime.lastSeenAt);
-    await expect(table.locator("time")).toHaveText(
-        new Intl.DateTimeFormat("en", {
-            dateStyle: "short",
-            timeStyle: "medium",
-            timeZone: "Asia/Shanghai",
-        }).format(new Date(runtime.lastSeenAt)),
-    );
+    await expect(table.locator("time")).toHaveText("2026-07-01 14:30:00");
     const loadedHeight = await rowHeight();
     const search = page.getByRole("searchbox", { name: "Search devices" });
     await search.fill("missing");
@@ -354,7 +359,7 @@ test("registered device table keeps its columns and resets the backend query", a
     await expect(cells.nth(0)).toHaveText("1");
     await expect(cells.nth(1)).toHaveText(runtime.name);
     const details = table.getByRole("button", { name: "View device details" });
-    await expect(table.getByRole("button", { name: "Manage device" })).toHaveCount(0);
+    await expect(table.getByRole("button", { name: "Device sharing" })).toHaveCount(0);
     await details.click();
     const dialog = page.getByRole("dialog", { name: runtime.name });
     await expect(dialog).toHaveAttribute("data-vq-dialog", "center");
@@ -408,21 +413,24 @@ test("device status exclusion and search use the same backend page and All reset
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
     await expect(table.getByRole("cell", { name: "No matching devices", exact: true })).toBeVisible();
-    expect(Object.fromEntries(requests.at(-1)!)).toEqual({
-        page: "1", size: "10", q: "Synthetic", excludeStatus: "OFFLINE",
+    expect(Object.fromEntries(requirePresent(requests.at(-1)))).toEqual({
+        page: "1",
+        size: "10",
+        q: "Synthetic",
+        excludeStatus: "OFFLINE",
     });
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(table.getByText(runtime.name)).toBeVisible();
-    expect(Object.fromEntries(requests.at(-1)!)).toEqual({ page: "1", size: "10" });
+    expect(Object.fromEntries(requirePresent(requests.at(-1)))).toEqual({ page: "1", size: "10" });
 });
 
 test("archived workspaces keep both device and account tables read-only", async ({ page }) => {
     const writes = await isolatedApi(page, "OWNER", "en", undefined, undefined, undefined, true);
     await page.goto("/runtimes");
     await expect(page.getByRole("button", { name: "View device details", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Manage device", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Approve device", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Device sharing", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New device approval", exact: true })).toHaveCount(0);
     const deviceTab = page.getByRole("tab", { name: "Registered devices", exact: true });
     const accountTab = page.getByRole("tab", { name: "Deployment service accounts", exact: true });
     await deviceTab.press("ArrowRight");
@@ -473,11 +481,11 @@ test("token issuance blocks closing while pending and delivers the secret once a
     const form = page.getByRole("dialog", { name: "Issue token", exact: true });
     await form.getByRole("checkbox", { name: plan.name, exact: true }).check();
     await form.getByRole("button", { name: "Issue token", exact: true }).click();
-    const pending = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+    const pending = page.getByRole("dialog", { name: "Operation feedback", exact: true });
     await expect(pending).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(pending).toBeVisible();
-    await expect(page.getByText("isolated-secret-value", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "One-time token" })).toHaveCount(0);
     release();
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     await expect(result).toContainText("Service token issued");
@@ -485,9 +493,11 @@ test("token issuance blocks closing while pending and delivers the secret once a
     await expect(result).toHaveCount(0);
     await expect(form).toHaveCount(0);
     const delivery = page.getByRole("dialog", { name: "One-time token", exact: true });
-    await expect(delivery).toContainText("isolated-secret-value");
+    const token = delivery.getByRole("textbox", { name: "One-time token" });
+    await expect(token).toHaveValue("isolated-secret-value");
+    await expect(token).toHaveJSProperty("readOnly", true);
     await delivery.getByRole("button", { name: "Dismiss token", exact: true }).click();
-    await expect(page.getByText("isolated-secret-value", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "One-time token" })).toHaveCount(0);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("isolated-secret-value");
     expect(writes).toEqual([
         {
@@ -545,8 +555,8 @@ test("workspace administrators can inspect credential approval for devices share
 }) => {
     await isolatedApi(page, "OWNER", "en", undefined, { canManage: false, sharedWithUserIds: ["user-isolated"] });
     await page.goto("/runtimes");
-    await page.getByRole("button", { name: "Manage device", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: runtime.name, exact: true });
-    await expect(dialog.getByRole("heading", { name: "Workspace credential delivery", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Workspace credential delivery", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Workspace credential delivery", exact: true });
+    await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Save credential delivery", exact: true })).toBeDisabled();
 });

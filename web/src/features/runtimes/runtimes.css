@@ -183,5 +183,5 @@ table :is(td, th).vq-runtime-row-actions {
 
 .vq-directory-sharing {
     --vq-directory-columns: repeat(2, max-content) var(--vq-directory-name) var(--vq-directory-email)
-        var(--vq-directory-action,);
+        var(--vq-directory-action, 0px);
 }

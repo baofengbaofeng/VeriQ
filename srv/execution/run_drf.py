@@ -12,7 +12,7 @@ from srv.accounts.auth.authorization import Permission
 from srv.core.problem import Problem
 from srv.execution.native_run_access import ExecutionRunView, authorized_run
 from srv.execution.services.run_access_orm import ExecutionBearer
-from srv.execution.services.run_queries_orm import list_workspace_runs
+from srv.execution.services.run_queries_orm import RunFilters, list_workspace_runs
 from srv.execution.services.runs import (
     OUTCOMES,
     RUN_ORDERS,
@@ -51,13 +51,15 @@ class _Runs(ExecutionRunView):
                 native_state(request).alias,
                 workspace.business_id,
                 page,
-                order=order,
-                outcome=outcome,
-                sources=enums(args, "sources", set(RUN_SOURCE_LABELS), multiple=True),
-                states=enums(args, "states", set(RUN_STATE_LABELS), multiple=True),
-                outcomes=enums(args, "outcomes", OUTCOMES | {"PENDING"}, multiple=True),
-                start=start,
-                end=end,
+                RunFilters(
+                    order=order,
+                    outcome=outcome,
+                    sources=enums(args, "sources", set(RUN_SOURCE_LABELS), multiple=True),
+                    states=enums(args, "states", set(RUN_STATE_LABELS), multiple=True),
+                    outcomes=enums(args, "outcomes", OUTCOMES | {"PENDING"}, multiple=True),
+                    start=start,
+                    end=end,
+                ),
             )
         )
 

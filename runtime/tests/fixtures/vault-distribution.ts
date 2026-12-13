@@ -3,6 +3,7 @@
  * helper under test is executed, and the remaining small files merely satisfy the existing inventory parsing
  * contract; these fixtures do not pose as full Node, browser, or installation distribution acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -41,7 +42,7 @@ export async function vaultDistribution(helper?: Uint8Array) {
     try {
         const files = [];
         for (const path of names) {
-            const bytes = path === "native/vault/veriq_agent" ? helper! : Buffer.from(path);
+            const bytes = path === "native/vault/veriq_agent" ? requirePresent(helper) : Buffer.from(path);
             await mkdir(dirname(join(root, path)), { recursive: true });
             await writeFile(join(root, path), bytes, { mode: 0o600 });
             files.push({

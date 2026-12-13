@@ -312,10 +312,10 @@
 
 .vq-directory-roster {
     --vq-directory-columns: max-content var(--vq-directory-email) var(--vq-directory-name) repeat(2, max-content)
-        var(--vq-directory-action,);
+        var(--vq-directory-action, 0px);
 }
 
 .vq-directory-accounts {
     --vq-directory-columns: repeat(2, max-content) var(--vq-directory-email) var(--vq-directory-name)
-        repeat(4, max-content) var(--vq-directory-action,);
+        repeat(4, max-content) var(--vq-directory-action, 0px);
 }

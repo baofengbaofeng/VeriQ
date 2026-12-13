@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -66,6 +67,6 @@ test("the actual client parser retains a maximum Run cursor across transport chu
     const { value } = await reader.read();
     assert.equal(value?.id, cursor);
     assert.equal(value?.event, "report");
-    assert.equal(JSON.parse(value!.data).report.state, "RUNNING");
+    assert.equal(JSON.parse(requirePresent(value).data).report.state, "RUNNING");
     assert.equal((await reader.read()).done, true);
 });

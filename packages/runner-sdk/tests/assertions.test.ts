@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { executeStep, createStepContext } from "../src/index.js";
 import { a, step, fixture } from "./helpers.js";
@@ -256,7 +257,7 @@ it("nested template scopes preserve caller data and inert bound text", async () 
                 expected: "{{data.inner}}",
             }),
         ]);
-    p.responseAssertions[0]!.parameters = [{ middle: "{{data.outer}}" }, { inner: "{{data.middle}}" }];
+    requirePresent(p.responseAssertions[0]).parameters = [{ middle: "{{data.outer}}" }, { inner: "{{data.middle}}" }];
     expect((await executeStep(p, ctx)).status).toBe("PASSED");
     expect(ctx.data.inner).toBe("wrong");
 });
@@ -560,7 +561,7 @@ it("coalesces pending reads across aliases and query shapes and releases them on
             return { sourceVersionId: version, fetchedAt: "2026-01-02T03:04:05.000Z", rows: [] };
         },
     );
-    const open = resolver.phase!(),
+    const open = requirePresent(resolver.phase).call(resolver),
         signal = new AbortController().signal;
     const member = open.read(
         { op: "contains", alias: "first", key: "missing", parameters: { a: "one", b: false } },
@@ -584,7 +585,7 @@ it("coalesces pending reads across aliases and query shapes and releases them on
     await expect(member).resolves.toBe(false);
     await expect(filtered).resolves.toEqual([]);
     open.close();
-    expect(readers[0]!.aborted).toBe(true);
+    expect(requirePresent(readers[0]).aborted).toBe(true);
     await expect(open.read({ op: "contains", alias: "first", key: "one" }, {}, signal)).rejects.toThrow();
 });
 
@@ -633,7 +634,7 @@ it.each(["WARN", "BLOCK"] as const)("reports a pre-sampling deadline as ERROR fo
         severity,
         datasetExpected: { alias: "remote", op: "field", key: "one", field: "label" },
     });
-    const item = step({ id: "home", action: "goto", path: "/" }, [], [assertion]).after[0]!;
+    const item = requirePresent(step({ id: "home", action: "goto", path: "/" }, [], [assertion]).after[0]);
     try {
         const result = await runAssertion(item, { ...ctx, deadline: Date.now() - 1 });
         expect(result).toMatchObject({

@@ -4,6 +4,7 @@
  * on this product's bounded key members only after verifying the specified service UID, the real persistent mount, and
  * the private directory, and does not grant control-plane trust.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { open, lstat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import lockfile from "proper-lockfile";
@@ -34,15 +35,14 @@ function fail(code: string): never {
 function context(policy: ManagedFilePolicy) {
     if (process.platform !== "linux") throw new Error("VAULT_PLATFORM_UNSUPPORTED");
     if (
-        !policy ||
-        policy.mode !== "restricted-file" ||
+        policy?.mode !== "restricted-file" ||
         policy.managedHeadless !== true ||
         policy.acknowledgeUnencryptedStorage !== true ||
         !Number.isSafeInteger(policy.serviceUid) ||
         policy.serviceUid <= 0 ||
-        process.getuid!() !== policy.serviceUid ||
-        process.geteuid!() !== policy.serviceUid ||
-        process.getgid!() !== process.getegid!() ||
+        requirePresent(process.getuid)() !== policy.serviceUid ||
+        requirePresent(process.geteuid)() !== policy.serviceUid ||
+        requirePresent(process.getgid)() !== requirePresent(process.getegid)() ||
         process.versions.electron ||
         process.env.DISPLAY ||
         process.env.WAYLAND_DISPLAY ||
@@ -90,17 +90,22 @@ async function mountedVolume(volume: string): Promise<Mount> {
         const fields = line.split(" "),
             separator = fields.indexOf("-");
         if (fields.length < 10 || separator < 6 || !fields[separator + 1]) fail("PERSISTENT_VOLUME_REQUIRED");
-        if (unescapeMount(fields[4]!) !== volume) continue;
-        const type = fields[separator + 1]!;
+        if (unescapeMount(requirePresent(fields[4])) !== volume) continue;
+        const type = requirePresent(fields[separator + 1]);
         if (
-            !fields[5]!.split(",").includes("rw") ||
+            !requirePresent(fields[5]).split(",").includes("rw") ||
             ["tmpfs", "ramfs", "overlay", "proc", "sysfs", "devtmpfs", "squashfs"].includes(type)
         )
             fail("PERSISTENT_VOLUME_REQUIRED");
-        matches.push({ id: fields[0]!, device: fields[2]!, root: fields[3]!, type });
+        matches.push({
+            id: requirePresent(fields[0]),
+            device: requirePresent(fields[2]),
+            root: requirePresent(fields[3]),
+            type,
+        });
     }
     if (matches.length !== 1) fail("PERSISTENT_VOLUME_REQUIRED");
-    return matches[0]!;
+    return requirePresent(matches[0]);
 }
 async function verify(policy: ManagedFilePolicy, expected?: Mount): Promise<Mount> {
     context(policy);

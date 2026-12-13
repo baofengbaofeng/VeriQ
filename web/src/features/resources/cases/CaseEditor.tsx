@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import {
     CaseDeclarationTable,
     FixtureBindingValue,
@@ -72,24 +73,28 @@ function DatasetBindingsEditor() {
     const source = useVersionSource();
     const { showFailure } = useOperationFeedback();
     const pending = useRef(new Map<string, AbortController>());
+    const { onBindingPendingChange } = source;
     useEffect(() => {
         const requests = pending.current;
         return () => {
             for (const request of requests.values()) request.abort();
+            if (requests.size) onBindingPendingChange?.(false);
             requests.clear();
         };
-    }, []);
+    }, [onBindingPendingChange]);
     function cancel(name: string) {
         pending.current.get(name)?.abort();
-        pending.current.delete(name);
+        if (pending.current.delete(name)) onBindingPendingChange?.(pending.current.size > 0);
     }
     async function bindVersion(name: string, id: string) {
         if (!id) return false;
-        cancel(name);
+        pending.current.get(name)?.abort();
         // Re-selecting or deleting the same dataset alias ends the old read; a late response must not overwrite the
         // new selection, restore a deleted alias, or clear another version's assertion parameters.
         const request = new AbortController();
         pending.current.set(name, request);
+        // A new label can already be visible while the form still holds the old identifier and HTTP arguments.
+        onBindingPendingChange?.(true);
         const signal = AbortSignal.any([request.signal, source.signal]);
         let selected: Awaited<ReturnType<typeof source.adapter.versionOption>>["content"];
         try {
@@ -99,7 +104,10 @@ function DatasetBindingsEditor() {
             if (!signal.aborted) showFailure(failure instanceof Error ? failure.message : tx("Retry"));
             return false;
         } finally {
-            if (pending.current.get(name) === request) pending.current.delete(name);
+            if (pending.current.get(name) === request) {
+                pending.current.delete(name);
+                onBindingPendingChange?.(pending.current.size > 0);
+            }
         }
         if (
             selected?.kind === "DATASET" &&
@@ -1075,7 +1083,7 @@ function ObserverFields({ path }: { path: string }) {
                     <ResourceSelectField
                         label={tx("对话框类型 / Dialog type")}
                         required
-                        value={dialog!.dialogType}
+                        value={requirePresent(dialog).dialogType}
                         onValueChange={(selection) => {
                             set(`${path}.dialogType`, selection);
                             if (selection !== "prompt") set(`${path}.promptText`, undefined);
@@ -1091,7 +1099,7 @@ function ObserverFields({ path }: { path: string }) {
                     <ResourceSelectField
                         label={tx("处理方式 / Handling")}
                         required
-                        value={dialog!.handling}
+                        value={requirePresent(dialog).handling}
                         onValueChange={(selection) => {
                             set(`${path}.handling`, selection);
                             if (selection !== "accept") set(`${path}.promptText`, undefined);
@@ -1100,7 +1108,7 @@ function ObserverFields({ path }: { path: string }) {
                         <ResourceSelectItem value="accept">accept</ResourceSelectItem>
                         <ResourceSelectItem value="dismiss">dismiss</ResourceSelectItem>
                     </ResourceSelectField>
-                    {dialog!.dialogType === "prompt" && dialog!.handling === "accept" && (
+                    {requirePresent(dialog).dialogType === "prompt" && requirePresent(dialog).handling === "accept" && (
                         <Field name={`${path}.promptText`} label={tx("Prompt 输入 / Prompt text")} optional />
                     )}
                     <small>

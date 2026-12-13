@@ -31,7 +31,9 @@ export default function UsageChart({
     return (
         <AnalyticsChart
             title={t("usageTrend")}
-            description={!loading && !error ? t("totalCost", { amount: usd.format(totalMicros / 1_000_000) }) : undefined}
+            description={
+                !loading && !error ? t("totalCost", { amount: usd.format(totalMicros / 1_000_000) }) : undefined
+            }
             periodLabel={t("usagePeriod")}
             period={period}
             onPeriodChange={onPeriodChange}

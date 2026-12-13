@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import "./app/register-locales";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useMatch } from "react-router-dom";
@@ -16,7 +17,7 @@ function WebEntry() {
 }
 
 installBrowserDiagnostics("web");
-createRoot(document.getElementById("root")!).render(
+createRoot(requirePresent(document.getElementById("root"))).render(
     <AppLocaleProvider>
         <BrowserRouter>
             <AccessibilityNavigation />

@@ -692,7 +692,7 @@ async def test_workspace_methods_reject_unsupported_verbs(site):
 async def test_members_and_invitations_traverse_real_bounded_pages(site):
     """Write members and invitations exceeding one page.
 
-    Verify totals, email ordering, the final page, and no duplicate entries.
+    Verify newest-first order, the ID tie break, final page, and no duplicate entries.
     """
     c, db = site
     await setup(c)
@@ -703,6 +703,7 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
     def seed_directory():
         users = EmployeePasswordRow.objects.using(alias)
         admin = users.get()
+        created = now() + timedelta(seconds=1)
         for index in range(105):
             user_id = str(uuid4())
             email = f"m{index:03}@example.com"
@@ -713,13 +714,14 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
                 password_hash=admin.password_hash,
                 disabled=index == 0,
                 system_admin=False,
-                created_at=now(),
+                created_at=created,
                 created_by=admin.business_id,
                 updated_by=admin.business_id,
             )
             MemberRow.objects.using(alias).create(
                 workspace_id=ws,
                 user_id=user_id,
+                created_at=created,
                 role="VIEWER",
                 status="ACTIVE",
                 created_by=admin.business_id,
@@ -732,14 +734,16 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
                 role="VIEWER",
                 token_hash=digest(str(uuid4())),
                 expires_at=now() + timedelta(days=1),
-                created_at=now(),
+                created_at=created,
                 consumed=False,
                 revoked=False,
                 created_by=admin.business_id,
                 updated_by=admin.business_id,
             )
 
-    await run_orm_transaction(alias, seed_directory)
+        return admin.email
+
+    admin_email = await run_orm_transaction(alias, seed_directory)
     for resource, total in [("members", 106), ("invitations", 105)]:
         route = f"/api/v1/workspaces/{ws}/{resource}"
         cap = (await c.get(route, params={"size": 100})).json()["data"]
@@ -749,7 +753,12 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
             page = (await c.get(route, params={"size": 9, "page": number})).json()["data"]
             assert 0 < len(page["items"]) <= 9 and page["total"] == total
             emails += [row["email"] for row in page["items"]]
-        assert len(emails) == len(set(emails)) == total and emails == sorted(emails)
+        expected = [f"m{index:03}@example.com" for index in reversed(range(105))]
+        if resource == "members":
+            expected.append(admin_email)
+        assert len(emails) == len(set(emails)) == total
+        assert emails == expected
+        assert [item["email"] for item in cap["items"]] == expected[:100]
 
 
 async def test_invitation_concurrent_single_use_and_password_hashes(site):

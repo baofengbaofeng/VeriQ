@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
@@ -173,7 +174,7 @@ test("every populated recipe DTO rejects required unknown and wrong-type mutatio
             let selected: unknown = value;
             for (const key of location) selected = (selected as Record<string | number, unknown>)[key];
             const object = selected as Record<string, unknown>,
-                key = Object.keys(object)[0]!;
+                key = requirePresent(Object.keys(object)[0]);
             if (action === "missing") delete object[key];
             else if (action === "unknown") object.unexpected = "secret";
             else object[key] = false;

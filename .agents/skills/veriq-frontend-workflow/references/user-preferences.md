@@ -5,6 +5,8 @@ overall optimization request. Update this page when new explicit requirements ap
 the user's own words.
 
 ## Confirmed Direction
+- Reuse the localized sign-in tagline in Web and desktop titles. Show `VeriQ · workspace name · tagline`
+  in each browser tab with an active workspace. Desktop always uses `VeriQ · tagline`.
 - All dialogs have equal left and right padding in the content area, and a vertical scrollbar must not make one side
   look wider; the title, body, form, and action area follow the same symmetric boundaries.
 - Use centered dialogs for compact read-only details and short sets of management controls, as on the execution devices page.

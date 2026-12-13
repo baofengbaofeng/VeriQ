@@ -1,4 +1,5 @@
-import { RuntimePayloadError, type Arch, type Ref } from "./runtime-payload-inputs.ts";
+import { requirePresent } from "@veriq/contracts/required";
+import { RuntimePayloadError, type Arch } from "./runtime-payload-inputs.ts";
 import https from "node:https";
 import { createHash } from "node:crypto";
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -13,7 +14,6 @@ import {
     parseSourceObservation,
     bindAssetSources,
     checkNodeChecksum,
-    assetBytes,
     writeAssetJson,
     assetFailure,
     type SourceObservation,
@@ -33,7 +33,8 @@ import {
 function header(raw: readonly string[], name: string): string | null {
     if (raw.length % 2) fail("PAYLOAD_IO");
     const values: string[] = [];
-    for (let i = 0; i < raw.length; i += 2) if (raw[i]!.toLowerCase() === name) values.push(raw[i + 1]!);
+    for (let i = 0; i < raw.length; i += 2)
+        if (requirePresent(raw[i]).toLowerCase() === name) values.push(requirePresent(raw[i + 1]));
     if (values.length > 1) fail("PAYLOAD_IO");
     return values[0] ?? null;
 }
@@ -161,7 +162,7 @@ async function request(
                     resolve(value);
                 },
             );
-            reqClosed = new Promise((resolve) => req!.once("close", resolve));
+            reqClosed = new Promise((resolve) => requirePresent(req).once("close", resolve));
             req.once("error", reject);
             timer = setTimeout(() => {
                 abort();
@@ -308,7 +309,7 @@ export function assetAcquisitionFailure(error: unknown): Readonly<{ step: string
 }
 /**
  * The single top-level acquisition entry fixes architecture, source, and options synchronously, then
- * verifies real source evidence and the nineteen host source items before any request may be
+ * verifies real source evidence and the twenty host source items before any request may be
  * created. Official descriptors, URLs, and limits have no overridable parameters, and output
  * contains only six required files plus a default empty transaction directory, generating no
  * Runtime or approved layout.

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { it, expect } from "vitest";
 import type { StepV1, AssertionV1, AssetSnapshotV1 } from "@veriq/contracts";
 import { validate, analyze, resolveBinding, resolvePointer } from "../src/index.js";
@@ -163,12 +164,12 @@ it("preserves callFlow wrapper listeners, assertions, extraction, children and b
     );
     const a = analyze(s);
     expect(a.issues).toEqual([]);
-    const wrapper = a.cases[0]!.steps[0]!;
+    const wrapper = requirePresent(requirePresent(a.cases[0]).steps[0]);
     expect(wrapper.step.observers).toHaveLength(1);
     expect(wrapper.step.extract).toHaveLength(1);
     expect(wrapper.responseAssertions).toHaveLength(1);
     expect(wrapper.children).toHaveLength(2);
-    expect(wrapper.children![0]!.step.id.length).toBeLessThanOrEqual(160);
+    expect(requirePresent(requirePresent(wrapper.children)[0]).step.id.length).toBeLessThanOrEqual(160);
     expect(wrapper.sourcePath).toContain("/steps/0");
 });
 it("accepts five flow levels and rejects six", () => {
@@ -228,7 +229,9 @@ it("expands pinned templates and detects cycles", () => {
     );
     expect(validate(s)).toEqual([]);
     const a = analyze(s);
-    expect(a.cases[0]!.steps[0]!.responseAssertions[0]!.parameters).toEqual([{ code: 0 }]);
+    expect(
+        requirePresent(requirePresent(requirePresent(a.cases[0]).steps[0]).responseAssertions[0]).parameters,
+    ).toEqual([{ code: 0 }]);
     const cycle = asset(4, "ASSERTION_TEMPLATE", {
         schemaVersion: "1.0",
         assertions: [call],
@@ -272,7 +275,7 @@ it("requires business assertions, rejects WARN downgrade, and validates later pe
             }),
         ),
     ).toEqual([]);
-    steps[0]!.afterAssertions![0] = { ...business, severity: "WARN" };
+    requirePresent(requirePresent(steps[0]).afterAssertions)[0] = { ...business, severity: "WARN" };
     expect(
         codes(
             snapshot(steps, [], {
@@ -328,7 +331,7 @@ it("validates standalone suite closure", () => {
     const s = snapshot();
     s.assets.push(asset(8, "SUITE", { schemaVersion: "1.0", cases: [{ versionId: id(1) }] }));
     s.validationTarget = {
-        resourceId: s.assets[2]!.resourceId,
+        resourceId: requirePresent(s.assets[2]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -457,7 +460,9 @@ it("accepts persistence via a same-step read-only eventual query and maps checkp
     );
     const a = analyze(s);
     expect(a.issues).toEqual([]);
-    expect(a.cases[0]!.persistenceCheckpointStepId).toBe(a.cases[0]!.steps[0]!.step.id);
+    expect(requirePresent(a.cases[0]).persistenceCheckpointStepId).toBe(
+        requirePresent(requirePresent(a.cases[0]).steps[0]).step.id,
+    );
 });
 it("checks critical writes inside a flow when ordering the persistence checkpoint", () => {
     const s = snapshot(
@@ -538,7 +543,7 @@ it("accepts the server SUITE validation selection and rejects empty or extraneou
     const s = snapshot();
     s.assets.push(asset(8, "SUITE", { schemaVersion: "1.0", cases: [{ versionId: id(1) }] }));
     s.validationTarget = {
-        resourceId: s.assets[2]!.resourceId,
+        resourceId: requirePresent(s.assets[2]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -627,10 +632,12 @@ it("separates response validation from extraction-dependent assertions in the ty
             ],
         },
     ]);
-    const step = analyze(s).cases[0]!.steps[0]!;
+    const step = requirePresent(requirePresent(analyze(s).cases[0]).steps[0]);
     expect(step.responseAssertions).toHaveLength(1);
     expect(step.after).toHaveLength(1);
-    expect(step.after[0]!.assertion.id).not.toBe(step.responseAssertions[0]!.assertion.id);
+    expect(requirePresent(step.after[0]).assertion.id).not.toBe(
+        requirePresent(step.responseAssertions[0]).assertion.id,
+    );
 });
 it("matches the server deduplicated CASE selection for suite variants", () => {
     const s = snapshot();
@@ -644,7 +651,7 @@ it("matches the server deduplicated CASE selection for suite variants", () => {
         }),
     );
     s.validationTarget = {
-        resourceId: s.assets[2]!.resourceId,
+        resourceId: requirePresent(s.assets[2]).resourceId,
         versionId: id(8),
         revision: 1,
     };
@@ -1063,11 +1070,12 @@ it.each(["recordKey", "roleName", "ancestor", "text", "label", "placeholder"] as
         });
         const result = analyze(rehash(s));
         expect(result.issues).toEqual([]);
-        expect(result.cases[0]!.steps[0]!.responseAssertions.map((a) => a.assertion.type)).toEqual([
-            "httpStatus",
-            "responseSchema",
+        expect(
+            requirePresent(requirePresent(result.cases[0]).steps[0]).responseAssertions.map((a) => a.assertion.type),
+        ).toEqual(["httpStatus", "responseSchema"]);
+        expect(requirePresent(requirePresent(result.cases[0]).steps[0]).after.map((a) => a.assertion.type)).toEqual([
+            "ui",
         ]);
-        expect(result.cases[0]!.steps[0]!.after.map((a) => a.assertion.type)).toEqual(["ui"]);
     },
 );
 it("I2 includes template parameter scopes in a locator extraction dependency", () => {
@@ -1127,8 +1135,8 @@ it("I2 includes template parameter scopes in a locator extraction dependency", (
     });
     const result = analyze(rehash(s));
     expect(result.issues).toEqual([]);
-    expect(result.cases[0]!.steps[0]!.responseAssertions).toEqual([]);
-    expect(result.cases[0]!.steps[0]!.after).toHaveLength(1);
+    expect(requirePresent(requirePresent(result.cases[0]).steps[0]).responseAssertions).toEqual([]);
+    expect(requirePresent(requirePresent(result.cases[0]).steps[0]).after).toHaveLength(1);
 });
 it.each([
     ["integer", 42],
@@ -1453,7 +1461,7 @@ it("allows a same-observation key to select an independent expected dataset fiel
         ),
     );
     expect(checked.issues).toEqual([]);
-    expect(checked.cases[0]!.steps[0]!.after).toHaveLength(1);
+    expect(requirePresent(requirePresent(checked.cases[0]).steps[0]).after).toHaveLength(1);
 });
 
 it("expands case lifecycle with distinct paths and a shared step budget", () => {
@@ -1465,7 +1473,7 @@ it("expands case lifecycle with distinct paths and a shared step budget", () => 
     });
     const analyzed = analyze(doc);
     expect(analyzed.issues).toEqual([]);
-    const plan = analyzed.cases[0]!;
+    const plan = requirePresent(analyzed.cases[0]);
     expect(plan.prepare?.[0]?.sourcePath).toMatch(/\/lifecycle\/prepare\/0$/);
     expect(plan.cleanup?.[0]?.steps[0]?.sourcePath).toMatch(/\/lifecycle\/cleanup\/0\/steps\/0$/);
     const limited = snapshot(

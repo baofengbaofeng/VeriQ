@@ -45,6 +45,7 @@ class Delivery(Protocol):  # pylint: disable=too-few-public-methods
         ...
 
 
+# The delivery adapter exposes only the asynchronous send operation.
 class SMTPDelivery:  # pylint: disable=too-few-public-methods
     """Settings-based SMTP implementation of the asynchronous delivery protocol.
 
@@ -188,6 +189,7 @@ class ResetDispatcher:
         from srv.accounts.models import EmployeeRow, ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
 
+        # Keep the lazy import exception local to the transaction dependencies.
         # pylint: enable=import-outside-toplevel
 
         user = EmployeeRow.objects.using(alias).filter(email=email.lower(), disabled=False).first()
@@ -222,6 +224,7 @@ class ResetDispatcher:
         from srv.accounts.models import ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
 
+        # Keep the lazy import exception local to the transaction dependencies.
         # pylint: enable=import-outside-toplevel
 
         # Each failure boundary logs a fixed result: adapter and transaction errors can contain the reset token.
@@ -230,6 +233,7 @@ class ResetDispatcher:
             prepared = await run_orm_transaction(
                 alias, lambda: self._prepare(alias, email), lock_installation=True
             )
+        # Preparation failures must not disclose account existence or reset material.
         except Exception:  # pylint: disable=broad-exception-caught
             log("_undef", "mail.delivery_failed", level=ERROR)
             return
@@ -247,6 +251,7 @@ class ResetDispatcher:
                     f"{stamp(expiry)}. If you did not request it, ignore this email."
                 ),
             )
+        # A failed delivery must also invalidate the token created for this request.
         except Exception:  # pylint: disable=broad-exception-caught
             # Mail failure logs record only fixed events, without exception text, recipients, or
             # reset links, so delivery-adapter errors cannot write password reset material into ops
@@ -261,6 +266,7 @@ class ResetDispatcher:
 
             try:
                 await run_orm_transaction(alias, revoke)
+            # Report revocation failure without logging the token or the database exception.
             except Exception:  # pylint: disable=broad-exception-caught
                 log("_undef", "mail.revoke_failed", level=ERROR)
             return
@@ -269,6 +275,7 @@ class ResetDispatcher:
             await run_orm_transaction(
                 alias, lambda: record_domain_audit(alias, audit_actor(), "reset.delivered", user_id)
             )
+        # A failed audit write after delivery cannot safely trigger another email.
         except Exception:  # pylint: disable=broad-exception-caught
             log(
                 "_undef",

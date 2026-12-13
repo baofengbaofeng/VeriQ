@@ -30,7 +30,7 @@ async function expectCompactSidebar(sidebar: Locator) {
     await expect(nav.getByText(/^(Menu|菜单)$/u)).toHaveCount(0);
     await expect(nav).toHaveCSS("font-size", "14px");
     await expect(sidebar.locator(".vq-user-name")).toHaveCSS("font-size", "12px");
-    const labels = nav.locator(".vq-nav-item > span:visible, .vq-nav-sub:visible");
+    const labels = nav.locator(".vq-nav-item > span:visible, .vq-nav-sub:visible > span");
     expect(await labels.count()).toBeGreaterThan(15);
     const clipped = await labels.evaluateAll((items) =>
         items
@@ -46,7 +46,7 @@ async function expectCompactSidebar(sidebar: Locator) {
                 const left = Math.max(itemBounds.left, navBounds.left);
                 const right = Math.min(itemBounds.right, navBounds.right);
                 return (
-                    getComputedStyle(label).fontSize !== "14px" ||
+                    getComputedStyle(label).fontSize !== (label.closest(".vq-nav-sub") ? "12px" : "14px") ||
                     boxes.length !== 1 ||
                     boxes.some((box) => box.left < left - 0.5 || box.right > right + 0.5)
                 );
@@ -141,9 +141,15 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
         expect(idFits, `Workspace ID fits on one line at ${width}px`).toBe(true);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
+    const createdText = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Asia/Shanghai",
+        dateStyle: "short",
+        timeStyle: "medium",
+        hourCycle: "h23",
+    }).format(new Date(createdAt));
     const creation = overview.locator("time");
     await expect(creation).toHaveAttribute("datetime", createdAt);
-    await expect(creation).toHaveText(new Date(createdAt).toLocaleString("en", { timeZone: "Asia/Shanghai" }));
+    await expect(creation).toHaveText(createdText);
     const renameButton = basics.getByRole("button", { name: "Rename Workspace", exact: true });
     const archiveButton = basics.getByRole("button", { name: "Archive Workspace", exact: true });
     await expect(basics.getByText("Archiving makes this workspace read-only.", { exact: true })).toHaveCount(0);
@@ -231,9 +237,7 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     await zhCopy.press("Tab");
     await expect(zhRename).toBeFocused();
     await expect(zhRename).toHaveCSS("background-color", "rgb(85, 67, 29)");
-    await expect(localized.locator("time")).toHaveText(
-        new Date(createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }),
-    );
+    await expect(localized.locator("time")).toHaveText(createdText);
     await localized.screenshot({ path: testInfo.outputPath("workspace-overview-dark-zh.png") });
     await chooseLanguage(page, "en");
 
@@ -352,8 +356,10 @@ test("Workspace lists group tools and keyboard filters in both languages", async
         },
     ] as const) {
         await chooseLanguage(page, language);
-        const panel = page.getByRole("tabpanel", { name: panelName, exact: true });
-        for (const [search, ...filters] of toolbars) {
+        const panel = page.getByRole("tabpanel", { name: panelName, exact: true }).first();
+        for (const [index, [search, ...filters]] of toolbars.entries()) {
+            const section = index === 0 ? panelName : language === "en" ? "Invitations" : "邀请";
+            await panel.getByRole("tab", { name: section, exact: true }).click();
             const searchbox = page.getByRole("searchbox", { name: search, exact: true });
             const toolbar = panel.locator(".vq-data-table-toolbar").filter({ has: searchbox });
             const [sizeName, filterName, resetName, sortName, downloadName] = controls;
@@ -474,7 +480,7 @@ test("execution environments link to Workspace authentication and credentials", 
     expect(identityRequests).toEqual([]);
     await page.getByRole("link", { name: "Environments", exact: true }).click();
     const details = page.getByRole("link", {
-        name: "Details for Identity environment (identity-environment)",
+        name: "Manage Identity environment (identity-environment)",
         exact: true,
     });
     await expect(details).toHaveAttribute("href", detailPath);
@@ -515,7 +521,7 @@ test("execution environments link to Workspace authentication and credentials", 
     expect(new Set(identityRequests)).toEqual(
         new Set([`/api/v1/workspaces/${workspaceId}/credentials`, `/api/v1/workspaces/${workspaceId}/auth-adapters`]),
     );
-    const memberTab = page.getByRole("tab", { name: "Members" });
+    const memberTab = page.getByRole("tablist", { name: "Workspace settings" }).getByRole("tab", { name: "Members" });
     const authenticationTab = page.getByRole("tab", { name: "Authentication and credentials" });
     await memberTab.click();
     await expect(memberTab).toHaveAttribute("aria-selected", "true");
@@ -671,6 +677,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await expect(members).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await members.press("Enter");
     await expect(page).toHaveURL(/view=compact&tab=members#settings$/);
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     await expect(
         page.getByRole("tabpanel", { name: "Members" }).getByRole("button", { name: "Invite a member" }),
     ).toBeVisible();
@@ -765,7 +772,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await secretField.fill("unsubmitted-fixture-key");
     await page.keyboard.press("Escape");
     await chooseWorkspace(page, otherId);
-    await expect(panel.getByText("No providers configured.", { exact: false })).toBeVisible();
+    await expect(panel.getByText("No providers configured", { exact: false })).toBeVisible();
     await expect(original).toHaveCount(0);
     await expect(secretField).toHaveCount(0);
     await chooseWorkspace(page, scope.workspaceId);

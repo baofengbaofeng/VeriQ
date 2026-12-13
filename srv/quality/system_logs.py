@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
+from typing import TypedDict, Unpack, TYPE_CHECKING, Any
 from uuid import uuid4
 
 from django.db.models import Q, QuerySet
@@ -271,28 +271,14 @@ def retained_logs(
     )
 
 
-def log_page(
-    alias: str,
-    settings: "Settings",
-    workspace_id: str,
-    run_id: str,
-    page: Page,
-    *,
-    levels: tuple[str, ...] = (),
-    include_levels: bool = False,
-) -> dict[str, Any]:
-    """Read and page stored redacted lines with predictable newest-first ordering."""
-    run = get_workspace_run(alias, workspace_id, run_id)
-    rows = retained_logs(alias, settings, workspace_id, run.business_id)
-    available_levels = (
-        list(rows.order_by("level").values_list("level", flat=True).distinct())
-        if include_levels
-        else []
-    )
+def _matching_logs(
+    rows: QuerySet[RunSystemLogRow], search: str, levels: tuple[str, ...]
+) -> QuerySet[RunSystemLogRow]:
+    """Restrict the authorized lines without narrowing the available level choices."""
     if levels:
         rows = rows.filter(level__in=levels)
-    if page.q:
-        query = page.q.lower()
+    if search:
+        query = search.lower()
         rows = rows.alias(
             message_query=Lower("message"),
             service_query=Lower("service"),
@@ -303,21 +289,39 @@ def log_page(
             | Q(service_query__contains=query)
             | Q(level_query__contains=query)
         )
+    return rows
+
+
+class LogFilters(TypedDict, total=False):
+    """Keep optional parameters explicit for log_page callers."""
+
+    levels: tuple[str, ...]
+    include_levels: bool
+
+
+def log_page(
+    alias: str,
+    settings: "Settings",
+    workspace_id: str,
+    run_id: str,
+    page: Page,
+    **options: Unpack[LogFilters],
+) -> dict[str, Any]:
+    """Read and page stored redacted lines with predictable newest-first ordering."""
+    run = get_workspace_run(alias, workspace_id, run_id)
+    rows = retained_logs(alias, settings, workspace_id, run.business_id)
+    available_levels = (
+        list(rows.order_by("level").values_list("level", flat=True).distinct())
+        if options.get("include_levels", False)
+        else []
+    )
+    rows = _matching_logs(rows, page.q, options.get("levels", ()))
     count = rows.count()
     offset = (page.page - 1) * page.size
     current = list(
         rows.order_by(*page.ordering())[offset : offset + page.size] if offset < count else ()
     )
-    ids = [
-        row.source_key.removeprefix(_CONNECTION_PREFIX)
-        for row in current
-        if row.source_key.startswith(_CONNECTION_PREFIX)
-    ]
-    labels = dict(
-        connection_rows(alias, workspace_id)
-        .filter(business_id__in=ids)
-        .values_list("business_id", "name")
-    )
+    labels = _source_labels(alias, workspace_id, current)
     result = page.result(
         [
             {
@@ -337,6 +341,20 @@ def log_page(
         ],
         count,
     )
-    if include_levels:
+    if options.get("include_levels", False):
         result["availableLevels"] = available_levels
     return result
+
+
+def _source_labels(alias: str, workspace_id: str, current: list[RunSystemLogRow]) -> dict[str, str]:
+    """Fetch connection names only for sources represented on the current page."""
+    ids = [
+        row.source_key.removeprefix(_CONNECTION_PREFIX)
+        for row in current
+        if row.source_key.startswith(_CONNECTION_PREFIX)
+    ]
+    return dict(
+        connection_rows(alias, workspace_id)
+        .filter(business_id__in=ids)
+        .values_list("business_id", "name")
+    )

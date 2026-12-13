@@ -1,3 +1,4 @@
+# Django identifies this migration by its ordered numeric module prefix.
 # pylint: disable=invalid-name
 """Store display and sorting preferences for employees."""
 
@@ -12,7 +13,7 @@ from srv.migrations.requirement_parsing import PARSING_NAME
 
 
 class Migration(migrations.Migration):
-    """Install the employee preferences table."""
+    """Install the table for employee-owned interface preferences."""
 
     atomic = False
     dependencies: ClassVar[Sequence[tuple[str, str]]] = [(APP_LABEL, PARSING_NAME)]

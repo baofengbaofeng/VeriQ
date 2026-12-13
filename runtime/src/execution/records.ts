@@ -4,6 +4,7 @@
  * follows the actual native private handle rules, and missing, malformed, and over-limit content cannot pass as trusted
  * stop proof.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { constants } from "node:fs";
 import { open, opendir, mkdir, rename, unlink, type FileHandle } from "node:fs/promises";
 import { join, parse, resolve, dirname } from "node:path";
@@ -86,7 +87,7 @@ export class ProcessRecords {
                 handle = next;
             }
             const info = await handle.stat();
-            if (info.uid !== process.getuid!() || (info.mode & 0o777) !== 0o700)
+            if (info.uid !== requirePresent(process.getuid)() || (info.mode & 0o777) !== 0o700)
                 throw new Error("PROCESS_RECORD_DIRECTORY_NOT_PRIVATE");
             return new ProcessRecords(directory, handle);
         } catch (error) {
@@ -130,7 +131,7 @@ export class ProcessRecords {
                 }
                 if (!page.overflow) return names;
                 if (limit !== undefined || !page.names.length) throw new Error("PROCESS_RECORD_LIMIT_OR_TYPE");
-                after = page.names.at(-1)!;
+                after = requirePresent(page.names.at(-1));
             }
         }
         const directory = await opendir(this.handle ? `/proc/self/fd/${this.handle.fd}` : this.directory);
@@ -199,7 +200,7 @@ export class ProcessRecords {
                 const info = await handle.stat();
                 if (
                     !info.isFile() ||
-                    info.uid !== process.getuid!() ||
+                    info.uid !== requirePresent(process.getuid)() ||
                     (info.mode & 0o777) !== 0o600 ||
                     info.size > limit
                 )
@@ -229,8 +230,8 @@ export class ProcessRecords {
             const previous = await ProcessRecords.open(archiveDirectory);
             try {
                 if (previous && (await previous.containsDuplicate(name, record))) {
-                    const bytes = previous.darwin!.read(name, 65536);
-                    previous.darwin!.replace(name, `.${randomUUID()}.tmp`, bytes, 65536);
+                    const bytes = requirePresent(previous.darwin).read(name, 65536);
+                    requirePresent(previous.darwin).replace(name, `.${randomUUID()}.tmp`, bytes, 65536);
                     this.darwin.remove(name, 65536);
                     return;
                 }

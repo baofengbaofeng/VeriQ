@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../packages/contracts/src/required.ts";
 import { test, expect, _electron, chromium } from "../../../desktop/tests/fixtures";
 import type { PlatformComponents } from "../../../packages/contracts/src/index.ts";
 import { randomUUID } from "node:crypto";
@@ -29,6 +30,17 @@ test.beforeAll(async () => {
         recursive: true,
     });
 });
+function desktopBrowser(root: string) {
+    return (
+        process.env.VERIQ_TEST_CHROMIUM ??
+        resolve(
+            root,
+            ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64",
+            "chrome-headless-shell",
+        )
+    );
+}
+
 type WorkflowFixture = {
     profile: string;
     fixture: string;
@@ -150,7 +162,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
     console.log("Launching real desktop");
     const electron = await _electron.launch({
         chromiumSandbox: true,
-        executablePath: process.env.VERIQ_TEST_ELECTRON!,
+        executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
         args: [resolve(".")],
         env: {
             ...applicationEnvironment,
@@ -158,11 +170,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
             VERIQ_DESKTOP_NODE: process.execPath,
             VERIQ_DESKTOP_ENGINE: engine.directory,
             VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-            VERIQ_DESKTOP_BROWSER: resolve(
-                root,
-                ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-hea" +
-                    "dless-shell",
-            ),
+            VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
         },
     });
     console.log("Electron connected");
@@ -175,7 +183,12 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         await page.getByRole("button", { name: "本机工具", exact: true }).click();
         console.log("First window connected", page.url());
         const versions = await electron.evaluate(({ BrowserWindow }) => {
-            const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+            const contents = (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).webContents;
             const preferences = Reflect.apply(Reflect.get(contents, "getLastWebPreferences"), contents, []) as {
                 sandbox?: boolean;
             };
@@ -225,7 +238,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         }
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
-        expect(state.agent!.historyCount).toBe(0);
+        expect(requirePresent(state.agent).historyCount).toBe(0);
         expect(state.agent?.workspaceId).toBeUndefined();
         await expect(page.getByRole("button", { name: "云端报告 / Cloud reports", exact: true })).toBeDisabled();
         await expect(page.getByRole("heading", { name: "历史记录 / Historical runs", exact: true })).toBeVisible();
@@ -354,7 +367,7 @@ test("production candidate completes the real connected desktop workflow", async
         const base = `/workspaces/${workspace.id}`;
         electron = await _electron.launch({
             chromiumSandbox: true,
-            executablePath: process.env.VERIQ_TEST_ELECTRON!,
+            executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
             args: [resolve(".")],
             env: {
                 ...applicationEnvironment,
@@ -362,11 +375,7 @@ test("production candidate completes the real connected desktop workflow", async
                 VERIQ_DESKTOP_NODE: process.execPath,
                 VERIQ_DESKTOP_ENGINE: engine.directory,
                 VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-                VERIQ_DESKTOP_BROWSER: resolve(
-                    root,
-                    ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome" +
-                        "-headless-shell",
-                ),
+                VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
             },
         });
         electron.process().stderr?.on("data", (data) => void appendFile(resolve(evidence, "full-electron.log"), data));
@@ -382,14 +391,14 @@ test("production candidate completes the real connected desktop workflow", async
             .poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.node)
             .toBe(process.versions.node);
         agentPid = (await page.evaluate(() => window.veriq.state())).agent?.pid;
-        await signInDesktop(electron!, page);
+        await signInDesktop(requirePresent(electron), page);
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspace.id}"]`),
         ).toHaveCount(1);
         await selectDesktopWorkspace(page, workspace.id);
         console.log("Desktop ordinary login and workspace selected");
         await enrollSharedDesktopDevice(page, workspace.id);
-        const device = (await page.evaluate(() => window.veriq.state())).agent!.device!;
+        const device = requirePresent(requirePresent((await page.evaluate(() => window.veriq.state())).agent).device);
         await api(base + `/runtimes/${device.id}/trust`, "PUT", {
             trustStatus: "MANAGED",
             allowCredentialDelivery: true,
@@ -474,7 +483,7 @@ test("production candidate completes the real connected desktop workflow", async
         try {
             await expect
                 .poll(() =>
-                    electron!.evaluate(({ BrowserWindow }) => {
+                    requirePresent(electron).evaluate(({ BrowserWindow }) => {
                         const view = BrowserWindow.getAllWindows()[0]?.contentView.children[0];
                         return view?.getVisible();
                     }),
@@ -510,7 +519,7 @@ test("production candidate completes the real connected desktop workflow", async
                 nodeIntegration: false,
             });
             const click = () =>
-                electron!.evaluate(({ BrowserWindow, WebContentsView }) => {
+                requirePresent(electron).evaluate(({ BrowserWindow, WebContentsView }) => {
                     const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
                         (child) => child instanceof WebContentsView,
                     );
@@ -534,7 +543,7 @@ test("production candidate completes the real connected desktop workflow", async
             await page.evaluate((id) => window.veriq.recordingMode(id, "annotate"), recording);
             await expect
                 .poll(() =>
-                    electron!.evaluate(({ BrowserWindow }) =>
+                    requirePresent(electron).evaluate(({ BrowserWindow }) =>
                         BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getVisible(),
                     ),
                 )
@@ -549,7 +558,7 @@ test("production candidate completes the real connected desktop workflow", async
                 ({ recording, id }) => window.veriq.recordingAnnotationAction(recording, id, "catalog"),
                 {
                     recording,
-                    id: target!.id,
+                    id: requirePresent(target).id,
                 },
             );
             await expect
@@ -557,7 +566,7 @@ test("production candidate completes the real connected desktop workflow", async
                     (await observed()).some(
                         (event) =>
                             event.type === "annotation-action" &&
-                            event.targetId === target!.id &&
+                            event.targetId === requirePresent(target).id &&
                             event.action === "catalog",
                     ),
                 )
@@ -611,7 +620,7 @@ test("production candidate completes the real connected desktop workflow", async
             await editor.getByLabel(/Target path/).fill("/recording");
             await editor.getByRole("button", { name: "前往 / Go", exact: true }).click();
             await expect(editor.getByTestId("recording-current-path")).toHaveText("http://127.0.0.1:18891/recording");
-            await electron!.evaluate(({ BrowserWindow, WebContentsView }) => {
+            await requirePresent(electron).evaluate(({ BrowserWindow, WebContentsView }) => {
                 const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
                     (child) => child instanceof WebContentsView,
                 );
@@ -640,7 +649,7 @@ test("production candidate completes the real connected desktop workflow", async
             await editor.getByTestId("recording-publish").click();
             await expect(editor.getByTestId("recording-suite-version")).toBeVisible({ timeout: 120000 });
             await confirmDesktopOperation(page, "用例及套件已发布 / Case and suite published");
-            const suiteLabel = await editor.getByTestId("recording-suite-version").innerText();
+            const suiteLabel = (await editor.getByTestId("recording-suite-version").textContent()) ?? "";
             const suiteVersionId = suiteLabel.split(" · ").at(-1);
             await editor.getByTestId("recording-launch").click();
             await expect
@@ -801,11 +810,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         VERIQ_DESKTOP_NODE: process.execPath,
         VERIQ_DESKTOP_ENGINE: engine.directory,
         VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-        VERIQ_DESKTOP_BROWSER: resolve(
-            root,
-            ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome" +
-                "-headless-shell",
-        ),
+        VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
         ...(process.env.VERIQ_TEST_HEADED_BROWSER
             ? { VERIQ_DESKTOP_HEADED_BROWSER: process.env.VERIQ_TEST_HEADED_BROWSER }
             : {}),
@@ -814,7 +819,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         owned.launch(profile, () =>
             _electron.launch({
                 chromiumSandbox: true,
-                executablePath: process.env.VERIQ_TEST_ELECTRON!,
+                executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
                 args: [resolve(".")],
                 env,
             }),
@@ -841,14 +846,14 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const agentPid = (await page.evaluate(() => window.veriq.state())).agent?.pid;
         if (!agentPid) throw new Error("TEST_AGENT_IDENTITY_MISMATCH");
         await owned.verifyAgent(profile, agentPid);
-        await signInDesktop(electron!, page);
+        await signInDesktop(requirePresent(electron), page);
         await selectDesktopWorkspace(page, workspaceId);
         const report = (id: string) =>
             page.evaluate(
                 ({ workspaceId, id }) =>
                     window.veriq.cloud({ operation: "getRunReport", params: { workspaceId, runId: id } }),
                 { workspaceId, id },
-            ) as Promise<any>;
+            ) as Promise<PlatformComponents["schemas"]["RunReportDTO"]>;
         let trackedRun: { id: string; runtimeId: string; target: typeof page } | undefined;
         let preparation: Awaited<ReturnType<typeof observeAttemptReadiness>> | { failure: string } | undefined;
         const checkpoint = async (stage: string) => {
@@ -904,7 +909,15 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         await page.getByRole("button", { name: `查看运行 ${saved.runId} 的报告`, exact: true }).click();
         await page.getByRole("button", { name: /1 ·/ }).first().click();
         const nativeId = await electron.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows()[0]!.getNativeWindowHandle().readUInt32LE().toString(),
+            (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            )
+                .getNativeWindowHandle()
+                .readUInt32LE()
+                .toString(),
         );
         const viewerOpened = electron.waitForEvent("window");
         await page.getByRole("button", { name: "打开 Trace", exact: true }).click();
@@ -972,10 +985,10 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             .toBe(true);
         expect(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
         expect((await readdir(exportPath)).sort()).toEqual(priorExports);
-        expect((await page.evaluate(() => window.veriq.state())).agent!.pid).toBe(agentPid);
+        expect(requirePresent((await page.evaluate(() => window.veriq.state())).agent).pid).toBe(agentPid);
         await page.getByRole("button", { name: "工作台", exact: true }).click();
         const stopIdleWorker = async (target: typeof page, expectedPid: number) => {
-            const state = (await target.evaluate(() => window.veriq.state())).agent!;
+            const state = requirePresent((await target.evaluate(() => window.veriq.state())).agent);
             expect(state.pid).toBe(expectedPid);
             expect(state.active).toBeNull();
             expect(state.preparing).toBeUndefined();
@@ -992,13 +1005,13 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                     .toBe(false);
                 await confirmDesktopOperation(target);
             }
-            expect((await target.evaluate(() => window.veriq.state())).agent!.pid).toBe(expectedPid);
+            expect(requirePresent((await target.evaluate(() => window.veriq.state())).agent).pid).toBe(expectedPid);
         };
         const startWorker = async (target: typeof page, expectedPid: number) => {
             owned.check();
             await target.getByRole("button", { name: "启动在线领取 / Start online worker", exact: true }).click();
             await expect.poll(async () => (await target.evaluate(() => window.veriq.state())).agent?.online).toBe(true);
-            expect((await target.evaluate(() => window.veriq.state())).agent!.pid).toBe(expectedPid);
+            expect(requirePresent((await target.evaluate(() => window.veriq.state())).agent).pid).toBe(expectedPid);
         };
         const create = () => {
             owned.check();
@@ -1075,7 +1088,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             return run;
         };
         const signIn = async () => {
-            await signInDesktop(electron!, page);
+            await signInDesktop(requirePresent(electron), page);
             await selectDesktopWorkspace(page, workspaceId);
         };
         // Fault recovery, quit, cancellation, and headed evidence each use a separate Run; subsequent login
@@ -1089,7 +1102,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             (driver) => driver.disconnect(),
         );
         page = rendererDriver.page;
-        trackedRun!.target = page;
+        requirePresent(trackedRun).target = page;
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBe(agentPid);
         await release();
         await signIn();
@@ -1130,7 +1143,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         await release();
         electron = await launch();
         page = await electron.firstWindow();
-        trackedRun!.target = page;
+        requirePresent(trackedRun).target = page;
         diagnose = () => checkpoint("primary-failure");
         await page.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBe(agentPid);
@@ -1162,7 +1175,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const headedElectron = await owned.launch(headedProfile, () =>
             _electron.launch({
                 chromiumSandbox: true,
-                executablePath: process.env.VERIQ_TEST_ELECTRON!,
+                executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
                 args: [resolve(".")],
                 env: {
                     ...env,
@@ -1179,10 +1192,12 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const headedAgentPid = (await headedPage.evaluate(() => window.veriq.state())).agent?.pid;
         if (!headedAgentPid) throw new Error("TEST_AGENT_IDENTITY_MISMATCH");
         await owned.verifyAgent(headedProfile, headedAgentPid);
-        await signInDesktop(headedElectron!, headedPage);
+        await signInDesktop(requirePresent(headedElectron), headedPage);
         await selectDesktopWorkspace(headedPage, workspaceId);
         await enrollSharedDesktopDevice(headedPage, workspaceId);
-        const headedRuntimeId = (await headedPage.evaluate(() => window.veriq.state())).agent!.device!.id;
+        const headedRuntimeId = requirePresent(
+            requirePresent((await headedPage.evaluate(() => window.veriq.state())).agent).device,
+        ).id;
         expect(headedRuntimeId).not.toBe(saved.runtimeId);
         await headedPage.evaluate(
             ({ workspaceId, runtimeId }) =>
@@ -1327,15 +1342,11 @@ test("retained historical compatibility reports remain read-only while disconnec
         VERIQ_DESKTOP_NODE: process.execPath,
         VERIQ_DESKTOP_ENGINE: engine.directory,
         VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-        VERIQ_DESKTOP_BROWSER: resolve(
-            root,
-            ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome" +
-                "-headless-shell",
-        ),
+        VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
     };
     const electron = await _electron.launch({
         chromiumSandbox: true,
-        executablePath: process.env.VERIQ_TEST_ELECTRON!,
+        executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
         args: [resolve(".")],
         env,
     });
@@ -1353,8 +1364,8 @@ test("retained historical compatibility reports remain read-only while disconnec
         await page.reload();
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         const state = await page.evaluate(() => window.veriq.state());
-        agentPid = state.agent!.pid;
-        expect(state.agent!.workspaceId).toBe(workspaceId);
+        agentPid = requirePresent(state.agent).pid;
+        expect(requirePresent(state.agent).workspaceId).toBe(workspaceId);
         await page.getByRole("button", { name: "本机工具", exact: true }).click();
         const history = (await page.evaluate(
             (workspaceId) =>
@@ -1365,7 +1376,10 @@ test("retained historical compatibility reports remain read-only while disconnec
         expect(history.items.map((item) => item.id)).not.toContain(historical.foreignRunId);
         const header = ({ runId, workspaceId }: { runId: string; workspaceId: string }) =>
             window.veriq.local({ operation: "reportHeader", workspaceId, runId });
-        const local = (await page.evaluate(header, { workspaceId, runId: historical.runId })) as any;
+        const local = (await page.evaluate(header, { workspaceId, runId: historical.runId })) as {
+            run: { source: string };
+            gateNow: unknown;
+        };
         expect(local.run.source).toBe("OFFLINE_IMPORT");
         expect(local.gateNow).toEqual({
             passed: false,
@@ -1388,8 +1402,8 @@ test("retained historical compatibility reports remain read-only while disconnec
         await expect(
             page.evaluate(() => Reflect.apply(window.veriq.cloud, undefined, [{ operation: "createBundle" }])),
         ).rejects.toThrow("IPC_OPERATION_DENIED");
-        expect((await page.evaluate(() => window.veriq.state())).agent!.historyCount).toEqual(
-            state.agent!.historyCount,
+        expect(requirePresent((await page.evaluate(() => window.veriq.state())).agent).historyCount).toEqual(
+            requirePresent(state.agent).historyCount,
         );
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
@@ -1424,14 +1438,32 @@ test("retained historical compatibility reports remain read-only while disconnec
         );
         const { spawn, execFile } = await import("node:child_process");
         const command = (await import("node:util")).promisify(execFile);
-        const secondary = spawn(process.env.VERIQ_TEST_ELECTRON!, [resolve(".")], { env, stdio: "ignore" });
+        const secondary = spawn(requirePresent(process.env.VERIQ_TEST_ELECTRON), [resolve(".")], {
+            env,
+            stdio: "ignore",
+        });
         await expect.poll(() => secondary.exitCode).toBe(0);
-        expect((await page.evaluate(() => window.veriq.state())).agent!.pid).toBe(agentPid);
+        expect(requirePresent((await page.evaluate(() => window.veriq.state())).agent).pid).toBe(agentPid);
         expect(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
         const nativeId = await electron.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows()[0]!.getNativeWindowHandle().readUInt32LE().toString(),
+            (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            )
+                .getNativeWindowHandle()
+                .readUInt32LE()
+                .toString(),
         );
-        await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
+        await electron.evaluate(({ BrowserWindow }) =>
+            (
+                BrowserWindow.getAllWindows()[0] ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).close(),
+        );
         await expect
             .poll(() =>
                 command("python", [resolve(root, "tests/e2e/desktop/native_confirm.py"), nativeId]).then(
@@ -1441,7 +1473,7 @@ test("retained historical compatibility reports remain read-only while disconnec
             )
             .toBe(true);
         expect(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
-        expect(() => process.kill(agentPid!, 0)).not.toThrow();
+        expect(() => process.kill(requirePresent(agentPid), 0)).not.toThrow();
     } catch (error) {
         console.error("Historical reader primary failure:", error);
         throw error;
@@ -1497,7 +1529,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
             .toBe(200);
         electron = await _electron.launch({
             chromiumSandbox: true,
-            executablePath: process.env.VERIQ_TEST_ELECTRON!,
+            executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
             args: [resolve(".")],
             env: {
                 ...applicationEnvironment,
@@ -1505,11 +1537,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
                 VERIQ_DESKTOP_NODE: process.execPath,
                 VERIQ_DESKTOP_ENGINE: engine.directory,
                 VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-                VERIQ_DESKTOP_BROWSER: resolve(
-                    root,
-                    ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome" +
-                        "-headless-shell",
-                ),
+                VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
             },
         });
         const page = await electron.firstWindow();
@@ -1528,8 +1556,8 @@ test("shared cloud editor publishes through the desktop host transport", async (
         });
         await page.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
-        agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
-        await signInDesktop(electron!, page);
+        agentPid = requirePresent((await page.evaluate(() => window.veriq.state())).agent).pid;
+        await signInDesktop(requirePresent(electron), page);
         // The main process records only a digest of the Bearer used by the real employee request, passes headers
         // through unchanged, and the issuer fixture holds the token's original value.
         const sentEmployee = await electron.evaluateHandle(({ session }, origin) => {
@@ -1556,7 +1584,9 @@ test("shared cloud editor publishes through the desktop host transport", async (
                 },
             };
         }, desktopApiOrigin);
-        const workspaceId = (await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId;
+        const workspaceId = requirePresent(
+            requirePresent((await page.evaluate(() => window.veriq.state())).agent).device,
+        ).workspaceId;
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspaceId}"]`),
         ).toHaveCount(1);
@@ -1704,7 +1734,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
             { workspaceId, key },
         )) as PlatformComponents["schemas"]["ResourceDTOPageEnvelope"]["data"];
         expect(publishedResources.items).toHaveLength(1);
-        const resource = publishedResources.items[0]!;
+        const resource = requirePresent(publishedResources.items[0]);
         expect(resource).toMatchObject({ key, workspaceId, status: "PUBLISHED" });
         const versionId = resource.latestVersionId;
         if (!versionId) throw new Error("PUBLISHED_VERSION_NOT_FOUND");
@@ -1732,7 +1762,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await expect(generated).toContainText("import");
         await expect(generated).toHaveAttribute("data-mode-id", "typescript");
         await expect.poll(() => page.workers().some((worker) => workers.has(worker))).toBe(true);
-        const worker = page.workers().find((worker) => workers.has(worker))!;
+        const worker = requirePresent(page.workers().find((worker) => workers.has(worker)));
         await expect
             .poll(() =>
                 worker.evaluate(() => ({
@@ -1816,7 +1846,9 @@ test("shared cloud editor publishes through the desktop host transport", async (
             issuerRevoked: true,
         });
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).user).toBeUndefined();
-        expect((await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId).toBe(workspaceId);
+        expect(
+            requirePresent(requirePresent((await page.evaluate(() => window.veriq.state())).agent).device).workspaceId,
+        ).toBe(workspaceId);
         console.log("Original native Bearer revoked by platform and issuer after GUI logout; device binding retained");
     } finally {
         await teardownDesktop(electron, profile, agentPid, server);
@@ -1921,6 +1953,8 @@ test("component-only startup projection cancels its exact reservation", async ()
             });
         });
         await page.goto("https://desktop-component.invalid/");
+        await expect(page).toHaveTitle("VeriQ · 用可复现的验证，支撑软件质量。");
+        await page.getByRole("button", { name: "本机工具", exact: true }).click();
         await expect(page.getByText("准备中 / Preparing", { exact: true })).toBeVisible();
         await page.getByLabel("语言 / Language").selectOption("en");
         await expect(page.getByRole("button", { name: "Cancel startup", exact: true })).toBeEnabled();
@@ -1973,7 +2007,7 @@ test("production Cookie session persists protected rows and restores after resta
     const launch = async () => {
         electron = await _electron.launch({
             chromiumSandbox: true,
-            executablePath: process.env.VERIQ_TEST_ELECTRON!,
+            executablePath: requirePresent(process.env.VERIQ_TEST_ELECTRON),
             args: [resolve(".")],
             env: {
                 ...applicationEnvironment,
@@ -1981,11 +2015,7 @@ test("production Cookie session persists protected rows and restores after resta
                 VERIQ_DESKTOP_NODE: process.execPath,
                 VERIQ_DESKTOP_ENGINE: engine.directory,
                 VERIQ_DESKTOP_ENGINE_VERSION: engine.version,
-                VERIQ_DESKTOP_BROWSER: resolve(
-                    root,
-                    ".superpowers/cache/playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome" +
-                        "-headless-shell",
-                ),
+                VERIQ_DESKTOP_BROWSER: desktopBrowser(root),
             },
         });
         const page = await electron.firstWindow({ timeout: 10000 });
@@ -2024,7 +2054,7 @@ test("production Cookie session persists protected rows and restores after resta
         await teardownDesktop(electron, profile, agentPid);
         electron = undefined;
         agentPid = undefined;
-        const databasePath = resolve(observation.path!, "Cookies");
+        const databasePath = resolve(requirePresent(observation.path), "Cookies");
         expect((await stat(databasePath)).size).toBeLessThan(64 * 1024 * 1024);
         const database = new DatabaseSync(databasePath, { readOnly: true, timeout: 3000 });
         let provider: string;
@@ -2033,8 +2063,8 @@ test("production Cookie session persists protected rows and restores after resta
                 .prepare("SELECT value, encrypted_value FROM cookies WHERE host_key=? AND name=?")
                 .all("cookie.veriq.invalid", "veriq_cookie_protection_test");
             expect(rows).toHaveLength(1);
-            expect(rows[0]!.value).toBe("");
-            const encrypted = Buffer.from(rows[0]!.encrypted_value as Uint8Array);
+            expect(requirePresent(rows[0]).value).toBe("");
+            const encrypted = Buffer.from(requirePresent(rows[0]).encrypted_value as Uint8Array);
             provider = encrypted.subarray(0, 3).toString("ascii");
             expect(provider).toBe(observation.provider);
             expect(encrypted.length).toBeGreaterThan(32);
@@ -2051,9 +2081,9 @@ test("production Cookie session persists protected rows and restores after resta
             }),
         );
         expect(restored).toHaveLength(1);
-        expect(restored[0]!.value).toBe(value);
+        expect(requirePresent(restored[0]).value).toBe(value);
         await writeFile(
-            resolve(process.env.VERIQ_DESKTOP_EVIDENCE!, "cookie-database.json"),
+            resolve(requirePresent(process.env.VERIQ_DESKTOP_EVIDENCE), "cookie-database.json"),
             JSON.stringify(
                 {
                     provider,

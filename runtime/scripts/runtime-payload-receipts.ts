@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { canonicalBytes, validateSchema, type ApprovedEngineInventoryV1 } from "@veriq/contracts";
 import { isNode24Version } from "../src/distribution/node-version.ts";
 import {
@@ -28,9 +29,7 @@ import type {
     ChromeLayoutReceipt,
     NativeBinInspection,
     Ref,
-    BoundTree,
     TreeKind,
-    DependencyGraph,
 } from "./runtime-payload-inputs.ts";
 
 /**
@@ -768,7 +767,7 @@ export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
     const original = raw as ApprovedEngineInventoryV1,
         matched = original.engines.filter((e) => e.engineVersion === recipe.target.engineVersion);
     if (matched.length !== 1) fail("PAYLOAD_ENGINE_INPUT_INVALID");
-    const entry = matched[0]!;
+    const entry = requirePresent(matched[0]);
     if (
         entry.compilerVersion !== er.compilerVersion ||
         entry.runnerSdkVersion !== er.runnerSdkVersion ||
@@ -813,7 +812,7 @@ export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
         }
     }
     if (!setEqual(engine.inventory.directories, [...parents])) fail("PAYLOAD_ENGINE_INPUT_INVALID");
-    const deps = engine.inventory.files.find((f) => f.path === "dependencies.json")!;
+    const deps = requirePresent(engine.inventory.files.find((f) => f.path === "dependencies.json"));
     if (!equal(decode(await reader.member(recipe.engine, deps)), er.dependencies)) fail("PAYLOAD_ENGINE_INPUT_INVALID");
     const linker = dependencies.receipt.linker;
     if (
@@ -842,8 +841,8 @@ export async function nativeBin(reader: InputReader, ref: Ref, recipe: Recipe, p
     const parts = info.minimumOs.split(".").map(Number);
     if (
         parts.some((n) => !Number.isSafeInteger(n)) ||
-        parts[0]! > 15 ||
-        (parts[0] === 15 && (parts[1]! > 0 || (parts[2] ?? 0) > 0)) ||
+        requirePresent(parts[0]) > 15 ||
+        (parts[0] === 15 && (requirePresent(parts[1]) > 0 || (parts[2] ?? 0) > 0)) ||
         info.arch !== recipe.target.arch ||
         info.path !== path ||
         info.sha256 !== hash

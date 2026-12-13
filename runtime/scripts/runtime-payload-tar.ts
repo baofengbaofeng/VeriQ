@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -180,7 +181,7 @@ class TarFrames {
      * confirm consistent interpretation; silent drops or unknown extensions are never ignored.
      */
     private metadata() {
-        const meta = this.meta!,
+        const meta = requirePresent(this.meta),
             body = Buffer.concat(meta.body, meta.size);
         if (meta.type === "ExtendedHeader" || meta.type === "GlobalExtendedHeader") {
             const text = body.toString("utf8"),
@@ -197,13 +198,13 @@ class TarFrames {
                 const match = /^[0-9]+ (path|linkpath|mtime|atime|ctime|uid|gid|uname|gname)=([\x20-\x7e]*)$/.exec(
                     record,
                 );
-                if (!match || seen.has(match[1]!))
+                if (!match || seen.has(requirePresent(match[1])))
                     this.unsupported(
                         "TAR_PAX_RECORD",
                         {
                             recordIndex,
                             malformedOrUnknown: !match,
-                            duplicate: !!match && seen.has(match[1]!),
+                            duplicate: !!match && seen.has(requirePresent(match[1])),
                             approvedKey: match?.[1] ?? null,
                         },
                         body,

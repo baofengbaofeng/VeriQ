@@ -8,6 +8,7 @@
  * package consumes a completed static candidate and outputs an archive and checksums, preserves the failure scene, and
  * uses stable English categories for all standard logs.
  */
+import { requirePresent } from "../packages/contracts/src/required.ts";
 import { open, lstat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -43,8 +44,8 @@ function argumentsFor(command: string | undefined, args: string[]): Map<string, 
     const allowed = [...definition.required, ...(definition.optional ?? [])],
         values = new Map<string, string>();
     for (let index = 0; index < args.length; index += 2) {
-        const name = args[index]!,
-            value = args[index + 1]!;
+        const name = requirePresent(args[index]),
+            value = requirePresent(args[index + 1]);
         if (
             !allowed.includes(name) ||
             values.has(name) ||
@@ -100,7 +101,7 @@ async function inputBytes(path: string): Promise<Buffer> {
 try {
     const command = process.argv[2];
     const flags = argumentsFor(command, process.argv.slice(3));
-    const get = (name: string) => flags.get(name)!;
+    const get = (name: string) => requirePresent(flags.get(name));
     let result: unknown;
     if (command === "mac-inputs") {
         const job = JSON.parse((await inputBytes(get("--job"))).toString()) as MacRuntimeProductionJob;

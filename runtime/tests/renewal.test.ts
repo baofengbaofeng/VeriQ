@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -55,7 +56,7 @@ test("lost renewal response recovers exact private candidate and atomically pres
         assert.equal((await store.load()).deviceToken, "o".repeat(43));
         assert.equal((await stat(join(directory, "rotation.json"))).mode & 0o777, 0o600);
         const recovered = await new DeviceStore(directory).renew(new RuntimeClient(origin));
-        assert.equal(recovered.deviceToken, pending!.replacementToken);
+        assert.equal(recovered.deviceToken, requirePresent(pending).replacementToken);
         assert.equal((await store.load()).deviceToken, recovered.deviceToken);
         await assert.rejects(readFile(join(directory, "rotation.json")), { code: "ENOENT" });
     } finally {

@@ -6,7 +6,8 @@ import { verifyResourceDirectory } from "../support/resource-pages";
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { expect } from "@playwright/test";
 import { closeResourceEditor, editorScope, saveDraft } from "../support/editor-fixture";
 import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
@@ -113,7 +114,7 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
 
     // New editor rows enter the summary only after a successful save, and the time element retains the
     // server-provided UTC time for callers to read and compare.
-    await flat.getByRole("link", { name: "Details for Flat dataset (flat)" }).click();
+    await flat.getByRole("link", { name: "Manage Flat dataset (flat)" }).click();
     await page.getByRole("main").getByRole("button", { name: "Add row" }).click();
     const adding = page.getByRole("dialog", { name: "Add row", exact: true });
     await adding.getByRole("textbox", { name: "name", exact: true }).fill("Additional dataset row");
@@ -157,7 +158,7 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(savedRow.getByRole("cell", { name: "1 个字段 · 2 行", exact: true })).toBeVisible();
     await expect(savedRow.getByRole("cell", { name: /草稿.*有待发布变更/ })).toBeVisible();
     await expect(savedRow.locator("time")).toHaveText(
-        new Date(saved.updatedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }),
+        new Date(saved.updatedAt).toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" }),
     );
 });
 

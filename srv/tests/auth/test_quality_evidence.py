@@ -61,6 +61,7 @@ async def test_report_log_source_availability_for_a_viewer(site, tmp_path):
                 "total": 0,
                 "totalPages": 0,
                 "sourceConfigured": expected,
+                "availableLevels": [],
             }
 
         assert (await viewer.get(connections)).status_code == 403

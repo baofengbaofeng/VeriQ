@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { constants, type BigIntStats } from "node:fs";
 import { open, lstat } from "node:fs/promises";
 import { finished } from "node:stream/promises";
@@ -12,7 +13,7 @@ import {
     type BoundTree,
 } from "./runtime-payload-inputs.ts";
 import type { ArchiveMember, IntakeResult } from "./runtime-payload-archive.ts";
-import { ArchiveTransaction } from "./runtime-payload-transaction.ts";
+import type { ArchiveTransaction } from "./runtime-payload-transaction.ts";
 import { InputReader, relative, freeze, sha, limits } from "./runtime-payload-tree.ts";
 import { verifyPackageContents } from "./runtime-payload-graph.ts";
 import { nativeBin } from "./runtime-payload-receipts.ts";
@@ -177,7 +178,7 @@ export async function projectNpm(
     tx: ArchiveTransaction,
 ): Promise<NpmProjection> {
     const node = report.nodeReceipt;
-    const members = intake.receipt.archives.find((archive) => archive.kind === "node")!.members;
+    const members = requirePresent(intake.receipt.archives.find((archive) => archive.kind === "node")).members;
     const inventory: {
         schemaVersion: 1;
         kind: "PAYLOAD_INPUT_TREE";

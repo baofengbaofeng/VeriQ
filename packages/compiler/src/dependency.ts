@@ -4,7 +4,6 @@
  */
 
 import { createHash } from "node:crypto";
-import type { JsonValue, ValueType } from "@veriq/contracts";
 /**
  * Public interface ValidationIssue describes a compiler/validation issue: a JSON pointer path, a stable code,
  * and a readable message.

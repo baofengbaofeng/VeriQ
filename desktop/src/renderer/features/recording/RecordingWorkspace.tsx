@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { Checkbox, UuidText } from "@veriq/ui";
 import { stepPhases } from "../../../shared/recording-draft.js";
 import { desktopEnumLabel } from "../../presentation/desktop-enums";
@@ -133,7 +134,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     const runtimeSelection = useQuery({
         queryKey: ["workspace", workspaceId, "recording-runtime", draft.runtimeId],
         enabled: !!draft.runtimeId,
-        queryFn: ({ signal }) => services.runtime(draft.runtimeId!, signal),
+        queryFn: ({ signal }) => services.runtime(requirePresent(draft.runtimeId), signal),
     });
     const runtimes = runtimePage.data?.items ?? [];
     const recordingVersions = useMemo(
@@ -643,7 +644,6 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     }
 
     async function publishCatalog(signal: AbortSignal) {
-        const current = draftRef.current;
         const saved = await saveCatalogDraft(signal);
         if (!saved) return;
         publishStatus("正在发布元素目录 / Publishing element catalog");

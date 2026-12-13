@@ -72,29 +72,7 @@ export async function conversationForm(
             null,
         );
         const { workspaceId, headers } = scope;
-        const base = `/api/v1/workspaces/${workspaceId}`;
-        const created = await page.request.post(`${base}/ai/providers`, {
-            headers,
-            data: {
-                name: "Form test",
-                adapter: "OPENAI_COMPATIBLE",
-                model: "form-model",
-                baseURL: `http://127.0.0.1:${port}/v1`,
-                apiKey: "local-form-test-key",
-                enabled: true,
-                monthlyBudgetUsd: 1,
-                inputUsdPerMillion: 1,
-                outputUsdPerMillion: 2,
-                maxOutputTokens: 1024,
-                maxRequestUsd: 1,
-            },
-        });
-        expect(created.status(), await created.text()).toBe(201);
-        const settings = await page.request.put(`${base}/agent/settings`, {
-            headers,
-            data: { defaultProviderId: (await created.json()).data.id, agentProviderId: null },
-        });
-        expect(settings.status(), await settings.text()).toBe(200);
+        await configureConversationProvider(page, workspaceId, headers);
         await page.goto("/account");
         await chooseWorkspace(page, workspaceId);
         await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
@@ -105,4 +83,38 @@ export async function conversationForm(
     } finally {
         await new Promise<void>((resolve, reject) => model.close((error) => (error ? reject(error) : resolve())));
     }
+}
+
+/**
+ * Enable the workspace Agent for browser interaction without contacting an external model.
+ */
+export async function configureConversationProvider(
+    page: Page,
+    workspaceId: string,
+    headers: Awaited<ReturnType<typeof editorScope>>["headers"],
+) {
+    const port = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
+    const base = `/api/v1/workspaces/${workspaceId}`;
+    const created = await page.request.post(`${base}/ai/providers`, {
+        headers,
+        data: {
+            name: "Form test",
+            adapter: "OPENAI_COMPATIBLE",
+            model: "form-model",
+            baseURL: `http://127.0.0.1:${port}/v1`,
+            apiKey: "local-form-test-key",
+            enabled: true,
+            monthlyBudgetUsd: 1,
+            inputUsdPerMillion: 1,
+            outputUsdPerMillion: 2,
+            maxOutputTokens: 1024,
+            maxRequestUsd: 1,
+        },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const settings = await page.request.put(`${base}/agent/settings`, {
+        headers,
+        data: { defaultProviderId: (await created.json()).data.id, agentProviderId: null },
+    });
+    expect(settings.status(), await settings.text()).toBe(200);
 }

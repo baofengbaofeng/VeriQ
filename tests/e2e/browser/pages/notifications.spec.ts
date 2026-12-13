@@ -3,7 +3,8 @@
  * isolating browser accounts to observe recipient identity boundaries.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { expect, type Page } from "@playwright/test";
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 import { chooseLanguage, profileButton, setConsoleTheme } from "../support/console-controls";
@@ -197,8 +198,8 @@ test("the account item opens the notification list directly and restores focus o
     await expect(page.getByRole("heading", { name: "Notifications", exact: true })).not.toBeFocused();
     await openNotifications(page);
     await expect(account).toBeFocused();
-    const report = table.getByRole("button", { name: "View report", exact: true });
-    await expect(report).toHaveText("");
+    const report = table.getByRole("button", { name: "Go to", exact: true });
+    await expect(report).toHaveAccessibleName("Go to");
     await expect(report.locator("svg")).toBeVisible();
     await expect(report).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const reportRow = table.getByRole("row").filter({ hasText: row.planName });
@@ -210,8 +211,11 @@ test("the account item opens the notification list directly and restores focus o
     const englishSummary = "[Notification workspace] Earlier run (Passed)";
     await expect(summary).toHaveText(englishSummary);
     await expect(summary.locator("[title]")).toHaveCount(0);
-    await summary.getByText(englishSummary, { exact: true }).hover();
-    await expect(page.getByRole("tooltip")).toHaveText(englishSummary);
+    await expect(summary.locator("a,button,[tabindex]")).toHaveCount(0);
+    await summary.hover();
+    await expect(summary).toHaveText(englishSummary);
+    await expect(summary).toHaveCSS("text-overflow", "ellipsis");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await expect(reportRow).toHaveCSS("height", "48px");
 
     await setConsoleTheme(page, true);
@@ -221,7 +225,7 @@ test("the account item opens the notification list directly and restores focus o
         localizedTable.getByText("【Notification workspace】Earlier run（通过）", { exact: true }),
     ).toBeVisible();
     const localizedReport = localizedTable.getByRole("button", {
-        name: "查看报告",
+        name: "跳转",
         exact: true,
     });
     await expect(localizedReport).toHaveText("");
@@ -236,7 +240,7 @@ test("the account item opens the notification list directly and restores focus o
  * Simulate an invitation expiring naturally with no new events; state is re-read at the slow interval only
  * when the list is visible and still contains a pending invitation.
  */
-test("open inbox refreshes elapsed invitation expiry without background polling", async ({ page }) => {
+test("invitation expiry refreshes only the open list while the account overview keeps polling", async ({ page }) => {
     await shellFixture(page, []);
     await page.route("**/api/v1/notifications/stream", (route) =>
         route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Test disables stream updates" } }),
@@ -255,7 +259,8 @@ test("open inbox refreshes elapsed invitation expiry without background polling"
     let expired = false;
     let lookups = 0;
     await page.route("**/api/v1/notifications?*", (route) => {
-        lookups++;
+        // The account overview polls independently using a larger page.
+        if (new URL(route.request().url()).searchParams.get("size") === "10") lookups++;
         return route.fulfill({
             json: {
                 data: {
@@ -284,6 +289,7 @@ test("open inbox refreshes elapsed invitation expiry without background polling"
     await profileButton(page).press("Enter");
     await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
     await expect(page).toHaveURL(/\/account$/u);
+    expect(lookups).toBeGreaterThan(1);
     const closed = lookups;
     await page.clock.runFor(61_000);
     expect(lookups).toBe(closed);
@@ -440,7 +446,7 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
         await table
             .getByRole("row")
             .filter({ hasText: "Agent reply" })
-            .getByRole("button", { name: "View", exact: true })
+            .getByRole("button", { name: "Go to", exact: true })
             .click();
         await expect(loading.locator("svg")).toBeVisible({ timeout: 3000 });
         await expect(loading).toHaveText("");
@@ -510,7 +516,7 @@ test("workspace invitations support separate read and accept actions in the inbo
         await openNotifications(inbox);
         const table = inbox.getByRole("table", { name: "Notifications", exact: true });
         const invitation = table.getByRole("row").filter({ hasText: name });
-        const view = invitation.getByRole("button", { name: "View", exact: true });
+        const view = invitation.getByRole("button", { name: "Go to", exact: true });
         await expect(inbox.getByRole("button", { name: "Mark all as read", exact: true })).toBeEnabled();
         await expect(invitation).toBeVisible();
 

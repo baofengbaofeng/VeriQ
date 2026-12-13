@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import * as oidc from "openid-client";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -224,8 +225,8 @@ export class NativeOAuth implements NativeAuthorization {
                 aborted = () => rejectCallback(new Error("OAUTH_CANCELLED"));
                 signal.addEventListener("abort", aborted, { once: true });
                 await new Promise<void>((resolve, reject) => {
-                    server!.once("error", reject);
-                    server!.listen(0, "127.0.0.1", resolve);
+                    requirePresent(server).once("error", reject);
+                    requirePresent(server).listen(0, "127.0.0.1", resolve);
                 });
                 const address = server?.address();
                 if (typeof address !== "object" || !address) throw new Error("OAUTH_CALLBACK_UNAVAILABLE");
@@ -233,8 +234,8 @@ export class NativeOAuth implements NativeAuthorization {
                 const url = oidc.buildAuthorizationUrl(config, {
                     redirect_uri: redirect,
                     response_type: "code",
-                    scope: this.publicConfig!.scope,
-                    resource: this.publicConfig!.audience,
+                    scope: requirePresent(this.publicConfig).scope,
+                    resource: requirePresent(this.publicConfig).audience,
                     code_challenge: challenge,
                     code_challenge_method: "S256",
                     state,
@@ -256,7 +257,7 @@ export class NativeOAuth implements NativeAuthorization {
                         idTokenExpected: true,
                         maxAge: 0,
                     },
-                    { redirect_uri: redirect, resource: this.publicConfig!.audience },
+                    { redirect_uri: redirect, resource: requirePresent(this.publicConfig).audience },
                 );
                 issuedRefresh = tokens.refresh_token;
                 if (signal.aborted) throw new Error("OAUTH_CANCELLED");
@@ -286,7 +287,7 @@ export class NativeOAuth implements NativeAuthorization {
                 if (aborted) signal.removeEventListener("abort", aborted);
                 if (server) {
                     server.closeAllConnections();
-                    await new Promise<void>((resolve) => server!.close(() => resolve()));
+                    await new Promise<void>((resolve) => requirePresent(server).close(() => resolve()));
                 }
                 if (this.pending === controller) this.pending = undefined;
             }
@@ -301,12 +302,12 @@ export class NativeOAuth implements NativeAuthorization {
                 const saved = await this.store.read();
                 if (!saved || saved.binding !== this.binding()) throw new Error("OAUTH_SIGN_IN_REQUIRED");
                 const tokens = await oidc.refreshTokenGrant(config, saved.refreshToken, {
-                    resource: this.publicConfig!.audience,
+                    resource: requirePresent(this.publicConfig).audience,
                 });
-                if (tokens.claims()?.sub && tokens.claims()!.sub !== saved.subject)
+                if (tokens.claims()?.sub && requirePresent(tokens.claims()).sub !== saved.subject)
                     throw new Error("OAUTH_IDENTITY_CHANGED");
                 await this.accept(tokens, saved.subject, saved.refreshToken);
-                return this.access!.value;
+                return requirePresent(this.access).value;
             } catch (error) {
                 this.access = undefined;
                 if (error instanceof OAuthTransportUnavailable) throw error;

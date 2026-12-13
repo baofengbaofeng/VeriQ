@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createPrivateKey, sign } from "node:crypto";
 import { lstat, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
     const flags = new Map<string, string>();
     const names = ["--release", "--payload", "--key-file", "--output"];
     for (let index = 2; index < process.argv.length; index += 2) {
-        const key = process.argv[index]!,
+        const key = requirePresent(process.argv[index]),
             value = process.argv[index + 1];
         if (!names.includes(key) || flags.has(key) || !value || !isAbsolute(value))
             throw new Error("DESKTOP_UPDATE_SIGN_ARGUMENT_INVALID");
@@ -31,15 +32,18 @@ async function main(): Promise<void> {
         return readBoundedRegularFile(path, limit);
     }
     const release = parseDesktopRelease(
-        JSON.parse((await input(flags.get("--release")!, 1024 * 1024)).toString("utf8")),
+        JSON.parse((await input(requirePresent(flags.get("--release")), 1024 * 1024)).toString("utf8")),
     );
-    const keyPath = flags.get("--key-file")!;
+    const keyPath = requirePresent(flags.get("--key-file"));
     const keyInfo = await lstat(keyPath);
-    if (process.platform !== "win32" && (keyInfo.uid !== process.getuid!() || (keyInfo.mode & 0o077) !== 0))
+    if (
+        process.platform !== "win32" &&
+        (keyInfo.uid !== requirePresent(process.getuid)() || (keyInfo.mode & 0o077) !== 0)
+    )
         throw new Error("DESKTOP_UPDATE_SIGN_KEY_NOT_PRIVATE");
     const key = createPrivateKey(await input(keyPath, 16384));
     if (key.asymmetricKeyType !== "ed25519") throw new Error("DESKTOP_UPDATE_SIGN_KEY_INVALID");
-    const payload = await input(flags.get("--payload")!, 65536);
+    const payload = await input(requirePresent(flags.get("--payload")), 65536);
     const envelope = Buffer.from(
         JSON.stringify({
             payload: payload.toString("base64"),
@@ -47,7 +51,7 @@ async function main(): Promise<void> {
         }) + "\n",
     );
     verifyUpdateEnvelope(envelope, release);
-    await writeFile(flags.get("--output")!, envelope, { flag: "wx", mode: 0o644 });
+    await writeFile(requirePresent(flags.get("--output")), envelope, { flag: "wx", mode: 0o644 });
     process.stdout.write("VeriQ update manifest signed; native acceptance and publication remain separate gates.\n");
 }
 main().catch((error: unknown) => {

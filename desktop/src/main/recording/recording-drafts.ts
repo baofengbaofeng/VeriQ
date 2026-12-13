@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { DatabaseSync } from "node:sqlite";
 import { validateSchema } from "@veriq/contracts";
 import { object } from "../../shared/ipc-payload.js";
@@ -302,12 +303,14 @@ export class RecordingDrafts {
                 .run(owner, actor, actor);
         }
         if (action === "migration" || action === "complete") {
-            const row = this.db
-                .prepare(
-                    "SELECT COALESCE((SELECT version FROM recording_migrations WHERE owner_key=?),0) AS version," +
-                        "(SELECT count(*) FROM recording_migration_issues WHERE owner_key=?) AS unreadable",
-                )
-                .get(owner, owner)!;
+            const row = requirePresent(
+                this.db
+                    .prepare(
+                        "SELECT COALESCE((SELECT version FROM recording_migrations WHERE owner_key=?),0) AS version," +
+                            "(SELECT count(*) FROM recording_migration_issues WHERE owner_key=?) AS unreadable",
+                    )
+                    .get(owner, owner),
+            );
             return { version: Number(row.version), unreadable: Number(row.unreadable) };
         }
         if (action === "get") {

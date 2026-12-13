@@ -3,6 +3,7 @@
  * removes all listeners when the step ends, so callers can understand the network path.
  */
 
+import { requireDefined, requirePresent } from "@veriq/contracts/required";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Page, Request, Response, APIResponse } from "@playwright/test";
@@ -177,7 +178,7 @@ export function queryData(url: URL | URLSearchParams): Record<string, JsonValue>
     return Object.fromEntries(
         [...new Set(params.keys())].map((k) => {
             const v = params.getAll(k);
-            return [k, v.length === 1 ? v[0]! : v];
+            return [k, v.length === 1 ? requirePresent(v[0]) : v];
         }),
     );
 }
@@ -188,7 +189,7 @@ function subset(actual: JsonValue, expected: JsonValue): boolean {
         actual !== null &&
         typeof actual === "object" &&
         !Array.isArray(actual) &&
-        Object.entries(expected).every(([k, v]) => Object.hasOwn(actual, k) && subset(actual[k]!, v))
+        Object.entries(expected).every(([k, v]) => Object.hasOwn(actual, k) && subset(requireDefined(actual[k]), v))
     );
 }
 /**
@@ -306,7 +307,7 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
                         requestId: r.id,
                         request: r.data,
                         response: r.response,
-                        durationMs: r.completedAt! - r.at,
+                        durationMs: requirePresent(r.completedAt) - r.at,
                     };
                 if (Date.now() >= timeout) throw new Error("NETWORK_TIMEOUT");
                 await changed(timeout);
@@ -323,7 +324,7 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
                     if (Date.now() >= acquisitionEnd) throw new Error("NETWORK_TIMEOUT");
                     await changed(acquisitionEnd);
                 }
-                if (records[0]!.at > acquisitionEnd) throw new Error("NETWORK_TIMEOUT");
+                if (requirePresent(records[0]).at > acquisitionEnd) throw new Error("NETWORK_TIMEOUT");
             }
             while (true) {
                 check();
@@ -340,7 +341,7 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
             const ambiguous =
                 records.length > 1 &&
                 (spec.retryPolicy !== "ALLOW_MATCHING_RETRIES" ||
-                    records.some((r) => !isDeepStrictEqual(r.data, first!.data)));
+                    records.some((r) => !isDeepStrictEqual(r.data, requirePresent(first).data)));
             if (ambiguous) throw new Error("AMBIGUOUS_REQUEST");
             if (spec.expectedCount !== undefined && records.length !== spec.expectedCount)
                 throw new Error("REQUEST_COUNT_MISMATCH");

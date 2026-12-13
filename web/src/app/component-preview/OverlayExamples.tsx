@@ -147,7 +147,7 @@ export function FormExample({ active }: { active: boolean }) {
                     <Field label={t("name")} hint={t("nameHint")} required>
                         <Input name="name" required pattern={nonBlankTextPattern(80)} maxLength={80} />
                     </Field>
-                    <div className="vq-preview-controls" role="group" aria-label={t("checkboxInputs")}>
+                    <fieldset className="vq-preview-controls" aria-label={t("checkboxInputs")}>
                         <label className="check">
                             <Checkbox name="enabled" defaultChecked />
                             {tx("Enabled")}
@@ -156,7 +156,7 @@ export function FormExample({ active }: { active: boolean }) {
                             <Checkbox defaultChecked disabled />
                             {tx("Disabled")}
                         </label>
-                    </div>
+                    </fieldset>
                     <div className="vq-preview-controls" role="radiogroup" aria-label={t("radioButtons")}>
                         <label className="check">
                             <Radio name="example-status" value="ready" defaultChecked />

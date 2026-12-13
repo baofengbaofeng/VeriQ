@@ -5,17 +5,24 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 const useTooltipScope = TooltipPrimitive.createTooltipScope();
 const usePopperScope = Popper.createPopperScope();
 
-/** The trigger owns focus and accessibility. The positioning anchor follows the pointer during hover. */
+/**
+ * The trigger owns focus and accessibility. The positioning anchor follows the pointer during hover.
+ */
 export function Tooltip({
     content,
     children,
     side = "top",
+    focusable,
     disableHoverableContent,
     className,
 }: {
     content: ReactNode;
     children: ReactNode;
     side?: "top" | "right" | "bottom" | "left";
+    /**
+     * Include a plain text trigger in the keyboard focus order.
+     */
+    focusable?: boolean;
     disableHoverableContent?: boolean;
     className?: string;
 }) {
@@ -23,6 +30,7 @@ export function Tooltip({
     const popperScope = usePopperScope(scope.__scopeTooltip);
     const trigger = useRef<HTMLButtonElement>(null);
     const pointer = useRef<DOMRect | null>(null);
+    // Register before the portal opens so its first placement uses the pointer.
     const anchor = useRef({
         get contextElement() {
             return trigger.current ?? undefined;
@@ -36,6 +44,7 @@ export function Tooltip({
                 <TooltipPrimitive.Trigger
                     {...scope}
                     asChild
+                    {...(focusable ? { tabIndex: 0 } : {})}
                     ref={trigger}
                     onPointerMove={(event) => {
                         if (event.pointerType !== "touch")
@@ -49,7 +58,6 @@ export function Tooltip({
                 </TooltipPrimitive.Trigger>
                 {content != null && (
                     <>
-                        {/* Register before the portal opens so its first placement uses the pointer. */}
                         <Popper.Anchor {...popperScope} virtualRef={anchor} />
                         <TooltipPrimitive.Portal {...scope}>
                             <TooltipPrimitive.Content

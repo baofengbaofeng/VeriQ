@@ -41,17 +41,30 @@ async def test_suite_list_distinguishes_saved_draft_from_latest_published_versio
     path = await create(owner, ws, "b-published-suite", content)
     url = f"/api/v1/workspaces/{ws}/resources"
 
-    async def summary(c, *, page=2):
+    # A case counts steps, even when the same version is already referenced by a suite.
+    case_page = await owner.get(url, params={"kind": "CASE"})
+    assert case_page.status_code == 200, case_page.text
+    listed = case_page.json()["data"]["items"]
+    assert {item["key"] for item in listed} == {"read", "second"}
+    for item in listed:
+        assert not validate_api("ResourceDTO", item)
+        assert "suiteSummary" not in item
+        assert item["caseSummary"]["draftStepCount"] == 1
+        assert item["caseSummary"]["latestPublishedVersion"]["stepCount"] == 1
+        assert item["caseSummary"]["hasUnpublishedChanges"] is False
+
+    async def summary(c, *, page=1):
         response = await c.get(url, params={"kind": "SUITE", "size": 1, "page": page})
         assert response.status_code == 200, response.text
         result = response.json()["data"]
         assert result["total"] == 2
         (item,) = result["items"]
+        assert item["id"] == (path if page == 1 else empty_path).rsplit("/", 1)[1]
         assert not validate_api("ResourceDTO", item)
         return item["suiteSummary"]
 
     empty = (await owner.get(empty_path + "/draft")).json()["data"]
-    assert await summary(owner, page=1) == {
+    assert await summary(owner, page=2) == {
         "draftCaseCount": 0,
         "draftUpdatedAt": empty["updatedAt"],
         "hasUnpublishedChanges": False,

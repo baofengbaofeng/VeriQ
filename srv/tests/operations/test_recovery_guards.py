@@ -870,6 +870,10 @@ def block_network(name, arguments):
 
 sys.addaudithook(block_network)
 
+# Disable the import-time IPv6 bind probe in urllib3 while keeping the guard on every socket operation.
+import socket
+socket.has_ipv6 = False
+
 import MySQLdb
 
 def block_database(*args, **kwargs):

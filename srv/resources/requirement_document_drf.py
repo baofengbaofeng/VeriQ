@@ -19,7 +19,11 @@ from srv.resources.services.requirement_case_links import (
     list_requirement_case_links,
     unlink_requirement_case,
 )
-from srv.resources.services.requirement_parsing_store import retry_parsing, save_manual
+from srv.resources.services.requirement_parsing_store import (
+    MarkdownEdit,
+    retry_parsing,
+    save_manual,
+)
 from srv.resources.services.requirement_documents import (
     get_requirement_document,
     import_requirement_document,
@@ -131,9 +135,11 @@ class RequirementDocumentDetail(NativeAPIView):
             workspace_id,
             document_id,
             native_employee(request).business_id,
-            data["expectedRevision"],
-            data["markdown"],
-            legacy_text=detail.get("automaticMarkdown"),
+            MarkdownEdit(
+                data["expectedRevision"],
+                data["markdown"],
+                legacy_text=detail.get("automaticMarkdown"),
+            ),
         )
         return Response(
             get_requirement_document(
@@ -146,6 +152,7 @@ class RequirementParsingRetry(NativeAPIView):
     """Queue a new parsing attempt for an authorized, failed revision."""
 
     def post(self, request: Request, workspace_id: str, document_id: str) -> Response:
+        """Retry parsing and return the updated state of this revision."""
         authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         self.body(request, "RequirementParsingRetry", RequestSerializer)
         alias = native_state(request).alias
@@ -191,6 +198,7 @@ class RequirementCaseLinkDetail(NativeAPIView):
     def delete(
         self, request: Request, workspace_id: str, document_id: str, link_id: str
     ) -> Response:
+        """Unlink the exact case link after verifying edit access."""
         authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         self.require_no_body(request)
         unlink_requirement_case(

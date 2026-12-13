@@ -47,7 +47,7 @@ const systemNames: Record<NonNullable<AccountSession["operatingSystem"]>, string
 };
 
 /**
- * The device name and optional numeric versions come from the server. The table and download use the same available parts.
+ * The table and download share the device name and available versions returned by the server.
  */
 function sessionDevice(session: AccountSession) {
     const browser =

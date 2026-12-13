@@ -147,7 +147,8 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
         }
         if (!invalid.includes("INVALID_FILTER")) throw new Error("Invalid editor step accepted");
         await window.veriq.localTable({ workspaceId, action: "close", id: context.id });
-        return [binding!.total, binding!.items[0]?.value, request!.items[0]?.value, before!.total, after!.total];
+        if (!binding || !request || !before || !after) throw new Error("Missing editor choice page");
+        return [binding.total, binding.items[0]?.value, request.items[0]?.value, before.total, after.total];
     }, workspaceId);
     assert.deepEqual(editor, [56, "{{vars.a50}}", "request:save", 0, 1]);
     const fieldPage = await page.evaluate(async (workspaceId) => {
@@ -172,7 +173,9 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
             ),
         );
         await window.veriq.localTable({ workspaceId, action: "close", id: source.id });
-        return { second: pages[0]!, match: pages[1]!, known: pages[2]! };
+        const [second, match, known] = pages;
+        if (!second || !match || !known) throw new Error("Missing field lookup result");
+        return { second, match, known };
     }, workspaceId);
     assert.equal(fieldPage.second.total, 33);
     assert.equal(fieldPage.second.size, 25);
@@ -313,11 +316,13 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
     await page.waitForFunction(() => document.querySelector("output")?.textContent === "{{vars.needle00}}", undefined, {
         timeout: 5000,
     });
+    // The shared picker requests ten choices per page. Direct IPC without a size still defaults to 25.
     await page.getByRole("button", { name: "Page two" }).click();
-    await page.waitForFunction(() => document.querySelector("output")?.textContent === "{{vars.needle25}}", undefined, {
+    await page.waitForFunction(() => document.querySelector("output")?.textContent === "{{vars.needle10}}", undefined, {
         timeout: 5000,
     });
     const oldReader = await page.locator("output").getAttribute("data-reader");
+    assert.ok(oldReader);
     await app.evaluate(() => Reflect.get(globalThis, "expireLocalTables")());
     await page.getByRole("button", { name: "Read again" }).click();
     const retry = page.getByRole("button", { name: "重试 / Retry" });
@@ -328,7 +333,7 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
             return (
                 status?.dataset.reader !== old &&
                 status?.dataset.page === "2" &&
-                status?.textContent === "{{vars.needle25}}"
+                status?.textContent === "{{vars.needle10}}"
             );
         },
         oldReader,
@@ -345,7 +350,10 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
                     selector: { field: "bindings" },
                     query: {},
                 }),
-            { id: oldReader!, workspaceId },
+            {
+                id: oldReader,
+                workspaceId,
+            },
         ),
         /NOT_FOUND/,
     );

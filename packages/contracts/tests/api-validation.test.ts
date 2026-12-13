@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -10,7 +11,20 @@ import { parseContract, serializeContract, validateSchema } from "../src/index.j
 
 // The OpenAPI document is YAML and must be read with a parser rather than JSON.parse; trailing commas
 // reformatted by prettier would break JSON parsing.
-const api = (await SwaggerParser.parse(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)))) as any;
+type SchemaReference = { content: { "application/json": { schema: { $ref: string } } } };
+type ApiOperation = {
+    operationId: string;
+    security: unknown[];
+    parameters: { name: string; schema: unknown }[];
+    requestBody: SchemaReference;
+    responses: Record<string, SchemaReference>;
+};
+const api = (await SwaggerParser.parse(
+    fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)),
+)) as unknown as {
+    components: { schemas: unknown };
+    paths: Record<string, Record<"get" | "post" | "delete", ApiOperation>>;
+};
 const ajv = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(ajv);
 ajv.addSchema(platform);
@@ -23,7 +37,10 @@ const definitions = JSON.parse(
     ),
 );
 ajv.addSchema({ $id: apiId, $defs: definitions });
-const validate = (name: string, value: unknown) => ajv.getSchema(`${apiId}#/$defs/${name}`)!(value);
+const validate = (name: string | undefined, value: unknown) => {
+    if (!name) throw new Error("Operation does not reference a named schema");
+    return requirePresent(ajv.getSchema(`${apiId}#/$defs/${name}`))(value);
+};
 const fixtures = JSON.parse(readFileSync(new URL("../fixtures/compatibility.json", import.meta.url), "utf8"));
 
 test("temporary dataset queries accept exactly one explicit snapshot or saved draft source", () => {
@@ -134,8 +151,8 @@ test("account session summaries accept optional metadata and reject sensitive ex
         operatingSystemVersion: "15.1.2",
         lastActiveAt: "2026-11-24T02:05:00Z",
     };
-    const list = api.paths["/api/v1/account/sessions"].get;
-    const response = list.responses["200"].content["application/json"].schema.$ref.split("/").at(-1);
+    const list = requirePresent(api.paths["/api/v1/account/sessions"]).get;
+    const response = requirePresent(list.responses["200"]).content["application/json"].schema.$ref.split("/").at(-1);
     expect(
         validate(response, {
             data: { items: [original, classified], page: 1, size: 25, total: 2, totalPages: 1 },
@@ -161,7 +178,7 @@ test("account session summaries accept optional metadata and reject sensitive ex
  * and authorization denial reuse the platform's unified response envelope.
  */
 test("individual account-session revocation is bodyless and scoped to employee sessions", () => {
-    const revoke = api.paths["/api/v1/account/sessions/{sessionId}"]?.delete;
+    const revoke = requirePresent(api.paths["/api/v1/account/sessions/{sessionId}"]).delete;
     expect(revoke).toBeDefined();
     expect(revoke.operationId).toBe("revokeAccountSession");
     expect(revoke.security).toEqual([{ WebSession: [], CsrfToken: [] }, { EmployeeOAuth: ["veriq:employee"] }]);
@@ -173,7 +190,7 @@ test("individual account-session revocation is bodyless and scoped to employee s
         schema: { $ref: "#/components/schemas/Id" },
     });
     const responseSchema = (status: string) =>
-        revoke.responses[status].content["application/json"].schema.$ref.split("/").at(-1);
+        requirePresent(revoke.responses[status]).content["application/json"].schema.$ref.split("/").at(-1);
     expect(validate(responseSchema("200"), { data: {}, requestId: "req-1" })).toBe(true);
     for (const [status, code] of [
         ["404", "SESSION_NOT_FOUND"],
@@ -217,18 +234,23 @@ test("maintenance batches report continuation explicitly", () => {
 test("a completed validation job exposes a bound receipt usable by publish", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     const resourceRoute = "/api/v1/workspaces/{workspaceId}/resources/{resourceId}";
-    const validation = api.paths[`${resourceRoute}/validate`].post;
-    const jobResponseSchema = validation.responses["202"].content["application/json"].schema.$ref.split("/").at(-1);
+    const validation = requirePresent(api.paths[`${resourceRoute}/validate`]).post;
+    const jobResponseSchema = requirePresent(validation.responses["202"])
+        .content["application/json"].schema.$ref.split("/")
+        .at(-1);
     const queued = {
         data: { id, workspaceId: id, kind: "VALIDATE", state: "QUEUED" },
         requestId: "request-1",
     };
     expect(validate(jobResponseSchema, queued)).toBe(true);
     const completed = { ...queued, data: { ...queued.data, state: "FINISHED" } };
-    const poll = api.paths["/api/v1/workspaces/{workspaceId}/jobs/{jobId}"].get;
-    expect(validate(poll.responses["200"].content["application/json"].schema.$ref.split("/").at(-1), completed)).toBe(
-        true,
-    );
+    const poll = requirePresent(api.paths["/api/v1/workspaces/{workspaceId}/jobs/{jobId}"]).get;
+    expect(
+        validate(
+            requirePresent(poll.responses["200"]).content["application/json"].schema.$ref.split("/").at(-1),
+            completed,
+        ),
+    ).toBe(true);
     const receipt = {
         id,
         runtimeId: id,
@@ -247,13 +269,13 @@ test("a completed validation job exposes a bound receipt usable by publish", () 
     expect(receipt.workspaceId).toBe(completed.data.workspaceId);
     expect(validate("ValidationReceiptDTO", receipt)).toBe(true);
     const response = { data: receipt, requestId: "request-1" };
-    const operation = api.paths["/api/v1/workspaces/{workspaceId}/jobs/{jobId}/validation-receipt"]?.get;
+    const operation = requirePresent(api.paths["/api/v1/workspaces/{workspaceId}/jobs/{jobId}/validation-receipt"]).get;
     expect(operation).toBeDefined();
-    const responseSchema = operation.responses["200"].content["application/json"].schema.$ref;
+    const responseSchema = requirePresent(operation.responses["200"]).content["application/json"].schema.$ref;
     expect(responseSchema).toBe("#/components/schemas/ValidationReceiptDTOEnvelope");
     expect(validate(responseSchema.split("/").at(-1), response)).toBe(true);
-    const publishSchema = api.paths[`${resourceRoute}/publish`].post.requestBody.content["application/json"].schema.$ref
-        .split("/")
+    const publishSchema = requirePresent(api.paths[`${resourceRoute}/publish`])
+        .post.requestBody.content["application/json"].schema.$ref.split("/")
         .at(-1);
     expect(
         validate(publishSchema, {
@@ -287,7 +309,7 @@ test("inert API errors preserve rejected expressions verbatim", () => {
 
 test("claim, manifest, frozen subject, compiled bundle and files have exact-byte device addresses", () => {
     const route = "/api/v1/runtime/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}";
-    const operation = api.paths[route]?.get;
+    const operation = requirePresent(api.paths[route]).get;
     expect(operation).toBeDefined();
     const sample = (name: string) => structuredClone(fixtures.find((x: { name: string }) => x.name === name).value);
     const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
@@ -348,7 +370,7 @@ test("claim, manifest, frozen subject, compiled bundle and files have exact-byte
                 );
                 expect(ajv.compile(schema)(values[parameter.name])).toBe(true);
             }
-            const bytes = content.get(hash)!;
+            const bytes = requirePresent(content.get(hash));
             expect(digest(bytes)).toBe(hash);
             return bytes;
         };

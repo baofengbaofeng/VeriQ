@@ -5,6 +5,7 @@
  * stop
  * from a state name or a vanished PID.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { LIMITS, validateBinding, validateJournal, type ObserverBinding } from "./controlled-child-protocol.mjs";
 
@@ -289,16 +290,20 @@ export function verifyControlledJournals(
     const commands = validateJournal(commandBytes, journal.commandBinding).objects;
     if (commands.length > (journal.kind === "TEST" ? 3 : 2)) reject();
     for (const [index, member] of commands.entries()) {
-        if (index > 0 && (commands[index - 1]!.exitCode !== 0 || commands[index - 1]!.signal !== null)) reject();
+        if (
+            index > 0 &&
+            (requirePresent(commands[index - 1]).exitCode !== 0 || requirePresent(commands[index - 1]).signal !== null)
+        )
+            reject();
         if (index === 2) {
             if (
                 member.signal !== null ||
-                ![0, 1, ...(journal.cancellationAuthorized ? [130] : [])].includes(member.exitCode!)
+                ![0, 1, ...(journal.cancellationAuthorized ? [130] : [])].includes(requirePresent(member.exitCode))
             )
                 reject();
         } else if (
             !(
-                (member.signal === null && [0, 1].includes(member.exitCode!)) ||
+                (member.signal === null && [0, 1].includes(requirePresent(member.exitCode))) ||
                 (journal.cancellationAuthorized && member.exitCode === null && member.signal === "SIGINT")
             )
         )

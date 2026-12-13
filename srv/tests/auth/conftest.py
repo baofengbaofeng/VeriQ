@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
-from database_safety import assert_isolated_database, reset_isolated_tables
+from database_safety import assert_isolated_database, prepare_site_database
 
 import boto3
 import httpx
@@ -18,7 +18,6 @@ from moto.server import ThreadedMotoServer
 
 from control_fixture import bind_loopback_sockets, listen_control
 from srv.persistence.db import Database
-from srv.persistence.migrate import migrate
 from srv.config.installation import provision_setup_secret
 from srv.config.settings import Settings
 from srv.core.validation import api_document, validate_api
@@ -129,8 +128,7 @@ async def _site(request, monkeypatch, site_environment):
         settings.employee_oauth = request.getfixturevalue("oauth_deployment").configuration
     db = Database(settings)
     try:
-        await reset_isolated_tables(db)
-        await migrate(settings)
+        await prepare_site_database(db)
         await provision_setup_secret(settings, "operator-secret")
         sockets = bind_loopback_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
         async with listen_control(settings, db, sockets):

@@ -37,10 +37,19 @@ const permissionLabels: Record<string, string> = {
 };
 
 const permissionGroups = [
-    { title: "Resources and execution", permissions: ["view", "edit", "download", "publish", "execute", "manage_environment"] },
-    { title: "Workspace administration", permissions: ["manage_workspace", "manage_members", "manage_role_policy", "ownership"] },
+    {
+        title: "Resources and execution",
+        permissions: ["view", "edit", "download", "publish", "execute", "manage_environment"],
+    },
+    {
+        title: "Workspace administration",
+        permissions: ["manage_workspace", "manage_members", "manage_role_policy", "ownership"],
+    },
     { title: "Audit access", permissions: ["read_audit", "read_security_audit"] },
-    { title: "Database evidence permissions", permissions: ["view_database_evidence", "query_database_evidence", "auto_database_evidence"] },
+    {
+        title: "Database evidence permissions",
+        permissions: ["view_database_evidence", "query_database_evidence", "auto_database_evidence"],
+    },
 ];
 
 const groupedPermissions = new Set(permissionGroups.flatMap((group) => group.permissions));
@@ -183,12 +192,14 @@ function RoleEditor({
                 aria-labelledby={`${tabPrefix}-${role}-tab`}
                 disabled={locked}
             >
-                {groups.filter((group) => group.permissions.length > 0).map(({ title, permissions }) => (
-                    <section className="vq-role-policy-group" key={title}>
-                        <h2>{tx(title)}</h2>
-                        <ul aria-label={tx(title)}>{permissions.map(permissionRow)}</ul>
-                    </section>
-                ))}
+                {groups
+                    .filter((group) => group.permissions.length > 0)
+                    .map(({ title, permissions }) => (
+                        <section className="vq-role-policy-group" key={title}>
+                            <h2>{tx(title)}</h2>
+                            <ul aria-label={tx(title)}>{permissions.map(permissionRow)}</ul>
+                        </section>
+                    ))}
             </fieldset>
             {conflict && (
                 <div>

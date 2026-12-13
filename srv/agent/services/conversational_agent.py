@@ -159,13 +159,13 @@ def _model_call_errors() -> tuple[type[Exception], ...]:
 
 @dataclass
 class _StreamRoute:
-    domains: tuple[Domain, ...]
-    catalogs: list[dict[str, AgentTool]]
+    specialists: list[tuple[Domain, dict[str, AgentTool]]]
     max_rounds: int
     attached: bool
     active_tools: dict[str, AgentTool] = field(default_factory=dict)
     current_domain: Domain = Domain.GENERAL
     handoff: dict[str, Any] = field(default_factory=dict)
+    repository_revisions: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -224,7 +224,6 @@ class _RoutedStream:
         self.route = route
         self.output = _StreamOutput()
         self.database_requests: set[str] = set()
-        self.repository_revisions: dict[str, str] = {}
         self.reply_redactor = ReplyStreamRedactor({admission.key})
         self.context = admission.context
         self.publish: Callable[[str, dict[str, Any]], Awaitable[bool]]
@@ -375,7 +374,13 @@ class _RoutedStream:
             read_committed=True,
         )
         if tool.name == DATABASE_VERIFY_TOOL:
-            from srv.quality.database_evidence import verify_database_evidence
+            # Load ORM-dependent code only after Django has populated the app registry.
+            # pylint: disable-next=import-outside-toplevel
+            from srv.quality.database_evidence import (
+                EvidenceAccess,
+                Verification,
+                verify_database_evidence,
+            )
 
             request_id = str(
                 uuid5(UUID(self.access.admission.id), canonical_bytes(arguments).hex())
@@ -384,16 +389,20 @@ class _RoutedStream:
                 raise Problem(429, "DATABASE_EVIDENCE_LIMIT", "Database verification limit reached")
             self.database_requests.add(request_id)
             snapshot = await verify_database_evidence(
-                alias,
-                self.access.service.settings,
-                self.access.scope.workspace_id,
-                result["runId"],
-                self.access.admission.employee_id,
+                Verification(
+                    alias,
+                    self.access.service.settings,
+                    self.access.scope.workspace_id,
+                    result["runId"],
+                    EvidenceAccess(
+                        self.access.admission.employee_id,
+                        authorized_context,
+                        refresh=self.access.service.refresh_identity,
+                    ),
+                    automatic=True,
+                    case_execution_id=result["caseExecutionId"],
+                ),
                 {**arguments, "requestId": request_id},
-                lambda: authorized_context(),
-                refresh=self.access.service.refresh_identity,
-                automatic=True,
-                case_execution_id=result["caseExecutionId"],
             )
             return {
                 key: snapshot[key]
@@ -401,13 +410,23 @@ class _RoutedStream:
             }
         if tool.name != REPOSITORY_TOOL:
             return result
+        return await self._repository_result(alias, result, authorized_context, protected)
+
+    async def _repository_result(
+        self,
+        alias: str,
+        result: dict[str, Any],
+        authorized_context: Callable[[], ToolExecution],
+        protected: set[str],
+    ) -> dict[str, Any]:
+        """Recheck access after reading the pinned commit and redact the returned evidence."""
         connection = result["connection"]
         evidence = await repository_evidence(
             self.access.service.settings,
             connection,
             result["path"],
             start_line=result["startLine"],
-            expected_commit=self.repository_revisions.get(connection.id),
+            expected_commit=self.route.repository_revisions.get(connection.id),
         )
         if self.access.service.refresh_identity:
             await self.access.service.refresh_identity()
@@ -417,7 +436,7 @@ class _RoutedStream:
             require_current_connection(alias, connection)
 
         await run_orm_transaction(alias, recheck, read_committed=True)
-        self.repository_revisions.setdefault(connection.id, evidence["commit"])
+        self.route.repository_revisions.setdefault(connection.id, evidence["commit"])
         protected_values = protected | ({connection.secret} if connection.secret else set())
         clean = sanitize(evidence, protected_values)
         assert isinstance(clean, dict)
@@ -462,12 +481,10 @@ class _RoutedStream:
         usage_in: int | None = 0
         usage_out: int | None = 0
         reply = ModelReply(None, 0, 0)
-        rounds = self.route.max_rounds // len(self.route.domains)
-        for index, (domain, catalog) in enumerate(
-            zip(self.route.domains, self.route.catalogs, strict=True)
-        ):
+        rounds = self.route.max_rounds // len(self.route.specialists)
+        for index, (domain, catalog) in enumerate(self.route.specialists):
             self.route.current_domain = domain
-            final = index + 1 == len(self.route.domains)
+            final = index + 1 == len(self.route.specialists)
             self.route.active_tools = (
                 catalog
                 if final
@@ -483,7 +500,7 @@ class _RoutedStream:
                 prompt += (
                     "\nGather the requested facts with read-only tools for the next specialist."
                 )
-            elif len(self.route.domains) > 1:
+            elif len(self.route.specialists) > 1:
                 self.output.report_projection = None
                 prompt += "\nUse the verified handoff references to answer the full request."
             draft = replace(
@@ -507,7 +524,7 @@ class _RoutedStream:
                 self.execute,
                 rounds,
                 authorize_round=self.access.authorize_round,
-                input_token_budget=self.access.admission.input_bound // len(self.route.domains),
+                input_token_budget=self.access.admission.input_bound // len(self.route.specialists),
             )
             if domain is not Domain.GENERAL:
                 status = "FAILED" if reply.error_code else "SUCCEEDED"
@@ -780,8 +797,7 @@ class ConversationalAgent:
         result still goes through _finish validation and persistence and returns the authoritative
         turn_dto. The model call timeout is relaxed to 300s so long output can arrive chunk by chunk.
         """
-        actions = confirmation_actions(req["text"])
-        if actions or req.get("expectedProposalId"):
+        if confirmation_actions(req["text"]) or req.get("expectedProposalId"):
             return await self.submit(scope, session_id, req)
         max_rounds = 4
         domains = route_domains(req)
@@ -807,8 +823,7 @@ class ConversationalAgent:
         if isinstance(admission, dict):
             return admission
         route = _StreamRoute(
-            domains,
-            catalogs,
+            list(zip(domains, catalogs, strict=True)),
             max_rounds,
             bool(req.get("attachments") or req.get("requirementDocumentId")),
         )

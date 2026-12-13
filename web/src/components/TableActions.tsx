@@ -33,7 +33,9 @@ export function RowActions({ className, ...props }: HTMLAttributes<HTMLDivElemen
     return <div {...props} className={withClass("vq-table-row-actions", className)} />;
 }
 
-/** Reserve the position of a row-specific icon without adding a focusable or actionable control. */
+/**
+ * Reserve the position of a row-specific icon without adding a focusable or actionable control.
+ */
 export function RowActionSlot({ children, reserve = true }: { children: ReactNode; reserve?: boolean }) {
     return (
         children ||

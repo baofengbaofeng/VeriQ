@@ -76,7 +76,9 @@ export function ReportDatabaseEvidence({
     const [snapshotId, setSnapshotId] = useState<string | null>(null);
     const hintId = useId();
     const timestamp = useTableTimestamp();
-    const path = `/workspaces/${encodeURIComponent(access.workspaceId)}/runs/${encodeURIComponent(runId)}/database-evidence`;
+    const path =
+        `/workspaces/${encodeURIComponent(access.workspaceId)}` +
+        `/runs/${encodeURIComponent(runId)}/database-evidence`;
     const evidence = useQuery({
         queryKey: ["workspace", path, attemptId ?? ""],
         gcTime: 0,

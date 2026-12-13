@@ -10,6 +10,7 @@ from logging import WARNING
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
+import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from django.db import DatabaseError, models, transaction
@@ -42,7 +43,10 @@ class OriginalAttachmentRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
+        """Map this attachment to its owning table."""
+
         abstract = True
 
 
@@ -57,22 +61,21 @@ def attachment_fields(
     bucket = settings.artifact_s3_bucket if settings.attachment_backend == "S3" else ""
     if bucket is None:
         raise Problem(503, "ARTIFACT_STORE_UNAVAILABLE", "S3 bucket is not configured")
+    object_key = ""
+    if bucket:
+        object_key = f"attachments/{UUID(workspace_id)}/{domain}/{UUID(business_id)}"
     return {
         "size_bytes": len(raw_bytes),
         "sha256": sha256(raw_bytes).hexdigest(),
         "payload": raw_bytes,
         "storage_backend": "PENDING" if bucket else "DB",
         "bucket": bucket,
-        "object_key": f"attachments/{UUID(workspace_id)}/{domain}/{UUID(business_id)}"
-        if bucket
-        else "",
+        "object_key": object_key,
     }
 
 
 @contextmanager
 def _client(settings: Settings) -> Iterator["S3Client"]:
-    import boto3
-
     client = boto3.client(
         "s3",
         endpoint_url=settings.artifact_s3_endpoint,
@@ -150,6 +153,7 @@ def publish_pending(
 def try_publication(
     alias: str, settings: Settings, model: type[OriginalAttachmentRow], pk: int
 ) -> None:
+    """Attempt publication once and leave transient failures for the worker."""
     try:
         publish_pending(alias, settings, model, pk)
     except (ClientError, BotoCoreError, DatabaseError, Problem, OSError):
@@ -158,12 +162,14 @@ def try_publication(
             "_undef",
             "attachments.publication_deferred",
             level=WARNING,
-            table=model._meta.db_table,
+            # Django exposes the mapped SQL table name through its public _meta API.
+            table=model._meta.db_table,  # pylint: disable=protected-access
             row_id=pk,
         )
 
 
 def schedule_publication(alias: str, settings: Settings, row: OriginalAttachmentRow) -> None:
+    """Publish a pending attachment only after its owning transaction commits."""
     if row.storage_backend == "PENDING":
         model, pk = type(row), row.pk
         transaction.on_commit(lambda: try_publication(alias, settings, model, pk), using=alias)

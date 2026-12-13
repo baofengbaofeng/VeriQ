@@ -8,7 +8,8 @@ import {
     workspaceOption,
     workspacePicker,
 } from "../support/console-controls";
-import { test, expect, type Page } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 test("reports show real Workspace history and clear scope on switch", async ({ page }) => {
@@ -133,7 +134,8 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
     expect((await lookup).status()).toBe(404);
     await page.goto(`/reports?workspaceId=${target.id}`);
-    await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
+    await expect(selector).toHaveAttribute("data-workspace-id", target.id);
+    await chooseWorkspace(page, fallback.id);
     const menu = await openWorkspaceMenu(page);
     const option = workspaceOption(page, target.id).and(menu.getByRole("option"));
     await expect(option).toHaveCount(0);
@@ -158,7 +160,7 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     const localizedSelector = workspacePicker(page);
     await expect(localizedSelector).toHaveAttribute("data-workspace-id", other.id);
     await page.goto(`/reports?workspaceId=${randomUUID()}`);
-    await expect(localizedSelector).toHaveAttribute("data-workspace-id", fallback.id);
+    await expect(localizedSelector).toHaveAttribute("data-workspace-id", "");
 });
 
 for (const initialResponse of ["stale report", "authentication error"]) {
@@ -213,16 +215,37 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         const path = `${root}/runs/${runId}`;
         const envelope = (data: unknown) => ({ json: { data, requestId: randomUUID() } });
         const delayed = Promise.withResolvers<void>();
-        await page.route(`${path}/report/header`, async (route) => {
-            await delayed.promise;
-            if (initialResponse === "stale report") {
-                await route.fulfill(envelope({ ...header, run: { ...run, state: "RUNNING" }, finishedCaseCount: 0 }));
-            } else {
-                await route.fulfill({
-                    status: 401,
-                    json: { code: "AUTHENTICATION_REQUIRED", message: "Please sign in", requestId: randomUUID() },
+        const firstRead = Promise.withResolvers<void>();
+        const completed = Promise.withResolvers<void>();
+        let requests = 0;
+        let revoked = false;
+        await page.context().route(`${path}/report/header`, async (route) => {
+            if (revoked)
+                return route.fulfill({
+                    status: 403,
+                    json: { code: "WORKSPACE_FORBIDDEN", message: "Workspace access revoked" },
                 });
+            const running = { ...header, run: { ...run, state: "RUNNING" }, finishedCaseCount: 0 };
+            if (++requests === 1) {
+                firstRead.resolve();
+                await delayed.promise;
+                try {
+                    if (initialResponse === "stale report") await route.fulfill(envelope(running));
+                    else
+                        await route.fulfill({
+                            status: 401,
+                            json: {
+                                code: "AUTHENTICATION_REQUIRED",
+                                message: "Please sign in",
+                                requestId: randomUUID(),
+                            },
+                        });
+                } finally {
+                    completed.resolve();
+                }
+                return;
             }
+            return route.fulfill(envelope(requests === 2 ? running : header));
         });
         await page
             .context()
@@ -230,20 +253,13 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
             );
         let streamRequests = 0;
-        let revoked = false;
         await page.route(`${path}/events/stream`, (route) => {
             expect(route.request().postDataJSON()).toEqual({ projection: "header" });
             streamRequests++;
-            if (streamRequests === 2) return route.abort("connectionreset");
-            if (streamRequests === 3)
+            if (streamRequests === 1) return route.abort("connectionreset");
+            if (streamRequests === 2)
                 return route.fulfill({ status: 503, contentType: "text/plain", body: "Gateway unavailable" });
-            if (revoked)
-                return route.fulfill({
-                    contentType: "text/event-stream",
-                    body: 'event: authorization\ndata: {"code":"WORKSPACE_FORBIDDEN"}\n\n',
-                });
-            const body =
-                streamRequests === 1 ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
+            const body = `event: header\ndata: ${JSON.stringify(header)}\n\n`;
             return route.fulfill({ contentType: "text/event-stream", body });
         });
         await page
@@ -277,14 +293,17 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 }),
             ),
         );
-        const completed = Promise.withResolvers<void>();
-        for (const event of ["requestfinished", "requestfailed"] as const) {
-            page.on(event, (request) => {
-                if (request.url().endsWith(`/runs/${runId}/report/header`)) completed.resolve();
-            });
-        }
+        // A subscription waits for its header. Navigate away and back to create an independent
+        // subscription while the original header is still outstanding.
         await page.goto(`/reports?workspaceId=${ws}&runId=${runId}`);
-        await chooseLanguage(page, "en");
+        await firstRead.promise;
+        await page.getByRole("navigation").getByRole("link", { name: "Reports", exact: true }).first().click();
+        await expect(page).toHaveURL(/\/reports$/);
+        await expect(page.getByRole("table", { name: "Run history", exact: true })).toBeVisible();
+        await page.goBack();
+        await expect.poll(() => requests).toBeGreaterThanOrEqual(2);
+        await expect.poll(() => streamRequests, { timeout: 20000 }).toBeGreaterThanOrEqual(3);
+        await expect(page.locator(".report-summary-status")).toContainText("Passed", { timeout: 20000 });
         await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
         const terminal = page.getByRole("link", { name: "Attempt 1 Passed", exact: true });
         const [detail] = await Promise.all([page.waitForEvent("popup"), terminal.click()]);
@@ -304,6 +323,9 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await expect(evidence).toBeVisible();
         await detail.close();
         revoked = true;
+        await page.bringToFront();
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(page.getByRole("alert").filter({ hasText: "Workspace access revoked" })).toBeVisible();
         await expect(terminal).toBeHidden();
     });
 }

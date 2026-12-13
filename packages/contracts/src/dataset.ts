@@ -5,6 +5,7 @@
  * and no data source is loaded.
  */
 
+import { requirePresent } from "./required.js";
 import type { DataFieldV2, DatasetDocument, TreeDataRowV2, ValueType } from "./types.generated.js";
 import { accepts, pointerKey, valueType } from "./bindings.js";
 
@@ -85,7 +86,7 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
     }
     const rows = document.source.rows;
     const indexes = new Map<string, number>();
-    const required = Object.keys(document.fields).filter((key) => document.fields[key]!.required);
+    const required = Object.keys(document.fields).filter((key) => requirePresent(document.fields[key]).required);
     for (const [index, row] of rows.entries()) {
         if (issues.length >= issueLimit) return issues;
         const rowPath = `/source/rows/${index}`;
@@ -114,7 +115,7 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
             } else if (!accepts(field.type, valueType(value))) fail("DATASET_FIELD_TYPE_MISMATCH", valuePath);
         }
         if (presentRequired < required.length) {
-            const missing = required.find((key) => !Object.hasOwn(row.values, key))!;
+            const missing = requirePresent(required.find((key) => !Object.hasOwn(row.values, key)));
             fail("DATASET_REQUIRED_FIELD_MISSING", rowPath + "/values/" + pointerKey(missing));
         }
     }
@@ -153,7 +154,7 @@ function validateTreeLinks(
                 fail("DATASET_TREE_CYCLE", parentPath(current));
                 break;
             }
-            const key = rows[current]!.parentKey;
+            const key = requirePresent(rows[current]).parentKey;
             if (key === null) {
                 depths.set(current, 1);
                 break;

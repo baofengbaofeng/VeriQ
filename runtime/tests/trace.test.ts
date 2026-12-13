@@ -1,8 +1,8 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -14,7 +14,7 @@ test(
     async () => {
         const root = await mkdtemp("/tmp/veriq-trace-");
         const secret = "synthetic-trace-secret";
-        const server = createServer((req, res) => {
+        const server = createServer((_req, res) => {
             res.setHeader("Content-Type", "text/html");
             res.setHeader("Set-Cookie", `session=${secret}`);
             res.end('<input aria-label="Password"><p>Trace target</p>');
@@ -72,19 +72,19 @@ test(
             });
             let output = "";
             let errors = "";
-            child.stderr!.on("data", (b) => (errors += b));
+            requirePresent(child.stderr).on("data", (b) => (errors += b));
             const url = await new Promise<string>((resolve, reject) => {
-                child!.stdout!.on("data", (b) => {
+                requirePresent(requirePresent(child).stdout).on("data", (b) => {
                     output += b;
                     const match = output.match(/Listening on (http:\/\/127\.0\.0\.1:[^\s]+)/);
-                    if (match) resolve(match[1]!);
+                    if (match) resolve(requirePresent(match[1]));
                 });
-                child!.once("exit", (code) => reject(new Error(`Trace CLI exited ${code}: ${errors}`)));
+                requirePresent(child).once("exit", (code) => reject(new Error(`Trace CLI exited ${code}: ${errors}`)));
             });
             const viewer = await browser.newPage();
             await viewer.goto(url);
-            await viewer.waitForFunction(() => document.body.innerText.toLowerCase().includes("fill"));
-            assert.ok((await viewer.locator("body").innerText()).toLowerCase().includes("fill"));
+            await viewer.waitForFunction(() => document.body.textContent.toLowerCase().includes("fill"));
+            assert.ok(((await viewer.locator("body").textContent()) ?? "").toLowerCase().includes("fill"));
             assert.equal(new URL(viewer.url()).hostname, "127.0.0.1");
         } finally {
             child?.kill("SIGTERM");

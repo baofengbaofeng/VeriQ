@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { dialog, nativeTheme, type BrowserWindow } from "electron";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
@@ -153,7 +154,7 @@ export async function openArtifact(
             await openNativeImage(await readFile(source));
             return;
         }
-        const destination = await dialog.showSaveDialog(currentWindow()!, {
+        const destination = await dialog.showSaveDialog(requirePresent(currentWindow()), {
             defaultPath: `veriq-evidence-${value.artifactId}${extname(source)}`,
         });
         if (!destination.canceled && destination.filePath) await copyFile(source, destination.filePath);

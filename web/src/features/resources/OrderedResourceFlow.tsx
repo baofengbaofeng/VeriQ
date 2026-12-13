@@ -173,6 +173,7 @@ export function ResourceFlowCard({
             )}
         </div>
     );
+    // Measure the grid slot so the outgoing edge stays in the gutter until the drop commits.
     return (
         <li
             ref={drop.setNodeRef}
@@ -180,7 +181,6 @@ export function ResourceFlowCard({
             data-dragging={drag.isDragging || undefined}
             data-drop={drop.isOver && !drag.isDragging ? true : undefined}
         >
-            {/* Measure the grid slot so the outgoing edge stays in the gutter until the drop commits. */}
             <ArcherElement id={id} relations={relations}>
                 <div className="vq-suite-flow-anchor">
                     <div

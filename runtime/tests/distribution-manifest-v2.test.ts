@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
@@ -143,7 +144,7 @@ async function tree(
             await chmod(join(root, path), 0o755);
         }
         for (const file of source.manifest.files) {
-            await writeFile(join(root, file.path), source.data.get(file.path)!);
+            await writeFile(join(root, file.path), requirePresent(source.data.get(file.path)));
             await chmod(join(root, file.path), file.mode);
         }
         for (const item of source.manifest.links) await symlink(item.target, join(root, item.path));
@@ -223,15 +224,24 @@ for (const arch of ["x64", "arm64"] as const) {
  * unknown fields, array pseudo-objects, or accepting wrong types and non-canonical versions through
  * JavaScript implicit conversion.
  */
-const invalid: [string, (m: any) => void, string?][] = [
+const invalid: [
+    string,
+    (m: {
+        [key: string]: unknown;
+        browser: Record<string, unknown>;
+        files: [{ path: string; [field: string]: unknown }, ...unknown[]];
+        directories: unknown[];
+    }) => void,
+    string?,
+][] = [
     ["schema1", (m) => (m.schemaVersion = 1)],
     ["platform", (m) => (m.platform = "linux")],
     ["arch", (m) => (m.arch = "arm64")],
     ["unknown top field", (m) => (m.ready = true)],
     ["unknown browser field", (m) => (m.browser.extra = 1)],
     ["unknown file field", (m) => (m.files[0].extra = 1)],
-    ["array browser", (m) => (m.browser = [])],
-    ["null file", (m) => (m.files[0] = null)],
+    ["array browser", (m) => Object.assign(m, { browser: [] })],
+    ["null file", (m) => Object.assign(m.files, { 0: null })],
     ["directory object", (m) => (m.directories[0] = {})],
     ["product newline", (m) => (m.productVersion = "1.0.0\n")],
     ["engine suffix", (m) => (m.engineVersion = "1.0.0+build")],
@@ -258,7 +268,7 @@ const invalid: [string, (m: any) => void, string?][] = [
 for (const [name, mutate, error = "MAC_MANIFEST_INVALID"] of invalid)
     test(`parser refuses ${name}`, () => {
         const m = model();
-        mutate(m.manifest);
+        mutate(m.manifest as unknown as Parameters<typeof mutate>[0]);
         assert.throws(() => parsed(m), code(error));
     });
 
@@ -325,7 +335,7 @@ test("parser checks strict UTF8 and sanitized JSON errors", () => {
     for (const input of [Buffer.from([0xff]), Buffer.from('{"secret":"never-echo-this",'), bytes([]), bytes(null)])
         assert.throws(
             () => parse(input, m.expected),
-            (error: any) =>
+            (error: unknown) =>
                 error instanceof MacRuntimeManifestError &&
                 error.code === "MAC_MANIFEST_INVALID" &&
                 !String(error.message).includes("never-echo-this") &&
@@ -343,11 +353,12 @@ test("manifest byte limit includes whitespace and accepts exact boundary", () =>
 });
 test("file and total declared byte budgets", () => {
     const m = model();
-    m.manifest.files[0] = { ...m.manifest.files[0]!, sizeBytes: limits.fileBytes };
+    m.manifest.files[0] = { ...requirePresent(m.manifest.files[0]), sizeBytes: limits.fileBytes };
     parsed(m);
-    m.manifest.files[0] = { ...m.manifest.files[0]!, sizeBytes: limits.fileBytes + 1 };
+    m.manifest.files[0] = { ...m.manifest.files[0], sizeBytes: limits.fileBytes + 1 };
     assert.throws(() => parsed(m), code("MAC_MANIFEST_LIMIT"));
-    for (let i = 0; i < 8; i++) m.manifest.files[i] = { ...m.manifest.files[i]!, sizeBytes: limits.fileBytes };
+    for (let i = 0; i < 8; i++)
+        m.manifest.files[i] = { ...requirePresent(m.manifest.files[i]), sizeBytes: limits.fileBytes };
     assert.throws(() => parsed(m), code("MAC_MANIFEST_LIMIT"));
 });
 test("entry count accepts exact boundary and refuses next member", () => {
@@ -390,15 +401,15 @@ test("descriptor validation rejects missing, wrong architecture paths and roots"
         { ...m.expected.layout, frameworkRoots: Array(33).fill("x") },
     ])
         assert.throws(
-            () => parse(bytes(m.manifest), { arch: "x64", layout } as any),
+            () => parse(bytes(m.manifest), { arch: "x64", layout } as Parameters<typeof parse>[1]),
             (e) => e instanceof MacRuntimeManifestError,
         );
 });
 test("parser returns independent deeply frozen objects", () => {
     const m = model();
     const result = parsed(m);
-    m.manifest.files[0] = { ...m.manifest.files[0]!, path: "changed" };
-    assert.equal(result.files[0]!.path, "roles/agent/veriq_agent");
+    m.manifest.files[0] = { ...requirePresent(m.manifest.files[0]), path: "changed" };
+    assert.equal(requirePresent(result.files[0]).path, "roles/agent/veriq_agent");
     assert.ok(
         Object.isFrozen(result) &&
             Object.isFrozen(result.files) &&
@@ -411,7 +422,7 @@ test("verify snapshots descriptor before first await", async () =>
     tree(async ({ root, expected }) => {
         const promise = verify(root, expected);
         (expected.layout.frameworkRoots as string[]).push("invalid");
-        (expected.layout as any).bundlePath = "changed";
+        Object.assign(expected.layout, { bundlePath: "changed" });
         assert.equal(
             (await promise).manifest.browser.bundlePath,
             "browser/chrome-mac-x64/Google Chrome for Testing.app",
@@ -513,7 +524,7 @@ test("root and ancestor symlinks and ASAR roots are refused", async () =>
             await assert.rejects(verify(join(parent, "alias"), expected), code("MAC_INVENTORY_ROOT"));
             await symlink(dirname(root), join(parent, "ancestor"));
             await assert.rejects(
-                verify(join(parent, "ancestor", root.split("/").at(-1)!), expected),
+                verify(join(parent, "ancestor", requirePresent(root.split("/").at(-1))), expected),
                 code("MAC_INVENTORY_ROOT"),
             );
             await mkdir(join(parent, "Runtime.AsAr"));
@@ -543,7 +554,7 @@ test("listed nested manifest and signature resources are hashed with multiMB fil
  */
 function framework() {
     const m = model("x64", 1);
-    const f = m.expected.layout.frameworkRoots[0]!;
+    const f = requirePresent(m.expected.layout.frameworkRoots[0]);
     addFile(m.manifest, m.data, `${f}/Versions/A/Resources/data`);
     withLinks(m, [
         { path: `${f}/Versions/Current`, target: "A" },
@@ -686,7 +697,7 @@ test("exact total byte boundary does not require large fixture allocation", () =
         sizeBytes: i < 8 ? limits.fileBytes : 0,
     }));
     parsed(m);
-    m.manifest.files[8] = { ...m.manifest.files[8]!, sizeBytes: 1 };
+    m.manifest.files[8] = { ...requirePresent(m.manifest.files[8]), sizeBytes: 1 };
     assert.throws(() => parsed(m), code("MAC_MANIFEST_LIMIT"));
 });
 test("all permitted file modes preserve exact metadata", async () => {
@@ -732,10 +743,10 @@ test("descriptor nested link entries are snapshotted synchronously", async () =>
 });
 test("link and layout unknown fields are rejected", () => {
     const m = framework();
-    (m.manifest.links[0] as any).trusted = true;
+    Object.assign(requirePresent(m.manifest.links[0]), { trusted: true });
     assert.throws(() => parsed(m), code("MAC_MANIFEST_INVALID"));
     const n = model();
-    (n.expected.layout as any).ready = true;
+    Object.assign(n.expected.layout, { ready: true });
     assert.throws(() => parsed(n), code("MAC_MANIFEST_LAYOUT"));
 });
 test("framework root cannot be an alias", () => {
@@ -781,7 +792,7 @@ test("expected missing I/O has only sanitized errno cause", async () =>
         await rm(join(root, "runtime-manifest.json"));
         await assert.rejects(
             verify(root, expected),
-            (error: any) =>
+            (error: unknown) =>
                 error instanceof MacRuntimeManifestError &&
                 error.code === "MAC_INVENTORY_MISSING" &&
                 JSON.stringify(error.cause) === '{"code":"ENOENT"}' &&
@@ -804,7 +815,7 @@ test("observed file change between final fstat and path lstat has dedicated code
             if (args[0] === target) {
                 const originalStat = handle.stat.bind(handle);
                 let calls = 0;
-                t.mock.method(handle, "stat", async (options: any) => {
+                t.mock.method(handle, "stat", async (options: Parameters<typeof originalStat>[0]) => {
                     const info = await originalStat(options);
                     if (++calls === 2) await chmod(target, 0o444);
                     return info;

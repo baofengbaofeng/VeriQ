@@ -315,7 +315,10 @@ const en: typeof zh = {
     runSearch: "Search run history",
     runNoMatches: "No matching runs.",
     runId: "Run ID",
-    analysisPrompt: "Analyze this run. Summarize the main failures and retry results, distinguish confirmed findings from possible causes, and suggest investigation and retest steps.",
+    analysisPrompt:
+        "Analyze this run. Summarize the main failures and retry results, " +
+        "distinguish confirmed findings from possible causes, and suggest " +
+        "investigation and retest steps.",
     analysisFailedCases: "Sample failed cases",
     analysisContextTitle: "Run report",
     analysisAttachmentError: "Unable to read the report attachment.",

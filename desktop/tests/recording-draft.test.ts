@@ -248,7 +248,7 @@ test("an omitted fill stays incomplete through persistence and accepts an explic
         navigation: 1,
         id: "edit",
         type: "fill-pending",
-        candidates: [{ locator: document.elements[0]!.locator, matches: 1 }],
+        candidates: [{ locator: document.elements[0].locator, matches: 1 }],
     });
     const write = (draft: typeof recorded) => buildCaseDraft(draft, catalog, validateCaseSchema);
     const item = recorded.steps[0];

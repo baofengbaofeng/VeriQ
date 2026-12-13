@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
@@ -18,7 +19,7 @@ export async function startOAuthIssuer(
         revoked = 0;
     const grants = new Map<string, URLSearchParams>();
     const server = createServer(async (req, res) => {
-        const url = new URL(req.url!, origin);
+        const url = new URL(requirePresent(req.url), origin);
         res.setHeader("Content-Type", "application/json");
         if (await control?.(req, res, url)) return;
         if (url.pathname === "/api/v1/auth/session" || url.pathname === "/api/v1/account") {
@@ -100,9 +101,12 @@ export async function startOAuthIssuer(
             assert.equal(url.searchParams.get("response_type"), "code");
             const code = randomUUID();
             grants.set(code, url.searchParams);
-            const callback = new URL(url.searchParams.get("redirect_uri")!);
+            const callback = new URL(requirePresent(url.searchParams.get("redirect_uri")));
             callback.searchParams.set("code", code);
-            callback.searchParams.set("state", url.searchParams.get("state")! + (mode === "state" ? "wrong" : ""));
+            callback.searchParams.set(
+                "state",
+                requirePresent(url.searchParams.get("state")) + (mode === "state" ? "wrong" : ""),
+            );
             res.writeHead(302, { Location: callback.href }).end();
             return;
         }
@@ -124,14 +128,16 @@ export async function startOAuthIssuer(
             refreshes++;
             assert.equal(form.get("refresh_token"), "refresh-first");
         } else {
-            const request = grants.get(form.get("code")!);
+            const request = grants.get(requirePresent(form.get("code")));
             assert.ok(request);
             assert.equal(
-                createHash("sha256").update(form.get("code_verifier")!).digest("base64url"),
+                createHash("sha256")
+                    .update(requirePresent(form.get("code_verifier")))
+                    .digest("base64url"),
                 request.get("code_challenge"),
             );
             assert.equal(form.get("redirect_uri"), request.get("redirect_uri"));
-            nonce = mode === "nonce" ? "wrong-nonce" : request.get("nonce")!;
+            nonce = mode === "nonce" ? "wrong-nonce" : requirePresent(request.get("nonce"));
         }
         const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: "one" })).toString("base64url");
         const payload = Buffer.from(

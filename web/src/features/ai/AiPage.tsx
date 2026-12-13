@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -18,7 +19,7 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { ApiError } from "../../transport/api";
-import { type Workspace } from "../workspaces/adapters";
+import type { Workspace } from "../workspaces/adapters";
 import { Auth } from "../accounts/auth-context";
 import { Button, Field, Select, SelectItem, Sheet, Textarea } from "../../components";
 import { Tooltip } from "../../components/Tooltip";
@@ -1035,7 +1036,11 @@ function GenerationDetail({
             )}
             {generation.status === "REVIEWED" && generation.resourceId && (
                 <div className="vq-ai-actions">
-                    <Button size="regular" tone="secondary" onClick={() => onEdit(generation.resourceId!)}>
+                    <Button
+                        size="regular"
+                        tone="secondary"
+                        onClick={() => onEdit(requirePresent(generation.resourceId))}
+                    >
                         {t(onOpenCase ? "openCase" : "edit")}
                     </Button>
                 </div>

@@ -27,7 +27,7 @@ import {
 import { DialogHeading, DialogActions, DialogSurface, Button, Section } from "@veriq/ui";
 import { Button as DialogButton, Field, Select, SelectItem } from "../../../components";
 import { ApiError } from "../../../transport/api";
-import { type Workspace } from "../adapters";
+import type { Workspace } from "../adapters";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";

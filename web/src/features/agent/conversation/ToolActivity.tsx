@@ -1,3 +1,5 @@
+import { requirePresent } from "@veriq/contracts/required";
+import { keyedItems } from "../../../components/keyed-items";
 import type { AgentSchemas } from "../adapters";
 import { tx } from "../../../i18n/locale";
 import { resourcePages } from "../../resources/resource-routes";
@@ -31,11 +33,13 @@ function StepDetails({ step }: { step: Step }) {
                     </p>
                     {lookup.matches.length > 0 && (
                         <ul className="vq-agent-step-resources">
-                            {lookup.matches.map((match, index) => (
-                                <li key={index}>
-                                    <span>{tx(resourcePages[match.kind].label)}</span> {match.name}
-                                </li>
-                            ))}
+                            {keyedItems(lookup.matches, ({ kind, name }) => JSON.stringify([kind, name])).map(
+                                ({ item: match, key }) => (
+                                    <li key={key}>
+                                        <span>{tx(resourcePages[match.kind].label)}</span> {match.name}
+                                    </li>
+                                ),
+                            )}
                         </ul>
                     )}
                     {lookup.matchCount > lookup.matches.length && (
@@ -49,7 +53,7 @@ function StepDetails({ step }: { step: Step }) {
                     {(Object.keys(executionLabels) as (keyof typeof executionLabels)[]).map((key) => (
                         <div key={key}>
                             <dt>{tx(executionLabels[key])}</dt>
-                            <dd>{step.execution![key]}</dd>
+                            <dd>{requirePresent(step.execution)[key]}</dd>
                         </div>
                     ))}
                 </dl>

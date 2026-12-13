@@ -185,9 +185,13 @@ export function SearchCombobox({
     onOpenChange?: (open: boolean) => void;
     portal?: boolean;
     minPopupWidth?: number;
-    /** Size a portalled menu to its options and align its right edge with the trigger. */
+    /**
+     * Size a portalled menu to its options and align its right edge with the trigger.
+     */
     fitPopupToContent?: boolean;
-    /** Optional horizontal boundary for a portalled popup. */
+    /**
+     * Optional horizontal boundary for a portalled popup.
+     */
     popupBoundary?: RefObject<HTMLElement>;
     singleLineOptions?: boolean;
     onChange: (value: string) => void;
@@ -287,7 +291,8 @@ export function SearchCombobox({
                 height: Math.max(80, Math.min(360, top ? above : below)),
                 width,
                 maxWidth,
-                left: (fitPopupToContent ? end : Math.max(leftEdge, Math.min(anchor.left, rightEdge - width))) -
+                left:
+                    (fitPopupToContent ? end : Math.max(leftEdge, Math.min(anchor.left, rightEdge - width))) -
                     (reference?.left ?? 0),
                 edge: top
                     ? (reference?.bottom ?? window.innerHeight) - anchor.top + 6

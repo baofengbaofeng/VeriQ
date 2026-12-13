@@ -16,7 +16,7 @@ from srv.reports.services.run_diagnostics import (
     CaseDiagnosticFilters,
     diagnostics_page,
 )
-from srv.reports.services.run_report_orm import RunReport
+from srv.reports.services.run_report_orm import CasePageOptions, RunReport
 from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, native_state
 from srv.transport.pagination import Page, boolean_filter, enums, identifier_filter
 
@@ -56,10 +56,24 @@ class _ReportCases(NativeAPIView):
         case_execution_id = identifier_filter(args, "caseExecutionId")
         failure_code = next(iter(enums(args, "failureCode", FAILURE_CODES)), None)
         status = next(iter(enums(args, "status", _REPORT_CASE_STATUSES)), None)
+        options = CasePageOptions(
+            case_execution_id=case_execution_id,
+            failure_code=failure_code,
+            status=status,
+            diagnostics=self._diagnostics(args, failure_code),
+            include_case_titles=bool(boolean_filter(args, "includeCaseTitles")),
+        )
+        return Response(
+            RunReport(native_state(request).alias, workspace, run).case_page(page, outcome, options)
+        )
+
+    @staticmethod
+    def _diagnostics(
+        args: DjangoQueryArguments, failure_code: str | None
+    ) -> CaseDiagnosticFilters | None:
         include_diagnostics = boolean_filter(args, "includeDiagnostics")
         kinds = enums(args, "diagnosticKinds", DIAGNOSTIC_ITEM_KINDS, multiple=True)
         codes = enums(args, "failureCodes", FAILURE_CODES, multiple=True)
-        filters = None
         if include_diagnostics or kinds or codes:
             if (
                 failure_code is not None
@@ -67,18 +81,8 @@ class _ReportCases(NativeAPIView):
                 or len(codes) > len(FAILURE_CODES)
             ):
                 raise Problem(400, "INVALID_FILTER", "Invalid combined report diagnostic filters")
-            filters = CaseDiagnosticFilters(tuple(kinds), tuple(codes))
-        return Response(
-            RunReport(native_state(request).alias, workspace, run).case_page(
-                page,
-                outcome,
-                case_execution_id=case_execution_id,
-                failure_code=failure_code,
-                status=status,
-                diagnostics=filters,
-                include_case_titles=bool(boolean_filter(args, "includeCaseTitles")),
-            )
-        )
+            return CaseDiagnosticFilters(tuple(kinds), tuple(codes))
+        return None
 
 
 class _ReportDiagnostics(NativeAPIView):

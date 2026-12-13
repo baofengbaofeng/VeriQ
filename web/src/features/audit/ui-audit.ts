@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import type { PlatformComponents } from "@veriq/contracts";
 import { aiGenerationAnalysisPath } from "../ai/ai-routes";
 import { resourcePages } from "../resources/resource-routes";
@@ -82,8 +83,8 @@ function readEvent(value: string | null, id: string): UiEvent | undefined {
             return;
         return {
             id,
-            action: event.action!,
-            outcome: event.outcome!,
+            action: requirePresent(event.action),
+            outcome: requirePresent(event.outcome),
             occurredAt: event.occurredAt,
             ...(typeof event.workspaceId === "string" && uuid.test(event.workspaceId)
                 ? { workspaceId: event.workspaceId }

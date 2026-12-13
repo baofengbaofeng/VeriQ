@@ -182,6 +182,17 @@ def _listed_artifacts(uploads: ArtifactUploads, alias: str, workspace_id: str) -
     )
 
 
+def _artifact_search(term: str) -> Q:
+    """Search identifiers, kind and digest in the already authorized run projection."""
+    return (
+        Q(business_id__icontains=term)
+        | Q(case_value__icontains=term)
+        | Q(attempt_value__icontains=term)
+        | Q(kind_value__icontains=term)
+        | Q(sha256__icontains=term)
+    )
+
+
 class _RunArtifacts(_EvidenceRead):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
         """List evidence metadata for this run or a single case, without reading raw bytes."""
@@ -215,14 +226,7 @@ class _RunArtifacts(_EvidenceRead):
         if kinds:
             uploads = uploads.filter(kind_value__in=kinds)
         if page.q:
-            term = page.q.lower()
-            uploads = uploads.filter(
-                Q(business_id__icontains=term)
-                | Q(case_value__icontains=term)
-                | Q(attempt_value__icontains=term)
-                | Q(kind_value__icontains=term)
-                | Q(sha256__icontains=term)
-            )
+            uploads = uploads.filter(_artifact_search(page.q.lower()))
         return Response(_run_artifact_page(uploads, page, report, bool(include_labels)))
 
 

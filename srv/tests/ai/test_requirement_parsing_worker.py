@@ -41,11 +41,18 @@ def _word_image(*, extra_part=None):
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         archive.writestr(
             "word/document.xml",
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:r><w:drawing><a:blip r:embed="scan"/></w:drawing></w:r></w:p></w:body></w:document>',
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+            ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<w:body><w:p><w:r><w:drawing><a:blip r:embed="scan"/></w:drawing></w:r></w:p></w:body></w:document>',
         )
         archive.writestr(
             "word/_rels/document.xml.rels",
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="scan" Target="media/screen.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/></Relationships>',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="scan" '
+            'Target="media/screen.png"'
+            ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>'
+            "</Relationships>",
         )
         archive.writestr("word/media/screen.png", base64.b64decode(PNG))
         archive.writestr("word/media/private-unused.png", b"unused")

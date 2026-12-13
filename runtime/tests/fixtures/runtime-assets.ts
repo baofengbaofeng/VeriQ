@@ -12,7 +12,7 @@ import { tarBytes, zipBytes } from "./runtime-payload-archives.ts";
 /**
  * The miniature fixture provides independently computable ordinary bytes only to the real scanner and stream
  * verifier, never passing them off as the fixed official archive; the source manifest always reads the real
- * nineteen host files and copies their original bytes, and the test does not modify repository source or official
+ * twenty host files and copies their original bytes, and the test does not modify repository source or official
  * digests.
  */
 export function fact(path: string, bytes: Uint8Array): Ref {

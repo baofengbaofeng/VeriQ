@@ -1,3 +1,5 @@
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
+import { resizeDrawer } from "../support/resize-drawer";
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
@@ -36,12 +38,12 @@ test("the component index uses nested keyboard tabs and stable numbered links", 
 
     await primary.getByRole("tab", { name: "Tables", exact: true }).click();
     const secondary = page.getByRole("tablist", { name: "Table types" });
-    await expect(secondary).toHaveAttribute("aria-orientation", "vertical");
+    await expect(secondary).toHaveAttribute("aria-orientation", "horizontal");
     await expect(secondary.getByRole("tab")).toHaveText(["Simple table", "Details table", "Searchable table"]);
     const simple = secondary.getByRole("tab", { name: "Simple table", exact: true });
     await expect(simple).toHaveAttribute("aria-selected", "true");
     await simple.focus();
-    await simple.press("ArrowDown");
+    await simple.press("ArrowRight");
     const details = secondary.getByRole("tab", { name: "Details table", exact: true });
     await expect(details).toBeFocused();
     await details.press("Space");
@@ -96,8 +98,8 @@ test("operation spinner is centered and honors reduced motion", async ({ page })
     await expect(arc).toHaveCSS("animation-name", "vq-spin");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(arc).toHaveCSS("animation-name", "none");
-    const container = (await spinner.boundingBox())!;
-    const glyph = (await arc.boundingBox())!;
+    const container = requirePresent(await spinner.boundingBox());
+    const glyph = requirePresent(await arc.boundingBox());
     expect(glyph.x + glyph.width / 2).toBeCloseTo(container.x + container.width / 2, 0);
     expect(glyph.y + glyph.height / 2).toBeCloseTo(container.y + container.height / 2, 0);
 });
@@ -301,14 +303,14 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     }
     const feedback = page.getByRole("button", { name: "Waiting feedback", exact: true });
     await feedback.click();
-    const waiting = page.getByRole("dialog", { name: "Operation in progress" });
+    const waiting = page.getByRole("dialog", { name: "Operation feedback" });
     await expect(waiting).toBeVisible();
     await expect(waiting).toBeFocused();
     await expect(waiting.locator("h2")).toBeHidden();
     const success = page.getByRole("dialog", { name: "Operation succeeded" });
     await expect(success).toBeVisible();
     await expect(success).toBeFocused();
-    await expect(success.locator("h2")).toBeHidden();
+    await expect(success.locator("h2")).toBeVisible();
     await expect(success.locator(".vq-operation-message")).toHaveText("The example operation is complete");
     await expectDescriptionAlignment(success);
     await success.getByRole("button", { name: "OK" }).click();
@@ -317,7 +319,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await page.getByRole("button", { name: "Failure feedback", exact: true }).click();
     const failure = page.getByRole("dialog", { name: "Operation failed" });
     await expect(failure).toBeVisible();
-    await expect(failure.locator("h2")).toBeHidden();
+    await expect(failure.locator("h2")).toBeVisible();
     await expect(failure.locator(".vq-operation-message")).toHaveText("Enter an example name, then try again");
     await expectDescriptionAlignment(failure);
     await failure.getByRole("button", { name: "OK" }).click();
@@ -362,9 +364,8 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     expect((await draft.boundingBox())?.height).toBeGreaterThan(36);
     await expect(draft).toHaveCSS("resize", "vertical");
     await draft.fill("Preserve this note\nIncluding the second line");
-    await drawer.getByRole("button", { name: "Full width", exact: true }).click();
-    await expect(drawer).toHaveClass(/vq-sheet-full/);
-    await drawer.getByRole("button", { name: "Minimum width", exact: true }).click();
+    await resizeDrawer(drawer, "wide");
+    await resizeDrawer(drawer, "narrow");
     await expect(drawer).toHaveCSS("width", "375px");
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.keyboard.press("Escape");
@@ -419,14 +420,14 @@ for (const theme of ["light", "dark"]) {
                 expect(margin).toBe(0);
             }
         }
-        await drawer.getByRole("button", { name: "Full width", exact: true }).click();
-        await expect(drawer).toHaveCSS("width", "1920px");
+        await resizeDrawer(drawer, "wide");
+        await expect(drawer).toHaveCSS("width", "640px");
         await expect(drawer).toHaveCSS("top", "0px");
         await expect(drawer.locator(".vq-sheet-header")).toHaveCSS(
             "height",
             await topBar.evaluate((header) => getComputedStyle(header).height),
         );
-        await expect(layout).toHaveCSS("margin-inline-end", "0px");
+        await expect(layout).toHaveCSS("margin-inline-end", "640px");
     });
 }
 
@@ -495,7 +496,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     const after = await xPositions();
     expect(after[0]).toBeCloseTo(before[0], 0);
     expect(after[1]).toBeCloseTo(before[1], 0);
-    expect(after.at(-1)).toBeCloseTo(before.at(-1)!, 0);
+    expect(after.at(-1)).toBeCloseTo(requirePresent(before.at(-1)), 0);
     await area.getByRole("button", { name: "Next", exact: true }).click();
     await expect(table.getByText("DEMO-11", { exact: true })).toBeVisible();
     await expect(rowNumber).toHaveText("1");
@@ -538,9 +539,29 @@ test("table filter menus fit their longest labels and reposition wide submenus",
             label.textContent = "Selected status value with a long label ".repeat(5).trimEnd();
         });
         const fits = (label: Element) => {
-            const row = label.parentElement!.getBoundingClientRect();
-            const icon = label.parentElement!.querySelector("svg")!.getBoundingClientRect();
-            const menu = label.closest('[role="menu"]')!.getBoundingClientRect();
+            const row = (
+                label.parentElement ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).getBoundingClientRect();
+            const icon = (
+                (
+                    label.parentElement ??
+                    (() => {
+                        throw new Error("Missing test fixture");
+                    })()
+                ).querySelector("svg") ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).getBoundingClientRect();
+            const menu = (
+                label.closest('[role="menu"]') ??
+                (() => {
+                    throw new Error("Missing test fixture");
+                })()
+            ).getBoundingClientRect();
             const text = document.createRange();
             text.selectNodeContents(label);
             const lines = Array.from(text.getClientRects());
@@ -569,7 +590,12 @@ test("table filter menus fit their longest labels and reposition wide submenus",
         await expect.poll(() => optionLabel.evaluate(fits)).toBe(true);
         const submenu = page.locator(".vq-table-filter-submenu");
         const [categoryBox, submenuBox] = await Promise.all([category.boundingBox(), submenu.boundingBox()]);
-        expect(submenuBox!.width).toBeGreaterThan(Math.max(categoryBox!.x, 1280 - categoryBox!.x - categoryBox!.width));
+        expect(requirePresent(submenuBox).width).toBeGreaterThan(
+            Math.max(
+                requirePresent(categoryBox).x,
+                1280 - requirePresent(categoryBox).x - requirePresent(categoryBox).width,
+            ),
+        );
         await page.keyboard.press("Escape");
         await summary.evaluate((label) => {
             label.textContent = "Selected status value with a long label ".repeat(24).trimEnd();

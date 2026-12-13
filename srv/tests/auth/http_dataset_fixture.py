@@ -25,7 +25,7 @@ def install(settings):
             not created
             or instance.secret_ref != "browser_catalog"
             or not WorkspaceRow.objects.using(using)
-            .filter(business_id=instance.workspace_id, key="remote-form")
+            .filter(business_id=instance.workspace_id, key__startswith="remote-form-")
             .exists()
         ):
             return

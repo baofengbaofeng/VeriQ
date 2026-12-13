@@ -306,7 +306,10 @@
 [data-radix-popper-content-wrapper]:has(.report-evidence-action-tooltip),
 .vq-tooltip:has(.report-evidence-action-tooltip),
 .report-evidence-action-tooltip {
-    /* Radix can set pointer events inline while the enclosing dialog owns focus. */
+    /*
+     * Radix can set pointer events inline while the enclosing dialog owns focus.
+     */
+    /* biome-ignore lint/complexity/noImportantStyles: Radix restores pointer events inline inside a modal dialog. */
     pointer-events: none !important;
 }
 

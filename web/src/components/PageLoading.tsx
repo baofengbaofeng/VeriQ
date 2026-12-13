@@ -22,7 +22,10 @@ export function PageLoadingArea({ children }: { children: ReactNode }) {
 /**
  * First-load overlays must stay dismissed across later list searches, filters and page changes.
  */
-export function PageLoading({ pending = true, initialOnly = false }: { pending?: boolean; initialOnly?: boolean } = {}) {
+export function PageLoading({
+    pending = true,
+    initialOnly = false,
+}: { pending?: boolean; initialOnly?: boolean } = {}) {
     useAppLocale();
     const area = useContext(LoadingArea);
     const [settled, setSettled] = useState(!pending);

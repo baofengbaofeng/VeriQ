@@ -1,3 +1,4 @@
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
@@ -9,8 +10,6 @@ const runPath = `${workspacePath}/runs/${runId}`;
 const reportPath = `/reports?workspaceId=${workspace.id}&runId=${runId}#system-logs`;
 const time = "2026-06-30T12:30:00Z";
 const sourceRepository = { url: "https://source.example.test/project.git", ref: "main" };
-const local = { key: "local", kind: "LOCAL", address: "veriq-local" };
-const elk = { key: "elk", kind: "ELK", address: "https://elk.example.test" };
 const connectionsPath = `${workspacePath}/quality/evidence-connections`;
 const sshConnection = {
     id: "77777777-7777-4777-8777-777777777777",
@@ -98,28 +97,33 @@ test("defect filters use the server query and the row action edits in the same d
     await searched;
     const filter = page.getByRole("button", { name: "Filter", exact: true });
     await filter.click();
-    await page.getByRole("menuitem", { name: "Status", exact: true }).hover();
-    await page.getByRole("menuitemcheckbox", { name: "Open", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "In progress", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Source execution type", exact: true }).hover();
-    await page.getByRole("menuitemcheckbox", { name: "Manual test execution" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Automated case execution" }).click();
-    const sourceFilter = page.getByRole("menuitem", { name: "Source execution type", exact: true });
-    await expect(sourceFilter.locator(".vq-table-filter-count")).toHaveText("2");
-    await expect(sourceFilter).toHaveCSS("white-space", "nowrap");
-    expect(
-        await sourceFilter
-            .locator("span")
-            .first()
-            .evaluate((span) => span.scrollWidth <= span.clientWidth),
-    ).toBe(true);
-    await page.getByRole("menuitem", { name: "Registration dates (UTC)" }).click();
-    const dates = page.getByRole("dialog", { name: "Registration dates (UTC)" });
-    await dates.getByLabel("Start date").fill("2026-07-01");
-    await dates.getByLabel("End date").fill("2026-06-30");
+    const dates = page.getByRole("dialog", { name: "Filter test defects" });
+    for (const [label, choices] of [
+        ["Status", ["Open", "In progress"]],
+        ["Source execution type", ["Manual test execution", "Automated case execution"]],
+    ] as const) {
+        const field = dates.getByRole("combobox", { name: label, exact: true });
+        for (const name of choices) {
+            if ((await field.getAttribute("aria-expanded")) !== "true") await field.click();
+            await page.getByRole("option", { name, exact: true }).click();
+        }
+        if ((await field.getAttribute("aria-expanded")) === "true") await field.press("Escape");
+        for (const name of choices) await expect(dates.getByRole("button", { name: "Remove " + name })).toBeVisible();
+    }
+    async function setDate(name: string, isoDate: string) {
+        const group = dates.getByRole("group", { name, exact: true });
+        const [year, month, day] = isoDate.split("-");
+        for (const [part, value] of Object.entries({ year, month, day })) {
+            const segment = group.locator(`[role="spinbutton"][data-type="${part}"]`);
+            await segment.focus();
+            await segment.pressSequentially(requirePresent(value));
+        }
+    }
+    await setDate("Start date", "2026-07-01");
+    await setDate("End date", "2026-06-30");
     await dates.getByRole("button", { name: "Apply filters" }).click();
-    await expect(dates.getByLabel("Start date")).toHaveAttribute("aria-invalid", "true");
-    await dates.getByLabel("Start date").fill("2026-06-30");
+    await expect(dates.getByRole("group", { name: "Start date", exact: true })).toHaveAttribute("data-invalid", "true");
+    await setDate("Start date", "2026-06-30");
     const filtered = requestsList((params) => params.has("from"));
     await dates.getByRole("button", { name: "Apply filters" }).click();
     const params = new URL((await filtered).url()).searchParams;
@@ -242,7 +246,7 @@ test("defect registration opens a drawer from the list and the execution link", 
     await source.fill("Refund");
     await searched;
     await page.getByRole("option", { name: /Refund manual run/ }).click();
-    await expect(source).toHaveValue(new RegExp(manualId));
+    await expect(source).toHaveValue(new RegExp(manualId.slice(-12)));
     await drawer.getByRole("combobox", { name: "Source execution type" }).click();
     await page.getByRole("option", { name: "Automated case execution" }).click();
     await expect(source).toHaveValue("");
@@ -252,7 +256,7 @@ test("defect registration opens a drawer from the list and the execution link", 
     await expect(drawer.getByRole("combobox", { name: "Source execution type" })).toContainText(
         "Automated case execution",
     );
-    await expect(source).toHaveValue(new RegExp(`Checkout run.*${defectId}`));
+    await expect(source).toHaveValue(new RegExp(`Checkout run.*${defectId.slice(-12)}`));
     await expect(drawer.locator(".vq-test-defect-form-actions")).toHaveCSS("justify-content", /end$/);
     await drawer.getByLabel("Defect title").fill(title);
     await drawer.getByLabel("Defect description").fill("The checkout did not return a receipt.");
@@ -305,7 +309,7 @@ test("defect editing requires a selected passing execution before closing", asyn
     await retest.fill("Checkout");
     await expect(retest).not.toHaveAttribute("aria-invalid", "true");
     await page.getByRole("option", { name: /Checkout after correction/ }).click();
-    await expect(retest).toHaveValue(new RegExp(retestId));
+    await expect(retest).toHaveValue(new RegExp(retestId.slice(-12)));
     await save.click();
     await page
         .getByRole("dialog")
@@ -315,52 +319,46 @@ test("defect editing requires a selected passing execution before closing", asyn
     expect(writes).toEqual([{ revision: 1, state: "CLOSED", retestCaseExecutionId: retestId }]);
 });
 
-test("workspace settings validate and save only approved evidence sources", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+test("workspace evidence validates the repository URL before saving the selected source branch", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");
     const writes: unknown[] = [];
-    const details = {
-        revision: 1,
-        sourceRepository,
-        knowledgeRepository: null,
-        logSource: local,
-        availableLogSources: [local, elk],
-    };
-    await page.route(`**${workspacePath}/quality/evidence-sources`, (route) => {
-        if (route.request().method() === "GET") return route.fulfill({ json: { data: details } });
+    await page.route(`**${connectionsPath}**`, (route) => {
+        if (route.request().method() === "GET") return route.fulfill({ json: { data: pageData([]) } });
         const change = route.request().postDataJSON();
         writes.push(change);
         return route.fulfill({
-            json: { data: { ...details, revision: 2, sourceRepository: change.sourceRepository, logSource: elk } },
+            json: { data: { ...change, id: sshConnection.id, revision: 1, credentialConfigured: false } },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
     const settings = page.getByRole("tabpanel", { name: "Evidence sources" });
-    await settings.getByText("Legacy evidence settings", { exact: true }).click();
-    const source = settings.getByRole("group", { name: "Source code repository" });
+    await expect(settings.getByRole("tab", { name: "Log connections" })).toHaveAttribute("aria-selected", "true");
+    await settings.getByRole("tab", { name: "Git repositories" }).click();
+    await settings.getByRole("button", { name: "Add Git repository" }).click();
+    const source = page.getByRole("tabpanel", { name: "Source code repository" });
+    await source.getByRole("textbox", { name: "Connection name" }).fill("Source");
     const url = source.getByRole("textbox", { name: "Repository URL", exact: true });
-    await expect(url).toHaveValue(sourceRepository.url);
+    const save = source.getByRole("button", { name: "Save connection" });
     await url.fill("http://source.example.test/project.git");
-    await settings.getByRole("button", { name: "Save evidence sources" }).click();
+    await source.getByRole("textbox", { name: "Branch", exact: true }).fill("release");
+    await save.click();
     await expect(url).toHaveAttribute("aria-invalid", "true");
     expect(writes).toEqual([]);
     await url.fill(sourceRepository.url);
-    await source.getByRole("textbox", { name: "Repository ref", exact: true }).fill("release");
-    await settings.getByRole("combobox", { name: "Log source" }).click();
-    await page.getByRole("option", { name: /ELK/ }).click();
-    await settings.getByRole("button", { name: "Save evidence sources" }).click();
-    await expect(page.getByText("Evidence sources saved", { exact: true })).toBeVisible();
+    await save.click();
+    await expect(page.getByText("Evidence connection saved", { exact: true })).toBeVisible();
     expect(writes).toEqual([
-        {
-            revision: 1,
-            sourceRepository: { ...sourceRepository, ref: "release" },
-            knowledgeRepository: null,
-            logSourceKey: "elk",
-        },
+        expect.objectContaining({
+            kind: "GIT",
+            name: "Source",
+            settings: expect.objectContaining({
+                url: sourceRepository.url,
+                role: "SOURCE",
+                branch: "release",
+            }),
+        }),
     ]);
     await page.getByRole("button", { name: "OK", exact: true }).click();
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(settings.getByRole("combobox", { name: "Log source" })).toContainText("ELK");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
 
@@ -386,13 +384,15 @@ test("log connections search and paginate through the workspace API", async ({ p
     await logs.getByRole("button", { name: "2", exact: true }).click();
     await expect(logs.getByRole("cell", { name: "第二页日志", exact: true })).toBeVisible();
     expect(reads).toContainEqual({ group: "LOG", page: "2", size: "10", q: "checkout" });
-    expect(reads).toContainEqual({ kind: "GIT", page: "1", size: "10" });
+    expect(reads.some((request) => request.kind === "GIT")).toBe(false);
     await logs.getByRole("combobox", { name: "筛选日志连接类型" }).click();
     await page.getByRole("option", { name: "SSH 日志文件" }).click();
     await expect.poll(() => reads).toContainEqual({ kind: "SSH", page: "1", size: "10", q: "checkout" });
     await logs.getByRole("button", { name: "查看全部", exact: true }).click();
     await expect(logs.getByRole("cell", { name: "Checkout log", exact: true })).toBeVisible();
     await expect(logs.getByRole("searchbox", { name: "搜索日志连接" })).toHaveValue("");
+    await page.getByRole("tab", { name: "Git 仓库" }).click();
+    await expect.poll(() => reads).toContainEqual({ kind: "GIT", page: "1", size: "10" });
 });
 
 test("ordinary edits preserve the existing SSH credential and check the saved connection", async ({ page }) => {
@@ -419,7 +419,7 @@ test("ordinary edits preserve the existing SSH credential and check the saved co
     await form.getByRole("button", { name: "Save connection" }).click();
     await expect(page.getByText("Evidence connection saved", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "OK", exact: true }).click();
-    await page.getByRole("button", { name: "Check connection Main checkout log" }).click();
+    await page.getByRole("button", { name: "Test connection Main checkout log" }).click();
     await expect(page.getByText("Connection check passed", { exact: true })).toBeVisible();
     expect(writes).toEqual([
         {
@@ -582,6 +582,7 @@ test("new Git repository tabs persist their distinct role and draft", async ({ p
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
+    await page.getByRole("tab", { name: "Git repositories", exact: true }).click();
     await page.getByRole("button", { name: "Add Git repository", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add Git repository" });
     const tabs = dialog.getByRole("tablist", { name: "Repository role" });
@@ -639,6 +640,7 @@ test("a Git SSH credential uses multiline input and never appears in the connect
         return route.fulfill({ json: { data: connection } });
     });
     await page.goto("/workspaces?tab=evidence-sources");
+    await page.getByRole("tab", { name: "Git repositories", exact: true }).click();
     await page.getByRole("button", { name: "Add Git repository" }).click();
     const form = page.getByRole("dialog", { name: "Add Git repository" });
     await form.getByRole("textbox", { name: "Connection name" }).fill("Checkout source");
@@ -846,7 +848,7 @@ test("repair context expands approved excerpts as plain text with pinned provena
         { url: "https://source.example.test/knowledge.git", ref: "main" },
     );
     const context = page.getByRole("region", { name: "修复上下文" });
-    const source = context.locator("details").filter({ hasText: "源码仓库摘录" });
+    const source = context.locator("details").filter({ hasText: "源代码仓库摘录" });
     const knowledge = context.locator("details").filter({ hasText: "知识库仓库摘录" });
     await expect(source.locator("pre")).toBeHidden();
     await source.locator("summary").press("Enter");

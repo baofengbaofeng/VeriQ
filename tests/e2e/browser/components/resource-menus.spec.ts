@@ -70,7 +70,7 @@ test("long resource keys stay in the table and leave the details action reachabl
     expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
     await expect(value).toHaveText(key);
-    const details = table.getByRole("link", { name: `Details for ${name} (${key})`, exact: true });
+    const details = table.getByRole("link", { name: `Manage ${name} (${key})`, exact: true });
     await details.click();
     await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
 });
@@ -99,7 +99,7 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(rows.nth(1)).toContainText("menu_fixture");
     await expect(rows).toHaveCount(2);
     await expect(
-        rows.nth(1).getByRole("link", { name: "Details for Example fixture (menu_fixture)", exact: true }),
+        rows.nth(1).getByRole("link", { name: "Manage Example fixture (menu_fixture)", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
     await page.goBack();
@@ -189,11 +189,9 @@ test("Chinese Fixture and Assertion labels stay consistent after creation and re
         await expect(page.getByRole("heading", { name: label, exact: true, level: 1 })).toBeVisible();
         const createLabel = `新建${label}`;
         await page.getByRole("button", { name: createLabel, exact: true }).click();
-        await expect(
-            page
-                .getByRole("dialog", { name: createLabel, exact: true })
-                .getByRole("textbox", { name: "名称", exact: true }),
-        ).toBeFocused();
+        const creation = page.getByRole("dialog", { name: createLabel, exact: true });
+        await expect(creation).toBeFocused();
+        await expect(creation.getByRole("textbox", { name: "名称", exact: true })).toBeEditable();
 
         const key = `localized_${kind.toLowerCase()}`;
         const name = `${label}示例`;
@@ -271,17 +269,17 @@ test("dataset rows open their own page from the details link", async ({ page }) 
         await expect(nameCell).toHaveText(name);
         await expect(nameCell.getByRole("button")).toHaveCount(0);
         await expect(nameCell.getByRole("link")).toHaveCount(0);
-        const details = row.getByRole("link", { name: `Details for ${name} (${key})`, exact: true });
-        await expect(details).toHaveText("Details");
+        const details = row.getByRole("link", { name: `Manage ${name} (${key})`, exact: true });
+        await expect(details.locator("svg use")).toHaveAttribute("href", /#settings$/);
         await details.hover();
-        await expect(details).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        await expect(details).toHaveCSS("text-decoration-line", "underline");
+        await expect(details).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(page.getByRole("tooltip")).toHaveText("Manage");
         if (index === 0) await details.press("Enter");
         else {
             await details.press("Shift+Tab");
             await page.keyboard.press("Tab");
             await expect(details).toBeFocused();
-            await expect(details).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            await expect(details).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
             await details.click();
         }
         const heading = page.getByRole("heading", { name, exact: true, level: 1 });
@@ -295,7 +293,10 @@ test("dataset rows open their own page from the details link", async ({ page }) 
     }
     await chooseLanguage(page, "zh");
     await expect(table.getByRole("columnheader", { name: "操作", exact: true })).toHaveText("");
-    await expect(page.getByRole("link", { name: `查看 ${name}（${keys[0]}）的详情`, exact: true })).toHaveText("详情");
+    const manage = page.getByRole("link", { name: `管理 ${name}（${keys[0]}）`, exact: true });
+    await expect(manage.locator("svg use")).toHaveAttribute("href", /#settings$/);
+    await manage.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("管理");
 });
 
 /**
@@ -335,7 +336,7 @@ test("dataset headers and long values stay on one line inside the scroll area", 
     const main = page.getByRole("main");
     expect(await main.evaluate((node) => node.scrollWidth)).toBe(await main.evaluate((node) => node.clientWidth));
 
-    const details = table.getByRole("link", { name: `Details for ${name} (${key})`, exact: true });
+    const details = table.getByRole("link", { name: `Manage ${name} (${key})`, exact: true });
     await expect(details).toBeInViewport();
     await scrollArea.evaluate((node) => {
         node.scrollLeft = 160;
@@ -398,6 +399,8 @@ test("dataset table combines the standard toolbar with its range and pagination"
     const seeAll = frame.getByRole("button", { name: "All", exact: true });
     const download = frame.getByRole("button", { name: "Download", exact: true });
     await expect(filter).toBeVisible();
+    await expect(names).toHaveCount(10);
+    await selectResourceOption(size, "25");
     await expect(names).toHaveCount(11);
     await selectResourceOption(size, "10");
     await expect(names).toHaveCount(10);
@@ -478,7 +481,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
     await pager.getByRole("button", { name: "Next", exact: true }).click();
     await expect(frame.getByText("Showing 6 to 10 of 10 entries", { exact: true })).toBeVisible();
     await table
-        .getByRole("link", { name: /^Details for Spacing dataset/ })
+        .getByRole("link", { name: /^Manage Spacing dataset/ })
         .first()
         .click();
     await closeResourceEditor(page);
@@ -628,7 +631,7 @@ test("dataset creation offers four V2 formats and still opens a stored V1 draft"
         await closeResourceEditor(page);
     }
 
-    await page.getByRole("link", { name: `Details for ${legacyName} (${legacyKey})`, exact: true }).click();
+    await page.getByRole("link", { name: `Manage ${legacyName} (${legacyKey})`, exact: true }).click();
     const legacyPage = page.getByRole("main");
     await expect(legacyPage.getByRole("textbox", { name: "Row key", exact: true })).toHaveValue("legacy_row");
     await expect(legacyPage.getByRole("textbox", { name: "label", exact: true })).toHaveValue("Existing value");
@@ -670,7 +673,7 @@ test("seven resource menus expose creation only on demand and submit their own k
         await expect(start).toBeEnabled();
         await start.press("Enter");
         await expect(page.getByRole("dialog", { name: menu.create, exact: true })).toBeVisible();
-        await expect(form).toBeFocused();
+        await expect(page.getByRole("dialog", { name: menu.create, exact: true })).toBeFocused();
         await expect(form.getByRole("combobox", { name: "Kind", exact: true })).toHaveCount(0);
         const format = form.getByRole("combobox", { name: "Dataset format", exact: true });
         if (menu.kind === "DATASET") {
@@ -724,7 +727,7 @@ test("seven resource menus expose creation only on demand and submit their own k
 test("dataset copy is placed beside create and retains its own tone and focus", async ({ page }) => {
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `menu-copy-${randomUUID()}`);
-    const sourceName = `Dataset copy source ${randomUUID()}`;
+    const sourceName = `Dataset copy source ${randomUUID().slice(0, 8)}`;
     const source = await page.request.post("/api/v1/workspaces", {
         headers,
         data: { key: `copy-source-${randomUUID()}`, name: sourceName },
@@ -795,7 +798,7 @@ test("dataset copy is placed beside create and retains its own tone and focus", 
     await page.keyboard.press("Escape");
     await expect(workspace).toBeFocused();
     await expect(dialog).toBeVisible();
-    await workspace.click();
+    await workspace.fill(sourceName);
     await page.getByRole("option", { name: sourceName, exact: true }).click();
     await expect(workspace).toHaveValue(sourceName);
     await version.click();

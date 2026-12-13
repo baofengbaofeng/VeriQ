@@ -250,6 +250,7 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
         TransportSecuritySettings(allowed_hosts=[domain.netloc], allowed_origins=[origin]),
     )
 
+    # The wrapper exposes a single entry point for protected requests.
     class ProtectedEndpoint:  # pylint: disable=too-few-public-methods
         """Handle MCP routes as an ASGI callable that preserves the raw channel.
 

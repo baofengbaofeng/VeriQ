@@ -226,6 +226,7 @@ def _sql_connection(config: dict[str, Any], secret: str, ca: str | None) -> Any:
             ssl_context=ssl.create_default_context(cafile=ca),
             timeout=_TIMEOUT,
         )
+    # Load the Oracle driver only when the selected evidence source requires it.
     import oracledb  # pylint: disable=import-outside-toplevel
 
     _oracle_single_socket(config["host"], config["port"])
@@ -257,10 +258,11 @@ def _mongo_read(
     query: dict[str, Any] | None,
     redactions: list[str],
 ) -> dict[str, Any]:
+    # Load the MongoDB driver only for a MongoDB evidence query.
     from pymongo import MongoClient  # pylint: disable=import-outside-toplevel
 
     with MongoClient[dict[str, Any]](
-        host=f'[{config["host"]}]' if ":" in config["host"] else config["host"],
+        host=f"[{config['host']}]" if ":" in config["host"] else config["host"],
         port=config["port"],
         username=config["username"],
         password=secret,
@@ -328,6 +330,7 @@ if __name__ == "__main__":
     try:
         answer = run(**json.load(sys.stdin))
         print(json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
+    # Keep driver details and connection credentials out of the worker response.
     except Exception:  # pylint: disable=broad-exception-caught
         # Native driver diagnostics can contain credentials, row data and query text.
         sys.exit(1)

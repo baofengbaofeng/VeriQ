@@ -1011,7 +1011,7 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
     const rows = usePrimitiveRows(value.length),
         set = useSet();
     const indexed = useMemo(
-        () => value.map((entry, index) => ({ id: rows.keys[index]!, index, terms: [entry] })),
+        () => value.map((entry, index) => ({ id: rows.keys[index], index, terms: [entry] })),
         [value, rows.keys],
     );
     const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });

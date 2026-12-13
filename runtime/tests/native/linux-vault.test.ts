@@ -4,6 +4,7 @@
  * up on failure paths, and the result does not pose as a normal user login session or a formal unattended unlock
  * policy.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ChildProcess, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -45,7 +46,7 @@ async function identity(pid: number): Promise<Identity> {
     if (uid === undefined) throw new Error("VAULT_FIXTURE_UID_MISSING");
     return {
         pid,
-        start: value.slice(value.lastIndexOf(")") + 2).split(" ")[19]!,
+        start: requirePresent(value.slice(value.lastIndexOf(")") + 2).split(" ")[19]),
         executable: await readlink(`/proc/${pid}/exe`),
         uid: Number(uid),
     };
@@ -91,7 +92,12 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
         XDG_CONFIG_HOME: join(root, "config"),
         XDG_RUNTIME_DIR: join(root, "runtime"),
     };
-    for (const path of [env.XDG_DATA_HOME!, env.XDG_CONFIG_HOME!, env.XDG_RUNTIME_DIR!, join(root, "control")])
+    for (const path of [
+        requirePresent(env.XDG_DATA_HOME),
+        requirePresent(env.XDG_CONFIG_HOME),
+        requirePresent(env.XDG_RUNTIME_DIR),
+        join(root, "control"),
+    ])
         await mkdir(path, { mode: 0o700 });
     const previous = new Map(
         Object.keys(env)
@@ -253,7 +259,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
             { mode: 0o600 },
         );
         bus = await start("/usr/bin/dbus-daemon", ["--nofork", "--print-address=1", `--config-file=${configuration}`]);
-        await until(async () => bus!.output.includes("\n"));
+        await until(async () => requirePresent(bus).output.includes("\n"));
         env.DBUS_SESSION_BUS_ADDRESS = bus.output.trim();
         assert.match(env.DBUS_SESSION_BUS_ADDRESS, /^unix:/);
         for (const [name, value] of Object.entries(env)) if (name !== "HOME") process.env[name] = value;
@@ -384,7 +390,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
             };
         });
         await t.test("nonempty password unlock and daemon restart preserve actual key material", async () => {
-            await stop(daemon!);
+            await stop(requirePresent(daemon));
             daemon = await startDaemon(true);
             await ready();
             const result = await backend.get(scope, signal());
@@ -426,8 +432,8 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
             assert.equal((await backend.get(scope, signal())).status, "ok");
         });
         await t.test("paused own daemon makes deadlines/cancellation bounded with real helper exits", async () => {
-            assert.deepEqual(await identity(daemon!.identity.pid), daemon!.identity);
-            daemon!.child.kill("SIGSTOP");
+            assert.deepEqual(await identity(requirePresent(daemon).identity.pid), requirePresent(daemon).identity);
+            requirePresent(daemon).child.kill("SIGSTOP");
             const executable = join(fixture.root, "native/vault/veriq_agent");
             const children = channel("child_process");
             let helperPid: number | undefined;
@@ -451,7 +457,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
                 assert.ok(helperPid);
                 const loadedIdentity = await identity(helperPid);
                 assert.equal(loadedIdentity.executable, executable);
-                assert.equal(loadedIdentity.uid, process.getuid!());
+                assert.equal(loadedIdentity.uid, requirePresent(process.getuid)());
                 const comm = (await readFile(`/proc/${helperPid}/comm`, "utf8")).trim();
                 const maps = await readFile(`/proc/${helperPid}/maps`, "utf8");
                 assert.deepEqual(await identity(helperPid), loadedIdentity);
@@ -468,19 +474,19 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
                 const cancelled = backend.get(scope, abort.signal);
                 setTimeout(() => abort.abort(), 100);
                 assert.equal((await cancelled).status, "failed");
-                assert.deepEqual(await identity(daemon!.identity.pid), daemon!.identity);
-                daemon!.child.kill("SIGCONT");
+                assert.deepEqual(await identity(requirePresent(daemon).identity.pid), requirePresent(daemon).identity);
+                requirePresent(daemon).child.kill("SIGCONT");
                 await ready();
                 assert.equal((await backend.get(mutationScope, signal())).status, "missing");
                 facts.uncertainReadback = "missing-after-resume; no automatic mutation retry";
             } finally {
                 children.unsubscribe(capture);
-                if (!daemon!.exited) daemon!.child.kill("SIGCONT");
+                if (!requirePresent(daemon).exited) requirePresent(daemon).child.kill("SIGCONT");
                 await pending;
             }
         });
         await t.test("parent death terminates a real blocked native helper", async () => {
-            daemon!.child.kill("SIGSTOP");
+            requirePresent(daemon).child.kill("SIGSTOP");
             const program = join(root, "parent.mjs");
             await writeFile(
                 program,
@@ -493,7 +499,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
             let parent: VerifiedOwned | undefined;
             try {
                 parent = await start(process.execPath, [program]);
-                await until(async () => parent!.output.includes("\n"));
+                await until(async () => requirePresent(parent).output.includes("\n"));
                 const pid = Number(parent.output.trim());
                 const before = await identity(pid);
                 assert.equal(before.executable, join(fixture.root, "native/vault/veriq_agent"));
@@ -516,7 +522,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
                 };
             } finally {
                 if (parent) await stop(parent);
-                if (!daemon!.exited) daemon!.child.kill("SIGCONT");
+                if (!requirePresent(daemon).exited) requirePresent(daemon).child.kill("SIGCONT");
             }
             await ready();
         });
@@ -528,7 +534,7 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
                 assert.equal((await backend.get(other, signal())).status, "ok");
                 assert.equal((await backend.delete(other, signal())).status, "ok");
             }
-            await stop(daemon!);
+            await stop(requirePresent(daemon));
             assert.equal((await backend.get(scope, signal())).status, "unavailable");
         });
         assert(observations.every((value) => value.exitConfirmed));

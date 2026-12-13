@@ -1,7 +1,7 @@
 """Track an observed failure and its verified retest in the authorized workspace."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date
 from hashlib import sha256
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -17,8 +17,13 @@ from srv.execution.models import CaseExecutionRow
 from srv.execution.services.run_queries_orm import get_workspace_case_execution
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
-from srv.quality.defect_attachments import attachment_metadata, read_attachments, save_attachments
-from srv.quality.manual_executions import FAILURES, manual_execution
+from srv.quality.defect_attachments import (
+    DefectAttachment,
+    attachment_metadata,
+    read_attachments,
+    save_attachments,
+)
+from srv.quality.manual_executions import FAILURES, filter_creation_dates, manual_execution
 from srv.quality.models import ManualExecutionRow, TestDefectRow
 from srv.resources.models import ResourceVersionRow
 from srv.transport.pagination import Page, QueryArguments, date_filter, enums
@@ -118,10 +123,7 @@ def list_defects(
         for kind in filters.sources:
             source |= Q(**{f"{_SOURCES[kind]}__isnull": False})
         rows = rows.filter(source)
-    if filters.start is not None:
-        rows = rows.filter(created_at__gte=datetime.combine(filters.start, time.min))
-    if filters.end is not None:
-        rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
+    rows = filter_creation_dates(rows, filters.start, filters.end)
     total = rows.count()
     start = (page.page - 1) * page.size
     current = rows.order_by(*page.ordering())[start : start + page.size] if start < total else []
@@ -236,12 +238,15 @@ def _check_original_execution(
         raise _bad_source()
 
 
-def create_defect(
-    alias: str, workspace: str, employee: str, data: dict[str, Any], settings: Settings
-) -> dict[str, Any]:
-    """Capture a real failed source without changing the original execution record."""
-    manual = data.get("manualExecutionId", "").lower() or None
-    automated = data.get("caseExecutionId", "").lower() or None
+def _defect_digest(intent: list[Any], files: list[DefectAttachment]) -> str:
+    """Preserve the original fingerprint for requests that have no attachment content."""
+    if files:
+        intent.append([file.fingerprint() for file in files])
+    return sha256(canonical_bytes(intent)).hexdigest()
+
+
+def _defect_details(data: dict[str, Any]) -> tuple[str, str, str]:
+    """Normalize the text once for both the idempotency digest and the saved defect."""
     title, description, issue_key = (
         data["title"].strip(),
         data["description"].strip(),
@@ -249,14 +254,21 @@ def create_defect(
     )
     if not title or not description:
         raise Problem(422, "TEST_DEFECT_TEXT_REQUIRED", "Enter a title and description")
+    return title, description, issue_key
+
+
+def create_defect(
+    alias: str, workspace: str, employee: str, data: dict[str, Any], settings: Settings
+) -> dict[str, Any]:
+    """Capture a real failed source without changing the original execution record."""
+    manual = data.get("manualExecutionId", "").lower() or None
+    automated = data.get("caseExecutionId", "").lower() or None
+    details = _defect_details(data)
     identifier = str(
         uuid5(NAMESPACE_URL, f"veriq:defect:{workspace}:{employee}:{data['requestId'].lower()}")
     )
     files = read_attachments(data.get("attachments", []))
-    intent: list[Any] = [manual, automated, title, description, issue_key]
-    if files:
-        intent.append([file.fingerprint() for file in files])
-    digest = sha256(canonical_bytes(intent)).hexdigest()
+    digest = _defect_digest([manual, automated, *details], files)
     rows = TestDefectRow.objects.using(alias)
     existing = rows.filter(workspace_id=workspace, business_id=identifier, deleted=False).first()
     if existing:
@@ -272,9 +284,9 @@ def create_defect(
         workspace_id=workspace,
         manual_execution_id=manual,
         case_execution_id=automated,
-        title=title,
-        description=description,
-        issue_key=issue_key,
+        title=details[0],
+        description=details[1],
+        issue_key=details[2],
         state="OPEN",
         revision=1,
         request_hash=digest,
@@ -284,7 +296,12 @@ def create_defect(
     )
     save_attachments(alias, row, files, actor, settings)
     record_domain_audit(
-        alias, actor, "test_defect.created", identifier, actor_id=employee, workspace_id=workspace
+        alias,
+        actor,
+        "test_defect.created",
+        identifier,
+        actor_id=employee,
+        workspace_id=workspace,
     )
     return defect_detail(alias, row)
 

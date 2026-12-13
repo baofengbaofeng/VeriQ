@@ -53,13 +53,13 @@ function providerLabel(provider: Pick<PlatformComponents["schemas"]["ProviderDTO
  */
 async function dismissGenerationWait(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Proposed output · Running" });
-    await expect(dialog).toContainText("Refresh history to inspect or cancel");
+    await expect(dialog.getByRole("status", { name: "Running" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toBeHidden();
 }
 
 test("AI configuration keeps generation unavailable in a workspace without a provider", async ({ page }) => {
-    await editorScope(page, "ai-browser");
+    await editorScope(page, `ai-browser-${randomUUID()}`);
     await openAiSection(page, "generation-analysis");
     await expect(page.getByText("No providers configured", { exact: false })).toHaveCount(0);
     await expect(page.getByText("Deterministic execution works without a model", { exact: false })).toHaveCount(0);
@@ -80,7 +80,7 @@ test("AI configuration keeps generation unavailable in a workspace without a pro
     await expect(runId).toHaveAttribute("aria-required", "true");
     await openAiSection(page, "history");
     const history = page.getByRole("region", { name: "Call history" });
-    await expect(history.getByRole("columnheader")).toHaveCount(9);
+    await expect(history.getByRole("columnheader")).toHaveCount(10);
     await expect(history.getByRole("cell", { name: "No model calls in this Workspace" })).toBeVisible();
 });
 
@@ -187,7 +187,7 @@ test("workspace AI provider connection results are acknowledged and retained in 
 
 test("real UI config, paid-call preview, review, genuine compiler, cancel and scoped history", async ({ page }) => {
     test.setTimeout(180000);
-    const scope = await editorScope(page, "ai-full");
+    const scope = await editorScope(page, `ai-full-${randomUUID()}`);
     const compiler = await managedCompiler(page, scope);
     try {
         await createResource(page, "ELEMENT_CATALOG", "catalog");
@@ -328,12 +328,13 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await expect(page.getByRole("button", { name: "Review selected context and estimate" })).toBeDisabled();
         const other = await page.request.post("/api/v1/workspaces", {
             headers: scope.headers,
-            data: { key: "ai-other", name: "Other AI Workspace" },
+            data: { key: `ai-other-${randomUUID()}`, name: "Other AI Workspace" },
         });
         expect(other.status()).toBe(201);
         await page.reload();
         await chooseWorkspace(page, (await other.json()).data.id);
-        await expect(page.getByText("No providers configured")).toBeVisible();
+        await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toBeDisabled();
+        await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toContainText("—");
         await expect(page.getByRole("button", { name: "View generation result" })).toHaveCount(0);
     } finally {
         release?.();
@@ -344,7 +345,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
 
 test("fix1 existing CASE review increments only its draft and rejects a stale revision", async ({ page }) => {
     test.setTimeout(120000);
-    const scope = await editorScope(page, "ai-existing-fix1");
+    const scope = await editorScope(page, `ai-existing-fix1-${randomUUID()}`);
     const compiler = await managedCompiler(page, scope);
     const base = "/api/v1/workspaces/" + scope.workspaceId;
     try {
@@ -658,7 +659,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
             [
                 await aiEffectProvider(page, scope.headers, id, 11),
                 await aiEffectProvider(page, scope.headers, id, 23),
-            ].sort((a, b) => a.id.localeCompare(b.id)),
+            ].reverse(),
         );
     const listed = (await (await page.request.get("/api/v1/workspaces", { params: { size: 100 } })).json()).data
         .items as {
@@ -723,7 +724,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
             response.request().method() === "GET" &&
             url.pathname === `/api/v1/workspaces/${manualWorkspace}/ai/generations` &&
             url.searchParams.get("page") === "1" &&
-            url.searchParams.get("size") === "25"
+            url.searchParams.get("size") === "10"
         );
     });
     await page.locator(".vq-data-table").getByRole("button", { name: "All", exact: true }).click();
@@ -906,7 +907,8 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         const betaLists = aiEffectLists(page, scope.beta);
         await chooseWorkspace(page, scope.beta);
         expect(await betaLists).toEqual([[], []]);
-        await expect(page.getByText("No providers configured")).toBeVisible();
+        await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toBeDisabled();
+        await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toContainText("—");
         release?.();
         hold = false;
         const alphaHistory = async () => {
@@ -932,7 +934,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         await expect(page.getByRole("button", { name: "View generation result" })).toHaveCount(0);
         await openAiSection(page, "history");
         const emptyTable = page.getByRole("region", { name: "Call history" }).getByRole("table");
-        await expect(emptyTable.getByRole("columnheader")).toHaveCount(9);
+        await expect(emptyTable.getByRole("columnheader")).toHaveCount(10);
         await expect(emptyTable.getByRole("cell", { name: "No model calls in this Workspace" })).toBeVisible();
         await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
         await expect(page.getByRole("dialog", { name: "Proposed output · Completed" })).toBeHidden();

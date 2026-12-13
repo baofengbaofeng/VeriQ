@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { join, isAbsolute } from "node:path";
 import { mkdir, mkdtemp, lstat, realpath, readFile, chmod } from "node:fs/promises";
 import { canonicalBytes, validateSchema } from "@veriq/contracts";
@@ -202,7 +203,7 @@ export async function produceRuntimeV1(
     for (const file of entryInventory.files.filter((file) => file.path !== ".veriq-entry-trace.json"))
         await copyReleaseFile(join(build, file.path), join(runtime, "entry"), file.path, file, 0o644);
     await copyReleaseFile(join(build, ".veriq-entry-trace.json"), evidence, "entry-observation.json");
-    const traceFile = entryInventory.files.find((file) => file.path === ".veriq-entry-trace.json")!;
+    const traceFile = requirePresent(entryInventory.files.find((file) => file.path === ".veriq-entry-trace.json"));
     if (traceFile.sizeBytes > 4 * 1024 * 1024) throw new Error("RUNTIME_ENTRY_OBSERVATION_LIMIT");
     const trace = JSON.parse(await readFile(join(evidence, "entry-observation.json"), "utf8")) as {
         sources: string[];

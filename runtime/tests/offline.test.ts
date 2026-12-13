@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { chromiumForTest } from "./support/chromium.ts";
 import { test, mock } from "node:test";
 import { updatePrivate } from "../src/host/private-files.ts";
@@ -21,10 +22,10 @@ test("signed legacy assertions retain frozen bytes and use the current catalog k
     try {
         const bundle = await f.archive({ legacyAssertion: true });
         const installed = await verifyBundle(bundle, { trust: f.trust, destination: join(f.dir, "assertion") });
-        const frozen = installed.snapshot.assets.find((asset) => asset.versionId === id(16))!;
+        const frozen = requirePresent(installed.snapshot.assets.find((asset) => asset.versionId === id(16)));
         const { resources, versions } = installed.resourceSnapshot();
-        const resource = resources.find((item) => item.id === frozen.resourceId)!;
-        const version = versions.find((item) => item.id === frozen.versionId)!;
+        const resource = requirePresent(resources.find((item) => item.id === frozen.resourceId));
+        const version = requirePresent(versions.find((item) => item.id === frozen.versionId));
         assert.equal(frozen.kind, "ASSERTION_TEMPLATE");
         assert.equal(resource.kind, "ASSERTION");
         assert.deepEqual(version.content, { kind: "ASSERTION", document: frozen.document });
@@ -103,7 +104,7 @@ test(
             );
             const state = structuredClone(f.issuer);
             state.revision++;
-            state.keys[0]!.revoked = true;
+            requirePresent(state.keys[0]).revoked = true;
             // The test refreshes issuer state through the registered control address and device token; the
             // fixture checks the request method and endpoint, then returns revocation and replacement records.
             const replacement = generateKeyPairSync("ed25519")
@@ -124,7 +125,7 @@ test(
             const request = mock.method(
                 RuntimeClient.prototype,
                 "request",
-                async function (path: string, method: string, _body: unknown, token: string) {
+                async (path: string, method: string, _body: unknown, token: string) => {
                     assert.equal(path, "/api/v1/runtime/issuer");
                     assert.equal(method, "GET");
                     assert.equal(token, config.deviceToken);
@@ -143,12 +144,12 @@ test(
             remote = f.issuer;
             await assert.rejects(f.trust.refresh(config), /ISSUER_ROLLBACK/);
             await assert.rejects(
-                f.trust.bind(f.issuer, "https://control.test", f.issuer.keys[0]!.fingerprint),
+                f.trust.bind(f.issuer, "https://control.test", requirePresent(f.issuer.keys[0]).fingerprint),
                 /ISSUER_KEY_REVOKED/,
             );
             const altered = structuredClone(state);
             altered.revision++;
-            altered.keys[0] = { ...state.keys[1]!, keyId: "key_1" };
+            altered.keys[0] = { ...requirePresent(state.keys[1]), keyId: "key_1" };
             remote = altered;
             await assert.rejects(f.trust.refresh(config), /ISSUER_REPLACEMENT/);
             request.mock.restore();
@@ -258,7 +259,7 @@ test("OOB fingerprint never admits appended signers or their unsigned revision",
             ],
         };
         for (const trust of [new TrustStore(join(f.dir, "first-bind")), f.trust]) {
-            await trust.bind(injected, "https://control.test", f.issuer.keys[0]!.fingerprint);
+            await trust.bind(injected, "https://control.test", requirePresent(f.issuer.keys[0]).fingerprint);
             const input = await f.archive({
                 signing: { keyId: "attacker", privateKey: attacker.privateKey },
             });
@@ -323,7 +324,7 @@ test(
                     keys: [...f.issuer.keys, key],
                 },
                 "https://control.test",
-                f.issuer.keys[0]!.fingerprint,
+                requirePresent(f.issuer.keys[0]).fingerprint,
             );
             const config = {
                 server: "https://control.test",
@@ -353,7 +354,7 @@ test(
                 issuers: {
                     [f.issuer.issuerId]: {
                         ...f.issuer,
-                        keys: [{ ...f.issuer.keys[0]!, revoked: true }, key],
+                        keys: [{ ...requirePresent(f.issuer.keys[0]), revoked: true }, key],
                     },
                 },
             }));
@@ -364,10 +365,10 @@ test(
                     {
                         issuerId: "renamed",
                         revision: 999,
-                        keys: [{ ...f.issuer.keys[0]!, keyId: "alias" }],
+                        keys: [{ ...requirePresent(f.issuer.keys[0]), keyId: "alias" }],
                     },
                     "https://control.test",
-                    f.issuer.keys[0]!.fingerprint,
+                    requirePresent(f.issuer.keys[0]).fingerprint,
                 ),
                 /ISSUER_KEY_REVOKED/,
             );
@@ -388,7 +389,7 @@ test("execution boundary rechecks signed installed bytes instead of trusting a V
         });
         const checked = await reverifyInstalled(bundle.directory, { trust: f.trust });
         assert.equal(checked.manifest.bundleId, bundle.manifest.bundleId);
-        const member = bundle.manifest.files.find((f) => f.path.endsWith(".test.ts"))!;
+        const member = requirePresent(bundle.manifest.files.find((f) => f.path.endsWith(".test.ts")));
         await chmod(join(bundle.directory, member.path), 0o600);
         await writeFile(join(bundle.directory, member.path), 'console.log("tampered")');
         await assert.rejects(reverifyInstalled(bundle.directory, { trust: f.trust }), /BUNDLE_(HASH|SIZE)_MISMATCH/);
@@ -432,7 +433,7 @@ test("disconnected missing credential failure is durable without a platform requ
             /UPLOAD_FAILED/,
         );
         const pending = await LocalStore.open(join(f.dir, "local"));
-        assert.equal(pending.history(result.workspaceId)[0]!.uploadState, "PENDING");
+        assert.equal(requirePresent(pending.history(result.workspaceId)[0]).uploadState, "PENDING");
         pending.close();
         const { createServer } = await import("node:http");
         let received = 0;
@@ -543,8 +544,8 @@ test(
                 engineVersion: "0.1.0",
                 runnerSdkVersion: "0.1.0",
                 dependencies: approved.entry.dependencies,
-                packageJson: approved.files["package.json"]!,
-                packageLock: approved.files["package-lock.json"]!,
+                packageJson: requirePresent(approved.files["package.json"]),
+                packageLock: requirePresent(approved.files["package-lock.json"]),
                 files: Object.fromEntries(
                     Object.entries(approved.files).filter(([path]) => path.startsWith("vendor/")),
                 ),
@@ -583,40 +584,43 @@ test(
                     })),
                 ),
             );
-            assert.equal(result.attempts[0]!.processStopped, true);
-            assert.equal(result.attempts[0]!.processStopScope, "FULL_DESCENDANT_TREE");
+            assert.equal(result.attempts[0].processStopped, true);
+            assert.equal(result.attempts[0].processStopScope, "FULL_DESCENDANT_TREE");
             assert.equal(result.revocationStatus, "UNKNOWN");
-            const trace = result.attempts[0]!.artifacts.find((a) => a.kind === "TRACE");
+            const trace = result.attempts[0].artifacts.find((a) => a.kind === "TRACE");
             assert(trace);
             const { LocalReports } = await import("../src/offline/reports.ts");
             const reports = new LocalReports(join(f.dir, "local"), () => true);
             const reportSnapshot = await reports.snapshot(result.workspaceId, result.localRunId);
-            assert.equal(reportSnapshot.reports[0]!.gateNow.passed, false);
+            assert.equal(requirePresent(reportSnapshot.reports[0]).gateNow.passed, false);
             assert.equal(
-                (reportSnapshot.reports[0]!.cases[0]!.attempts[0]!.facts as Record<string, unknown>).processStopScope,
+                (
+                    requirePresent(requirePresent(requirePresent(reportSnapshot.reports[0]).cases[0]).attempts[0])
+                        .facts as Record<string, unknown>
+                ).processStopScope,
                 "FULL_DESCENDANT_TREE",
             );
-            assert.equal(reportSnapshot.reports[0]!.statistics.firstPassCount, 1);
+            assert.equal(requirePresent(reportSnapshot.reports[0]).statistics.firstPassCount, 1);
             const { LocalReportAdapter } = await import(
                 new URL("../../web/src/features/reports/adapters.ts", import.meta.url).href
             );
             const adapter = new LocalReportAdapter(reportSnapshot);
             assert.equal((await adapter.report(result.localRunId)).run.id, result.localRunId);
             assert.equal(
-                (await adapter.display(result.localRunId, result.attempts[0]!.attemptId)).metadataStatus,
+                (await adapter.display(result.localRunId, result.attempts[0].attemptId)).metadataStatus,
                 "AVAILABLE",
             );
             assert.equal(
-                reportSnapshot.history[result.attempts[0]!.attemptId]!.length,
-                result.attempts[0]!.lastSequence,
+                requirePresent(reportSnapshot.history[result.attempts[0].attemptId]).length,
+                result.attempts[0].lastSequence,
             );
             assert.equal(
                 sha(
                     await reports.readRaw(
                         result.workspaceId,
                         result.localRunId,
-                        result.attempts[0]!.attemptId,
-                        trace.artifactId!,
+                        result.attempts[0].attemptId,
+                        requirePresent(trace.artifactId),
                     ),
                 ),
                 trace.sha256,
@@ -625,14 +629,14 @@ test(
                 new LocalReports(join(f.dir, "local"), () => false).readRaw(
                     result.workspaceId,
                     result.localRunId,
-                    result.attempts[0]!.attemptId,
-                    trace.artifactId!,
+                    result.attempts[0].attemptId,
+                    requirePresent(trace.artifactId),
                 ),
                 /RAW_EVIDENCE_FORBIDDEN/,
             );
 
             const bytes = await readFile(
-                join(f.dir, "local", "work", result.attempts[0]!.attemptId, "evidence", trace.path),
+                join(f.dir, "local", "work", result.attempts[0].attemptId, "evidence", trace.path),
             );
             assert.equal(sha(bytes), trace.sha256);
             const store = await LocalStore.open(join(f.dir, "local"));
@@ -663,7 +667,7 @@ test(
                 ),
             );
             assert.equal(debugResult.dirty, true);
-            assert.equal(debugResult.attempts[0]!.sourceKind, "DRAFT_DEBUG");
+            assert.equal(debugResult.attempts[0].sourceKind, "DRAFT_DEBUG");
             const invalid = await verifyBundle(await f.archive({ dslOnly: true, dslError: true }), {
                 trust: f.trust,
                 destination: join(f.dir, "invalid-draft"),
@@ -679,8 +683,8 @@ test(
                 debug: true,
             });
             assert.equal(invalidResult.outcome, "ERROR");
-            assert.equal(invalidResult.attempts[0]!.failureCode, "UNKNOWN_ELEMENT");
-            assert.equal(invalidResult.attempts[0]!.diagnostics?.[0]?.code, "UNKNOWN_ELEMENT");
+            assert.equal(invalidResult.attempts[0].failureCode, "UNKNOWN_ELEMENT");
+            assert.equal(invalidResult.attempts[0].diagnostics?.[0]?.code, "UNKNOWN_ELEMENT");
             failPage = 1;
             const retried = await runOffline(bundle, {
                 trust: f.trust,
@@ -703,7 +707,10 @@ test(
                 ),
             );
             assert.equal(retried.attempts.length, 2);
-            assert.notEqual(retried.attempts[0]!.execution!.namespace, retried.attempts[1]!.execution!.namespace);
+            assert.notEqual(
+                requirePresent(retried.attempts[0].execution).namespace,
+                requirePresent(requirePresent(retried.attempts[1]).execution).namespace,
+            );
             /**
              * The fault is injected only into the COMMIT operation of a real SQLite transaction that has written
              * SPAWNING; subsequent rollback, stop, and reporting still follow the production flow. An uncommitted
@@ -742,14 +749,14 @@ test(
                 });
                 assert.equal(injected, true);
                 assert.equal(faultResult.attempts.length, 1);
-                assert.equal(faultResult.attempts[0]!.processStopped, false);
-                assert.equal(faultResult.attempts[0]!.processStopScope, undefined);
+                assert.equal(faultResult.attempts[0].processStopped, false);
+                assert.equal(faultResult.attempts[0].processStopScope, undefined);
                 const faultStore = await LocalStore.open(faultRoot);
                 assert.equal(faultStore.active()?.state, "QUARANTINED");
                 assert.deepEqual(faultStore.result(faultResult.workspaceId, faultResult.localRunId), faultResult);
                 faultStore.close();
                 await assert.rejects(
-                    readFile(join(faultRoot, "processes", `${faultResult.attempts[0]!.attemptId}.process.json`)),
+                    readFile(join(faultRoot, "processes", `${faultResult.attempts[0].attemptId}.process.json`)),
                     { code: "ENOENT" },
                 );
             } finally {
@@ -769,13 +776,13 @@ test(
             });
             await reached;
             const cancellationStore = await LocalStore.open(join(f.dir, "local"));
-            const active = cancellationStore.active()!;
+            const active = requirePresent(cancellationStore.active());
             cancellationStore.cancel(active.workspaceId, active.runId);
             cancellationStore.close();
             const cancelledResult = await cancelled;
             assert.equal(cancelledResult.outcome, "CANCELLED");
-            assert.equal(cancelledResult.attempts[0]!.processStopped, true);
-            assert.equal(cancelledResult.attempts[0]!.processStopScope, "FULL_DESCENDANT_TREE");
+            assert.equal(cancelledResult.attempts[0].processStopped, true);
+            assert.equal(cancelledResult.attempts[0].processStopScope, "FULL_DESCENDANT_TREE");
             const { spawn } = await import("node:child_process");
             reached = new Promise<void>((resolve) => {
                 observed = resolve;
@@ -827,9 +834,11 @@ test(
                 );
             assert(recoveredRun);
             assert.equal(
-                recoveredStore
-                    .result(id(99), String(recoveredRun.id))
-                    .attempts.find((attempt) => attempt.attemptId === recovered?.attemptId)!.processStopScope,
+                requirePresent(
+                    recoveredStore
+                        .result(id(99), String(recoveredRun.id))
+                        .attempts.find((attempt) => attempt.attemptId === recovered?.attemptId),
+                ).processStopScope,
                 "FULL_DESCENDANT_TREE",
             );
             assert(recoveredStore.history(id(99)).some((r) => r.state === "FINISHED"));

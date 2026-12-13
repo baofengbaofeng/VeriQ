@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installDesktopTransport } from "./ipc/adapters";
@@ -21,7 +22,7 @@ if (theme === "dark" || theme === "light") {
 const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
 });
-createRoot(document.getElementById("root")!).render(
+createRoot(requirePresent(document.getElementById("root"))).render(
     <QueryClientProvider client={client}>
         <AppLocaleProvider>
             <App />

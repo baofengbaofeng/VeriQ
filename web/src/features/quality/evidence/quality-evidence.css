@@ -109,10 +109,12 @@
     background: transparent;
 }
 
-/* Flexible tracks follow the limits for connection name, host:port/database, and environment name. */
+/*
+ * Flexible tracks follow the limits for connection name, host:port/database, and environment name.
+ */
 .vq-database-connections {
-    --vq-directory-columns: max-content minmax(12ch, 200fr) max-content minmax(16ch, 325fr)
-        minmax(12ch, 160fr) repeat(3, max-content) var(--vq-directory-action,);
+    --vq-directory-columns: max-content minmax(12ch, 200fr) max-content minmax(16ch, 325fr) minmax(12ch, 160fr)
+        repeat(3, max-content) var(--vq-directory-action, 0px);
 }
 
 .vq-database-connections .vq-evidence-address {

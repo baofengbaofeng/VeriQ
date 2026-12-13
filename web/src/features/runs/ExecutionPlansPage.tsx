@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { useLocalSort } from "../../components/table-sort";
 import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
@@ -23,7 +24,7 @@ import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { Auth } from "../accounts/auth-context";
 import { inheritAgentFormSignal, request } from "../../transport/api";
 import { runtimeApi, type Runtime } from "../runtimes/adapters";
-import { type Workspace } from "../workspaces/adapters";
+import type { Workspace } from "../workspaces/adapters";
 import { IconButton, Button } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
 import { Sheet } from "../../components/Sheet";
@@ -612,7 +613,12 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const status = useQuery({
         queryKey: ["workspace", workspace.id, "plan-status", receipt?.runId],
         queryFn: ({ signal: q }) =>
-            request<S["RunDTO"]>(base + "/runs/" + receipt!.runId, "GET", undefined, AbortSignal.any([signal, q])),
+            request<S["RunDTO"]>(
+                base + "/runs/" + requirePresent(receipt).runId,
+                "GET",
+                undefined,
+                AbortSignal.any([signal, q]),
+            ),
         enabled: !!receipt && receiptOpen,
         refetchInterval: (query) => (query.state.data?.state === "FINISHED" ? false : 2000),
     });
@@ -715,6 +721,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         </ConfirmDialog>
     );
     const discussPlan = (plan: Plan) => {
+        closePlanDetail();
         const overlap = tx(`Overlap: ${plan.overlapPolicy}`);
         const state = tx(plan.archived ? "归档 / Archived" : "Active plan");
         const details = [
@@ -748,7 +755,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             summary: { title: tx("执行计划"), subtitle: plan.name, details },
             prompt: [
                 tx(
-                    "Review this execution plan and suggest suitable changes. Flag anything that needs more information.",
+                    "Review this execution plan and suggest suitable changes. Flag anything " +
+                        "that needs more information.",
                 ),
                 ...fields.map(([label, value]) => `${label}: ${value}`),
             ].join("\n"),
@@ -927,7 +935,6 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                 },
                             ]}
                         >
-                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                             <TableViewport as="section" aria-label={tx("Plan list")} tabIndex={0}>
                                 <Table className="vq-plan-table" aria-label={tx("Plan list")}>
                                     <colgroup>
@@ -2159,7 +2166,6 @@ function ServiceAccounts({
                                     { label: tx("Status"), value: tokenStatus },
                                 ]}
                             >
-                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                                 <TableViewport as="section" aria-label={tokensLabel} tabIndex={0}>
                                     <Table className="vq-plan-table vq-token-table" aria-label={tokensLabel}>
                                         <thead>

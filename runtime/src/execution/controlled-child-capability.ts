@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
@@ -117,8 +118,8 @@ export async function runControlledChildCapability(
                 stdio: ["ignore", "ignore", "ignore", "ipc", fd],
             });
             waited = new Promise((resolve) => {
-                child!.once("exit", () => resolve());
-                child!.once("error", () => resolve());
+                requirePresent(child).once("exit", () => resolve());
+                requirePresent(child).once("error", () => resolve());
             });
             child.on("message", (value) => {
                 facts = value;
@@ -153,8 +154,7 @@ export async function runControlledChildCapability(
               }
             | undefined;
         if (
-            !actual ||
-            actual.same !== true ||
+            actual?.same !== true ||
             actual.intent !== true ||
             actual.spawned !== true ||
             actual.exited !== true ||

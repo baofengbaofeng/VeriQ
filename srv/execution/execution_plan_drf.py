@@ -17,6 +17,7 @@ from srv.execution.models import ExecutionPlanRow
 from srv.execution.services.plan_commands_orm import archive_workspace_plan, write_workspace_plan
 from srv.execution.services.plan_matrix_orm import preview_plan_matrix
 from srv.execution.services.plan_queries_orm import (
+    PlanFilters,
     MAX_PLAN_REVISION,
     get_workspace_plan,
     plan_page,
@@ -93,10 +94,12 @@ class PlanCollection(NativeAPIView):
             native_state(request).alias,
             workspace_id,
             page,
-            archived=boolean_filter(args, "archived"),
-            name=text_filter(args, "name"),
-            suite_resource_id=identifier_filter(args, "suiteResourceId"),
-            overlap_policies=enums(args, "overlapPolicy", set(OVERLAP_POLICIES)),
+            PlanFilters(
+                archived=boolean_filter(args, "archived"),
+                name=text_filter(args, "name"),
+                suite_resource_id=identifier_filter(args, "suiteResourceId"),
+                overlap_policies=enums(args, "overlapPolicy", set(OVERLAP_POLICIES)),
+            ),
         )
         return Response(page.result([plan_representation(plan) for plan in rows], count))
 

@@ -7,6 +7,7 @@
  * always
  * blocks migration.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { join } from "node:path";
 import { validateSchema } from "@veriq/contracts";
 import { isPreSpawnState } from "./pre-spawn.ts";
@@ -109,7 +110,7 @@ export async function requireStoppedHistory(root: string): Promise<void> {
                  * integrating with the business write flow.
                  */
                 if (process.platform === "darwin") {
-                    const processRecord = await records!.read(`${id}.process.json`, 65536);
+                    const processRecord = await requirePresent(records).read(`${id}.process.json`, 65536);
                     if (!matchesControlledClaim(processRecord, record.claim))
                         throw new Error("UNPROVED_PROCESS_HISTORY");
                 }
@@ -148,9 +149,9 @@ export async function requireStoppedHistory(root: string): Promise<void> {
             ] as const) {
                 for (const name of names) {
                     if (!/^[a-zA-Z0-9_-]{1,100}\.json$/.test(name)) throw new Error("INVALID_ATTEMPT_HISTORY");
-                    const value = (await directory!.read(name, 65536)) as WindowsAttemptRecord;
+                    const value = (await requirePresent(directory).read(name, 65536)) as WindowsAttemptRecord;
                     if (directory === archived && active.has(name)) {
-                        const original = (await attempts!.read(name, 65536)) as WindowsAttemptRecord;
+                        const original = (await requirePresent(attempts).read(name, 65536)) as WindowsAttemptRecord;
                         if (!sameSettledAttempt(original, value)) throw new Error("ATTEMPT_ARCHIVE_CONFLICT");
                     } else await requireAttempt(name.slice(0, -5), value);
                 }

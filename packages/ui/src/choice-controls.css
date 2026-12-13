@@ -1,4 +1,6 @@
-/* TailAdmin Form Elements selection controls. The input owns the accessible state and form value. */
+/*
+ * TailAdmin Form Elements selection controls. The input owns the accessible state and form value.
+ */
 input.vq-choice {
     --vq-choice-edge: #d1d5db;
     --vq-choice-surface: #fff;
@@ -55,7 +57,7 @@ input.vq-choice:is(:checked, :where([type="checkbox"]):indeterminate):not(:disab
 }
 
 input.vq-choice[type="checkbox"]:checked {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.4 6.2 2.2 2.2L9.7 3.5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("./check.svg");
 }
 
 input.vq-choice[type="checkbox"]:indeterminate {
@@ -86,7 +88,7 @@ input.vq-choice:disabled:is(:checked, :where([type="checkbox"]):indeterminate) {
 }
 
 input.vq-choice[type="checkbox"]:checked:disabled:not(:indeterminate) {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.4 6.2 2.2 2.2L9.7 3.5' fill='none' stroke='%239ca3af' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("./check-disabled.svg");
 }
 
 @media (forced-colors: active) {

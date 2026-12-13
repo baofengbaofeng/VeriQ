@@ -393,8 +393,10 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             if release in {"title", "parsing"}:
                 cursor.execute(
                     "INSERT INTO veriq_requirement_documents "
-                    "(id,business_id,workspace_id,`key`,revision,source_name,source_format,content_hash,source_fragments) "
-                    "VALUES (18400,'doc','workspace','legacy',1,'original.md','MARKDOWN',SHA2('source',256),JSON_ARRAY())"
+                    "(id,business_id,workspace_id,`key`,revision,source_name,"
+                    "source_format,content_hash,source_fragments) "
+                    "VALUES (18400,'doc','workspace','legacy',1,"
+                    "'original.md','MARKDOWN',SHA2('source',256),JSON_ARRAY())"
                 )
             if release == "originals":
                 cursor.execute(

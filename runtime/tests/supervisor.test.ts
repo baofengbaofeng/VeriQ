@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -166,7 +167,9 @@ test("a changed execution UID in the private journal cannot authorize signalling
         });
         await child.firstLine();
         original = await readFile(path, "utf8");
-        await writeFile(path, JSON.stringify({ ...JSON.parse(original), uid: process.getuid!() + 1 }), { mode: 0o600 });
+        await writeFile(path, JSON.stringify({ ...JSON.parse(original), uid: requirePresent(process.getuid)() + 1 }), {
+            mode: 0o600,
+        });
         const receipt = await supervisor.terminateAttempt("uid", "RECOVERY");
         assert.equal(receipt.processStopped, false);
         assert.equal(receipt.processStopScope, undefined);
@@ -302,12 +305,13 @@ test(
             await gone;
             const until = performance.now() + 3000;
             while (
-                ((await supervisor.isRunning(observed!.worker)) || (await supervisor.isRunning(observed!.detached))) &&
+                ((await supervisor.isRunning(requirePresent(observed).worker)) ||
+                    (await supervisor.isRunning(requirePresent(observed).detached))) &&
                 performance.now() < until
             )
                 await delay(20);
-            assert.equal(await supervisor.isRunning(observed!.worker), false);
-            assert.equal(await supervisor.isRunning(observed!.detached), false);
+            assert.equal(await supervisor.isRunning(requirePresent(observed).worker), false);
+            assert.equal(await supervisor.isRunning(requirePresent(observed).detached), false);
             assert.equal((await supervisor.terminateAttempt("parent", "RECOVERY")).processStopped, true);
         } finally {
             if (parent.exitCode === null && parent.signalCode === null) parent.kill("SIGKILL");

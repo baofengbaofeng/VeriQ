@@ -4,6 +4,7 @@
  * connection, and original object exit, and does not claim from this that the complete business flow, installation
  * entry point, or entire platform is ready.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, realpath, rm, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -61,7 +62,9 @@ async function fixture(
         launch: (
             scenario?: string,
             kind?: "TEST" | "VALIDATE" | "CLEANUP",
-            prepare?: (context: any) => Promise<void> | void,
+            prepare?: (
+                context: import("../../src/execution/darwin-source.ts").DarwinLaunchContext,
+            ) => Promise<void> | void,
         ) => Promise<OwnedProcess>;
         servers: BrowserServer[];
     }) => Promise<void>,
@@ -81,8 +84,8 @@ async function fixture(
     process.env.VERIQ_AGENT_TEST_SECRET = "public-fixture-agent-only-secret";
     const children: { child: ChildProcess; exited: Promise<void> }[] = [];
     const originalSpawn = childProcess.spawn;
-    childProcess.spawn = ((...args: any[]) => {
-        const child = (originalSpawn as (...args: any[]) => ChildProcess)(...args);
+    childProcess.spawn = ((...args: Parameters<typeof childProcess.spawn>) => {
+        const child = originalSpawn(...args);
         if (child.pid)
             children.push({
                 child,
@@ -102,9 +105,9 @@ async function fixture(
         assert.ok(!options?.args?.includes("--no-sandbox"));
         for (const key of ["NODE_OPTIONS", "DEBUG", "DYLD_INSERT_LIBRARIES", "VERIQ_AGENT_TEST_SECRET"])
             assert.equal(options?.env?.[key], undefined);
-        assert.deepEqual(Object.keys(options!.env!).sort(), ["HOME", "LANG", "PATH", "TMPDIR"]);
-        assert.ok(options!.env!.HOME!.startsWith(root + "/"));
-        assert.ok(options!.env!.TMPDIR!.startsWith(root + "/"));
+        assert.deepEqual(Object.keys(requirePresent(options.env)).sort(), ["HOME", "LANG", "PATH", "TMPDIR"]);
+        assert.ok(requirePresent(requirePresent(options.env).HOME).startsWith(root + "/"));
+        assert.ok(requirePresent(requirePresent(options.env).TMPDIR).startsWith(root + "/"));
         const server = await launchServer(options);
         servers.push(server);
         const child = server.process();
@@ -132,7 +135,7 @@ async function fixture(
             id,
             servers,
             async launch(scenario = "normal", kind = "TEST", prepare) {
-                const result = await processes!.start(
+                const result = await requirePresent(processes).start(
                     id,
                     {
                         executable: process.execPath,
@@ -217,7 +220,10 @@ for (const scenario of ["normal", "business-failure"])
                 }),
                 /UNSUPPORTED/,
             );
-            const forbidden = [servers[0]!.wsEndpoint(), new URL(servers[0]!.wsEndpoint()).pathname];
+            const forbidden = [
+                requirePresent(servers[0]).wsEndpoint(),
+                new URL(requirePresent(servers[0]).wsEndpoint()).pathname,
+            ];
             for (const file of [
                 join(root, "processes", `${id}.process.json`),
                 join(root, "processes", `${id}.controlled.json`),
@@ -470,7 +476,10 @@ test("cancellation during preparation closes admission before a late startup can
             release = resolve;
         });
         const pending = launch("normal", "TEST", async (context) => {
-            assert.throws(() => context.publish("arbitrary.json", Buffer.from("{}")), /MEMBER/);
+            assert.throws(
+                () => Reflect.apply(context.publish, context, ["arbitrary.json", Buffer.from("{}")]),
+                /MEMBER/,
+            );
             assert.throws(() => context.publish("invocation.json", Buffer.alloc(65537)), /LIMIT/);
             entered();
             await pause;
@@ -491,9 +500,9 @@ test("cancellation during preparation closes admission before a late startup can
 test("unexpected actual Chrome exit and preparation failure stay quarantined", async () => {
     await fixture(async ({ processes, id, launch, servers }) => {
         const owned = await launch();
-        await servers[0]!.kill();
+        await requirePresent(servers[0]).kill();
         await new Promise<void>((resolve) => {
-            const child = servers[0]!.process();
+            const child = requirePresent(servers[0]).process();
             if (child.exitCode !== null || child.signalCode !== null) resolve();
             else child.once("exit", () => resolve());
         });
@@ -628,7 +637,13 @@ test("private history rejects mixed proofs, orphan members and stale claim gener
         await assert.rejects(requireStoppedHistory(root), /RECOVERY/);
         await writeFile(join(attempts, `${id}.json`), JSON.stringify(history), { mode: 0o600 });
         assert.throws(
-            () => new ProcessSupervisor(join(root, "other-processes"), 500, undefined, {} as any),
+            () =>
+                new ProcessSupervisor(
+                    join(root, "other-processes"),
+                    500,
+                    undefined,
+                    {} as import("../../src/execution/darwin-source.ts").DarwinSourceCapability,
+                ),
             /CAPABILITY/,
         );
         const otherId = randomUUID(),

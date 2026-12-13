@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { builtinModules } from "node:module";
 import { posix } from "node:path";
 import ts from "typescript";
@@ -157,7 +158,7 @@ async function graphReferences(graph: DependencyGraph, recipe: Recipe, reader: I
             adjacency.set(edge.from, list);
         }
     for (let index = 0; index < queue.length; index++)
-        for (const target of adjacency.get(queue[index]!) ?? [])
+        for (const target of adjacency.get(requirePresent(queue[index])) ?? [])
             if (!reached.has(target)) {
                 reached.add(target);
                 queue.push(target);
@@ -245,13 +246,15 @@ async function graphReferences(graph: DependencyGraph, recipe: Recipe, reader: I
         const root = graph.instances.filter((p) => p.root === "npm");
         if (
             root.length !== 1 ||
-            root[0]!.name !== "npm" ||
-            root[0]!.version !== npm.npmVersion ||
-            !equal(root[0]!.packageJson, npm.npmPackageJson)
+            requirePresent(root[0]).name !== "npm" ||
+            requirePresent(root[0]).version !== npm.npmVersion ||
+            !equal(requirePresent(root[0]).packageJson, npm.npmPackageJson)
         )
             fail("PAYLOAD_GRAPH_MISMATCH");
         if (
-            !graph.rootBindings.some((b) => b.consumer === "npm/bin/npm-cli.js" && b.to === root[0]!.id) ||
+            !graph.rootBindings.some(
+                (b) => b.consumer === "npm/bin/npm-cli.js" && b.to === requirePresent(root[0]).id,
+            ) ||
             graph.rootBindings.some((b) => !owner(graph, b.consumer))
         )
             fail("PAYLOAD_GRAPH_MISMATCH");
@@ -363,7 +366,7 @@ export async function verifyPackageContents(
         if (bins !== undefined) {
             const names =
                 typeof bins === "string"
-                    ? [p.name.split("/").pop()!]
+                    ? [requirePresent(p.name.split("/").pop())]
                     : bins && typeof bins === "object" && !Array.isArray(bins)
                       ? Object.keys(bins)
                       : fail("PAYLOAD_BIN_UNSUPPORTED");
@@ -397,16 +400,17 @@ export async function verifyPackageContents(
             fail("PAYLOAD_GRAPH_MISMATCH");
     }
     for (const b of graph.bins) {
-        const pkg = manifestMap.get(b.owner)!;
+        const pkg = requirePresent(manifestMap.get(b.owner));
         let declared = pkg.bin;
-        if (typeof declared === "string") declared = { [String(pkg.name).split("/").pop()!]: declared };
+        if (typeof declared === "string") declared = { [requirePresent(String(pkg.name).split("/").pop())]: declared };
         if (!declared || typeof declared !== "object" || Array.isArray(declared)) fail("PAYLOAD_BIN_UNSUPPORTED");
         const target = (declared as Record<string, unknown>)[b.name];
         if (
             typeof target !== "string" ||
             target.startsWith("/") ||
             target.includes("\\") ||
-            posix.normalize(`${graph.instances.find((p) => p.id === b.owner)!.root}/${target}`) !== b.targetPath
+            posix.normalize(`${requirePresent(graph.instances.find((p) => p.id === b.owner)).root}/${target}`) !==
+                b.targetPath
         )
             fail("PAYLOAD_BIN_UNSUPPORTED");
         const fact = inventory.files.find((f) => f.path === b.targetPath);
@@ -525,13 +529,13 @@ export async function verifyGraph(
         if (output.kind === "asset") {
             if (output.imports.length) fail("PAYLOAD_GRAPH_MISMATCH");
             if (/\.(?:js|mjs|cjs)$/.test(output.path)) {
-                const file = trees.entries.inventory.files.find((f) => f.path === output.path)!;
+                const file = requirePresent(trees.entries.inventory.files.find((f) => f.path === output.path));
                 if (imports(await reader.script(recipe.entries, file), file.path).length)
                     fail("PAYLOAD_GRAPH_MISMATCH");
             }
             continue;
         }
-        const file = trees.entries.inventory.files.find((f) => f.path === output.path)!;
+        const file = requirePresent(trees.entries.inventory.files.find((f) => f.path === output.path));
         const actual = imports(await reader.script(recipe.entries, file), file.path).map((f) =>
             edgeFor(f, file.path, trees.entries.inventory.files),
         );

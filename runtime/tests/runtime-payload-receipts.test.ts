@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { canonicalBytes } from "@veriq/contracts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,7 +18,7 @@ for (const kind of ["entries", "execution", "dependencies", "native", "engine"] 
         }));
 test("native test-only defines fail production admission", async () =>
     fixture(async (f) => {
-        f.receipts.native.outputs[0]!.defines.push("VERIQ_FAULT_INJECTION=1");
+        requirePresent(f.receipts.native.outputs[0]).defines.push("VERIQ_FAULT_INJECTION=1");
         await assert.rejects(verify(await f.save(), f.expected, { inputRoot: f.root }), failure);
     }));
 test("engine raw inventory digest cannot substitute canonical selected entry digest", async () =>
@@ -46,15 +47,15 @@ test("node archive references and npm graph endpoints must close without claimin
 test("native exact production source and macro sets are mandatory", async () => {
     for (const change of [
         (f: Parameters<Parameters<typeof fixture>[0]>[0]) => {
-            f.receipts.native.outputs[0]!.sourceFiles = [
-                f.sourceBinding.files.find((x) => x.path.endsWith("producer.mjs"))!,
+            requirePresent(f.receipts.native.outputs[0]).sourceFiles = [
+                requirePresent(f.sourceBinding.files.find((x) => x.path.endsWith("producer.mjs"))),
             ];
         },
         (f: Parameters<Parameters<typeof fixture>[0]>[0]) => {
-            f.receipts.native.outputs[0]!.defines.push("CUSTOM_NAMESPACE=other");
+            requirePresent(f.receipts.native.outputs[0]).defines.push("CUSTOM_NAMESPACE=other");
         },
         (f: Parameters<Parameters<typeof fixture>[0]>[0]) => {
-            f.receipts.native.outputs[1]!.defines.push("NAPI_VERSION=9");
+            requirePresent(f.receipts.native.outputs[1]).defines.push("NAPI_VERSION=9");
         },
     ])
         await fixture(async (f) => {
@@ -94,7 +95,7 @@ test("all receipt kinds and nested DTOs reject missing and unknown fields", asyn
                     let target: unknown = copy;
                     for (const key of location) target = (target as Record<string | number, unknown>)[key];
                     const value = target as Record<string, unknown>;
-                    if (action === "missing") delete value[Object.keys(value)[0]!];
+                    if (action === "missing") delete value[requirePresent(Object.keys(value)[0])];
                     else value.unexpected = "secret";
                     let input = await f.save();
                     if (docPath === f.recipe.source.binding.path) {
@@ -128,8 +129,8 @@ test("receipt kinds missing refs tools and archive layout bindings reject", asyn
             f.recipe.entries.buildReceipt = f.recipe.execution.buildReceipt;
         },
         (f: ReturnType<typeof model>) => {
-            f.recipe.tools[0]!.evidence = {
-                ...f.recipe.tools[0]!.evidence,
+            requirePresent(f.recipe.tools[0]).evidence = {
+                ...requirePresent(f.recipe.tools[0]).evidence,
                 path: "evidence/missing.txt",
             };
         },
@@ -137,7 +138,7 @@ test("receipt kinds missing refs tools and archive layout bindings reject", asyn
             f.chromeReceipt.layoutSha256 = "f".repeat(64);
         },
         (f: ReturnType<typeof model>) => {
-            f.nodeReceipt.npmGraph.instances[0]!.lockSnapshot = "other-archive";
+            requirePresent(f.nodeReceipt.npmGraph.instances[0]).lockSnapshot = "other-archive";
         },
         (f: ReturnType<typeof model>) => {
             f.receipts.execution.build.toolNames = ["node", "pnpm"];
@@ -159,13 +160,13 @@ test("engine dependencies JSON must match original inventory dependencies", asyn
     fixture(async (f) => {
         const update = (path: string, content: Buffer) => {
             f.put(`trees/engine/${path}`, content);
-            const fact = f.inventories.engine.files.find((x) => x.path === path)!;
+            const fact = requirePresent(f.inventories.engine.files.find((x) => x.path === path));
             fact.sizeBytes = content.length;
             fact.sha256 = hash(content);
             return { path, sizeBytes: fact.sizeBytes, sha256: fact.sha256 };
         };
         const changed = update("dependencies.json", bytes([]));
-        Object.assign(f.receipts.engine.files.find((x) => x.path === "dependencies.json")!, changed);
+        Object.assign(requirePresent(f.receipts.engine.files.find((x) => x.path === "dependencies.json")), changed);
         const raw = bytes(f.engineInventory);
         f.receipts.engine.inventory = update("inventory.json", raw) as typeof f.receipts.engine.inventory;
         f.receipts.engine.entrySha256 = hash(canonicalBytes(f.engineInventory.engines[0]));
@@ -218,7 +219,7 @@ for (const [path, limit] of [
  */
 test("fix1 full verifier accepts small source-first evidence reuse once", async () =>
     fixture(async (f) => {
-        const ref = f.recipe.tools[0]!.evidence;
+        const ref = requirePresent(f.recipe.tools[0]).evidence;
         f.sourceBinding.files.push({ ...ref });
         rebindSource(f);
         const report = await verify(await f.save(), f.expected, { inputRoot: f.root });

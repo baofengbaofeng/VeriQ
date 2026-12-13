@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -36,7 +37,10 @@ test("doctor keeps package probing and validates explicit distribution versions"
     assert.equal(selected.checks.find((item) => item.name === "control network")?.ok, false);
     for (const name of ["@veriq/compiler", "@veriq/runner-sdk"]) {
         assert.equal(selected.checks.find((item) => item.name === name)?.ok, true);
-        assert.match(selected.checks.find((item) => item.name === name)!.detail, /verified distribution/);
+        assert.match(
+            requirePresent(selected.checks.find((item) => item.name === name)).detail,
+            /verified distribution/,
+        );
     }
 });
 

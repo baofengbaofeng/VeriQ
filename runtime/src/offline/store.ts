@@ -8,6 +8,7 @@
  * process can obtain only a scope-filtered status projection; database paths, SQL, and connection capability are not
  * exposed through the desktop protocol, and execution ownership changes must use the transaction interface below.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { DatabaseSync } from "node:sqlite";
 import { chmod, lstat } from "node:fs/promises";
 import { join } from "node:path";
@@ -192,7 +193,7 @@ export class LocalStore {
                     VALUES(1,?,?,?,'ALLOCATED',1,?,?)`,
                 )
                 .run(runId, workspaceId, attemptId, storeActor, storeActor);
-            const owner = this.active()!;
+            const owner = requirePresent(this.active());
             const observed = Date.now();
             this.db
                 .prepare(
@@ -351,12 +352,14 @@ export class LocalStore {
         this.transaction(() => {
             this.requireOwner(owner);
             if (owner.runId !== runId || owner.attemptId !== event.attemptId) throw new Error("LOCAL_OWNERSHIP_LOST");
-            const last = this.db
-                .prepare(
-                    "SELECT COALESCE(MAX(sequence),0) AS sequence, COUNT(*) AS count FROM veriq_local_events WHERE a" +
-                        "ttempt_id=?",
-                )
-                .get(event.attemptId)!;
+            const last = requirePresent(
+                this.db
+                    .prepare(
+                        "SELECT COALESCE(MAX(sequence),0) AS sequence, COUNT(*) AS count FROM veriq_local_events " +
+                            "WHERE attempt_id=?",
+                    )
+                    .get(event.attemptId),
+            );
             if (Number(last.sequence) + 1 !== event.sequence || Number(last.count) >= 10000)
                 throw new Error("INVALID_LOCAL_EVENT_SEQUENCE");
             if (Buffer.byteLength(JSON.stringify(event)) > 65536) throw new Error("LOCAL_EVENT_LIMIT");
@@ -694,7 +697,7 @@ export class LocalStore {
         for (const row of rows)
             this.db
                 .prepare("UPDATE veriq_local_lifecycle SET last_checked=?,updated_by=? WHERE run_id=?")
-                .run(now, storeActor, row.id!);
+                .run(now, storeActor, requirePresent(row.id));
         return rows;
     }
     /**

@@ -4,8 +4,10 @@ CREATE TABLE `veriq_database_evidence` (
   `workspace_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Owning workspace identifier.',
   `run_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Original online run identifier.',
   `attempt_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Original attempt identifier.',
-  `connection_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Approved workspace connection identifier.',
-  `request_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Caller request identifier for replay.',
+  `connection_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT
+    'Approved workspace connection identifier.',
+  `request_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT
+    'Caller request identifier for replay.',
   `connection_revision` int unsigned NOT NULL COMMENT 'Frozen source policy revision.',
   `request_hash` varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Canonical request digest.',
   `result` json NOT NULL COMMENT 'Bounded redacted observation and rule verdict.',

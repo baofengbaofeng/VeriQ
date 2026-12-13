@@ -51,7 +51,9 @@ export type TableExportColumn<Row> = {
     value: (row: Row) => string | number | boolean | null | undefined;
 };
 
-/** Recognize identifier columns in user-defined dataset schemas. */
+/**
+ * Recognize identifier columns in user-defined dataset schemas.
+ */
 export function isIdentifierField(field?: string) {
     return !!field && (/(?:^|[_ -])(?:id|uuid)$/i.test(field) || /(?:Id|ID|Uuid|UUID)$/.test(field));
 }

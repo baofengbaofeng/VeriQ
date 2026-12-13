@@ -50,7 +50,7 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
     """
     # Keep the original field within its published bounds and expose complete metadata to newer clients.
     attachments = row.attachments or []
-    legacy_attachments = []
+    legacy_attachments: list[dict[str, Any]] = []
     legacy_bytes_left = 2 * 1024 * 1024
     for attachment in attachments:
         if len(legacy_attachments) == 3:

@@ -101,12 +101,18 @@ form.vq-plan-section {
 }
 
 .vq-plan-version-row > .vq-field:nth-child(2) > .vq-workspace-combobox {
-    /* Size the version column from its label and hint. */
+    /*
+     * Size the version column from its label and hint.
+     */
     contain: inline-size;
 }
 
 .vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker {
     --vq-current-control-inline-padding: 4px;
+}
+
+.vq-plan-account-nav > button {
+    justify-self: start;
 }
 
 .vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker > button {
@@ -151,10 +157,6 @@ form.vq-plan-section {
 .vq-plan-account-nav,
 .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
     display: grid;
-}
-
-.vq-plan-account-nav > button {
-    justify-self: start;
 }
 
 .vq-plan-account-tabs {

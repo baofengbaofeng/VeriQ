@@ -759,7 +759,7 @@ function DatasetRows({
                                                         field={field}
                                                         readOnly={readOnly}
                                                         label={key}
-                                                        value={row.values[key]!}
+                                                        value={row.values[key]}
                                                         onChange={(v) => values(key, v)}
                                                         onClear={() => patch({ values: without(row.values, key) })}
                                                     />
@@ -780,7 +780,7 @@ function DatasetRows({
                                                 aria-label={tx("Remove row")}
                                                 tooltip={tx("Remove row")}
                                                 disabled={readOnly || state.busy}
-                                                onClick={() => setRemoval({ id: ids.keys[index]!, key: row.key })}
+                                                onClick={() => setRemoval({ id: ids.keys[index], key: row.key })}
                                             >
                                                 <svg
                                                     aria-hidden="true"

@@ -3,11 +3,12 @@
  * cleanup and cancellation and produces CaseResult (register-case).
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { connectedDatasetResolver, type HttpDatasetReader } from "./datasets.js";
 import { isDeepStrictEqual } from "node:util";
 import { RetryObservation, type RetrySafety } from "./retry-safety.js";
 import { EvidencePolicy, type RestrictedEvidence } from "./evidence.js";
-import { type Page, type TestInfo, type Route } from "@playwright/test";
+import type { Page, TestInfo, Route } from "@playwright/test";
 import { controlledBrowserTest as test } from "./controlled-browser.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -216,7 +217,7 @@ export async function executeCase(
             ? {
                   credentials: {
                       async resolve(reference, signal) {
-                          const value = await options.credentials!.resolve(reference, signal);
+                          const value = await requirePresent(options.credentials).resolve(reference, signal);
                           evidence.protect(value);
                           return value;
                       },
@@ -334,7 +335,7 @@ export async function executeCase(
             if (!options.datasetProtected) throw new Error("SSO_SCOPE_UNAVAILABLE");
         }
         const identity = await bounded(
-            (signal) => options.lifecycle!.authenticate(lifecycleContext(signal)),
+            (signal) => requirePresent(options.lifecycle).authenticate(lifecycleContext(signal)),
             60000,
             options.signal,
         );
@@ -352,7 +353,12 @@ export async function executeCase(
             preparing = true;
             result.cleanupStatus = "PENDING";
             const prepared = await bounded(
-                (signal) => options.lifecycle!.prepare!(fixture!, lifecycleContext(signal)),
+                (signal) =>
+                    requirePresent(requirePresent(options.lifecycle).prepare).call(
+                        requirePresent(options.lifecycle),
+                        requirePresent(fixture),
+                        lifecycleContext(signal),
+                    ),
                 60000,
                 options.signal,
             );
@@ -371,12 +377,13 @@ export async function executeCase(
                 options.readHttpDataset,
             ),
             datasetProtected: options.datasetProtected === true,
-            onBusinessRequest: (method) => retryObservation!.method(method),
+            onBusinessRequest: (method) => requirePresent(retryObservation).method(method),
             page: options.page,
             onEvent: async (event) => {
                 if (options.onEvent)
                     await options.onEvent(
-                        options.redact!(
+                        requirePresent(options.redact).call(
+                            options,
                             evidence.redactProtocol(event as unknown as JsonValue),
                         ) as unknown as import("./context.js").LiveStepEvent,
                     );
@@ -405,8 +412,7 @@ export async function executeCase(
         if (plan.document.kind === "WRITE" && result.businessOutcome === "PASSED") {
             const checkpoint = allSteps(result.steps).find((s) => s.id === plan.persistenceCheckpointStepId);
             if (
-                !checkpoint ||
-                checkpoint.status !== "PASSED" ||
+                checkpoint?.status !== "PASSED" ||
                 !checkpoint.assertions.some((a) => a.status === "PASSED" && a.severity !== "WARN")
             ) {
                 result.businessOutcome = "FAILED";
@@ -455,7 +461,7 @@ export async function executeCase(
                             await Promise.allSettled(ctx?.inFlight ?? []);
                             if (signal.aborted || options.page.isClosed()) throw new Error("PAGE_CLEANUP_UNAVAILABLE");
                             const context = createStepContext({
-                                ...stepOptions!,
+                                ...requirePresent(stepOptions),
                                 signal,
                                 deadline,
                                 onEvent: async (event) => {
@@ -487,7 +493,13 @@ export async function executeCase(
         if (preparing) {
             try {
                 await bounded(
-                    (signal) => options.lifecycle!.cleanup!(fixture!, token, lifecycleContext(signal)),
+                    (signal) =>
+                        requirePresent(requirePresent(options.lifecycle).cleanup).call(
+                            requirePresent(options.lifecycle),
+                            requirePresent(fixture),
+                            token,
+                            lifecycleContext(signal),
+                        ),
                     30000,
                 );
                 if (!result.cleanupErrorCode) result.cleanupStatus = "SUCCEEDED";
@@ -497,7 +509,14 @@ export async function executeCase(
         }
         if (options.lifecycle?.dispose) {
             try {
-                await bounded((signal) => options.lifecycle!.dispose!(lifecycleContext(signal)), 30000);
+                await bounded(
+                    (signal) =>
+                        requirePresent(requirePresent(options.lifecycle).dispose).call(
+                            requirePresent(options.lifecycle),
+                            lifecycleContext(signal),
+                        ),
+                    30000,
+                );
             } catch {
                 cleanupFailed("AUTH_CLEANUP_FAILED");
             }
@@ -527,7 +546,10 @@ export async function executeCase(
         });
         await options.onEvent?.({
             type: "CASE_FINISHED",
-            result: options.redact!(evidence.redactProtocol(result as unknown as JsonValue)) as unknown as CaseResult,
+            result: requirePresent(options.redact).call(
+                options,
+                evidence.redactProtocol(result as unknown as JsonValue),
+            ) as unknown as CaseResult,
         });
         await emit({ type: "CASE_FINISHED", result });
     } catch {

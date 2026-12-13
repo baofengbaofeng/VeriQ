@@ -682,9 +682,8 @@ function WorkspaceMembers({
             )}
             <div
                 hidden={selected !== "members"}
-                role={canManage ? "tabpanel" : undefined}
                 id={prefix + "-members-panel"}
-                aria-labelledby={canManage ? prefix + "-members-tab" : undefined}
+                {...(canManage ? { role: "tabpanel", "aria-labelledby": prefix + "-members-tab" } : {})}
             >
                 {!globalDirectory && active && <MemberRoster ws={ws} refresh={refresh} />}
                 {globalDirectory && (
@@ -1010,7 +1009,10 @@ function WorkspaceMembers({
                         >
                             <DialogHeading
                                 title={tx("Invitation link")}
-                                description={`${tx(deliveryMessage)} ${tx("Share this link privately with the invited user.")}`}
+                                description={[
+                                    tx(deliveryMessage),
+                                    tx("Share this link privately with the invited user."),
+                                ].join(" ")}
                             >
                                 <DialogCloseButton label={tx("Close")} />
                             </DialogHeading>

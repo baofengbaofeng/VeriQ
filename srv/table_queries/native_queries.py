@@ -212,6 +212,12 @@ def _snapshot_window(
     return where, params, limit, int(count[0]) if count else 0
 
 
+_SAVED_ROW_PROJECTION = (
+    "CAST(items.position + %s - 1 AS CHAR), "
+    "JSON_OBJECT('row', items.value, 'index', items.position + %s - 1)"
+)
+
+
 def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tuple[list[Any], int]:
     """Snapshot bodies never leave MySQL: search and count or narrow the JSON range first.
 
@@ -224,11 +230,8 @@ def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tup
         where, params, limit, total = _snapshot_window(cursor, context.business_id, page, expanded)
         if offset >= total:
             return [], total
-        position = "items.position + %s - 1"
         if saved:
-            selected = (
-                f"CAST({position} AS CHAR), JSON_OBJECT('row', items.value, 'index', {position})"
-            )
+            selected = _SAVED_ROW_PROJECTION
             position_offset = 0 if page.q or page.sort else offset
             params = [position_offset, position_offset, *params]
         else:
@@ -273,26 +276,10 @@ def _text_json(path: str) -> Func:
     return Func(value, function="JSON_UNQUOTE", output_field=CharField())
 
 
-def _page(
-    alias: str,
-    context: TableQueryContextRow,
-    page: Page,
-    filters: TableQueryFilters,
-    *,
-    sample_binding: str | None = None,
-) -> tuple[list[Any], int]:
-    if context.kind == "HTTP_SAMPLE" or sample_binding is not None:
-        binding = (
-            TableQueryValueRow.objects.using(alias)
-            .filter(
-                query_id=context.business_id,
-                row_id="binding",
-            )
-            .values_list("value", flat=True)
-            .first()
-        )
-        if context.kind != "HTTP_SAMPLE" or sample_binding is None or binding != sample_binding:
-            raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
+def _validate_page_filters(
+    context: TableQueryContextRow, page: Page, filters: TableQueryFilters
+) -> None:
+    """Validate each selector and sort against the locked query kind before counting rows."""
     row_type = filters.row_type
     if row_type is not None and (context.kind != "FORM_ROWS" or not 1 <= len(row_type) <= 64):
         raise Problem(
@@ -315,6 +302,58 @@ def _page(
         ):
             continue
         raise Problem(400, "INVALID_SORT", "Field unavailable in this table")
+
+
+def _ordered_values(
+    values: QuerySet[TableQueryValueRow], page: Page
+) -> QuerySet[TableQueryValueRow]:
+    """Map the allowed sort keys to the corresponding text or numeric JSON expression."""
+    ordering = []
+    for index, item in enumerate(page.ordering("position")):
+        key = item.lstrip("-")
+        if key != "position":
+            name = f"sort_key_{index}"
+            if key in {"locator_type", "exact_match"}:
+                values = values.alias(
+                    **{name: _text_json("$.type" if key == "locator_type" else "$.exact")}
+                )
+            else:
+                path = _numeric_path(key, False)
+                values = values.alias(
+                    **{
+                        name: RawSQL(
+                            _numeric_expression("`value`"), [path, path], output_field=FloatField()
+                        )
+                    }
+                )
+            key = name
+        ordering.append(("-" if item.startswith("-") else "") + key)
+    return values.order_by(*ordering)
+
+
+def _page(
+    alias: str,
+    context: TableQueryContextRow,
+    page: Page,
+    filters: TableQueryFilters,
+    *,
+    sample_binding: str | None = None,
+) -> tuple[list[Any], int]:
+    if context.kind == "HTTP_SAMPLE" or sample_binding is not None:
+        binding = (
+            TableQueryValueRow.objects.using(alias)
+            .filter(
+                query_id=context.business_id,
+                row_id="binding",
+            )
+            .values_list("value", flat=True)
+            .first()
+        )
+        if context.kind != "HTTP_SAMPLE" or sample_binding is None or binding != sample_binding:
+            raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
+    _validate_page_filters(context, page, filters)
+    editor = context.kind == "EDITOR_CHOICES"
+    row_type = filters.row_type
     if context.kind in SNAPSHOT_KINDS:
         return _snapshot_page(alias, context, page)
     values = TableQueryValueRow.objects.using(alias).filter(query_id=context.business_id)
@@ -340,27 +379,7 @@ def _page(
     offset = (page.page - 1) * page.size
     if offset >= total:
         return [], total
-    ordering = []
-    for index, item in enumerate(page.ordering("position")):
-        key = item.lstrip("-")
-        if key != "position":
-            name = f"sort_key_{index}"
-            if key in {"locator_type", "exact_match"}:
-                values = values.alias(
-                    **{name: _text_json("$.type" if key == "locator_type" else "$.exact")}
-                )
-            else:
-                path = _numeric_path(key, False)
-                values = values.alias(
-                    **{
-                        name: RawSQL(
-                            _numeric_expression("`value`"), [path, path], output_field=FloatField()
-                        )
-                    }
-                )
-            key = name
-        ordering.append(("-" if item.startswith("-") else "") + key)
-    rows = values.order_by(*ordering).values_list("row_id", "value")[offset : offset + page.size]
+    rows = _ordered_values(values, page).values_list("row_id", "value")[offset : offset + page.size]
     return [
         {"id": identifier, "value": value[2] if editor else value} for identifier, value in rows
     ], total

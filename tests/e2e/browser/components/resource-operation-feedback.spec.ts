@@ -152,7 +152,7 @@ test("resource settings report rename, archive, and restore after writes", async
     const { id } = (await created.json()).data;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: `Details for ${name} (${key})`, exact: true }).click();
+    await page.getByRole("link", { name: `Manage ${name} (${key})`, exact: true }).click();
     const renamed = "Renamed resource dataset";
     const editor = page.getByRole("main");
     await editor.getByRole("tab", { name: "Settings & references", exact: true }).click();
@@ -205,7 +205,7 @@ test("resource save shows results and preserves recovery for a stale revision", 
     const path = `${base}/${id}/draft`;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Feedback dataset (feedback_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Feedback dataset (feedback_dataset)" }).click();
     const editor = page.getByRole("main");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
     await label.fill("Edited locally");
@@ -266,7 +266,7 @@ test("a transient draft reload failure keeps edits made after saving", async ({ 
     const path = `${base}/${id}/draft`;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: `Details for ${name} (${key})`, exact: true }).click();
+    await page.getByRole("link", { name: `Manage ${name} (${key})`, exact: true }).click();
     const editor = page.getByRole("main");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
     await label.fill("Saved value");
@@ -327,7 +327,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     const { id } = (await created.json()).data;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Filterable dataset (filterable_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Filterable dataset (filterable_dataset)" }).click();
     const editor = page.getByRole("main");
     const search = editor.getByRole("searchbox", { name: "Search row keys", exact: true });
     const secondPage = page.waitForResponse((response) => {
@@ -346,8 +346,8 @@ test("filtered dataset row edits retain their original draft positions", async (
     const loaded = await secondPage;
     expect(loaded.status()).toBe(200);
     const rowKeys = editor.getByRole("textbox", { name: "Row key", exact: true });
-    await expect(rowKeys.nth(0)).toHaveValue("row_26");
-    await expect(rowKeys.nth(1)).toHaveValue("row_27");
+    await expect(rowKeys.nth(0)).toHaveValue("row_11");
+    await expect(rowKeys.nth(1)).toHaveValue("row_12");
     await expect(search).toBeVisible();
     const queryPath = new URL(loaded.url()).pathname;
     const filterRows = async (key: string) => {
@@ -399,7 +399,19 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `aligned-dataset-${randomUUID()}`);
     const base = `/api/v1/workspaces/${workspaceId}/resources`;
-    const names = ["description", "category", "variant", "details", "notes"];
+    const names = [
+        "description",
+        "category",
+        "variant",
+        "details",
+        "notes",
+        "sku",
+        "stock",
+        "vendor",
+        "currency",
+        "region",
+        "availability",
+    ];
     const fields = Object.fromEntries(
         names.map((name) => [
             name,
@@ -435,11 +447,11 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     const { id } = (await created.json()).data;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Aligned dataset (aligned_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Aligned dataset (aligned_dataset)" }).click();
     const editor = page.getByRole("main");
     const fieldsTable = editor.getByRole("group", { name: "Dataset fields", exact: true });
     const records = editor.getByRole("table", { name: "Dataset rows", exact: true });
-    await expect(fieldsTable.locator(".vq-dataset-field-card")).toHaveCount(5);
+    await expect(fieldsTable.locator(".vq-dataset-field-card")).toHaveCount(names.length);
     const fieldNames = await fieldsTable.locator(".vq-dataset-field-name").allTextContents();
     expect(fieldNames.toSorted()).toEqual(names.toSorted());
     await expect(records.getByRole("columnheader")).toHaveText([
@@ -466,7 +478,7 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
         expect(control.y).toBeGreaterThanOrEqual(rowBox.y);
         expect(control.y + control.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
     }
-    const gutter = records.locator("..");
+    const gutter = records.locator("xpath=ancestor::div[contains(@class, 'vq-dataset-table-scroll')][1]");
     expect(await gutter.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 
@@ -516,7 +528,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Details for Tab state dataset (tab_state_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Tab state dataset (tab_state_dataset)" }).click();
     const editor = page.getByRole("main");
     const sections = editor.getByRole("tablist", { name: "Dataset editor", exact: true });
     const visual = sections.getByRole("tab", { name: "Data (Form)", exact: true });
@@ -555,11 +567,11 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(versions).toBeFocused();
     await versions.press("Enter");
     await expect(editor.getByRole("tabpanel", { name: "Versions", exact: true })).toBeVisible();
-    await expect(editor.getByRole("heading", { name: "Immutable versions and diff", exact: true })).toBeVisible();
+    await expect(editor.getByRole("tab", { name: "Immutable versions and diff", exact: true })).toBeVisible();
     await settings.click();
     await expect(editor.getByRole("tabpanel", { name: "Settings & references", exact: true })).toBeVisible();
-    await expect(editor.getByRole("heading", { name: "Resource settings", exact: true })).toBeVisible();
-    await expect(editor.getByRole("heading", { name: "Reference impact", exact: true })).toBeVisible();
+    await expect(editor.getByRole("tab", { name: "Resource settings", exact: true })).toBeVisible();
+    await expect(editor.getByRole("tab", { name: "Reference impact", exact: true })).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
     await visual.click();
     await expect(value).toHaveValue("Unsaved draft value");

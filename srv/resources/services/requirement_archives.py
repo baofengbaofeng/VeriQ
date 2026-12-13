@@ -4,6 +4,7 @@ from collections.abc import Callable
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+# The hardened parser does not ship type stubs for this interface.
 from defusedxml.ElementTree import DefusedXMLParser  # type: ignore[import-untyped]
 
 from srv.core.problem import Problem

@@ -4,6 +4,7 @@
  * period can be retired; cleanup keeps the minimal idempotent tombstone and stop facts, does not scan arbitrary disk
  * directories, guess old mtimes, or delete the engine or credentials.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import lockfile from "proper-lockfile";
@@ -84,7 +85,7 @@ async function requireOfflineStopped(root: string, store: LocalStore): Promise<v
         for (const name of names) {
             const match = /^([a-zA-Z0-9_-]{1,100})\.(?:process|drained|controlled)\.json$/.exec(name);
             if (!match) throw new Error("LOCAL_RETENTION_UNKNOWN_PROCESS");
-            ids.add(match[1]!);
+            ids.add(requirePresent(match[1]));
         }
         const processes = new ProcessSupervisor(join(root, "processes"));
         for (const id of ids) {

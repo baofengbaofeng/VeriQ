@@ -419,22 +419,19 @@ function UserDirectory({ userId }: { userId: string }) {
                                     <tr key={target.id}>
                                         <td>
                                             <Tooltip
+                                                focusable
                                                 content={`${target.displayName} · ${target.id}`}
                                                 disableHoverableContent
                                             >
-                                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full name and ID. */}
-                                                <span className="vq-admin-user-identity" tabIndex={0}>
+                                                <span className="vq-admin-user-identity">
                                                     <Avatar name={target.displayName} showTitle={false} />
                                                     <span className="vq-admin-user-name">{target.displayName}</span>
                                                 </span>
                                             </Tooltip>
                                         </td>
                                         <td>
-                                            <Tooltip content={target.email} disableHoverableContent>
-                                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the full email. */}
-                                                <span className="vq-admin-user-email" tabIndex={0}>
-                                                    {target.email}
-                                                </span>
+                                            <Tooltip focusable content={target.email} disableHoverableContent>
+                                                <span className="vq-admin-user-email">{target.email}</span>
                                             </Tooltip>
                                         </td>
                                         <td>{tx(target.systemAdmin ? "System administrator" : "Standard user")}</td>

@@ -2,6 +2,7 @@
  * Reads already-loaded static documents by aliases fixed to the case, resolving only explicit bindings in query
  * parameters; return values keep their original JSON literal types and content.
  */
+import { requireDefined, requirePresent } from "@veriq/contracts/required";
 import { isDeepStrictEqual } from "node:util";
 import {
     accepts,
@@ -62,13 +63,13 @@ function evaluate(doc: DatasetDocument, q: DatasetQuery, parameters: JsonObject)
     const resolve = (v: JsonValue) => resolveBinding(v, { data: parameters.data ?? {}, vars: parameters.vars ?? {} });
     const field = (values: JsonObject, key: string) => {
         if (!Object.hasOwn(values, key)) throw new Error("DATASET_FIELD_MISSING");
-        return structuredClone(values[key]!);
+        return structuredClone(requireDefined(values[key]));
     };
     if ("field" in q && (!Object.hasOwn(fields, q.field) || (q.op === "filter" && !Object.hasOwn(fields, q.select))))
         throw new Error("UNKNOWN_DATASET_FIELD");
     if (q.op === "filter") {
         const equals = resolve(q.equals);
-        if (!datasetFieldTypes(fields[q.field]!).some((type) => accepts(type, valueType(equals))))
+        if (!datasetFieldTypes(requirePresent(fields[q.field])).some((type) => accepts(type, valueType(equals))))
             throw new Error("BINDING_TYPE_MISMATCH");
         return rows
             .filter((r) => Object.hasOwn(r.values, q.field) && isDeepStrictEqual(r.values[q.field], equals))
@@ -79,7 +80,7 @@ function evaluate(doc: DatasetDocument, q: DatasetQuery, parameters: JsonObject)
     const row = rows.find((r) => r.key === key);
     if (q.op === "contains") return row !== undefined;
     if (key !== null && !row) throw new Error("DATASET_ROW_MISSING");
-    if (q.op === "field") return field(row!.values, q.field);
+    if (q.op === "field") return field(requirePresent(row).values, q.field);
     if (doc.schemaVersion !== "2.0" || doc.shape !== "TREE" || doc.source.kind !== "STATIC")
         throw new Error("DATASET_TREE_REQUIRED");
     if (q.op === "children")

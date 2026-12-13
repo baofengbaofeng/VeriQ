@@ -1,10 +1,13 @@
+import { requirePresent } from "@veriq/contracts/required";
 /**
  * Local storage and desktop IPC share strict page boundaries, and query parameters must not pass through SQL field
  * names or arbitrary sort expressions.
  */
 export type LocalPageQuery = { page?: number; size?: number; q?: string; sort?: string };
 
-/** The caller selects a collection-specific set of public fields. SQL names always come from the host. */
+/**
+ * The caller selects a collection-specific set of public fields. SQL names always come from the host.
+ */
 export function localSortTerms(value: unknown, allowed: readonly string[]) {
     if (value === undefined) return [];
     if (typeof value !== "string" || !value || value.length > 2048) throw Error("INVALID_SORT");
@@ -39,8 +42,8 @@ export function localComparator<Row>(
     const terms = localSortTerms(value, Object.keys(fields));
     return (a: Row, b: Row) => {
         for (const { key, descending } of terms) {
-            const left = fields[key]!(a);
-            const right = fields[key]!(b);
+            const left = requirePresent(fields[key])(a);
+            const right = requirePresent(fields[key])(b);
             const delta =
                 left == null || right == null
                     ? Number(right == null) - Number(left == null)

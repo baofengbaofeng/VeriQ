@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -356,7 +357,7 @@ test("local execution ownership survives reopen and unknown stop never frees the
             runId = randomUUID(),
             attemptId = randomUUID();
         first.reserve(workspaceId, runId, attemptId);
-        first.spawning(runId, attemptId, first.active()!);
+        first.spawning(runId, attemptId, requirePresent(first.active()));
         first.close();
         const reopened = await LocalStore.open(directory);
         assert.equal(reopened.active()?.attemptId, attemptId);
@@ -369,7 +370,7 @@ test("local execution ownership survives reopen and unknown stop never frees the
                 reason: "UNKNOWN_PROCESS",
                 stoppedAt: new Date().toISOString(),
             },
-            reopened.active()!,
+            requirePresent(reopened.active()),
         );
         assert.equal(reopened.active()?.state, "QUARANTINED");
         assert.throws(() => reopened.reserve(workspaceId, randomUUID(), randomUUID()), /LOCAL_CAPACITY_HELD/);
@@ -545,7 +546,7 @@ test("running admission commits the launch generation and rejects stale state af
         store = await LocalStore.open(directory);
         assert.deepEqual({ ...store.active() }, running);
         assert.equal(store.unspawnedStop(running), undefined);
-        const recovery = store.claimRecovery(running)!;
+        const recovery = requirePresent(store.claimRecovery(running));
         assert.equal(recovery.state, "RECOVERING");
         assert.equal(recovery.generation, running.generation + 1);
         assert.throws(() => store.ensureOwner(running), /LOCAL_OWNERSHIP_LOST/);

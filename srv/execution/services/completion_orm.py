@@ -217,6 +217,7 @@ class AttemptCompletionService:
         # releaseable online capacity proof.
         # The instance descriptor resolves the ForeignKey to the authorized Runtime row.
         validate_process_stop_claim(
+            # The device binding supplies the runtime capabilities through its ORM relation.
             self.authority.binding.runtime.capabilities,  # pylint: disable=no-member
             manifest["processStopped"],
             manifest.get("processStopScope"),

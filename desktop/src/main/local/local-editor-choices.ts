@@ -2,6 +2,7 @@
  * The offline case editor submits only the raw working copy, and the main process registers options in declared order
  * and verifies the page and network origin visible at each step.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { canonicalBytes } from "@veriq/contracts";
 import { object } from "../../shared/ipc-payload.js";
@@ -85,7 +86,10 @@ export function pageEditorChoices(
     const matches = source.rows.filter((row) => {
         if ((exact !== undefined && row.value !== exact) || !row.term.includes(q)) return false;
         if (field === "pages" || field === "afterPages")
-            return row.category === "page" && (field === "pages" ? row.step < index! : row.step <= index!);
+            return (
+                row.category === "page" &&
+                (field === "pages" ? row.step < requirePresent(index) : row.step <= requirePresent(index))
+            );
         if (index !== undefined && row.step !== index) return false;
         return field === "sources"
             ? row.category === "requests" || row.category === "responses"

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canonicalBytes, type DatasetV2 } from "@veriq/contracts";
@@ -636,7 +637,7 @@ test("accepts a 10 MiB canonical draft and rejects a smaller input that expands 
     assert.equal(canonicalBytes(atLimit).byteLength, limit);
     const accepted = parseDatasetImport("JSON", JSON.stringify(atLimit.document.source.rows), dataset);
     assert.deepEqual(accepted.issues, []);
-    assert.equal(accepted.rows[0]?.values.__proto__, value);
+    assert.equal(Object.getOwnPropertyDescriptor(requirePresent(accepted.rows[0]).values, "__proto__")?.value, value);
 
     const aboveLimitInput = JSON.stringify(draft(value + "x").document.source.rows);
     assert.ok(Buffer.byteLength(aboveLimitInput) <= limit);
@@ -801,7 +802,7 @@ test("crowded imports keep the first hundred diagnostics and reject all rows", (
  * without changing the original input.
  */
 test("form snapshots copy ordinary values and retain safe reserved-key fields", () => {
-    const ordinary = { values: [null, true, 1.5, "中国"], literal: '\"__proto__\": literal' };
+    const ordinary = { values: [null, true, 1.5, "中国"], literal: '"__proto__": literal' };
     const copied = formJson(ordinary);
     assert.deepEqual(copied, ordinary);
     assert.notEqual(copied, ordinary);
@@ -810,6 +811,6 @@ test("form snapshots copy ordinary values and retain safe reserved-key fields", 
     const safe = formJson(source);
     assert.equal(Object.getPrototypeOf(safe.nested), null);
     assert.equal(Object.hasOwn(safe.nested, "__proto__"), true);
-    assert.equal(safe.nested.__proto__.label, "kept");
+    assert.equal(Object.getOwnPropertyDescriptor(safe.nested, "__proto__")?.value.label, "kept");
     assert.equal(Object.getPrototypeOf(source.nested), Object.prototype);
 });

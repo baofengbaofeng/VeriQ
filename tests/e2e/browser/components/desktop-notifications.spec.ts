@@ -75,12 +75,16 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
     await table
         .getByRole("row")
         .filter({ hasText: "Foreign plan" })
-        .getByRole("button", { name: "View", exact: true })
+        .getByRole("button", { name: "Go to", exact: true })
         .click();
     const detail = page.getByRole("region", { name: "Notification details" });
     await expect(detail.getByText("Foreign plan")).toBeVisible();
     await detail.getByRole("link", { name: "Back to notifications" }).click();
-    await table.getByRole("row").filter({ hasText: "Local plan" }).getByRole("button", { name: "View report" }).click();
+    await table
+        .getByRole("row")
+        .filter({ hasText: "Local plan" })
+        .getByRole("button", { name: "Go to", exact: true })
+        .click();
     await expect.poll(() => calls.filter((call) => call.method === "REPORT").map((call) => call.path)).toContain(run);
     await page.getByRole("link", { name: "Back to notifications" }).click();
     await table.getByRole("button", { name: "Accept invitation", exact: true }).click();

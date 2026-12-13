@@ -4,6 +4,7 @@
  * system services absent on the current host, while history content and business processes are always created by
  * real code.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -168,7 +169,7 @@ test("migration observes a real drained history without signaling a live worker 
                 cwd: directory,
                 env:
                     process.platform === "win32"
-                        ? { SystemRoot: process.env.SystemRoot!, PATH: process.env.PATH! }
+                        ? { SystemRoot: requirePresent(process.env.SystemRoot), PATH: requirePresent(process.env.PATH) }
                         : {},
             });
             assert.equal(await child.firstLine(), "ready");
@@ -211,7 +212,7 @@ test("migration observes a real drained history without signaling a live worker 
                 await assert.rejects(profile.migrate(), /VAULT_RUNTIME_RECOVERY_REQUIRED/);
             }
             await replaceAttempt(directory, id, stopped);
-            const proof = JSON.parse(before[2]!.toString());
+            const proof = JSON.parse(requirePresent(before[2]).toString());
             await updatePrivate(records, `${id}.drained.json`, () => ({
                 ...proof,
                 nonce: randomUUID(),

@@ -83,7 +83,7 @@ function defaults(type: string, first?: string) {
         (type === "request" || type === "requestField" || type === "requestCount" ? "request:" : "response:") +
         (first ?? "observer");
     if (type === "template") return { type, versionId: "" };
-    const base = { type, operator: operators[type]![0] };
+    const base = { type, operator: operators[type][0] };
     if (type === "ui") return { ...base, target: "name", expected: true };
     if (type === "url") return { ...base, source: "page", expected: "/" };
     if (type === "eventually")
@@ -355,7 +355,7 @@ export function AssertionFields({
                             set(`${path}.expected`, literalDefault(type, next));
                         }}
                     >
-                        {operators[type]!.map((op) => (
+                        {operators[type].map((op) => (
                             <ResourceSelectItem value={op} key={op}>
                                 {op}
                             </ResourceSelectItem>

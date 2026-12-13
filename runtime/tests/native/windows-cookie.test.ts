@@ -4,6 +4,7 @@
  * operations; it does not read user browser data, does not relax the current SID owner rule, and does not represent
  * Electron DPAPI or installation acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { execFile } from "node:child_process";
@@ -50,7 +51,10 @@ $records = @(for ($index = 0; $index -lt $ownedPaths.Count; $index++) {
 if ($records.Count -ne 3) { throw 'OWNED_ACL_RECORD_COUNT_INVALID' }
 ConvertTo-Json -InputObject $records -Depth 5 -Compress
 `;
-        const executable = join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe");
+        const executable = join(
+            requirePresent(process.env.SystemRoot),
+            "System32/WindowsPowerShell/v1.0/powershell.exe",
+        );
         const result = await promisify(execFile)(
             executable,
             [

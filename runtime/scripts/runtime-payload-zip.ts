@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { constants, open, close, fstat } from "node:fs";
 import { crc32 } from "node:zlib";
 import { finished } from "node:stream/promises";
@@ -138,10 +139,13 @@ export class ZipRanges {
             high = this.ranges.length;
         while (low < high) {
             const mid = (low + high) >>> 1;
-            if (this.ranges[mid]!.start < start) low = mid + 1;
+            if (requirePresent(this.ranges[mid]).start < start) low = mid + 1;
             else high = mid;
         }
-        if ((low && this.ranges[low - 1]!.end > start) || (low < this.ranges.length && this.ranges[low]!.start < end))
+        if (
+            (low && requirePresent(this.ranges[low - 1]).end > start) ||
+            (low < this.ranges.length && requirePresent(this.ranges[low]).start < end)
+        )
             throw new RuntimePayloadError("PAYLOAD_ARCHIVE_RANGE");
         this.ranges.splice(low, 0, { start, end });
     }
@@ -172,7 +176,7 @@ export async function scanZip(path: string, scan: ArchiveScan, fileSize: number)
     };
     try {
         const size = await new Promise<number>((resolve, reject) =>
-            fstat(fd!, (error, value) => (error ? reject(error) : resolve(value.size))),
+            fstat(requirePresent(fd), (error, value) => (error ? reject(error) : resolve(value.size))),
         );
         if (size !== fileSize) scan.tx.fail("PAYLOAD_SOURCE_CHANGED");
         zip = await fromFdPromise(fd, {

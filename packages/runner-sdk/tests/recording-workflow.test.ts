@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { expect, it } from "vitest";
 import { validateCaseSchema, type ElementCatalogV1, type ExecutionSnapshotV1 } from "@veriq/contracts";
 import {
@@ -36,7 +37,7 @@ it("replays one recorded workspace case with independent data rows and selects c
         type: "click",
         candidates: [{ locator: { by: "veriqId", value: "check" }, matches: 1 }],
     });
-    const action = captured.steps[0]!;
+    const action = requirePresent(captured.steps[0]);
     const authored = buildCaseDraft(
         {
             ...captured,
@@ -72,7 +73,7 @@ it("replays one recorded workspace case with independent data rows and selects c
         validateCaseSchema,
     );
     expect(authored.diagnostics).toEqual([]);
-    const document = authored.content!.document;
+    const document = requirePresent(authored.content).document;
     const source = snapshot(
         document.steps,
         [asset(3, "DATASET", { schemaVersion: "1.0", columns: { input: "string", expected: "string" }, rows })],
@@ -109,7 +110,7 @@ it("replays one recorded workspace case with independent data rows and selects c
                 namespace: "recording_" + row.key,
                 attemptNo: 1,
             };
-            const result = await executeCase(analysis.cases[0]!, source, {
+            const result = await executeCase(requirePresent(analysis.cases[0]), source, {
                 page: business.page,
                 execution,
                 redact: (value) => value,

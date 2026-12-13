@@ -3,6 +3,7 @@
  * live events to the upper-layer registration callback (execute-step) (execute_step).
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import type { DatasetPhase } from "./datasets.js";
 import { armEvent, type EventHandle } from "./observers/events.js";
 import type { Dialog } from "@playwright/test";
@@ -168,30 +169,36 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
                 await interruptible(ctx, () => ctx.page.reload({ timeout }));
                 break;
             case "click":
-                await interruptible(ctx, () => target!.click({ timeout }));
+                await interruptible(ctx, () => requirePresent(target).click({ timeout }));
                 break;
             case "fill":
-                await interruptible(ctx, () => target!.fill(stringBinding(s.value, ctx), { timeout }));
+                await interruptible(ctx, () => requirePresent(target).fill(stringBinding(s.value, ctx), { timeout }));
                 break;
             case "press":
-                await interruptible(ctx, () => target!.press(stringBinding(s.value, ctx), { timeout }));
+                await interruptible(ctx, () => requirePresent(target).press(stringBinding(s.value, ctx), { timeout }));
                 break;
             case "check":
-                await interruptible(ctx, () => target!.check({ timeout }));
+                await interruptible(ctx, () => requirePresent(target).check({ timeout }));
                 break;
             case "uncheck":
-                await interruptible(ctx, () => target!.uncheck({ timeout }));
+                await interruptible(ctx, () => requirePresent(target).uncheck({ timeout }));
                 break;
             case "selectOption": {
                 const value = binding(s.value, ctx);
                 if (typeof value !== "string" && (!Array.isArray(value) || value.some((x) => typeof x !== "string")))
                     throw new Error("BINDING_TYPE_MISMATCH");
-                await interruptible(ctx, () => target!.selectOption(value as string | string[], { timeout }));
+                await interruptible(ctx, () =>
+                    requirePresent(target).selectOption(value as string | string[], { timeout }),
+                );
                 break;
             }
             case "upload":
                 if (!ctx.files) throw new Error("FILE_PROVIDER_REQUIRED");
-                await interruptible(ctx, async () => target!.setInputFiles(await ctx.files!(s.value), { timeout }));
+                await interruptible(ctx, async () =>
+                    requirePresent(target).setInputFiles(await requirePresent(ctx.files).call(ctx, s.value), {
+                        timeout,
+                    }),
+                );
                 break;
             case "apiRequest": {
                 const headers = Object.fromEntries(

@@ -22,7 +22,7 @@ export function EnvironmentValues({
     const rows = usePrimitiveRows(values.length);
     const set = useSet();
     const indexed = useMemo(
-        () => values.map((value, index) => ({ id: rows.keys[index]!, index, terms: [value] })),
+        () => values.map((value, index) => ({ id: rows.keys[index], index, terms: [value] })),
         [values, rows.keys],
     );
     const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId });

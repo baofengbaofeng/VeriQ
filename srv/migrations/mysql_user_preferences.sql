@@ -12,7 +12,8 @@ CREATE TABLE `veriq_user_preferences` (
     'UTC time when the row was last updated.',
   PRIMARY KEY (`id`),
   UNIQUE KEY `unq_user_preferences_owner` (`user_id`),
-  CONSTRAINT `fk_user_preferences_owner` FOREIGN KEY (`user_id`) REFERENCES `veriq_users` (`business_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_preferences_owner` FOREIGN KEY (`user_id`) REFERENCES `veriq_users` (`business_id`)
+    ON DELETE CASCADE,
   CONSTRAINT `ck_user_preferences_deleted` CHECK ((`deleted` in (0,1)))
 ) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs
     COMMENT='Display preferences for one employee across sessions.'

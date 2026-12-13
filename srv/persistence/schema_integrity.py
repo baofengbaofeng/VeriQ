@@ -6,7 +6,7 @@ The two migration-head records against the release package's frozen structure.
 from collections.abc import Collection
 from functools import cache
 from itertools import islice
-from typing import TYPE_CHECKING
+from typing import TypedDict, Unpack, TYPE_CHECKING
 
 from django.db.migrations.loader import MigrationLoader
 
@@ -145,18 +145,23 @@ def schema_session_violations(cursor: "CursorWrapper") -> set[SchemaViolation]:
     return issues
 
 
+class SchemaProgress(TypedDict, total=False):
+    """Keep optional parameters explicit for inspect_schema_integrity callers."""
+
+    release_prefix: int | None
+    monitoring_routine: bool
+    connection_alter_pending: bool
+    originals_alter_pending: bool
+    batch_installed: bool
+    batch_alter_pending: bool
+    title_installed: bool
+    title_alter_pending: bool
+
+
 def inspect_schema_integrity(
     connection: "BaseDatabaseWrapper",
     declared_tables: Collection[str] | None = None,
-    *,
-    release_prefix: int | None = None,
-    monitoring_routine: bool = False,
-    connection_alter_pending: bool = False,
-    originals_alter_pending: bool = False,
-    batch_installed: bool = False,
-    batch_alter_pending: bool = False,
-    title_installed: bool = False,
-    title_alter_pending: bool = False,
+    **options: Unpack[SchemaProgress],
 ) -> set[SchemaViolation]:
     """Batch-compare the actual database with the release fingerprints, using independent physical-definition.
 
@@ -164,22 +169,26 @@ def inspect_schema_integrity(
     """
     inventory = initial_inventory()
     frozen_tables = dict(inventory["tables"])
-    frozen_tables.update(islice(ADDITIONAL_TABLES.items(), release_prefix))
+    frozen_tables.update(islice(ADDITIONAL_TABLES.items(), options.get("release_prefix", None)))
     if DATABASE_EVIDENCE in frozen_tables:
         frozen_tables[WORKSPACE_EVIDENCE_CONNECTIONS] = DATABASE_CONNECTION_SIGNATURE
     originals_installed = AGENT_ATTACHMENTS in frozen_tables
     if originals_installed:
         frozen_tables[DEFECT_ATTACHMENTS] = DEFECT_STORAGE_SIGNATURE
-    batch_required = release_prefix is None or batch_installed
+    batch_required = options.get("release_prefix", None) is None or options.get(
+        "batch_installed", False
+    )
     if batch_required:
         frozen_tables[REQUIREMENT_ATTACHMENTS] = BATCH_SIGNATURE
-    if release_prefix is None or title_installed:
+    if options.get("release_prefix", None) is None or options.get("title_installed", False):
         frozen_tables[REQUIREMENTS_TABLE] = TITLE_SIGNATURE
     frozen_triggers = inventory["triggers"]
     with connection.cursor() as cursor:
         issues = schema_session_violations(cursor)
         actual_tables = read_signatures(cursor)
-        actual_triggers = read_trigger_signatures(cursor, monitoring_routine=monitoring_routine)
+        actual_triggers = read_trigger_signatures(
+            cursor, monitoring_routine=options.get("monitoring_routine", False)
+        )
     if declared_tables is not None:
         application_tables = frozen_tables.keys() - {RECORDER_TABLE}
         for name in application_tables ^ set(declared_tables):
@@ -196,16 +205,25 @@ def inspect_schema_integrity(
                 if originals_installed and not (batch_required and name == REQUIREMENT_ATTACHMENTS)
                 else None
             ),
-            TITLE_SIGNATURE if title_alter_pending and name == REQUIREMENTS_TABLE else None,
-            BATCH_SIGNATURE if batch_alter_pending and name == REQUIREMENT_ATTACHMENTS else None,
+            (
+                TITLE_SIGNATURE
+                if options.get("title_alter_pending", False) and name == REQUIREMENTS_TABLE
+                else None
+            ),
+            (
+                BATCH_SIGNATURE
+                if options.get("batch_alter_pending", False) and name == REQUIREMENT_ATTACHMENTS
+                else None
+            ),
             (
                 DEFECT_STORAGE_SIGNATURE
-                if originals_alter_pending and name == DEFECT_ATTACHMENTS
+                if options.get("originals_alter_pending", False) and name == DEFECT_ATTACHMENTS
                 else None
             ),
             (
                 DATABASE_CONNECTION_SIGNATURE
-                if connection_alter_pending and name == WORKSPACE_EVIDENCE_CONNECTIONS
+                if options.get("connection_alter_pending", False)
+                and name == WORKSPACE_EVIDENCE_CONNECTIONS
                 else None
             ),
         ):

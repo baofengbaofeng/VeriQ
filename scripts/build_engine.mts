@@ -143,7 +143,12 @@ try {
                         : {}),
                     type: "module",
                     license: manifest.license,
-                    exports: { ".": { types: "./src/index.d.ts", default: "./src/index.js" } },
+                    exports: {
+                        ".": { types: "./src/index.d.ts", default: "./src/index.js" },
+                        ...(local === "contracts"
+                            ? { "./required": { types: "./src/required.d.ts", default: "./src/required.js" } }
+                            : {}),
+                    },
                     dependencies,
                 }),
             );

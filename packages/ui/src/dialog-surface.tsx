@@ -9,7 +9,9 @@ const surfaces = {
 
 export type DialogSize = "medium" | "large" | "wide" | "extra-wide";
 
-/** Anchor keyboard navigation on the surface without selecting a control on open. */
+/**
+ * Anchor keyboard navigation on the surface without selecting a control on open.
+ */
 export function focusDialogOnOpen(event: Event) {
     event.preventDefault();
     if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
@@ -26,7 +28,9 @@ export const DialogSurface = forwardRef<
         size?: DialogSize;
         confirmation?: boolean;
         overlayClassName?: string;
-        /** Keep a non-cancellable submission visible until it settles. */
+        /**
+         * Keep a non-cancellable submission visible until it settles.
+         */
         dismissOnOutsidePress?: boolean;
     }
 >(

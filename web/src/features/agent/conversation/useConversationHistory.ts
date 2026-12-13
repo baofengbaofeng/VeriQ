@@ -2,6 +2,7 @@
  * Messages first locate the backend's latest page, reading earlier pages only when the user scrolls up, keeping
  * history bodies and ordering the responsibility of the server.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useCollectionPage } from "../../../components/collection-page";
@@ -25,7 +26,7 @@ export function useConversationHistory(options: Options) {
         queries: Array.from(
             { length: Math.max(0, current.params.page - (earliest ?? current.params.page)) },
             (_, index) => {
-                const params = { page: earliest! + index, size: 100 };
+                const params = { page: requirePresent(earliest) + index, size: 100 };
                 return {
                     queryKey: [...options.queryKey, { ...params, q: undefined }],
                     queryFn: ({ signal }: { signal: AbortSignal }) => options.queryFn({ pageParam: params, signal }),
@@ -51,7 +52,7 @@ export function useConversationHistory(options: Options) {
         loadingEarlier,
         refetch: async () => {
             const results = await Promise.all([...previous, current].map((batch) => batch.refetch()));
-            return results.at(-1)!;
+            return requirePresent(results.at(-1));
         },
         loadEarlier: (element: HTMLElement | null) => {
             const first = earliest ?? current.params.page;

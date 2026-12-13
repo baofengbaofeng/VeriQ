@@ -4,6 +4,7 @@
  * through a Node connection to the same local server, sharing neither the browser cookie container nor
  * rewriting authentication content.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { request as httpRequest } from "node:http";
 import type { Page, Route } from "@playwright/test";
 
@@ -63,8 +64,8 @@ export async function holdAuthResponse(page: Page, pathname: string, method: str
                         // and order of same-named server headers, including Set-Cookie; never decompress, parse, or
                         // remove the Cookie header, so the browser only sees these bytes at fulfill time.
                         for (let index = 0; index < incoming.rawHeaders.length; index += 2) {
-                            const name = incoming.rawHeaders[index]!.toLowerCase();
-                            const value = incoming.rawHeaders[index + 1]!;
+                            const name = requirePresent(incoming.rawHeaders[index]).toLowerCase();
+                            const value = requirePresent(incoming.rawHeaders[index + 1]);
                             originalHeaders[name] =
                                 originalHeaders[name] === undefined ? value : originalHeaders[name] + "\n" + value;
                         }

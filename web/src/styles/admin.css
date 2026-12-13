@@ -259,6 +259,9 @@
 .vq-sidebar-account-row .vq-page-guide-trigger > svg {
     flex: none;
 }
+.vq-user-trigger {
+    color: var(--vq-secondary);
+}
 .vq-sidebar-footer .vq-user-trigger {
     width: 100%;
     justify-content: flex-start;
@@ -330,6 +333,10 @@
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+.vq-filter-button .vq-nav-icon {
+    width: 16px;
+    height: 16px;
 }
 
 .vq-nav :is(.vq-nav-item, .vq-nav-sub) > .vq-nav-icon {
@@ -518,6 +525,10 @@ form {
     grid-template-columns: max-content minmax(0, 1fr);
     gap: 6px 14px;
 }
+.vq-workspace-meta dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
 .panel > dl dd {
     margin: 0;
     overflow-wrap: anywhere;
@@ -590,9 +601,6 @@ button:not(:disabled):hover {
 }
 .vq-btn-ghost {
     border-color: transparent;
-}
-.vq-user-trigger {
-    color: var(--vq-secondary);
 }
 .vq-section {
     margin: 12px 0;
@@ -680,6 +688,11 @@ tbody tr:hover td {
 }
 .vq-card-heading small {
     color: var(--vq-muted);
+}
+.vq-topbar-workspaces button {
+    border: 1px solid var(--vq-border);
+    color: var(--vq-secondary);
+    background: var(--vq-surface);
 }
 .vq-library-table td button {
     border: 0;
@@ -797,11 +810,6 @@ tbody tr:hover td {
     min-width: 0;
     gap: var(--vq-workspace-controls-gap);
 }
-.vq-topbar-workspaces button {
-    border: 1px solid var(--vq-border);
-    color: var(--vq-secondary);
-    background: var(--vq-surface);
-}
 
 .vq-menu-item {
     display: flex;
@@ -830,10 +838,6 @@ tbody tr:hover td {
     margin: 0;
     color: var(--vq-muted);
     font-weight: 500;
-}
-.vq-workspace-meta dd {
-    margin: 0;
-    overflow-wrap: anywhere;
 }
 /*
  * The user directory toolbar places search and multi-select filters on the same row; the search
@@ -884,10 +888,6 @@ tbody tr:hover td {
 .vq-filter-button:hover,
 .vq-filter-button[data-state="open"] {
     background: var(--vq-hover);
-}
-.vq-filter-button .vq-nav-icon {
-    width: 16px;
-    height: 16px;
 }
 .vq-filter-menu {
     max-height: 300px;

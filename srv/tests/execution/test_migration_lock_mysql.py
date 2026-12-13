@@ -37,7 +37,9 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
     alias = orm_alias(migration_settings)
     entry = asyncio.Event()
     waiting = asyncio.Event()
+    migrated = asyncio.Event()
     proceed = Event()
+    release = Event()
     loop = asyncio.get_running_loop()
     owners = []
     wait_seconds = 30
@@ -52,6 +54,11 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
             loop.call_soon_threadsafe(entry.set)
             assert proceed.wait(10)
         run(connection)
+        # Hold the same real lock at the end of DDL. The waiter's timeout should measure lock
+        # handoff, independently of how long a clean installation takes on the test machine.
+        if len(owners) == 1:
+            loop.call_soon_threadsafe(migrated.set)
+            assert release.wait(10)
 
     def observe_wait(cursor, sql, params=None):
         if sql.startswith("SELECT GET_LOCK") and params[1] == wait_seconds:
@@ -67,15 +74,30 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
         assert await run_orm_connection(alias, lambda: _observed_owner(alias)) == owners[0]
         with pytest.raises(RuntimeError, match="^MIGRATION_LOCK_BUSY$"):
             await migration.migrate(migration_settings, lock_timeout_seconds=0)
+        proceed.set()
+        finished = asyncio.create_task(migrated.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {first, finished}, timeout=600, return_when=asyncio.FIRST_COMPLETED
+            )
+            if first in done:
+                await first
+                pytest.fail("The migration returned before the lock handoff")
+            assert finished in done
+        finally:
+            finished.cancel()
+            await asyncio.gather(finished, return_exceptions=True)
+        assert await run_orm_connection(alias, lambda: _observed_owner(alias)) == owners[0]
         second = asyncio.create_task(
             migration.migrate(migration_settings, lock_timeout_seconds=wait_seconds)
         )
         await asyncio.wait_for(waiting.wait(), 5)
         assert not second.done() and len(owners) == 1
-        proceed.set()
+        release.set()
         await asyncio.wait_for(asyncio.gather(first, second), 45)
     finally:
         proceed.set()
+        release.set()
         await asyncio.gather(first, *([second] if second else []), return_exceptions=True)
     assert len(set(owners)) == 2
     assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None

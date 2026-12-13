@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -34,7 +35,7 @@ test("UI replay survives reload and is isolated from a new account", () => {
     assert.deepEqual(reloaded.batch(), pending);
     assert.equal(reloaded.acknowledge(pending, [workspace]), false);
     assert.deepEqual(reloaded.batch(), pending);
-    assert.equal(reloaded.acknowledge(pending, [pending.events[0]!.id]), true);
+    assert.equal(reloaded.acknowledge(pending, [requirePresent(pending.events[0]).id]), true);
     assert.deepEqual(reloaded.batch().events, []);
 });
 
@@ -42,8 +43,8 @@ test("UI events send only fixed metadata and never copy arbitrary properties fro
     const storage = localStorageFixture();
     const queue = new UiAuditQueue(alice, storage);
     queue.record("copyInvitationLink", "success");
-    const key = storage.key(0)!;
-    const event = queue.batch().events[0]!;
+    const key = requirePresent(storage.key(0));
+    const event = requirePresent(queue.batch().events[0]);
     storage.setItem(key, JSON.stringify({ ...event, secret: "must not be transmitted", accountId: bob }));
     assert.deepEqual(queue.batch().events, [event]);
     storage.setItem(key, JSON.stringify({ ...event, action: "unknown-action" }));

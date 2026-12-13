@@ -142,7 +142,7 @@ function initial(workspaceId: string): OfflineResultV1 {
  */
 function cancelUnspawned(store: LocalStore, workspaceId: string, uploaded = true) {
     const report = initial(workspaceId),
-        attemptId = report.attempts[0]!.attemptId;
+        attemptId = report.attempts[0].attemptId;
     const owner = store.reserve(workspaceId, report.localRunId, attemptId, report);
     store.cancel(workspaceId, report.localRunId);
     assert.equal(store.cancelled(report.localRunId), true);
@@ -151,7 +151,7 @@ function cancelUnspawned(store: LocalStore, workspaceId: string, uploaded = true
     assert.ok(receipt);
     const stopped = store.stopped(report.localRunId, receipt, owner);
     const final = store.result(workspaceId, report.localRunId);
-    final.outcome = final.attempts[0]!.outcome = "CANCELLED";
+    final.outcome = final.attempts[0].outcome = "CANCELLED";
     store.finish(final, stopped);
     if (uploaded) store.uploaded(workspaceId, report.localRunId, { importId: randomUUID() });
     assert.deepEqual(validateSchema("OfflineResultV1", final), []);
@@ -252,7 +252,7 @@ for (const state of ["ALLOCATED", "SPAWNING", "QUARANTINED"] as const) {
                 report = initial(workspaceId),
                 directory = join(root, "offline");
             const owner = await withStore(directory, (store) => {
-                let owner = store.reserve(workspaceId, report.localRunId, report.attempts[0]!.attemptId, report);
+                let owner = store.reserve(workspaceId, report.localRunId, report.attempts[0].attemptId, report);
                 if (state !== "ALLOCATED") owner = store.spawning(owner.runId, owner.attemptId, owner);
                 if (state === "QUARANTINED")
                     owner = store.stopped(

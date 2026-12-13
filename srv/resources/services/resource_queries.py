@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import (
     CharField,
     Count,
+    Expression,
     F,
     Func,
     IntegerField,
@@ -155,23 +157,14 @@ def _dataset_summaries(rows: Iterable[tuple[Any, ...]]) -> dict[str, dict[str, A
     return result
 
 
-def _ordered_resource_summaries(
-    alias: str, workspace_id: str, resources: list[ResourceRow], kind: str
-) -> dict[str, dict[str, Any]]:
-    """Project counts from the saved draft and the exact current published version of each case or suite."""
-    # Defer model-dependent imports until Django has populated the app registry.
-    # pylint: disable-next=import-outside-toplevel
-    from srv.resources.models import ResourceDraftRow
-
-    suite = kind == "SUITE"
-    count_path = "$.document.cases" if suite else "$.document.steps"
-    version_ids = {
-        row.business_id: row.latest_version_id for row in resources if row.has_latest_version_id
-    }
+def _published_counts(
+    alias: str, workspace_id: str, kind: str, version_ids: dict[str, str], count_path: str
+) -> dict[tuple[str, str], tuple[int, int, datetime, int]]:
+    """Match only the published revision pinned by each resource, even if a newer draft exists."""
     versions = workspace_versions(alias, workspace_id).filter(
         kind=kind, resource_id__in=version_ids, business_id__in=version_ids.values()
     )
-    published = {
+    return {
         (resource_id, version_id): (revision, version_no, published_at, count)
         for resource_id, version_id, revision, version_no, published_at, count in versions.annotate(
             item_count=Coalesce(_length(count_path), 0)
@@ -184,7 +177,17 @@ def _ordered_resource_summaries(
             "item_count",
         )
     }
-    draft_count = Coalesce(_length(count_path), 0)
+
+
+def _draft_counts(
+    alias: str, workspace_id: str, resources: list[ResourceRow], suite: bool, count_path: str
+) -> Iterable[tuple[str, int, datetime, int]]:
+    """Exclude the empty case placeholder when counting entries in a saved suite draft."""
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.resources.models import ResourceDraftRow
+
+    draft_count: Expression = Coalesce(_length(count_path), 0)
     if suite:
         # Empty suite templates hold an unselected pinned-version placeholder.
         placeholders = Func(
@@ -198,29 +201,57 @@ def _ordered_resource_summaries(
         draft_count = draft_count - Coalesce(
             Func(placeholders, function="JSON_LENGTH", output_field=IntegerField()), 0
         )
-    drafts = (
+    return (
         ResourceDraftRow.objects.using(alias)
         .filter(workspace_id=workspace_id, resource_id__in=[row.business_id for row in resources])
         .annotate(item_count=draft_count)
         .values_list("resource_id", "revision", "updated_at", "item_count")
     )
+
+
+def _ordered_resource_summaries(
+    alias: str, workspace_id: str, resources: list[ResourceRow], kind: str
+) -> dict[str, dict[str, Any]]:
+    """Project counts from the saved draft and the exact current published version of each case or suite."""
+    suite = kind == "SUITE"
+    count_path = "$.document.cases" if suite else "$.document.steps"
+    version_ids = {
+        row.business_id: row.latest_version_id for row in resources if row.has_latest_version_id
+    }
+    published = _published_counts(alias, workspace_id, kind, version_ids, count_path)
+    drafts = _draft_counts(alias, workspace_id, resources, suite, count_path)
     summaries = {}
     for resource_id, revision, updated_at, count in drafts:
-        latest = published.get((resource_id, version_ids.get(resource_id)))
-        summary: dict[str, Any] = {
-            ("draftCaseCount" if suite else "draftStepCount"): count,
-            "draftUpdatedAt": stamp(updated_at),
-            "hasUnpublishedChanges": revision > (latest[0] if latest else 1),
-        }
-        if latest:
-            _, version_no, published_at, version_count = latest
-            summary["latestPublishedVersion"] = {
-                "versionNo": version_no,
-                "publishedAt": stamp(published_at),
-                ("caseCount" if suite else "stepCount"): version_count,
-            }
-        summaries[resource_id] = summary
+        latest = (
+            published.get((resource_id, version_ids[resource_id]))
+            if resource_id in version_ids
+            else None
+        )
+        summaries[resource_id] = _ordered_summary(suite, revision, updated_at, count, latest)
     return summaries
+
+
+def _ordered_summary(
+    suite: bool,
+    revision: int,
+    updated_at: datetime,
+    count: int,
+    latest: tuple[int, int, datetime, int] | None,
+) -> dict[str, Any]:
+    """Distinguish the saved draft from the version currently offered for selection."""
+    summary: dict[str, Any] = {
+        ("draftCaseCount" if suite else "draftStepCount"): count,
+        "draftUpdatedAt": stamp(updated_at),
+        "hasUnpublishedChanges": revision > (latest[0] if latest else 1),
+    }
+    if latest:
+        _, version_no, published_at, version_count = latest
+        summary["latestPublishedVersion"] = {
+            "versionNo": version_no,
+            "publishedAt": stamp(published_at),
+            ("caseCount" if suite else "stepCount"): version_count,
+        }
+    return summary
 
 
 def catalog_summaries(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -406,6 +437,23 @@ def _search_resources(query: QuerySet[ResourceRow], term: str) -> QuerySet[Resou
     return query.filter(Q(Contains(key, pattern)) | Q(Contains(name, pattern)))
 
 
+def _filter_resources(
+    resources: QuerySet[ResourceRow], filters: ResourceFilters
+) -> QuerySet[ResourceRow]:
+    """Filter within the authorized catalog or its dependency subset before counting and paging."""
+    if filters.key is not None:
+        resources = resources.filter(key=filters.key)
+    if filters.kinds:
+        resources = resources.filter(kind__in=filters.kinds)
+    if filters.statuses:
+        resources = resources.filter(status__in=filters.statuses)
+    if filters.excluded_kinds:
+        resources = resources.exclude(kind__in=filters.excluded_kinds)
+    if filters.excluded_statuses:
+        resources = resources.exclude(status__in=filters.excluded_statuses)
+    return resources
+
+
 def list_resources(
     alias: str,
     workspace_id: str,
@@ -419,16 +467,7 @@ def list_resources(
     Draft summaries may attach to the current page without reading bodies.
     """
     resources = workspace_resources(alias, workspace_id)
-    if filters.key is not None:
-        resources = resources.filter(key=filters.key)
-    if filters.kinds:
-        resources = resources.filter(kind__in=filters.kinds)
-    if filters.statuses:
-        resources = resources.filter(status__in=filters.statuses)
-    if filters.excluded_kinds:
-        resources = resources.exclude(kind__in=filters.excluded_kinds)
-    if filters.excluded_statuses:
-        resources = resources.exclude(status__in=filters.excluded_statuses)
+    resources = _filter_resources(resources, filters)
     return _resource_page(alias, workspace_id, resources, page, filters.kinds if summaries else ())
 
 
@@ -440,6 +479,8 @@ def _resource_page(
     summary_kinds: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     if any(term.lstrip("-") in {"draft_time", "version_number"} for term in page.sort):
+        # Load ORM-dependent code only after Django has populated the app registry.
+        # pylint: disable-next=import-outside-toplevel
         from srv.resources.models import ResourceDraftRow, ResourceVersionRow
 
         drafts = ResourceDraftRow.objects.using(alias).filter(
@@ -485,8 +526,7 @@ def list_resource_dependents(
     resource_id: str,
     page: Page,
     *,
-    kinds: Iterable[str] = (),
-    status: str | None = None,
+    filters: ResourceFilters = ResourceFilters(),
 ) -> dict[str, Any]:
     """Reverse-look up dependents from all published versions of the target resource in this workspace.
 
@@ -509,10 +549,7 @@ def list_resource_dependents(
     resources = workspace_resources(alias, workspace_id).filter(
         business_id__in=Subquery(source_resources)
     )
-    if kinds:
-        resources = resources.filter(kind__in=kinds)
-    if status is not None:
-        resources = resources.filter(status=status)
+    resources = _filter_resources(resources, filters)
     return _resource_page(alias, workspace_id, resources, page)
 
 

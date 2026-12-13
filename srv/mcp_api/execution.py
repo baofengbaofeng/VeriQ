@@ -15,7 +15,12 @@ from srv.devices.services.runtime_directory_orm import (
     runtime_presence,
     workspace_runtime_rows,
 )
-from srv.execution.services.plan_queries_orm import MAX_PLAN_REVISION, get_workspace_plan, plan_page
+from srv.execution.services.plan_queries_orm import (
+    PlanFilters,
+    MAX_PLAN_REVISION,
+    get_workspace_plan,
+    plan_page,
+)
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
 from srv.mcp_api.queries import (
     IDENTIFIER,
@@ -142,7 +147,10 @@ def _plans(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObj
     """
     page = page_args(args)
     rows, total = plan_page(
-        alias, workspace.business_id, page, archived=args.get("archived"), name=args.get("name")
+        alias,
+        workspace.business_id,
+        page,
+        PlanFilters(archived=args.get("archived"), name=args.get("name")),
     )
     return page.result([_summary(plan) for plan in rows], total)
 

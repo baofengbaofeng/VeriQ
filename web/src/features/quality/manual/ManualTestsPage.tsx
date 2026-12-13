@@ -48,8 +48,8 @@ export function ManualTestsPage() {
 function LinkedLabel({ id, label }: { id?: string; label?: string }) {
     if (!id) return null;
     return (
-        <Tooltip content={id} disableHoverableContent>
-            <span tabIndex={0}>{label || tx("Linked name unavailable")}</span>
+        <Tooltip focusable content={id} disableHoverableContent>
+            <span>{label || tx("Linked name unavailable")}</span>
         </Tooltip>
     );
 }

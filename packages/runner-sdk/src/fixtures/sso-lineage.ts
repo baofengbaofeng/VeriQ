@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 /**
  * Correlates two types of browser events for the same main frame within the authentication window. Retains only bounded
  * protocol identifiers, origin classification, and authorization results; original requests do not enter the
@@ -390,7 +391,7 @@ export class SsoLineage {
             network?.tag &&
             Number.isFinite(network.time) &&
             Number.isFinite(time) &&
-            time >= network.time!
+            time >= requirePresent(network.time)
         ) {
             clearTimeout(pair.timer);
             this.pairs.delete(key);
@@ -409,7 +410,7 @@ export class SsoLineage {
             !hop?.cancellable ||
             !Number.isFinite(hop.started) ||
             !Number.isFinite(time) ||
-            time < hop.started!
+            time < requirePresent(hop.started)
         )
             return;
         const doc = this.documents.get(hop.last);

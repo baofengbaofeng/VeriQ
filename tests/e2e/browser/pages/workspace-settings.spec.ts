@@ -3,14 +3,39 @@
  * video, and screenshots for pages holding credentials.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
-import { editorScope } from "../support/editor-fixture";
-import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
+import { expect } from "@playwright/test";
+import { editorScope, test } from "../support/editor-fixture";
+import { chooseLanguage, chooseWorkspace, signOut } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 // Responses and copied fields of the issuance flow carry one-time credentials; browser acceptance still uses
 // real interfaces but collects no UI or network traces for this case.
 test.use({ screenshot: "off", trace: "off", video: "off" });
+
+test("each tab keeps its authorized workspace title through reload and clears it on logout", async ({ page }) => {
+    await installed(page);
+    const first = await editorScope(page, `first-${randomUUID()}`, "/workspaces");
+    const secondName = `第二工作区 & QA <${randomUUID().slice(0, 8)}>`;
+    const created = await page.request.post("/api/v1/workspaces", {
+        headers: first.headers,
+        data: { key: `second-${randomUUID()}`, name: secondName },
+    });
+    expect(created.status()).toBe(201);
+    const second = (await created.json()).data;
+    const other = await page.context().newPage();
+    await other.goto(`/quality/dashboard?workspaceId=${second.id}`);
+    const tagline = "Reproducible verification, reliable software quality.";
+    await expect(other).toHaveTitle(`VeriQ · ${secondName} · ${tagline}`);
+    await other.goto("/account");
+    await other.reload();
+    await expect(other).toHaveTitle(`VeriQ · ${secondName} · ${tagline}`);
+    await expect(page).toHaveTitle(`VeriQ · ${first.key} · ${tagline}`);
+    await chooseWorkspace(other, first.workspaceId);
+    await expect(other).toHaveTitle(`VeriQ · ${first.key} · ${tagline}`);
+    await other.close();
+    await signOut(page);
+    await expect(page).toHaveTitle(`VeriQ · ${tagline}`);
+});
 
 /**
  * Submit an invitation by keyboard, confirm the shared result and dedicated delivery window appear in order,
@@ -22,6 +47,7 @@ test("shows an acknowledged result before returning to the invitation link", asy
     const email = `invitation-result-${randomUUID()}@example.test`;
     await page.goto("/workspaces?tab=members");
     await chooseWorkspace(page, workspaceId);
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
     const invite = page.getByRole("button", { name: "Invite a member", exact: true });
     const search = page.getByRole("searchbox", { name: "Search email", exact: true });
     await expect(invite).not.toHaveAttribute("title", /.+/);
@@ -32,8 +58,8 @@ test("shows an acknowledged result before returning to the invitation link", asy
     const download = toolbar.getByRole("button", { name: "Download", exact: true });
     await expect(download).toBeVisible();
     await expect(toolbar.getByRole("button", { name: "Invite a member", exact: true })).toHaveCount(0);
-    const heading = page.getByRole("heading", { name: "Invitations", exact: true });
-    const header = page.locator(".vq-workspace-table-heading").filter({ has: heading });
+    const heading = page.getByRole("tab", { name: "Invitations", exact: true });
+    const header = page.locator(".vq-settings-tab-header").filter({ has: heading });
     const [titleBox, inviteBox, headerBox] = await Promise.all([
         heading.boundingBox(),
         invite.boundingBox(),
@@ -108,7 +134,8 @@ test("an explicit invitation read denial suppresses deferred delivery", async ({
     const { workspaceId } = await editorScope(page, `invitation-denial-${randomUUID()}`);
     await page.goto("/workspaces?tab=members");
     await chooseWorkspace(page, workspaceId);
-    await expect(page.getByText("No invitations yet", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
+    await expect(page.getByText(/^No invitations yet\.?$/)).toBeVisible();
     const invite = page.getByRole("button", { name: "Invite a member", exact: true });
     await invite.click();
     const create = page.getByRole("dialog", { name: "Invite a member", exact: true });

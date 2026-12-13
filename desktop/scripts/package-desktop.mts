@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { build, Platform, Arch } from "electron-builder";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -49,7 +50,7 @@ function argumentsOf(args: string[]): Map<string, string> {
     ];
     const flags = new Map<string, string>();
     for (let index = 0; index < args.length; index += 2) {
-        const key = args[index]!,
+        const key = requirePresent(args[index]),
             value = args[index + 1];
         if (!permitted.includes(key) || flags.has(key) || !value || value.startsWith("--"))
             throw new Error("DESKTOP_PACKAGE_ARGUMENT_INVALID");
@@ -57,7 +58,7 @@ function argumentsOf(args: string[]): Map<string, string> {
     }
     for (const key of permitted.slice(0, 6)) if (!flags.has(key)) throw new Error("DESKTOP_PACKAGE_ARGUMENT_MISSING");
     for (const key of permitted.slice(0, 5))
-        if (!isAbsolute(flags.get(key)!)) throw new Error("DESKTOP_PACKAGE_PATH_INVALID");
+        if (!isAbsolute(requirePresent(flags.get(key)))) throw new Error("DESKTOP_PACKAGE_PATH_INVALID");
     return flags;
 }
 
@@ -99,7 +100,7 @@ async function verifyRuntime(root: string, expected: Expected): Promise<void> {
     if (expected.platform === "darwin") {
         const inventory = await verifyMacRuntimeManifestV2(root, {
             arch: expected.arch,
-            layout: expected.trustedRuntime.layout!,
+            layout: requirePresent(expected.trustedRuntime.layout),
         });
         const manifest = inventory.manifest;
         if (
@@ -174,7 +175,7 @@ async function main(): Promise<void> {
      * them. After being wrapped as an installer it still remains PACKAGED_UNVERIFIED, and execution acceptance and
      * release stay independent.
      */
-    const expectedPath = flags.get("--expected")!;
+    const expectedPath = requirePresent(flags.get("--expected"));
     const expected = JSON.parse((await bounded(expectedPath)).toString("utf8")) as Expected;
     const release = parseDesktopRelease(expected);
     if (process.platform !== release.platform || process.arch !== release.arch)
@@ -201,8 +202,8 @@ async function main(): Promise<void> {
         throw new Error("DESKTOP_LINUX_DETACHED_SIGNING_REQUIRED");
     if (release.signing.mode !== "NATIVE_SIGNED" && (identity || installerIdentity))
         throw new Error("DESKTOP_SIGNING_MODE_MISMATCH");
-    const runtime = flags.get("--runtime")!,
-        gui = flags.get("--gui")!;
+    const runtime = requirePresent(flags.get("--runtime")),
+        gui = requirePresent(flags.get("--gui"));
     /**
      * expected must lie outside the candidate parent tree and the GUI tree, and path relationships are computed by
      * components rather than error-prone string prefixes; this cannot automatically prove the reviewer's identity,
@@ -228,7 +229,7 @@ async function main(): Promise<void> {
      * candidates. This entry has no issuer configuration and no engine promotion or official release
      * authorization action.
      */
-    const receiptBytes = await bounded(flags.get("--receipt")!);
+    const receiptBytes = await bounded(requirePresent(flags.get("--receipt")));
     if (
         !/^[0-9a-f]{64}$/.test(expected.runtimeReceiptSha256 ?? "") ||
         createHash("sha256").update(receiptBytes).digest("hex") !== expected.runtimeReceiptSha256
@@ -248,7 +249,7 @@ async function main(): Promise<void> {
     await verifyRuntime(runtime, expected);
     if ((await desktopInventory(gui)).sha256 !== expected.guiInventorySha256)
         throw new Error("DESKTOP_GUI_IDENTITY_MISMATCH");
-    const output = resolve(flags.get("--output")!);
+    const output = resolve(requirePresent(flags.get("--output")));
     if ((await realpath(dirname(output))) !== dirname(output)) throw new Error("DESKTOP_OUTPUT_PATH_INVALID");
     await mkdir(output);
     /**

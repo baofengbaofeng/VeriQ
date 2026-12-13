@@ -43,13 +43,17 @@
     --vscode-quickInputList-focusIconForeground: var(--vscode-quickInput-foreground);
 }
 :root[data-veriq-web] :is(.monaco-editor, .monaco-component) .monaco-inputbox:not(.info, .warning, .error) {
+    /* biome-ignore lint/complexity/noImportantStyles: Override the background set by Monaco on the input. */
     background-color: var(--vq-text-input-background) !important;
 }
 :is(.monaco-editor, .monaco-component) .monaco-inputbox.synthetic-focus:not(.info, .warning, .error),
-:root :is(.quick-input-list, .quick-input-tree) > .monaco-list .monaco-list-row.focused {
+:root .vq-monaco :is(.quick-input-list, .quick-input-tree) > .monaco-list .monaco-list-row.focused {
+    /* biome-ignore lint/complexity/noImportantStyles: Monaco adds an outline while moving the active suggestion. */
     outline: none !important;
 }
 :root :is(.quick-input-list, .quick-input-tree) > .monaco-list .monaco-list-row.focused:not(:hover, .selected) {
+    /* biome-ignore lint/complexity/noImportantStyles: Distinguish focus from Monaco selection. */
     background-color: transparent !important;
+    /* biome-ignore lint/complexity/noImportantStyles: Keep focused suggestions readable on either theme. */
     color: var(--vscode-quickInput-foreground, inherit) !important;
 }

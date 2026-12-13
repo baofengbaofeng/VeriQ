@@ -611,8 +611,18 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
                     "SELECT storage_backend,bucket,object_key,payload FROM veriq_requirement_attachments"
                 )
                 assert cursor.fetchone() == ("S3", _TARGET_BUCKET, _REQUIREMENT_KEY, b"")
-                cursor.execute("SELECT workspace_id,document_id,state,automatic_text,manual_text,edit_revision FROM veriq_requirement_parsing")
-                assert cursor.fetchone() == (_WORKSPACE, _REQUIREMENT_ATTACHMENT, "SUCCEEDED", "parsed", "edited", 2)
+                cursor.execute(
+                    "SELECT workspace_id,document_id,state,automatic_text,"
+                    "manual_text,edit_revision FROM veriq_requirement_parsing"
+                )
+                assert cursor.fetchone() == (
+                    _WORKSPACE,
+                    _REQUIREMENT_ATTACHMENT,
+                    "SUCCEEDED",
+                    "parsed",
+                    "edited",
+                    2,
+                )
                 cursor.execute("SELECT role_policy FROM veriq_workspaces")
                 recovered_policy = json.loads(cursor.fetchone()[0])
                 assert RolePolicy.load(recovered_policy).version == 2

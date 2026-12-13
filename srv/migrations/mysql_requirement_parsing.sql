@@ -1,13 +1,17 @@
 CREATE TABLE `veriq_requirement_parsing` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'Internal auto-increment row identifier.',
   `workspace_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Owning workspace identifier.',
-  `document_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Immutable requirement revision identifier.',
+  `document_id` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT
+    'Immutable requirement revision identifier.',
   `state` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'State of automatic parsing.',
   `parse_cycle` int unsigned NOT NULL DEFAULT 1 COMMENT 'Explicit request generation for worker idempotency.',
   `attempt_count` int unsigned NOT NULL DEFAULT 0 COMMENT 'Number of worker claims made for this parse.',
-  `lease_token` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT 'Fence identifying the current worker claim.',
-  `lease_until` datetime(6) NOT NULL DEFAULT '1970-01-01 00:00:00.000000' COMMENT 'UTC expiry of the current worker claim.',
-  `error_code` varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT 'Stable code for terminal parsing failures.',
+  `lease_token` varchar(45) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT
+    'Fence identifying the current worker claim.',
+  `lease_until` datetime(6) NOT NULL DEFAULT '1970-01-01 00:00:00.000000' COMMENT
+    'UTC expiry of the current worker claim.',
+  `error_code` varchar(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT
+    'Stable code for terminal parsing failures.',
   `automatic_text` longtext NOT NULL COMMENT 'Full Markdown produced by automatic parsing.',
   `manual_text` longtext NOT NULL COMMENT 'Full Markdown from the latest authorized employee edit.',
   `edit_revision` int unsigned NOT NULL DEFAULT 0 COMMENT 'Optimistic revision of the manually edited document.',

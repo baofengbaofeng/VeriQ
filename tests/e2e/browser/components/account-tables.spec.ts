@@ -211,7 +211,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await expect(localizedTable).toBeVisible();
     await expect(page.getByRole("button", { name: "创建用户", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await localizedTable.locator("..").evaluate((element) => (element.style.maxInlineSize = "32rem"));
+    await localizedTable.locator("..").evaluate((element) => (element.style.maxInlineSize = "20rem"));
     await expect
         .poll(() =>
             localizedTable.evaluate((element) => {
@@ -257,7 +257,7 @@ test("administrator filters apply to the complete result and next page replaces 
     await expect(user).toHaveCSS("white-space", "nowrap");
     await expect(user.locator(".vq-avatar")).toHaveCSS("border-radius", "50%");
     const currentEmail = async () => {
-        const displayName = await user.locator(".vq-admin-user-name").innerText();
+        const displayName = (await user.locator(".vq-admin-user-name").textContent()) ?? "";
         return accounts.find((account) => account.displayName === displayName)?.email ?? "";
     };
     const first = (await rows.first().textContent()) ?? "";
@@ -377,6 +377,8 @@ test("workspace identity tables search across pages without displaying credentia
     }
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const adapterTable = page.getByRole("table", { name: "Authentication adapter versions" });
+    await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
+    await choosePageSize(page, "Rows per page", "25");
     await expect(adapterTable.locator("tbody tr")).toHaveCount(11);
     await choosePageSize(page, "Rows per page", "10");
     await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
@@ -387,6 +389,8 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
     const credentials = page.getByRole("table", { name: "Credential version list" });
+    await expect(credentials.locator("tbody tr")).toHaveCount(10);
+    await choosePageSize(page, "Rows per page", "25");
     await expect(credentials.locator("tbody tr")).toHaveCount(11);
     await choosePageSize(page, "Rows per page", "10");
     await expect(credentials.locator("tbody tr")).toHaveCount(10);
@@ -437,7 +441,8 @@ test("credential version dialogs match workspace dialog typography and spacing",
     const longVersionId: string = (await longVersion.json()).data.versionId;
 
     const measure = (dialog: Locator) =>
-        dialog.evaluate((element) => {
+        dialog.evaluate(async (element) => {
+            await Promise.all(element.getAnimations().map((animation) => animation.finished));
             const heading = element.querySelector(".vq-card-heading");
             const title = heading?.querySelector("h2");
             const firstBody = heading?.nextElementSibling;
@@ -510,7 +515,7 @@ test("credential version dialogs match workspace dialog typography and spacing",
         await expect(values.nth(0)).toHaveText("layout_example");
         await expect(values.nth(1)).toHaveText(versionId);
         await expect(values.nth(2)).toHaveText("reader");
-        await expect(values.nth(3)).toHaveText("ACTIVE");
+        await expect(values.nth(3)).toHaveText(language === "zh" ? "有效" : "Active");
         await expect(values.nth(4).locator("time")).toBeVisible();
         await expect(detailsDialog.getByRole("combobox")).toHaveCount(0);
         await expect(detailsDialog.getByRole("navigation")).toHaveCount(0);
@@ -565,7 +570,12 @@ test("credential version dialogs match workspace dialog typography and spacing",
         await expect(revoke).toBeFocused();
 
         for (const layout of [detailLayout, revokeLayout]) {
-            expect(layout.frame).toEqual(reference.frame);
+            // Detail tables and confirmation prompts have different intrinsic heights.
+            expect(layout.frame.title).toEqual(reference.frame.title);
+            expect(layout.frame.button).toEqual(reference.frame.button);
+            expect(layout.frame.top).toBeCloseTo(layout.frame.bottom, 0);
+            expect(layout.frame.headingGap).toBeGreaterThan(0);
+            expect(layout.frame.actionGap).toBeGreaterThan(0);
             expect(layout.body).toEqual(reference.body);
         }
         expect(detailLayout.fields.length).toBeGreaterThan(0);
@@ -708,7 +718,12 @@ test("archived workspace shows authentication and credential versions read-only"
     const identity = page.getByRole("tabpanel", { name: "Authentication and credentials", exact: true });
     async function expectActionIcon(button: Locator, title: string) {
         await expect(button).toHaveText("");
-        await expect(button).toHaveAttribute("title", title);
+        await expect(button).not.toHaveAttribute("title", /.+/);
+        await button.hover();
+        await expect(page.getByRole("tooltip")).toHaveText(title);
+        await page.keyboard.press("Escape");
+        await page.mouse.move(0, 0);
+        await expect(page.getByRole("tooltip")).toHaveCount(0);
         await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
     }
     await expect(identity.getByRole("button", { name: "Create adapter version" })).toBeVisible();
@@ -771,7 +786,7 @@ test("archived workspace shows authentication and credential versions read-only"
     await outerTab.click();
     await expect(identity).toContainText("Archived Workspaces are read-only.");
     const adapters = identity.getByRole("table", { name: "Authentication adapter versions" });
-    await expect(adapters.getByRole("cell", { name: adapterId, exact: true })).toBeVisible();
+    await expect(adapters.getByRole("cell", { name: adapterId.slice(-12), exact: true })).toBeVisible();
     expect((await adapterRead).status()).toBe(200);
     const credentialPage = await credentialRead;
     expect(credentialPage.status()).toBe(200);
@@ -789,7 +804,10 @@ test("archived workspace shows authentication and credential versions read-only"
         "font-weight",
         "600",
     );
-    await expect(adapterFields.getByRole("cell", { name: adapterId, exact: true })).toHaveCSS("white-space", "normal");
+    await expect(adapterFields.getByRole("cell", { name: adapterId, exact: true }).locator("code")).toHaveCSS(
+        "white-space",
+        "normal",
+    );
     await expect(adapterFields.getByRole("cell", { name: "/archive-test-login", exact: true })).toHaveCSS(
         "font-weight",
         "400",

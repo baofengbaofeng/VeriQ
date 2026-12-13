@@ -2,6 +2,7 @@
  * Open the embedded CI management form through a real model card, verifying that one account creation
  * associates only with the initiating turn and ordinary page operations do not reuse that form origin.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { conversationForm } from "../support/agent-conversation-form";
@@ -12,6 +13,7 @@ type Turn = PlatformComponents["schemas"]["AgentTurnDTO"];
 
 test("CI plan account writes carry the reviewed turn only inside the conversation form", async ({ page, baseURL }) => {
     test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1920, height: 960 });
     await conversationForm(page, baseURL, "CI_PLAN_TOKENS", async ({ workspaceId }) => {
         const name = "Manage CI service accounts and plan tokens";
         const card = page.getByRole("button", { name, exact: true });
@@ -20,10 +22,10 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         const verification = await verified;
         expect(verification.status()).toBe(200);
         const endpoint = new URL(verification.url()).pathname;
-        const turnId = endpoint.split("/").at(-2)!;
+        const turnId = requirePresent(endpoint.split("/").at(-2));
         const turns = endpoint.slice(0, endpoint.lastIndexOf("/" + turnId));
         const collection = `/api/v1/workspaces/${workspaceId}/service-accounts`;
-        const panel = page.getByRole("dialog", { name, exact: true });
+        const panel = page.getByRole("main").getByRole("tabpanel", { name: "Service accounts", exact: true });
         await panel.getByRole("button", { name: "Create account", exact: true }).click();
         const createForm = page.getByRole("dialog", { name: "Create account", exact: true });
         await createForm.getByRole("textbox", { name: "Service account name", exact: true }).fill("Scoped CI account");

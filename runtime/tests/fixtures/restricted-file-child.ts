@@ -4,6 +4,7 @@
  * all business values are public synthetic markers, random raw keys are never written to output, and the test
  * does not claim OS vault, machine power-loss, or formal deployment persistence acceptance.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { constants } from "node:fs";
 import { isIndependentNode24 } from "../../src/distribution/node-version.ts";
@@ -22,7 +23,7 @@ import { updatePrivate } from "../../src/host/private-files.ts";
 assert.equal(process.platform, "linux");
 assert(isIndependentNode24(process.versions));
 const [phase, volume, uid] = process.argv.slice(2);
-assert(volume && uid && ["closure", "seed", "restart", "retired"].includes(phase!));
+assert(volume && uid && ["closure", "seed", "restart", "retired"].includes(requirePresent(phase)));
 const codeRoot = resolve(import.meta.dirname, "../..");
 const code = await lstat(codeRoot),
     source = await lstat(import.meta.filename);
@@ -38,8 +39,8 @@ assert.equal(source.mode & 0o777, 0o644);
  * after closing it in finally, write the actual identity to the stage report without reading ownership markers or
  * any credentials.
  */
-assert.equal(process.getuid!(), Number(uid));
-assert.equal(process.geteuid!(), Number(uid));
+assert.equal(requirePresent(process.getuid)(), Number(uid));
+assert.equal(requirePresent(process.geteuid)(), Number(uid));
 const fixtureAncestor = resolve(codeRoot, "../..");
 assert.match(fixtureAncestor, /^\/var\/tmp\/veriq-restricted-ci-[0-9a-f-]{36}$/);
 assert.equal(volume, join(fixtureAncestor, "volume"));
@@ -49,10 +50,10 @@ assert.equal(ancestor.uid, 0);
 assert.equal(ancestor.mode & 0o7777, 0o755);
 const ancestorDirectoryFd: Record<string, unknown> = {
     path: fixtureAncestor,
-    openedByUid: process.getuid!(),
-    openedByEuid: process.geteuid!(),
-    openedByGid: process.getgid!(),
-    openedByEgid: process.getegid!(),
+    openedByUid: requirePresent(process.getuid)(),
+    openedByEuid: requirePresent(process.geteuid)(),
+    openedByGid: requirePresent(process.getgid)(),
+    openedByEgid: requirePresent(process.getegid)(),
     closed: false,
 };
 const ancestorHandle = await open(fixtureAncestor, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -105,10 +106,10 @@ const facts: Record<string, unknown> = {
     cwd: process.cwd(),
     sourceOwnerUid: source.uid,
     sourceMode: source.mode & 0o777,
-    uid: process.getuid!(),
-    euid: process.geteuid!(),
-    gid: process.getgid!(),
-    egid: process.getegid!(),
+    uid: requirePresent(process.getuid)(),
+    euid: requirePresent(process.geteuid)(),
+    gid: requirePresent(process.getgid)(),
+    egid: requirePresent(process.getegid)(),
     passwdHome: userInfo().homedir,
     observedHome: homedir(),
     homeEnvironmentProvided: process.env.HOME !== undefined,
@@ -126,11 +127,11 @@ const procUid = /^Uid:\s+([0-9\s]+)$/m.exec(status)?.[1]?.trim().split(/\s+/).ma
 const procGid = /^Gid:\s+([0-9\s]+)$/m.exec(status)?.[1]?.trim().split(/\s+/).map(Number);
 assert.equal(procUid?.length, 4);
 assert.equal(procGid?.length, 4);
-assert(procUid!.every((value) => value === Number(uid)));
-assert(procGid!.every((value) => value === process.getgid!()));
+assert(procUid.every((value) => value === Number(uid)));
+assert(procGid.every((value) => value === requirePresent(process.getgid)()));
 assert.equal(/^NoNewPrivs:\s+(\d+)$/m.exec(status)?.[1], "1");
 Object.assign(facts, { procUid, procGid, noNewPrivileges: true });
-assert.equal(process.getuid!(), Number(uid));
+assert.equal(requirePresent(process.getuid)(), Number(uid));
 assert.equal((await backend.probe(AbortSignal.timeout(5000))).status, "ready");
 if (phase === "closure") {
     /**
@@ -215,7 +216,7 @@ if (phase === "closure") {
         assert.equal(actual.status, "ok");
         if (actual.status === "ok") {
             try {
-                assert.equal(actual.key.equals(results[0]!.status === "ok" ? left : right), true);
+                assert.equal(actual.key.equals(results[0].status === "ok" ? left : right), true);
             } finally {
                 actual.key.fill(0);
             }

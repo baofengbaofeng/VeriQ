@@ -19,7 +19,7 @@ import { QualityDashboardPage } from "../features/quality/dashboard/QualityDashb
 import { McpOperationReviewPage, mcpOperationReviewPath } from "../features/mcp/McpOperationReviewPage";
 import { ReportPage } from "../features/reports/ReportPage";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { accountApi, type User } from "../features/accounts/adapters";
 import { ApiError } from "../transport/api";
@@ -40,7 +40,8 @@ import { catalogDetailRoute } from "../features/resources/catalog/catalog-routes
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { EnvironmentPage } from "../features/resources/environments/EnvironmentPage";
 import { resourceListPathForDetail } from "./workspace-route";
-import { WorkspaceDirectory } from "../features/workspaces/WorkspaceDirectory";
+import { WorkspaceDirectory, useWorkspaceDirectory } from "../features/workspaces/WorkspaceDirectory";
+import { useApplicationTitle } from "./application-title";
 import { AppShell } from "./layout";
 import { PageLoading } from "../components/PageLoading";
 import { InboxProvider } from "../features/notifications/InboxProvider";
@@ -50,6 +51,8 @@ import { ConsoleAudit } from "./ConsoleAudit";
 import { ConsoleRenderBoundary, StatusPage, legacyStatusPageRoutes, statusPageRoutes } from "./StatusPage";
 
 export function ConsoleApp() {
+    const [workspaceName, setWorkspaceName] = useState<string>();
+    useApplicationTitle(workspaceName);
     const { pathname, search, hash } = useLocation();
     const path = pathname.toLowerCase().replace(/\/$/, "");
     const canonical = legacyStatusPageRoutes[path];
@@ -58,12 +61,26 @@ export function ConsoleApp() {
     if (status) return <StatusPage kind={status} />;
     return (
         <ConsoleRenderBoundary>
-            <ConsoleSession />
+            <ConsoleSession onWorkspaceName={setWorkspaceName} />
         </ConsoleRenderBoundary>
     );
 }
 
-function ConsoleSession() {
+type TitleProps = { onWorkspaceName: (name: string | undefined) => void };
+
+/**
+ * Leaving the directory (including sign-out) clears the name before the next paint.
+ */
+function WorkspaceTitle({ onWorkspaceName }: TitleProps) {
+    const name = useWorkspaceDirectory().workspace?.name;
+    useLayoutEffect(() => {
+        onWorkspaceName(name);
+        return () => onWorkspaceName(undefined);
+    }, [name, onWorkspaceName]);
+    return null;
+}
+
+function ConsoleSession({ onWorkspaceName }: TitleProps) {
     const { pathname, search, key: locationKey } = useLocation();
     const routeParams = new URLSearchParams(search);
     const reportDetailPage = pathname === "/reports" && !!routeParams.get("runId");
@@ -198,6 +215,7 @@ function ConsoleSession() {
                                 isScopedFormPath={isScopedFormPath}
                                 resourceListPathForDetail={resourceListPathForDetail}
                             >
+                                <WorkspaceTitle onWorkspaceName={onWorkspaceName} />
                                 <AgentWindowProvider>
                                     <InboxProvider liveUpdates={reportDetailPage ? "poll" : "stream"}>
                                         <AppShell onLogout={() => void logout()}>
@@ -253,7 +271,9 @@ function ConsoleSession() {
     );
 }
 
-/** Both authenticated shells use the same routes. Browser-session approval stays in ConsoleSession. */
+/**
+ * Both authenticated shells use the same routes. Browser-session approval stays in ConsoleSession.
+ */
 export function employeePages(report: React.ReactElement = <ReportPage />) {
     return (
         <>

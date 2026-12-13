@@ -52,7 +52,9 @@ body {
     :where(
         :not(svg, svg *, .codicon, .codicon *, .xterm, .xterm *, .CodeMirror, .CodeMirror *, .cm-editor, .cm-editor *)
     ) {
+    /* biome-ignore lint/complexity/noImportantStyles: Override widget fonts in the trace viewer UI only. */
     font-family: var(--vq-text-family) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: Match the host text size despite inline viewer styles. */
     font-size: var(--vq-text-size) !important;
 }
 

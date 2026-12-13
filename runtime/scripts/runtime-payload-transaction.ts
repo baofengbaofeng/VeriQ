@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash, randomUUID } from "node:crypto";
 import { finished } from "node:stream/promises";
 import { constants, type BigIntStats } from "node:fs";
@@ -469,7 +470,7 @@ export class ArchiveTransaction {
         this.check();
         const path = join(this.inputRoot, ref.path),
             before = this.observations.get(path);
-        if (!before || !before.isFile() || before.nlink !== 1n || before.size !== BigInt(ref.sizeBytes))
+        if (!before?.isFile() || before.nlink !== 1n || before.size !== BigInt(ref.sizeBytes))
             this.fail("PAYLOAD_SOURCE_CHANGED");
         const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         let primary: unknown;
@@ -584,7 +585,7 @@ export class ArchiveTransaction {
             }
             const seen = new Set<string>();
             while (byPath.get(current)?.kind === "link") {
-                const member = byPath.get(current)!;
+                const member = requirePresent(byPath.get(current));
                 if (
                     member.kind !== "link" ||
                     declared.get(current) !== member.target ||
@@ -625,7 +626,7 @@ export class ArchiveTransaction {
         for (const link of links) {
             const matches = bins.filter((bin) => bin.sourceAlias === link.path && bin.aliasPath === link.path);
             if (matches.length !== 1) this.fail("PAYLOAD_BIN_UNSUPPORTED");
-            const bin = matches[0]!;
+            const bin = requirePresent(matches[0]);
             relative(link.path);
             relative(link.target, true);
             if (
@@ -680,7 +681,7 @@ export class ArchiveTransaction {
                     this.fail("PAYLOAD_SOURCE_CHANGED");
                 for (const name of await readdir(full)) await walk(path ? `${path}/${name}` : name);
             } else {
-                const fact = this.outputs.get(path)!;
+                const fact = requirePresent(this.outputs.get(path));
                 if (
                     !before.isFile() ||
                     before.nlink !== 1n ||

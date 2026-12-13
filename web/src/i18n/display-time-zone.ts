@@ -8,7 +8,9 @@ export function useDisplayTimeZone() {
     return useContext(DisplayTimeZone);
 }
 
-/** Fixed-width Gregorian timestamps for table cells and their exports. */
+/**
+ * Fixed-width Gregorian timestamps for table cells and their exports.
+ */
 export function createTableTimestampFormatter(timeZone: string) {
     const formatter = new Intl.DateTimeFormat("en", {
         calendar: "gregory",
@@ -26,7 +28,10 @@ export function createTableTimestampFormatter(timeZone: string) {
         const instant = Date.parse(value);
         if (!Number.isFinite(instant)) return value;
         const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]));
-        return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+        return (
+            `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day} ` +
+            `${parts.hour}:${parts.minute}:${parts.second}`
+        );
     };
 }
 

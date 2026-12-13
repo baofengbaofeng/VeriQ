@@ -124,9 +124,7 @@ async def test_r1_source_promotion_before_raw_publication_cannot_leave_late_byte
         physical.append((store, workspace_id, sha, incarnation))
         entered.set()
         await resume.wait()
-        return await original_s3(
-            store, workspace_id, sha, content, incarnation
-        )
+        return await original_s3(store, workspace_id, sha, content, incarnation)
 
     monkeypatch.setattr(S3ArtifactStore, "put", before_publish)
     pending = asyncio.create_task(

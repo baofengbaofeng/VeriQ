@@ -433,7 +433,7 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
         async with client(web, "member@example.com") as member:
             rest = await member.get(rest_base, params={"outcome": "FAILED"})
             assert rest.status_code == 200, rest.text
-            assert [r["id"] for r in rest.json()["data"]["items"]] == [first, latest]
+            assert [r["id"] for r in rest.json()["data"]["items"]] == [latest, first]
             newest = await member.get(rest_base, params={"order": "CREATED_DESC", "size": 2})
             assert newest.status_code == 200, newest.text
             assert [item["id"] for item in newest.json()["data"]["items"]] == [latest, second]

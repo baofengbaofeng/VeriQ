@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
@@ -338,7 +339,6 @@ function RunHistory({
                     },
                 ]}
             >
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
                 <TableViewport as="section" aria-label={t("history")} tabIndex={0}>
                     <Table className="report-history-table" aria-label={t("history")}>
                         <thead>
@@ -992,18 +992,16 @@ function ReportArtifactsTable({
                             {rows.map((artifact) => (
                                 <tr key={artifact.id}>
                                     <td>
-                                        <Tooltip content={artifact.id} disableHoverableContent>
-                                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need the full ID tooltip. */}
-                                            <span tabIndex={0}>
+                                        <Tooltip focusable content={artifact.id} disableHoverableContent>
+                                            <span>
                                                 {artifact.filename ||
                                                     reportCode(t, "artifactKind", artifact.kind, t("evidence"))}
                                             </span>
                                         </Tooltip>
                                     </td>
                                     <td>
-                                        <Tooltip content={artifact.caseExecutionId} disableHoverableContent>
-                                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need the full ID tooltip. */}
-                                            <span tabIndex={0}>{artifact.caseTitle?.trim() || t("unnamedCase")}</span>
+                                        <Tooltip focusable content={artifact.caseExecutionId} disableHoverableContent>
+                                            <span>{artifact.caseTitle?.trim() || t("unnamedCase")}</span>
                                         </Tooltip>
                                     </td>
                                     <td className="vq-table-compact report-attempt-number">{artifact.attemptNo}</td>
@@ -1261,7 +1259,11 @@ function ReportAttempts({
         enabled: !!workspaceId && active,
         gcTime: 0,
         queryFn: ({ signal: current }) =>
-            reportFailureGroups(workspaceId!, runId, signal ? AbortSignal.any([signal, current]) : current),
+            reportFailureGroups(
+                requirePresent(workspaceId),
+                runId,
+                signal ? AbortSignal.any([signal, current]) : current,
+            ),
     });
     const cases = useCollectionPage({
         sorting: {
@@ -1310,7 +1312,8 @@ function ReportAttempts({
         (code) =>
             [
                 code,
-                `${t(`failureReasons.${code}`, { defaultValue: t("unknownFailure") })} (${(counts.get(code) ?? 0).toLocaleString(reportI18n.language)})`,
+                `${t(`failureReasons.${code}`, { defaultValue: t("unknownFailure") })}` +
+                    ` (${(counts.get(code) ?? 0).toLocaleString(reportI18n.language)})`,
             ] as const,
     );
     return (
@@ -1541,7 +1544,7 @@ function ReportCaseCells({
     const metadata = useQuery({
         queryKey: ["workspace", "report-display", adapter, runId, first],
         queryFn: ({ signal: current }) =>
-            adapter.display(runId, first!, signal ? AbortSignal.any([signal, current]) : current),
+            adapter.display(runId, first, signal ? AbortSignal.any([signal, current]) : current),
         enabled: !!first,
     });
     const display = metadata.data?.display;
@@ -1595,8 +1598,7 @@ function AttemptFactBadges({ attempt }: { attempt: ReportAttempt }) {
             })}
             {attempt.activatedAt && attempt.finishedAt && (
                 <StatusTag>
-                    {t("duration")}: {new Date(attempt.finishedAt).getTime() - new Date(attempt.activatedAt).getTime()}{" "}
-                    ms
+                    {t("duration")}: {Date.parse(attempt.finishedAt) - Date.parse(attempt.activatedAt)} ms
                 </StatusTag>
             )}
             {typeof attempt.facts.errorCode === "string" && (

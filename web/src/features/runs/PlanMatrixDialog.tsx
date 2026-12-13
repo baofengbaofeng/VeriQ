@@ -52,9 +52,8 @@ function useMatrixNames(workspaceId: string, items: Matrix["items"], signal: Abo
 
 function MatrixName({ id, name }: { id: string; name?: string }) {
     return (
-        <Tooltip content={<code>{id}</code>}>
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: make the UUID tooltip reachable by keyboard. */}
-            <span tabIndex={0}>{name || <UuidText withTooltip={false}>{id}</UuidText>}</span>
+        <Tooltip focusable content={<code>{id}</code>}>
+            <span>{name || <UuidText withTooltip={false}>{id}</UuidText>}</span>
         </Tooltip>
     );
 }
@@ -74,15 +73,15 @@ function CompatibleDevices({ ids, names }: { ids: readonly string[]; names: Read
                 <>
                     {" · "}
                     <Tooltip
+                        focusable
                         content={remaining.map((id) => (
                             <div key={id}>
                                 {names.get(id)} <code>{id}</code>
                             </div>
                         ))}
                     >
-                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: make the remaining device tooltip reachable. */}
                         <span
-                            tabIndex={0}
+                            role="note"
                             aria-label={tx("{{count}} more compatible devices", { count: remaining.length })}
                         >
                             +{remaining.length}
@@ -167,7 +166,6 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                 )}
             </div>
             <DataTable label={title} view={{ ...preview.view, rows: items }} busy={preview.isFetching}>
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                 <TableViewport as="section" aria-label={title} tabIndex={0}>
                     <Table className="vq-plan-table" aria-label={title}>
                         <thead>

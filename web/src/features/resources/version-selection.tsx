@@ -18,6 +18,7 @@ type Scope = {
     signal: AbortSignal;
     filters?: { excludeArchived?: boolean };
     searchable?: boolean;
+    onBindingPendingChange?: (pending: boolean) => void;
 };
 const Context = createContext<Scope | undefined>(undefined);
 export function VersionSelectionScope({
@@ -27,10 +28,11 @@ export function VersionSelectionScope({
     signal,
     filters,
     searchable,
+    onBindingPendingChange,
 }: Scope & { children: ReactNode }) {
     const scope = useMemo(
-        () => ({ workspaceId, adapter, signal, filters, searchable }),
-        [workspaceId, adapter, signal, filters, searchable],
+        () => ({ workspaceId, adapter, signal, filters, searchable, onBindingPendingChange }),
+        [workspaceId, adapter, signal, filters, searchable, onBindingPendingChange],
     );
     return <Context.Provider value={scope}>{children}</Context.Provider>;
 }

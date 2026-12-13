@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { openArtifact } from "./windows/artifact";
 import { runLocalCommand } from "./local/local-commands";
 import { scopedLocalCommand } from "./local/local-selection";
@@ -502,7 +503,7 @@ async function prepareUpdate(): Promise<void> {
             filters: [{ name: "VeriQ signed update manifest", extensions: ["json"] }],
         });
         if (selection.canceled || selection.filePaths.length !== 1) return;
-        staged = await stageDesktopUpdate(selection.filePaths[0]!, profile, release);
+        staged = await stageDesktopUpdate(requirePresent(selection.filePaths[0]), profile, release);
         if (
             !(await confirm(
                 `准备 ${staged.update.direction} 至 VeriQ ${staged.update.version}` +
@@ -1142,7 +1143,7 @@ async function main() {
             if (!closeHintShown) {
                 closeHintShown = true;
                 void dialog
-                    .showMessageBox(window!, {
+                    .showMessageBox(requirePresent(window), {
                         type: "info",
                         title: "VeriQ",
                         message: tray
@@ -1168,7 +1169,7 @@ async function main() {
         update: prepareUpdate,
         diagnostics: async () => {
             const status = await state();
-            await dialog.showMessageBox(window!, {
+            await dialog.showMessageBox(requirePresent(window), {
                 type: "info",
                 title: "VeriQ",
                 message: `VeriQ ${app.getVersion()}`,

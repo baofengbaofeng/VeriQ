@@ -4,6 +4,7 @@
  * canonical path to avoid short-name aliases in the temp directory, and all synthetic credentials and files are
  * owned by the current test and cleaned up separately.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -48,7 +49,7 @@ export async function windowsVaultDistribution(helper?: Uint8Array) {
         for (const path of names) {
             const bytes =
                 path === "native/vault/veriq_agent.exe"
-                    ? helper!
+                    ? requirePresent(helper)
                     : path === "native/veriq_native.node"
                       ? addon
                       : Buffer.from(path);

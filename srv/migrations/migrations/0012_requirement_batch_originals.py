@@ -1,3 +1,4 @@
+# Django identifies this migration by its ordered numeric module prefix.
 # pylint: disable=invalid-name
 """Allow one requirement revision to retain multiple source originals."""
 

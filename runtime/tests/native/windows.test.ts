@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -72,8 +73,8 @@ test("Windows guardian contains renamed role Node and drains its detached descen
                 args: ["-e", script, ...arguments_],
                 cwd: root,
                 env: {
-                    SystemRoot: process.env.SystemRoot!,
-                    PATH: join(process.env.SystemRoot!, "System32"),
+                    SystemRoot: requirePresent(process.env.SystemRoot),
+                    PATH: join(requirePresent(process.env.SystemRoot), "System32"),
                 },
             });
         }, "a supported Windows worker must start under native containment");
@@ -140,7 +141,7 @@ test("Windows denied stop preserves worker progress until authentic ownership is
             executable: role,
             args: ["-e", script],
             cwd: root,
-            env: { SystemRoot: process.env.SystemRoot! },
+            env: { SystemRoot: requirePresent(process.env.SystemRoot) },
         });
         assert.equal(await owned.firstLine(), "READY");
         authenticJournal = await readFile(journalPath, "utf8");
@@ -224,7 +225,7 @@ test("Windows Node-API loads under the isolated renamed Agent executable", async
         const { stdout } = await promisify(execFile)(role, ["-e", script], {
             cwd: root,
             timeout: 5000,
-            env: { SystemRoot: process.env.SystemRoot! },
+            env: { SystemRoot: requirePresent(process.env.SystemRoot) },
         });
         const observed = JSON.parse(stdout);
         assert.equal(observed.path, role);
@@ -318,7 +319,7 @@ test("Windows raw client rejects a native forced disconnect before any response 
     let server: { close(): void } | undefined;
     try {
         const path = "\\\\.\\pipe\\veriq-framing-" + randomUUID();
-        server = new (windowsNative().PrivatePipeServer)(path, () => server!.close());
+        server = new (windowsNative().PrivatePipeServer)(path, () => requirePresent(server).close());
         await assert.rejects(
             expectedPipeResponse(path, "{}\n", { ok: true }),
             (error: NodeJS.ErrnoException) => error.code === "EPIPE",
@@ -356,7 +357,7 @@ test("Windows private pipe close releases the endpoint while old callbacks remai
             reply('{"generation":2}\n');
         });
         servers.push(second);
-        replies[0]!('{"generation":0}\n');
+        requirePresent(replies[0])('{"generation":0}\n');
         assert.deepEqual(await expectedPipeResponse(path, "{}\n", { generation: 2 }), {
             generation: 2,
         });
@@ -390,7 +391,7 @@ test("Windows nonrunning journal guardian cannot close the actual live guardian"
     await withWindowsOwnership(context, ["exited-guardian"], async (scenario) => {
         const probe = promisify(execFile)(scenario.role, ["-e", ""], {
             timeout: 5000,
-            env: { SystemRoot: process.env.SystemRoot! },
+            env: { SystemRoot: requirePresent(process.env.SystemRoot) },
         });
         const exitedPid = probe.child.pid;
         await probe;
@@ -415,7 +416,7 @@ test("Windows nonrunning journal guardian cannot close the actual live guardian"
  */
 test("Windows changed worker creation time cannot authorize stopping its live job", async (context) => {
     await withWindowsOwnership(context, ["worker-time"], async (scenario) => {
-        const original = scenario.journals.get("worker-time")!;
+        const original = requirePresent(scenario.journals.get("worker-time"));
         assert.equal(typeof original.startTime, "string");
         await scenario.replaceJournal("worker-time", {
             startTime: (BigInt(original.startTime as string) + 1n).toString(),
@@ -434,8 +435,8 @@ test("Windows changed worker creation time cannot authorize stopping its live jo
  */
 test("Windows guardian identity and another attempt nonce cannot stop either job", async (context) => {
     await withWindowsOwnership(context, ["nonce-a", "nonce-b"], async (scenario) => {
-        const first = scenario.journals.get("nonce-a")!;
-        const second = scenario.journals.get("nonce-b")!;
+        const first = requirePresent(scenario.journals.get("nonce-a"));
+        const second = requirePresent(scenario.journals.get("nonce-b"));
         assert.notEqual(first.nonce, second.nonce);
         await scenario.replaceJournal("nonce-a", { nonce: second.nonce });
         const denied = await scenario.processes.terminateAttempt("nonce-a", "CROSS_ATTEMPT_NONCE_TEST");

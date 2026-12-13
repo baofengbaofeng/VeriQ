@@ -77,3 +77,91 @@ async def reset_isolated_tables(db: "Database") -> None:
                 cursor.execute("SET FOREIGN_KEY_CHECKS=1")
 
     await run_orm_connection(alias, reset)
+
+
+# Each process owns its own dedicated test database. Only ordinary HTTP tests may reuse the
+# pristine DDL captured immediately after a real migration, before any account or secret exists.
+# The migration, interruption and recovery suites always start with their original fixtures.
+_site_templates: dict[str, tuple[list[str], list[tuple[str, tuple]]]] = {}
+
+
+async def prepare_site_database(db: "Database") -> None:
+    """Recreate a clean HTTP site with verified MySQL definitions and the initial seed rows."""
+    import os
+
+    from srv.migrations.mysql_initial import initial_inventory, initial_trigger_statements
+    from srv.persistence.migrate import migrate
+    from srv.persistence.schema_integrity import (
+        expected_tables,
+        inspect_schema_integrity,
+        installed_heads,
+    )
+
+    await reset_isolated_tables(db)
+    if os.environ.get("VERIQ_TEST_SITE_TEMPLATE") != "1":
+        await migrate(db.settings)
+        return
+
+    alias = orm_alias(db.settings)
+    connection_tables = sorted(expected_tables() | {"django_migrations"})
+    template = _site_templates.get(alias)
+    if template is None:
+        await migrate(db.settings)
+
+    def prepare() -> None:
+        connection = connections[alias]
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            if cursor.fetchone() != ("veriq_test",):
+                raise RuntimeError("Unexpected test database")
+            if template is None:
+                definitions = []
+                seeds = []
+                for table in connection_tables:
+                    quoted = connection.ops.quote_name(table)
+                    cursor.execute(f"SHOW CREATE TABLE {quoted}")
+                    definitions.append(cursor.fetchone()[1])
+                    cursor.execute(f"SELECT * FROM {quoted}")
+                    for row in cursor.fetchall():
+                        if table not in {
+                            "django_migrations",
+                            "veriq_schema_version",
+                            "veriq_installation",
+                        }:
+                            raise RuntimeError("Unexpected business rows after migration")
+                        params = ", ".join(["%s"] * len(row))
+                        seeds.append((f"INSERT INTO {quoted} VALUES ({params})", row))
+                _site_templates[alias] = definitions, seeds
+                return
+
+            cursor.execute("SHOW TABLES")
+            if cursor.fetchall():
+                raise RuntimeError("Test template requires an empty schema")
+            inventory = initial_inventory()
+            cursor.execute("SELECT @@SESSION.sql_mode, @@SESSION.collation_connection")
+            mode, collation = cursor.fetchone()
+            definitions, seeds = template
+            try:
+                cursor.execute(
+                    "SET SESSION sql_mode=%s, collation_connection=%s",
+                    (inventory["sql_mode"], inventory["collation_connection"]),
+                )
+                cursor.execute("SET SESSION FOREIGN_KEY_CHECKS=0")
+                try:
+                    for definition in definitions:
+                        cursor.execute(definition)
+                finally:
+                    cursor.execute("SET SESSION FOREIGN_KEY_CHECKS=1")
+                for statement in initial_trigger_statements().values():
+                    cursor.execute(statement)
+                for statement, params in seeds:
+                    cursor.execute(statement, params)
+            finally:
+                cursor.execute(
+                    "SET SESSION sql_mode=%s, collation_connection=%s", (mode, collation)
+                )
+        issues = inspect_schema_integrity(connection)
+        if issues or not installed_heads(connection):
+            raise RuntimeError(f"Invalid restored site template: {issues}")
+
+    await run_orm_connection(alias, prepare)

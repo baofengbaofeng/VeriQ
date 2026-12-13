@@ -6,6 +6,7 @@ Current execution table fields and stable paging rules are used.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import reduce
 from operator import or_
@@ -100,40 +101,46 @@ def latest_case_evidence(
     return {version: {"id": run_id, "outcome": outcome} for version, run_id, outcome in rows}
 
 
+@dataclass(frozen=True, kw_only=True)
+class RunFilters:
+    """Validated run list criteria shared by the employee and MCP projections."""
+
+    order: str
+    outcome: str | None
+    sources: Sequence[str] = ()
+    states: Sequence[str] = ()
+    outcomes: Sequence[str] = ()
+    start: datetime | None = None
+    end: datetime | None = None
+
+
 def list_workspace_runs(
     alias: str,
     workspace_id: str,
     page: Page,
-    *,
-    order: str,
-    outcome: str | None,
-    sources: Sequence[str] = (),
-    states: Sequence[str] = (),
-    outcomes: Sequence[str] = (),
-    start: datetime | None = None,
-    end: datetime | None = None,
+    filters: RunFilters,
 ) -> dict[str, Any]:
     """Filter workspace runs by source, state, outcome, creation time and literal keyword.
 
     Count and page stably by business ID and creation time rules.
     """
     runs = workspace_runs(alias, workspace_id)
-    if sources:
-        runs = runs.filter(source__in=sources)
-    if states:
-        runs = runs.filter(state__in=states)
-    if outcomes:
-        settled = [value for value in outcomes if value != "PENDING"]
+    if filters.sources:
+        runs = runs.filter(source__in=filters.sources)
+    if filters.states:
+        runs = runs.filter(state__in=filters.states)
+    if filters.outcomes:
+        settled = [value for value in filters.outcomes if value != "PENDING"]
         matches = Q(has_outcome=True, outcome_value__in=settled)
-        if "PENDING" in outcomes:
+        if "PENDING" in filters.outcomes:
             matches |= Q(has_outcome=False)
         runs = runs.filter(matches)
-    if outcome is not None:
-        runs = runs.filter(has_outcome=True, outcome_value=outcome)
-    if start is not None:
-        runs = runs.filter(created_at__gte=start)
-    if end is not None:
-        runs = runs.filter(created_at__lt=end)
+    if filters.outcome is not None:
+        runs = runs.filter(has_outcome=True, outcome_value=filters.outcome)
+    if filters.start is not None:
+        runs = runs.filter(created_at__gte=filters.start)
+    if filters.end is not None:
+        runs = runs.filter(created_at__lt=filters.end)
     if page.q:
         runs = runs.alias(
             folded_id=Lower(Cast("business_id", CharField())),
@@ -160,7 +167,9 @@ def list_workspace_runs(
                 ),
             )
         )
-    ordering = ("-created_at", "-business_id") if order == "CREATED_DESC" else ("business_id",)
+    ordering = (
+        ("-created_at", "-business_id") if filters.order == "CREATED_DESC" else ("business_id",)
+    )
     total = runs.count()
     offset = (page.page - 1) * page.size
     rows = (

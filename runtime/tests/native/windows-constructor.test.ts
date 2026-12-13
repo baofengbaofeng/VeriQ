@@ -4,6 +4,7 @@
  * independent owned Agent role process, and fault injection is not natural Windows resource exhaustion or production
  * build behavior.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
@@ -56,7 +57,7 @@ for (const scenario of [
                 }console.log('SCRIPT_COMPLETED');`;
             const operation = promisify(execFile)(role, ["-e", script], {
                 cwd: root,
-                env: { SystemRoot: process.env.SystemRoot! },
+                env: { SystemRoot: requirePresent(process.env.SystemRoot) },
                 timeout: 5000,
                 maxBuffer: 65536,
                 windowsHide: true,

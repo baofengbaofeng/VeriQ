@@ -245,6 +245,7 @@ async def advance_requirement_parsing(settings: Settings) -> bool:
     except Problem as problem:
         code = problem.code
         await run_orm_connection(alias, lambda: finish_claim(alias, claim, error_code=code))
+    # Unexpected parser failures must release the claim through the failure path.
     except Exception:  # pylint: disable=broad-exception-caught
         # Isolate unexpected parser failures to this revision without logging document content.
         log("_undef", "requirements.parse_error", level=WARNING)

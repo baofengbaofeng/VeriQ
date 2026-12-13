@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { join } from "node:path";
 import { lstat, realpath } from "node:fs/promises";
 import { canonicalBytes, validateSchema } from "@veriq/contracts";
@@ -106,7 +107,7 @@ export async function observeRuntimeCommand(
         host: { platform: process.platform, arch: process.arch, node: process.versions.node },
         observation: { ...result, stdout, stderr },
     });
-    if (!success || !bounded || !Number.isSafeInteger(result.pid) || result.pid! <= 0)
+    if (!success || !bounded || !Number.isSafeInteger(result.pid) || requirePresent(result.pid) <= 0)
         throw new Error(result.closeConfirmed ? "RUNTIME_BUILD_COMMAND_FAILED" : "RUNTIME_BUILD_CLOSE_UNCONFIRMED");
     return { evidence, stdout: result.stdout.toString("utf8") };
 }
@@ -172,9 +173,9 @@ export async function produceMacNativeTree(context: RuntimeBuildContext): Promis
         signing?.entitlements &&
         !context.source.files.some(
             (file) =>
-                file.path === signing.entitlements!.path &&
-                file.sizeBytes === signing.entitlements!.sizeBytes &&
-                file.sha256 === signing.entitlements!.sha256,
+                file.path === requirePresent(signing.entitlements).path &&
+                file.sizeBytes === requirePresent(signing.entitlements).sizeBytes &&
+                file.sha256 === requirePresent(signing.entitlements).sha256,
         )
     )
         throw new Error("RUNTIME_NATIVE_ENTITLEMENTS_UNBOUND");
@@ -400,7 +401,7 @@ export async function produceMacEngineTree(context: RuntimeBuildContext): Promis
         throw new Error("RUNTIME_ENGINE_INVENTORY_INVALID");
     const matches = document.engines.filter((entry) => entry.engineVersion === context.target.engineVersion);
     if (matches.length !== 1) throw new Error("RUNTIME_ENGINE_VERSION_MISMATCH");
-    const entry = matches[0]!;
+    const entry = requirePresent(matches[0]);
     for (const file of entry.files) await reader.ref(file, false, limits.file, false);
     await reader.finish();
     const inventoryRef = await writeReleaseJson(context.inputRoot, "release-evidence/engine-inventory.json", inventory);

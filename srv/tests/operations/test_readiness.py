@@ -67,7 +67,8 @@ site = readiness_support.site_fixture
 
 @pytest.fixture(name="readiness_site")
 async def _readiness_site(
-    readiness_server: readiness_support.ReadinessServer, site,
+    readiness_server: readiness_support.ReadinessServer,
+    site,
 ) -> abc.AsyncIterator[readiness_support.ReadinessSite]:
     """Exercise historical FILE-volume readiness while new evidence is stored in MySQL."""
     client, database = site
@@ -76,13 +77,19 @@ async def _readiness_site(
     ws = await workspace(client)
     alias = orm_alias(database.settings)
     async with readiness_server({}) as context:
+
         def historical_deletion():
             bind_native_volume(alias, context["artifacts"], "SYSTEM:TEST")
             ArtifactDeletionRow.objects.using(alias).create(
-                workspace_id=ws, business_id=str(uuid4()), sha256="0" * 64,
-                storage_backend="FILE", storage_incarnation="",
-                created_by="SYSTEM:TEST", updated_by="SYSTEM:TEST",
+                workspace_id=ws,
+                business_id=str(uuid4()),
+                sha256="0" * 64,
+                storage_backend="FILE",
+                storage_incarnation="",
+                created_by="SYSTEM:TEST",
+                updated_by="SYSTEM:TEST",
             )
+
         await run_orm_transaction(alias, historical_deletion, lock_installation=True)
         yield context
 
@@ -966,7 +973,7 @@ async def test_readiness_blocking_timeout_keeps_one_worker(
                 await asyncio.wait_for(probe.returned.wait(), _SCHEDULING_WATCHDOG)
 
     assert probe.calls == 1 and probe.results == [True]
-    assert not any(readiness_site["artifacts"].iterdir())
+    assert [p.name for p in readiness_site["artifacts"].iterdir()] == [".veriq-volume"]
     response = await readiness_site["client"].get("/health/ready")
     _assert_scheduling_degraded(response, readiness_site["config"], _READINESS_CHECKS)
 
@@ -989,7 +996,9 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
     async with asyncio.timeout(_SCHEDULING_WATCHDOG):
         try:
             response = await _request_at_deadline(readiness_site["client"], "outer database", 3)
-            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
+            _assert_scheduling_degraded(
+                response, readiness_site["config"], (*_DATABASE_CHECKS, "storage")
+            )
             assert len(probe.workers) == 1 and not probe.workers[0].done()
             worker = probe.workers[0]
             await readiness_support.assert_legacy_ready(readiness_site, ready=False)
@@ -997,7 +1006,9 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
 
             now += 1.0
             response = await readiness_site["client"].get("/health/ready")
-            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
+            _assert_scheduling_degraded(
+                response, readiness_site["config"], (*_DATABASE_CHECKS, "storage")
+            )
             assert static_probe.call_count == 2
             assert probe.workers == [worker] and not worker.done()
         finally:
@@ -1005,7 +1016,9 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
 
         assert await asyncio.shield(worker) == dict.fromkeys(_DATABASE_CHECKS, True)
         response = await readiness_site["client"].get("/health/ready")
-        _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
+        _assert_scheduling_degraded(
+            response, readiness_site["config"], (*_DATABASE_CHECKS, "storage")
+        )
         assert static_probe.call_count == 2 and probe.workers == [worker]
 
         now += 1.0
@@ -1032,7 +1045,9 @@ async def test_readiness_database_query_deadline(
         probe.install(readiness_site["config"], patch)
         try:
             response = await _request_at_deadline(readiness_site["client"], "database query", 1)
-            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
+            _assert_scheduling_degraded(
+                response, readiness_site["config"], (*_DATABASE_CHECKS, "storage")
+            )
             (connection,) = probe.calls
             worker = monitor._tasks.version
             assert worker is not None and not worker.done()
@@ -1041,7 +1056,9 @@ async def test_readiness_database_query_deadline(
 
             now += 1.0
             response = await readiness_site["client"].get("/health/ready")
-            _assert_scheduling_degraded(response, readiness_site["config"], (*_DATABASE_CHECKS, "storage"))
+            _assert_scheduling_degraded(
+                response, readiness_site["config"], (*_DATABASE_CHECKS, "storage")
+            )
             assert probe.calls == [connection] and monitor._tasks.version is worker
         finally:
             probe.release.set()
@@ -1053,7 +1070,8 @@ async def test_readiness_database_query_deadline(
     now += 1.0
     response = await readiness_site["client"].get("/health/ready")
     readiness_support.assert_public_response(response, readiness_site["config"])
-    assert monitor._tasks.version is not worker and not any(readiness_site["artifacts"].iterdir())
+    assert monitor._tasks.version is not worker
+    assert [p.name for p in readiness_site["artifacts"].iterdir()] == [".veriq-volume"]
 
 
 @pytest.mark.parametrize(

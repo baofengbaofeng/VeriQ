@@ -113,6 +113,8 @@ def _execution_diagnostics(call: ToolExecution, args: dict[str, Any]) -> dict[st
 
 def database_source_revisions(alias: str, workspace_id: str) -> dict[str, int]:
     """Only the active source revision can authorize reuse of its previous evidence."""
+    # Load ORM-dependent code only after Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.evidence_connections import connection_rows
 
     return dict(
@@ -123,6 +125,7 @@ def database_source_revisions(alias: str, workspace_id: str) -> dict[str, int]:
 
 
 def require_database_sources(alias: str, workspace_id: str, revisions: dict[str, int]) -> None:
+    """Reject reuse if any recorded database source changed or was disabled."""
     current = database_source_revisions(alias, workspace_id)
     if any(current.get(identifier) != revision for identifier, revision in revisions.items()):
         raise Problem(
@@ -132,6 +135,8 @@ def require_database_sources(alias: str, workspace_id: str, revisions: dict[str,
 
 def _database_scope(call: ToolExecution, _args: dict[str, Any]) -> dict[str, Any]:
     """Bind exploration to the employee-selected execution, including the original case of a defect."""
+    # Load ORM-dependent code only after Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.defects import defect
 
     selected = call.context.get("defect")
@@ -147,6 +152,8 @@ def _database_scope(call: ToolExecution, _args: dict[str, Any]) -> dict[str, Any
 
 
 def _database_plans(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
+    # Load ORM-dependent code only after Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.database_evidence import database_evidence
 
     target = _database_scope(call, args)

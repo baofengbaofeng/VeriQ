@@ -2,7 +2,7 @@ import { basename, dirname, isAbsolute } from "node:path";
 import { RuntimePayloadError } from "./runtime-payload-inputs.ts";
 import { observeMacRuntimeAssets } from "./runtime-assets-observation.ts";
 import { emitArchiveFailure } from "./runtime-payload-archive.ts";
-import { InputReader, decode } from "./runtime-payload-tree.ts";
+import { InputReader } from "./runtime-payload-tree.ts";
 
 /**
  * The asset tool accepts only frozen, explicit arguments that each appear once; every host path

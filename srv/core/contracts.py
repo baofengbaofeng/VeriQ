@@ -75,6 +75,7 @@ def _pointer(parts: Any) -> str:
 
 def _string_key(key: object) -> bool:
     """Require a native JSON key, excluding Python string subclasses."""
+    # Reject string subclasses at the canonical JSON boundary.
     return type(key) is str  # pylint: disable=unidiomatic-typecheck
 
 
@@ -89,6 +90,7 @@ def _portable_json(value: Any, ancestors: set[int]) -> bool:
     # Native JSON encoding excludes user-defined Python scalar subclasses.
     if type(value) is int:  # pylint: disable=unidiomatic-typecheck
         return abs(value) <= MAX_SAFE_INTEGER
+    # Only native floating point values follow this numeric conversion.
     if type(value) is float:  # pylint: disable=unidiomatic-typecheck
         return math.isfinite(value) and (not value.is_integer() or abs(value) <= MAX_SAFE_INTEGER)
     if type(value) not in (dict, list) or id(value) in ancestors:
@@ -138,6 +140,7 @@ def _portable_any_of(
 
 def _schema_resolver(validator: Any) -> Any:
     """Use jsonschema’s active resolver to preserve relative and dynamically scoped references."""
+    # Use the same reference scope as the validator for nested schema checks.
     return validator._resolver  # pylint: disable=protected-access
 
 

@@ -1,7 +1,8 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createRequire } from "node:module";
 import { lstat, realpath } from "node:fs/promises";
 import { join, posix, relative as relativePath } from "node:path";
-import { DependencyFiles, unsupportedDependency } from "./runtime-dependency-files.ts";
+import { type DependencyFiles, unsupportedDependency } from "./runtime-dependency-files.ts";
 import { decode, fail, limits, relative } from "./runtime-payload-tree.ts";
 import type { Edge, PackageInstance, SourceBindingV1 } from "./runtime-payload-inputs.ts";
 import type { GeneratedWorkspacePackage } from "./runtime-workspace-packages.ts";
@@ -115,7 +116,7 @@ export function lockSections(bytes: Buffer) {
     for (const line of text.split("\n")) {
         const top = /^([A-Za-z][A-Za-z0-9]*):\s*$/.exec(line);
         if (top) {
-            section = top[1]!;
+            section = requirePresent(top[1]);
             sections.set(section, new Map());
             key = "";
             continue;
@@ -123,19 +124,31 @@ export function lockSections(bytes: Buffer) {
         if (!["packages", "snapshots"].includes(section)) continue;
         const member = /^ {4}(\S.*?):(?:\s*\{\})?\s*$/.exec(line);
         if (member) {
-            const raw = member[1]!;
+            const raw = requirePresent(member[1]);
             key = raw.startsWith('"')
                 ? JSON.parse(raw)
                 : raw.startsWith("'")
                   ? raw.slice(1, -1).replaceAll("''", "'")
                   : raw;
-            if (typeof key !== "string" || Buffer.byteLength(key) > 2048 || sections.get(section)!.has(key))
+            if (
+                typeof key !== "string" ||
+                Buffer.byteLength(key) > 2048 ||
+                requirePresent(sections.get(section)).has(key)
+            )
                 fail("PAYLOAD_GRAPH_MISMATCH");
-            sections.get(section)!.set(key, "");
-        } else if (key) sections.get(section)!.set(key, sections.get(section)!.get(key)! + line + "\n");
+            requirePresent(sections.get(section)).set(key, "");
+        } else if (key)
+            requirePresent(sections.get(section)).set(
+                key,
+                requirePresent(requirePresent(sections.get(section)).get(key)) + line + "\n",
+            );
     }
     if (!sections.has("packages") || !sections.has("snapshots")) fail("PAYLOAD_GRAPH_MISMATCH");
-    return { text, packages: sections.get("packages")!, snapshots: sections.get("snapshots")! };
+    return {
+        text,
+        packages: requirePresent(sections.get("packages")),
+        snapshots: requirePresent(sections.get("snapshots")),
+    };
 }
 
 /**
@@ -152,11 +165,12 @@ export function targetExcluded(lock: ReturnType<typeof lockSections>, alias: str
     for (const name of ["os", "cpu"]) {
         const row = new RegExp(`^ {8}${name}: \\[([^\\]]*)\\]\\s*$`, "m").exec(body);
         if (row) {
-            fields[name] = row[1]!
+            fields[name] = requirePresent(row[1])
                 .split(",")
                 .map((item) => item.trim().replace(/^['"]|['"]$/g, ""))
                 .filter(Boolean);
-            if (fields[name]!.some((item) => !/^!?[a-z0-9_-]+$/i.test(item))) fail("PAYLOAD_GRAPH_MISMATCH");
+            if (requirePresent(fields[name]).some((item) => !/^!?[a-z0-9_-]+$/i.test(item)))
+                fail("PAYLOAD_GRAPH_MISMATCH");
         } else if (new RegExp(`^ {8}${name}:`, "m").test(body)) fail("PAYLOAD_GRAPH_MISMATCH");
     }
     const excluded = (values: string[] | undefined, target: string) =>
@@ -300,7 +314,7 @@ export async function collectRuntimeDependencyClosure(
                     }
                 }
                 if (candidates.length !== 1) unsupportedDependency("DEPENDENCY_SNAPSHOT_AMBIGUOUS");
-                snapshot = candidates[0]!;
+                snapshot = requirePresent(candidates[0]);
             }
             const id = `p${packages.length + 1}`;
             const item: ClosurePackage = {
@@ -337,7 +351,7 @@ export async function collectRuntimeDependencyClosure(
             detail: unknown;
         }[] = [];
     for (let index = 0; index < packages.length; index++) {
-        const pkg = packages[index]!;
+        const pkg = requirePresent(packages[index]);
         for (const declaration of dependencyDeclarations(pkg.manifest)) {
             if (edges.length >= limits.edges) fail("PAYLOAD_LIMIT");
             const target = await discover(declaration.alias, pkg.physicalRoot);
@@ -381,5 +395,5 @@ export async function collectRuntimeDependencyClosure(
 export function packageAlias(specifier: string) {
     relative(specifier);
     const parts = specifier.split("/");
-    return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+    return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : requirePresent(parts[0]);
 }

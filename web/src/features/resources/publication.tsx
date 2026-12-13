@@ -1,6 +1,6 @@
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useTranslation } from "react-i18next";
-import { type Draft, type Receipt, type Job } from "./adapters";
+import type { Draft, Receipt, Job } from "./adapters";
 import { useEditorTranslationOptions } from "./i18n";
 import { diagnosticRows } from "./editor-support";
 

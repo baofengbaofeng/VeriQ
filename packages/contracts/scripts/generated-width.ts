@@ -1,3 +1,4 @@
+import { requirePresent } from "../src/required.ts";
 import ts from "typescript";
 
 const maximumWidth = 120;
@@ -145,7 +146,7 @@ function displayWidth(text: string): number {
             continue;
         }
         if (/[\p{Mn}\p{Me}\p{Cf}]/u.test(character)) continue;
-        const codePoint = character.codePointAt(0)!;
+        const codePoint = requirePresent(character.codePointAt(0));
         columns += wideRanges.some(([start, end]) => codePoint >= start && codePoint <= end) ? 2 : 1;
     }
     return columns;

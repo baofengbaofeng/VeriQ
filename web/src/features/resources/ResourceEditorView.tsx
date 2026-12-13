@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { validateSchema, type DatasetV2, type ResourceDocumentV1, type ResourceKind } from "@veriq/contracts";
 import { DialogActions, Section } from "@veriq/ui";
 import { ConfirmDialog } from "../../i18n/locale-ui";
-import { type Workspace } from "../workspaces/adapters";
+import type { Workspace } from "../workspaces/adapters";
 import { ApiError, inheritAgentFormSignal } from "../../transport/api";
 import { Button, Tooltip } from "../../components";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
@@ -193,6 +193,7 @@ function ScopedResourceEditor({
         [jsonBaseline, setJsonBaseline] = useState(initialText),
         [error, setError] = useState<Error | null>(null),
         [busy, setBusy] = useState(false),
+        [bindingPending, setBindingPending] = useState(false),
         [conflict, setConflict] = useState<Draft | null>(null),
         [validation, setValidation] = useState<ValidationCandidate | null>(null),
         [receipt, setReceipt] = useState<Receipt | null>(null),
@@ -506,7 +507,7 @@ function ScopedResourceEditor({
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
     const hasImportTab = !!importDataset;
     const alignSettingsRow = webConsole && selectedDatasetTab === "settings" && settingsTab === "resource";
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Adding or removing the import tab changes which elements must be observed.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Import tab changes the focus target.
     useLayoutEffect(() => {
         if (!alignSettingsRow) return;
         const row = settingsRow.current;
@@ -602,7 +603,7 @@ function ScopedResourceEditor({
         if (next === "form" || next === "json") activateMode(next);
         setDatasetTab(next);
     }
-    const jsonActionsDisabled = !writable || busy;
+    const jsonActionsDisabled = !writable || busy || bindingPending;
     const discardJson = () => {
         discardBuffer();
         if (showJsonDraftActions) showSuccess(t("jsonDiscarded"));
@@ -853,7 +854,7 @@ function ScopedResourceEditor({
             <Button
                 tone={showJsonDraftActions || orderedEditor ? "secondary" : undefined}
                 ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
-                disabled={!writable || busy}
+                disabled={!writable || busy || bindingPending}
                 onClick={(event) => {
                     if (!checkDraftFields()) return;
                     const feedback = standaloneSourceEditor
@@ -877,12 +878,12 @@ function ScopedResourceEditor({
                 {t("save")}
             </Button>
             {!autoValidatePublication && (
-                <Button disabled={!writable || busy} onClick={compileDraft}>
+                <Button disabled={!writable || busy || bindingPending} onClick={compileDraft}>
                     {t("validate")}
                 </Button>
             )}
             <Button
-                disabled={!canPublish || busy || (!autoValidatePublication && !currentReceipt)}
+                disabled={!canPublish || busy || bindingPending || (!autoValidatePublication && !currentReceipt)}
                 onClick={publishDraft}
             >
                 {t("publish")}
@@ -963,6 +964,7 @@ function ScopedResourceEditor({
             }
         >
             <VersionSelectionScope
+                onBindingPendingChange={setBindingPending}
                 workspaceId={workspace.id}
                 adapter={adapter}
                 signal={signal}

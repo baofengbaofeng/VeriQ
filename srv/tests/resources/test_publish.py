@@ -517,8 +517,11 @@ async def test_references_impact_and_workspace_isolation(site):
         await c.patch(archived_path, json={"name": "read-archived", "archived": True})
     ).is_success
     dependents = path + "/dependents"
+    first = (await c.get(dependents, params={"page": 1, "size": 1})).json()["data"]
     second = (await c.get(dependents, params={"page": 2, "size": 1})).json()["data"]
-    assert second["total"] == 2 and second["items"][0]["id"] == archived["resourceId"]
+    assert first["total"] == second["total"] == 2
+    assert first["items"][0]["id"] == archived["resourceId"]
+    assert second["items"][0]["id"] == v["resourceId"]
     filters = {"kinds": "FLOW,CASE", "status": "ARCHIVED", "q": "read", "size": 1}
     matching = (await c.get(dependents, params=filters)).json()["data"]
     assert matching["total"] == 1 and matching["items"][0]["id"] == archived["resourceId"]

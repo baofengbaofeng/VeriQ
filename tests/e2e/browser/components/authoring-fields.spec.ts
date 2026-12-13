@@ -282,7 +282,9 @@ for (const zh of [false, true]) {
             await expect(index.locator("#guide-frame")).toHaveAttribute("src", new RegExp(slug + "\\.html"));
             await expect(article.locator("html")).toHaveAttribute("lang", zh ? "zh-CN" : "en");
             await expect(article.locator("html")).toHaveAttribute("data-theme", zh ? "dark" : "light");
-            await expect(article.getByRole("heading", { level: 1 })).toHaveText((await link.innerText()).trim());
+            await expect(article.getByRole("heading", { level: 1 })).toHaveText(
+                ((await link.textContent()) ?? "").trim(),
+            );
         }
         await index.close();
     });

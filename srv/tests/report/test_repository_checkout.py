@@ -284,6 +284,7 @@ def _https_redirect(tmp_path, monkeypatch):
     class Redirect(BaseHTTPRequestHandler):
         """Capture the request and offer an unexpected redirect."""
 
+        # The standard HTTP handler dispatches requests by the exact method name.
         # pylint: disable-next=invalid-name
         def do_GET(self):
             """Respond to the first Git discovery request with a redirect."""

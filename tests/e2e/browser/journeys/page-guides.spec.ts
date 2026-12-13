@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
-import { closeResourceEditor, createResource, editorScope } from "../support/editor-fixture";
+import { closeResourceEditor, createResource, editorScope, test } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 
 const catalog: { pages: { id: string; route: string }[] }[] = JSON.parse(
@@ -37,6 +37,8 @@ test("guest help follows the rendered page and never includes the navigation tok
     await page.goto("/login");
     await help.click();
     await expect(guideFrame(page).getByRole("heading", { name: "Sign in to VeriQ", level: 1 })).toBeVisible();
+    await expect(guideFrame(page).locator("article:visible")).toContainText("Each browser tab");
+    await expect(page).toHaveTitle("VeriQ · Reproducible verification, reliable software quality.");
 });
 
 test("list and resource detail help follow console preferences and open the matching guide directory", async ({
@@ -53,6 +55,7 @@ test("list and resource detail help follow console preferences and open the matc
     await chooseLanguage(page, "zh");
     await setConsoleTheme(page, true);
     await page.goto(`/resources/cases/${resource.id}?workspaceId=${workspaceId}`);
+    await expect(page).toHaveTitle(`VeriQ · ${key} · 用可复现的验证，支撑软件质量。`);
     await page.getByRole("button", { name: "帮助", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "用例详情", exact: true });
     const frame = guideFrame(page);
@@ -79,6 +82,7 @@ test("list and resource detail help follow console preferences and open the matc
     await expect(article.getByRole("heading", { name: "调用历史", level: 1 })).toBeVisible();
     await directory.getByRole("link", { name: "English", exact: true }).click();
     await expect(article.getByRole("heading", { name: "Call history", level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(`VeriQ · ${key} · 用可复现的验证，支撑软件质量。`);
     await directory.getByRole("link", { name: "Light mode", exact: true }).click();
     await expect(article.locator("html")).toHaveCSS("color-scheme", "light");
 });

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
 import { Button } from "../../../components";
@@ -18,7 +19,7 @@ import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { Avatar, Select, SelectItem } from "../../../components";
 import { ApiError } from "../../../transport/api";
-import { type Workspace } from "../../workspaces/adapters";
+import type { Workspace } from "../../workspaces/adapters";
 import type { FormLauncher } from "../forms/workspace-forms";
 import type { ReportAdapter } from "../../reports/adapters";
 import { ToolActivity, type Step } from "./ToolActivity";
@@ -309,7 +310,11 @@ function Thread({
     const focusedTurn = useQuery({
         queryKey: [...key, "focused-turn", focusTurnId],
         queryFn: ({ signal: qs }) =>
-            observeAgentRead(adapter.turn(id, focusTurnId!, AbortSignal.any([signal, qs])), signal, onReadDenied),
+            observeAgentRead(
+                adapter.turn(id, requirePresent(focusTurnId), AbortSignal.any([signal, qs])),
+                signal,
+                onReadDenied,
+            ),
         enabled:
             !!focusTurnId &&
             current.isSuccess &&
@@ -851,16 +856,19 @@ function Thread({
                                             <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
                                         )}
                                         <AgentAttachmentList
-                                            historyPath={`/api/v1/workspaces/${workspace.id}/agent/sessions/${id}/turns/${turn.id}/attachments`}
+                                            historyPath={
+                                                `/api/v1/workspaces/${workspace.id}/agent/sessions/${id}` +
+                                                `/turns/${turn.id}/attachments`
+                                            }
                                             saveOriginal={
                                                 adapter.saveOriginal &&
                                                 ((attachmentId, trigger) => {
-                                                    void adapter.saveOriginal!(id, turn.id, attachmentId).catch(
-                                                        (error: unknown) => {
+                                                    void requirePresent(adapter.saveOriginal)
+                                                        .call(adapter, id, turn.id, attachmentId)
+                                                        .catch((error: unknown) => {
                                                             if (!signal.aborted)
                                                                 showFailure(agentOperationError(error), trigger);
-                                                        },
-                                                    );
+                                                        });
                                                 })
                                             }
                                             attachments={turn.attachmentDetails ?? turn.attachments ?? []}

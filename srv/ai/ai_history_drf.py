@@ -155,21 +155,10 @@ def _cost_micros(args: DjangoQueryArguments, name: str) -> int | None:
     return micros
 
 
-def _filter_history(
-    query: QuerySet[AiGenerationRow], alias: str, args: DjangoQueryArguments, search: str
+def _filter_history_caller(
+    query: QuerySet[AiGenerationRow], alias: str, args: DjangoQueryArguments
 ) -> QuerySet[AiGenerationRow]:
-    statuses = enums(args, "statuses", _STATUSES, multiple=True)
-    if len(statuses) > len(_STATUSES):
-        raise Problem(400, "INVALID_FILTER", "Too many generation status filters")
-    if statuses:
-        query = query.filter(status__in=statuses)
-    if status := enums(args, "status", _STATUSES):
-        query = query.filter(status=status[0])
-    purposes = enums(args, "purpose", _PURPOSES, multiple=True)
-    if purposes:
-        query = query.filter(
-            purpose__in=([*purposes, AGENT_PURPOSE] if "FAILURE_ANALYSIS" in purposes else purposes)
-        )
+    """Exclude expired caller metadata before matching employee identifiers or names."""
     actor_id = identifier_filter(args, "actorId")
     caller = text_filter(args, "caller", maximum=254)
     if actor_id or caller:
@@ -186,6 +175,25 @@ def _filter_history(
                 )
             )
         )
+    return query
+
+
+def _filter_history(
+    query: QuerySet[AiGenerationRow], alias: str, args: DjangoQueryArguments, search: str
+) -> QuerySet[AiGenerationRow]:
+    statuses = enums(args, "statuses", _STATUSES, multiple=True)
+    if len(statuses) > len(_STATUSES):
+        raise Problem(400, "INVALID_FILTER", "Too many generation status filters")
+    if statuses:
+        query = query.filter(status__in=statuses)
+    if status := enums(args, "status", _STATUSES):
+        query = query.filter(status=status[0])
+    purposes = enums(args, "purpose", _PURPOSES, multiple=True)
+    if purposes:
+        query = query.filter(
+            purpose__in=([*purposes, AGENT_PURPOSE] if "FAILURE_ANALYSIS" in purposes else purposes)
+        )
+    query = _filter_history_caller(query, alias, args)
     start, end = instant_filter(args, "fromAt"), instant_filter(args, "toAt")
     if start is not None and end is not None and start >= end:
         raise Problem(400, "INVALID_FILTER", "The model call date range must be increasing")

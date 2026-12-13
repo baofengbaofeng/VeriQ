@@ -3,6 +3,7 @@
  * verifiable execution distribution closure; generated code must never embed the execution context.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { createHash } from "node:crypto";
@@ -300,7 +301,9 @@ export function compileFiles(
         path: `cases/${caseVersionId}.test.ts`,
     }));
     for (const entry of entrypoints)
-        files[entry.path] = registration(analysis.cases.find((c) => c.caseVersionId === entry.caseVersionId)!);
+        files[entry.path] = registration(
+            requirePresent(analysis.cases.find((c) => c.caseVersionId === entry.caseVersionId)),
+        );
     if (!entrypoints.length)
         files["validation.ts"] = bytes(
             "export const validationOnly = true;\nexport const assets = JSON.parse(" +
@@ -373,7 +376,7 @@ export function compileFiles(
             steps.flatMap((step) => [
                 {
                     id: step.step.id,
-                    sourceId: step.sourceId!,
+                    sourceId: requirePresent(step.sourceId),
                     sourcePath: step.sourcePath,
                     action: step.step.action,
                     order: order++,
@@ -381,7 +384,7 @@ export function compileFiles(
                     ...(phase ? { phase } : {}),
                     assertions: [...step.before, ...step.responseAssertions, ...step.after].map((a) => ({
                         id: a.assertion.id,
-                        sourceId: a.sourceId!,
+                        sourceId: requirePresent(a.sourceId),
                         sourcePath: a.sourcePath,
                         type: a.assertion.type,
                         ...("operator" in a.assertion ? { operator: a.assertion.operator } : {}),
@@ -411,18 +414,21 @@ export function compileFiles(
         .sort()
         .map((path) => ({
             path,
-            sha256: sha256(files[path]!),
-            sizeBytes: files[path]!.byteLength,
+            sha256: sha256(requirePresent(files[path])),
+            sizeBytes: requirePresent(files[path]).byteLength,
         }));
     const bundle: CompiledAssetBundle = {
         schemaVersion: "1.0",
         sourceHash: snapshot.sourceHash,
         engineVersion: snapshot.engineVersion,
         compilerVersion: COMPILER_VERSION,
-        runnerSdkVersion: distribution!.runnerSdkVersion,
+        runnerSdkVersion: requirePresent(distribution).runnerSdkVersion,
         entrypoints,
         files: manifest as [FileEntry, ...FileEntry[]],
-        dependencies: structuredClone(distribution!.dependencies) as [DependencyVersion, ...DependencyVersion[]],
+        dependencies: structuredClone(requirePresent(distribution).dependencies) as [
+            DependencyVersion,
+            ...DependencyVersion[],
+        ],
         ...(!entrypoints.length ? { validationOnly: true } : {}),
     };
     verifyFiles(bundle, files);
@@ -461,7 +467,7 @@ export function verifyFiles(bundle: CompiledAssetBundle, files: Record<string, U
         folded.add(key);
         if (file.path.split("/").some((x) => x === "" || x === ".") || !Object.hasOwn(files, file.path))
             throw new Error("MISSING_BUNDLE_FILE");
-        const content = files[file.path]!;
+        const content = requirePresent(files[file.path]);
         if (content.byteLength !== file.sizeBytes || sha256(content) !== file.sha256)
             throw new Error("FILE_HASH_MISMATCH");
     }
@@ -504,8 +510,8 @@ export function assembleExecution(
             engineVersion: bundle.engineVersion,
             runnerSdkVersion: bundle.runnerSdkVersion,
             dependencies: bundle.dependencies,
-            packageJson: files["package.json"]!,
-            packageLock: files["package-lock.json"]!,
+            packageJson: files["package.json"],
+            packageLock: files["package-lock.json"],
             files: vendorFiles,
         },
         source.engineVersion,

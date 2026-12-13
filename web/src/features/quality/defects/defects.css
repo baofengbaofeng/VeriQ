@@ -34,7 +34,7 @@
 }
 
 .vq-test-defect-detail-actions {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-end;
     white-space: nowrap;
 }
@@ -46,6 +46,13 @@
 .vq-test-defect-detail-actions > :is(a, button) {
     min-inline-size: 0;
     text-decoration: none;
+}
+
+.vq-repair-ribbon > span {
+    position: absolute;
+    inset-block-start: 15px;
+    inset-inline-end: 3px;
+    rotate: 45deg;
 }
 
 .vq-test-defect-detail-actions > :is(a, button) > span {
@@ -97,11 +104,4 @@
     clip-path: polygon(0 0, 100% 0, 100% 100%);
     font-size: 12px;
     font-weight: 600;
-}
-
-.vq-repair-ribbon > span {
-    position: absolute;
-    inset-block-start: 15px;
-    inset-inline-end: 3px;
-    rotate: 45deg;
 }

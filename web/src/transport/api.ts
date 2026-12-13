@@ -201,7 +201,7 @@ export async function request<T>(
         const body = empty
             ? {}
             : await response.json().catch((error: unknown) => {
-                  // A gateway may return a plain-text or HTML error. Keep the HTTP status without using its body as UI text.
+                  // Preserve the HTTP status without showing a gateway response as UI text.
                   if (response.status < 500) throw error;
                   return {
                       code: "SERVER_RESPONSE_ERROR",

@@ -4,9 +4,10 @@
  * UI data; tokens are read only in the one-time display area and never written to test logs.
  */
 import { randomUUID } from "node:crypto";
-import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
+import { chooseLanguage, chooseWorkspace, editSource } from "../support/console-controls";
 import { installed } from "../support/install-console";
-import { test, expect } from "@playwright/test";
+import { test } from "../support/editor-fixture";
+import { expect } from "@playwright/test";
 import { acknowledgeOperation, editorScope, managedCompiler } from "../support/editor-fixture";
 
 // Tokens exist only in this browser context and actual API responses; automatic network tracing, video, and
@@ -140,25 +141,26 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await chooseWorkspace(page, scope.workspaceId);
         await page.getByRole("button", { name: "Create plan", exact: true }).click();
         await page.getByRole("textbox", { name: "Plan name", exact: true }).fill("Scheduled GUI smoke");
-        await page.getByRole("combobox", { name: "Suite resource", exact: true }).click();
+        await page.getByRole("combobox", { name: "Suite", exact: true }).click();
         await page.getByRole("option", { name: suite.resource.name, exact: true }).click();
         await page.getByRole("combobox", { name: "Suite version", exact: true }).click();
-        await page.getByRole("option", { name: new RegExp(suite.version.id + "$") }).click();
-        await page.getByRole("combobox", { name: "Environment resource", exact: true }).click();
+        await page.getByRole("option", { name: "v1", exact: true }).click();
+        await page.getByRole("combobox", { name: "Environment", exact: true }).click();
         await page.getByRole("option", { name: environment.resource.name, exact: true }).click();
         await page.getByRole("combobox", { name: "Environment version", exact: true }).click();
-        await page.getByRole("option", { name: new RegExp(environment.version.id + "$") }).click();
+        await page.getByRole("option", { name: "v1", exact: true }).click();
         await page
             .getByRole("group", { name: "Runtimes" })
-            .getByRole("checkbox", { name: "Plan browser fixture · Managed", exact: true })
+            .getByRole("checkbox", { name: "Select execution device Plan browser fixture", exact: true })
             .check();
         const variables = page.getByRole("textbox", { name: "Plan variables", exact: true });
-        await variables.fill("{");
+        await editSource(variables, "invalid");
+        await expect(page.locator("#plan-variables .view-lines")).toHaveText("invalid");
         await page.getByRole("button", { name: "Save plan", exact: true }).click();
-        await expect(variables).toHaveAttribute("aria-invalid", "true");
-        await expect(variables).toHaveValue("{");
-        await variables.fill("{}");
-        await expect(variables).not.toHaveAttribute("aria-invalid", "true");
+        await expect(page.locator(".vq-field:has(#plan-variables)")).toHaveAttribute("data-invalid", "true");
+        await expect(page.locator("#plan-variables .view-lines")).toHaveText("invalid");
+        await editSource(variables, "{}");
+        await expect(page.locator(".vq-field:has(#plan-variables)")).not.toHaveAttribute("data-invalid", "true");
         const saved = page.waitForResponse(
             (r) => r.url().endsWith("/execution-plans") && r.request().method() === "POST",
         );
@@ -181,8 +183,14 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         expect(new URL(previewResponse.url()).searchParams.get("revision")).toBe(String(plan.revision));
         const matrixDialog = page.getByRole("dialog", { name: "Preview execution matrix", exact: true });
         const matrixTable = matrixDialog.getByRole("table", { name: "Execution matrix", exact: true });
-        await expect(matrixTable.getByRole("cell", { name: caseVersion.version.id, exact: true })).toBeVisible();
-        await expect(matrixTable.getByRole("cell", { name: runtimeId, exact: true })).toBeVisible();
+        for (const [label, id] of [
+            [`case · v${caseVersion.version.versionNo}`, caseVersion.version.id],
+            ["Plan browser fixture", runtimeId],
+        ] as const) {
+            const name = matrixTable.getByText(label, { exact: true });
+            await name.hover();
+            await expect(page.getByRole("tooltip")).toHaveText(id);
+        }
         const sizeRead = page.waitForResponse(
             (r) => new URL(r.url()).searchParams.get("size") === "5" && r.url().includes("/matrix-preview"),
         );
@@ -233,8 +241,12 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         expect(triggerResponse.status(), await triggerResponse.text()).toBe(202);
         const runId: string = (await triggerResponse.json()).data.runId;
         await acknowledgeOperation(page, "Run enqueued");
-        const triggerStatus = page.getByRole("region", { name: "Trigger status", exact: true });
-        await expect(triggerStatus).toContainText("Enqueued · Queued · Managed cloud");
+        const triggerStatus = page.getByRole("dialog", { name: "Trigger status", exact: true });
+        for (const value of [runId, "Enqueued", "Queued", "Managed cloud"]) {
+            await expect(triggerStatus.getByText(value, { exact: true })).toBeVisible();
+        }
+        await page.keyboard.press("Escape");
+        await expect(triggerStatus).toBeHidden();
         await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
         await page.getByRole("button", { name: "Create account", exact: true }).click();
         const accountDialog = page.getByRole("dialog", { name: "Create account", exact: true });
@@ -253,15 +265,21 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
             .getByRole("button", { name: "Issue token", exact: true })
             .click();
         await acknowledgeOperation(page, "Service token issued");
-        const oneTime = page.getByRole("region", { name: "One-time token" });
+        const oneTime = page.getByRole("dialog", { name: "One-time token" });
         await expect(oneTime).toBeVisible();
-        const secretLength = await oneTime.locator("output").evaluate((value) => value.textContent?.length ?? 0);
+        const secretLength = await oneTime
+            .getByRole("textbox")
+            .evaluate((value) => (value as HTMLInputElement).value.length);
         await oneTime.getByRole("button", { name: "Dismiss token", exact: true }).click();
         await expect(oneTime).toHaveCount(0);
         expect(secretLength).toBeGreaterThan(40);
         const tokens = page.getByRole("table", { name: "Service tokens", exact: true });
         const token = tokens.getByRole("row").filter({ has: page.getByRole("cell", { name: "Plan execution" }) });
         await token.getByRole("button", { name: "Revoke", exact: true }).click();
+        await page
+            .getByRole("dialog", { name: "Revoke this service token?", exact: true })
+            .getByRole("button", { name: "Confirm", exact: true })
+            .click();
         await acknowledgeOperation(page, "Service token revoked");
         await expect(token.getByRole("cell", { name: "Revoked", exact: true })).toBeVisible();
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -270,6 +288,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         // The same real run should be locatable by localized word and platform raw value; keep the current
         // selection when switching language, and after closing the report check the real cancel and archive.
         await page.getByRole("tab", { name: "Plan list", exact: true }).click();
+        await page.getByRole("button", { name: "Trigger status", exact: true }).click();
         await triggerStatus.getByRole("link", { name: "Run report", exact: true }).click();
         await expect(page.getByRole("region", { name: "Run report", exact: true })).toBeVisible();
         await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Reports" }).click();
@@ -302,6 +321,10 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await page.goto("/execution-plans");
         await chooseWorkspace(page, scope.workspaceId);
         await updated.getByRole("button", { name: "Archive", exact: true }).click();
+        await page
+            .getByRole("dialog", { name: "Archive execution plan?", exact: true })
+            .getByRole("button", { name: "Confirm", exact: true })
+            .click();
         await acknowledgeOperation(page, "Execution plan archived");
         await expect(updated.getByRole("cell", { name: "Archived", exact: true })).toBeVisible();
         const other = await page.request.post("/api/v1/workspaces", {

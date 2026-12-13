@@ -4,13 +4,14 @@
  * output only counts, and any hit on a real endpoint fails the current delivery gate and preserves a narrow-scope leak
  * conclusion.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, realpath, rm, readFile, readdir, mkdir, writeFile, chmod, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, basename } from "node:path";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { randomUUID, createHash } from "node:crypto";
@@ -74,7 +75,7 @@ after(async () => {
  * actual original objects and results are still retained by the test, and diagnostics output only bounded enumerations
  * and boolean classifications.
  */
-function privateJson(bytes: string | Buffer): any {
+function privateJson<T = Record<string, unknown>>(bytes: string | Buffer): T {
     try {
         return JSON.parse(bytes.toString());
     } catch {
@@ -158,7 +159,7 @@ async function scanArchive(bytes: Buffer, check: (bytes: Buffer) => void): Promi
     assert.ok(bytes.length <= 32 * 1024 * 1024, "Archive input limit");
     const zip = await new Promise<ZipFile>((resolve, reject) =>
         fromBuffer(bytes, { lazyEntries: true }, (error, value) =>
-            error ? reject(new Error("ARTIFACT_ZIP_OPEN_FAILED")) : resolve(value!),
+            error ? reject(new Error("ARTIFACT_ZIP_OPEN_FAILED")) : resolve(value),
         ),
     );
     let entries = 0,
@@ -183,16 +184,16 @@ async function scanArchive(bytes: Buffer, check: (bytes: Buffer) => void): Promi
                         }
                         const chunks: Buffer[] = [];
                         let size = 0;
-                        stream!.on("error", reject);
-                        stream!.on("data", (chunk: Buffer) => {
+                        stream.on("error", reject);
+                        stream.on("data", (chunk: Buffer) => {
                             size += chunk.length;
                             if (size > entry.uncompressedSize) {
-                                stream!.destroy(new Error("ARCHIVE_ENTRY_LIMIT"));
+                                stream.destroy(new Error("ARCHIVE_ENTRY_LIMIT"));
                                 return;
                             }
                             chunks.push(chunk);
                         });
-                        stream!.on("end", () => {
+                        stream.on("end", () => {
                             try {
                                 check(Buffer.concat(chunks));
                                 zip.readEntry();
@@ -338,7 +339,7 @@ async function observeBusiness(
             assert.ok(embedded, "HTML must contain the actual embedded report ZIP");
             archives++;
             currentContainer = "report.html:decoded-zip";
-            members += await scanArchive(Buffer.from(embedded[1]!, "base64"), check);
+            members += await scanArchive(Buffer.from(requirePresent(embedded[1]), "base64"), check);
         }
         if (role === "TRACE") {
             archives++;
@@ -384,7 +385,7 @@ async function observeBusiness(
     ProcessSupervisor.prototype.start = async function (...args: Parameters<typeof start>) {
         const child = await start.apply(this, args);
         owned.push(child);
-        const invocation = privateJson(await readFile(join(args[1].cwd, "invocation.json"), "utf8"));
+        const invocation = privateJson<{ tmp: string }>(await readFile(join(args[1].cwd, "invocation.json"), "utf8"));
         const observation = observeBusinessExit(child.exited, async () => {
             const value = await child.exited;
             console.log(
@@ -625,22 +626,23 @@ async function offlineReportScenario(failing: boolean, connectFailure = false) {
                 });
                 assertClean();
                 assert.equal(result.outcome, connectFailure ? "ERROR" : failing ? "FAILED" : "PASSED");
-                assert.equal(result.attempts[0]!.processStopScope, "CONTROLLED_WORKER_BROWSER");
-                assert.equal(result.attempts[0]!.processStopped, true);
+                assert.equal(result.attempts[0].processStopScope, "CONTROLLED_WORKER_BROWSER");
+                assert.equal(result.attempts[0].processStopped, true);
                 const reports = new LocalReports(local, () => true),
                     snapshot = await reports.snapshot(result.workspaceId, result.localRunId);
                 assert.equal(
-                    snapshot.reports[0]!.cases[0]!.attempts[0]!.facts.processStopScope,
+                    requirePresent(requirePresent(requirePresent(snapshot.reports[0]).cases[0]).attempts[0]).facts
+                        .processStopScope,
                     "CONTROLLED_WORKER_BROWSER",
                 );
-                assert.equal(snapshot.reports[0]!.gateNow.passed, false);
-                for (const artifact of result.attempts[0]!.artifacts)
+                assert.equal(requirePresent(snapshot.reports[0]).gateNow.passed, false);
+                for (const artifact of result.attempts[0].artifacts)
                     await inspect(
                         await reports.readRaw(
                             result.workspaceId,
                             result.localRunId,
-                            result.attempts[0]!.attemptId,
-                            artifact.artifactId!,
+                            result.attempts[0].attemptId,
+                            requirePresent(artifact.artifactId),
                         ),
                         artifact.path,
                     );
@@ -656,7 +658,7 @@ async function offlineReportScenario(failing: boolean, connectFailure = false) {
                         const chunks: Buffer[] = [];
                         for await (const chunk of request) chunks.push(chunk);
                         const bytes = Buffer.concat(chunks),
-                            path = request.url!.split("?")[0]!;
+                            path = requirePresent(requirePresent(request.url).split("?")[0]);
                         const reply = (data: unknown) => {
                             response.setHeader("Content-Type", "application/json");
                             response.end(JSON.stringify({ data }));
@@ -671,19 +673,19 @@ async function offlineReportScenario(failing: boolean, connectFailure = false) {
                                 uploadUrl: `/internal/v1/workspaces/${result.workspaceId}/result-import-uploads/${key}`,
                             });
                         } else if (path.includes("/result-import-uploads/")) {
-                            const key = path.split("/").pop()!;
-                            const combined = Buffer.concat([received.get(key)!, bytes]);
+                            const key = requirePresent(path.split("/").pop());
+                            const combined = Buffer.concat([requirePresent(received.get(key)), bytes]);
                             received.set(key, combined);
                             reply({
                                 receivedBytes: combined.length,
-                                complete: combined.length === metadata.get(key)!.sizeBytes,
+                                complete: combined.length === requirePresent(metadata.get(key)).sizeBytes,
                             });
                         } else if (path.endsWith("/result-imports")) {
                             for (const [key, content] of received) {
-                                assert.equal(content.length, metadata.get(key)!.sizeBytes);
+                                assert.equal(content.length, requirePresent(metadata.get(key)).sizeBytes);
                                 assert.equal(
                                     createHash("sha256").update(content).digest("hex"),
-                                    metadata.get(key)!.sha256,
+                                    requirePresent(metadata.get(key)).sha256,
                                 );
                             }
                             const imported = JSON.parse(bytes.toString());
@@ -722,8 +724,8 @@ async function offlineReportScenario(failing: boolean, connectFailure = false) {
                     assert.equal(imports, 2);
                     assert.equal(observedScope, 2);
                     assert.equal(uploadFailed, false);
-                    assert.ok(received.size >= result.attempts[0]!.artifacts.length);
-                    for (const [key, bytes] of received) await inspect(bytes, metadata.get(key)!.path);
+                    assert.ok(received.size >= result.attempts[0].artifacts.length);
+                    for (const [key, bytes] of received) await inspect(bytes, requirePresent(metadata.get(key)).path);
                 } finally {
                     transport.closeAllConnections();
                     await new Promise<void>((resolve) => transport.close(() => resolve()));
@@ -734,7 +736,7 @@ async function offlineReportScenario(failing: boolean, connectFailure = false) {
                 try {
                     assert.equal(store.active(), undefined);
                     assert.equal(
-                        store.result(result.workspaceId, result.localRunId).attempts[0]!.processStopScope,
+                        store.result(result.workspaceId, result.localRunId).attempts[0].processStopScope,
                         "CONTROLLED_WORKER_BROWSER",
                     );
                 } finally {
@@ -1064,15 +1066,12 @@ test(
                 assert.equal(calls, 1, "Cancellation must initiate stop synchronously");
                 const result = await running;
                 assert.equal(result.outcome, "CANCELLED");
-                assert.equal(result.attempts[0]!.processStopped, true);
-                assert.equal(result.attempts[0]!.processStopScope, "CONTROLLED_WORKER_BROWSER");
+                assert.equal(result.attempts[0].processStopped, true);
+                assert.equal(result.attempts[0].processStopScope, "CONTROLLED_WORKER_BROWSER");
                 assert.equal(calls, 1);
                 assert.ok(performance.now() - at < 30000);
-                const proof = privateJson(
-                    await readFile(
-                        join(local, "processes", `${result.attempts[0]!.attemptId}.controlled.json`),
-                        "utf8",
-                    ),
+                const proof = privateJson<{ outer: { code: number }; scope: string; ownerGeneration: number }>(
+                    await readFile(join(local, "processes", `${result.attempts[0].attemptId}.controlled.json`), "utf8"),
                 );
                 assert.equal(proof.outer.code, 130);
                 assert.equal(proof.scope, "CONTROLLED_WORKER_BROWSER");
@@ -1156,8 +1155,8 @@ test(
                 assert.equal(result.outcome, "CANCELLED");
                 assert.equal(starts, 1);
                 assert.equal(stops, 1);
-                assert.equal(result.attempts[0]!.processStopped, false);
-                assert.equal(result.attempts[0]!.processStopScope, undefined);
+                assert.equal(result.attempts[0].processStopped, false);
+                assert.equal(result.attempts[0].processStopScope, undefined);
                 const store = await LocalStore.open(local);
                 try {
                     assert.equal(store.active()?.state, "QUARANTINED");
@@ -1196,7 +1195,7 @@ for (const invalid of ["expired", "nan", "infinity"] as const)
             try {
                 const result = await diagnosedOfflineRun(bundle, config);
                 assert.equal(tested, true);
-                assert.equal(result.attempts[0]!.processStopped, false);
+                assert.equal(result.attempts[0].processStopped, false);
                 assert.notEqual(result.outcome, "PASSED");
             } finally {
                 ProcessSupervisor.prototype.start = start;
@@ -1241,8 +1240,8 @@ test(
             try {
                 const result = await diagnosedOfflineRun(bundle, config);
                 assert.equal(publications, 1);
-                assert.equal(result.attempts[0]!.processStopped, false);
-                assert.equal(result.attempts[0]!.processStopScope, undefined);
+                assert.equal(result.attempts[0].processStopped, false);
+                assert.equal(result.attempts[0].processStopScope, undefined);
                 assert.notEqual(result.outcome, "PASSED");
                 assert.equal((await recoverOffline(local))?.processStopped, false);
             } finally {
@@ -1357,7 +1356,7 @@ test(
                 const store = await LocalStore.open(local);
                 try {
                     assert.equal(store.active()?.state, "RUNNING");
-                    assert.equal(store.unspawnedStop(store.active()!), undefined);
+                    assert.equal(store.unspawnedStop(requirePresent(store.active())), undefined);
                 } finally {
                     store.close();
                 }
@@ -1429,15 +1428,15 @@ test(
             for (const [index, attempt] of result.attempts.entries()) {
                 assert.equal(attempt.processStopped, true);
                 assert.equal(attempt.processStopScope, "CONTROLLED_WORKER_BROWSER");
-                const proof = privateJson(
+                const proof = privateJson<{ outer: { code: number }; scope: string; ownerGeneration: number }>(
                     await readFile(join(local, "processes", `${attempt.attemptId}.controlled.json`), "utf8"),
                 );
                 assert.equal(proof.ownerGeneration, index + 1);
             }
             const snapshot = await new LocalReports(local, () => true).snapshot(result.workspaceId, result.localRunId);
-            assert.equal(snapshot.reports[0]!.cases[0]!.attempts.length, 2);
+            assert.equal(requirePresent(requirePresent(snapshot.reports[0]).cases[0]).attempts.length, 2);
             assert.ok(
-                snapshot.reports[0]!.cases[0]!.attempts.every(
+                requirePresent(requirePresent(snapshot.reports[0]).cases[0]).attempts.every(
                     (attempt) => attempt.facts.processStopScope === "CONTROLLED_WORKER_BROWSER",
                 ),
             );
@@ -1564,16 +1563,18 @@ test(
                 const journals = darwinNative().openPrivateDirectory(join(directory, "agent", "attempts"), false);
                 try {
                     const name = `${result.stop.attemptId}.json`,
-                        record = privateJson(journals.read(name, 65536));
+                        record = privateJson<{ claim: { fencingToken: number; jobKind: string } }>(
+                            journals.read(name, 65536),
+                        );
                     if (run === 1) record.claim.fencingToken++;
                     else record.claim.jobKind = "VALIDATE";
                     journals.replace(name, `.${randomUUID()}.tmp`, Buffer.from(JSON.stringify(record)), 65536);
                 } finally {
                     journals.close();
                 }
-                const recovered = (await supervisor.recover()).find(
-                    (receipt) => receipt.attemptId === result.stop.attemptId,
-                )!;
+                const recovered = requirePresent(
+                    (await supervisor.recover()).find((receipt) => receipt.attemptId === result.stop.attemptId),
+                );
                 assert.equal(recovered.processStopped, false);
                 assert.equal(recovered.processStopScope, undefined);
                 assert.equal(recovered.reason, "CONTROLLED_OWNER_MISMATCH");
@@ -1644,7 +1645,7 @@ test(
                     watch = watchBusinessRun(running, context.signal);
                     await watch.waitFor(atBarrier, "BARRIER");
                     const connection = await LocalStore.open(local);
-                    const owner = connection.active()!;
+                    const owner = requirePresent(connection.active());
                     const at = performance.now();
                     try {
                         connection.cancel(owner.workspaceId, owner.runId);
@@ -1665,14 +1666,14 @@ test(
                         performance.now() - at < 600,
                         "Polling budget is100ms plus bounded500ms scheduler allowance",
                     );
-                    assert.equal(config.signal!.aborted, false);
+                    assert.equal(requirePresent(config.signal).aborted, false);
                     assert.equal(stopCalls, 1);
                     released = true;
                     release();
                     const result = await watch.result();
                     assert.equal(result.outcome, "CANCELLED");
-                    assert.equal(result.attempts[0]!.processStopped, false);
-                    assert.equal(result.attempts[0]!.processStopScope, undefined);
+                    assert.equal(result.attempts[0].processStopped, false);
+                    assert.equal(result.attempts[0].processStopScope, undefined);
                     assert.equal(businessStarts, 0);
                     assert.equal(stopCalls, 1);
                 } finally {
@@ -1721,8 +1722,8 @@ test("Darwin bundle publication renames only its owned writable root and returns
         const bundle = await verifyBundle(await f.archive(), { trust: f.trust, destination });
         assert.equal(renamed, 1);
         const current = await lstat(bundle.directory);
-        assert.equal(current.dev, originalIdentity!.dev);
-        assert.equal(current.ino, originalIdentity!.ino);
+        assert.equal(current.dev, requirePresent(originalIdentity).dev);
+        assert.equal(current.ino, requirePresent(originalIdentity).ino);
         const sealed = async (directory: string): Promise<void> => {
             assert.equal((await lstat(directory)).mode & 0o777, 0o500);
             for (const item of await readdir(directory, { withFileTypes: true })) {
@@ -1857,9 +1858,9 @@ test(
                     release();
                     const result = await watch.result();
                     assert.equal(result.outcome, "ERROR");
-                    assert.equal(result.attempts[0]!.failureCode, "LOCAL_CANCELLATION_READ_FAILED");
-                    assert.equal(result.attempts[0]!.processStopped, false);
-                    assert.equal(result.attempts[0]!.processStopScope, undefined);
+                    assert.equal(result.attempts[0].failureCode, "LOCAL_CANCELLATION_READ_FAILED");
+                    assert.equal(result.attempts[0].processStopped, false);
+                    assert.equal(result.attempts[0].processStopScope, undefined);
                     assert.equal(stops, 1);
                 } finally {
                     clearTimeout(timer);
@@ -1906,7 +1907,7 @@ async function invalidFinalJson(label: "ONLINE_JSON_INVALID" | "OFFLINE_JSON_INV
     ProcessSupervisor.prototype.start = async function (...args: Parameters<typeof start>) {
         const child = await start.apply(this, args);
         children.push(child);
-        const invocation = privateJson(await readFile(join(args[1].cwd, "invocation.json")));
+        const invocation = privateJson<{ tmp: string }>(await readFile(join(args[1].cwd, "invocation.json")));
         const observation = observeBusinessExit(child.exited, async () => {
             const facts = await child.exited;
             assert.equal(facts.code, 1);
@@ -1994,7 +1995,7 @@ test(
         offlineScenario(async ({ local, config, bundle }) => {
             await invalidFinalJson("OFFLINE_JSON_INVALID", async () => {
                 const result = await diagnosedOfflineRun(bundle, config),
-                    attempt = result.attempts[0]!;
+                    attempt = result.attempts[0];
                 assert.equal(result.outcome, "ERROR");
                 assert.equal(attempt.failureCode, "REPORT_PRIVACY_UNCONFIRMED");
                 assert.equal(attempt.processStopped, true);
@@ -2003,7 +2004,7 @@ test(
                 assert.equal(attempt.events.filter((event) => event.type === "ARTIFACT_CREATED").length, 0);
                 const reports = new LocalReports(local, () => true),
                     snapshot = await reports.snapshot(result.workspaceId, result.localRunId);
-                assert.equal(snapshot.artifacts[attempt.attemptId]!.length, 0);
+                assert.equal(requirePresent(snapshot.artifacts[attempt.attemptId]).length, 0);
                 await assert.rejects(
                     reports.readRaw(result.workspaceId, result.localRunId, attempt.attemptId, randomUUID()),
                     /LOCAL_ARTIFACT_NOT_FOUND/,

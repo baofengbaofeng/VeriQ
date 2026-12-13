@@ -34,7 +34,10 @@ test("adapter creation shows its returned version in the shared success dialog",
     await ok.press("Escape");
     await expect(result).toHaveCount(0);
     await expect(page.getByText(`Adapter created: ${versionId}`, { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("table").getByText(versionId, { exact: true })).toBeVisible();
+    const version = page.getByRole("table").getByText(versionId.slice(-12), { exact: true });
+    await expect(version).toBeVisible();
+    await version.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(versionId);
 });
 
 test("a rejected login uses the shared failure dialog and keeps the form usable", async ({ page }) => {
@@ -66,7 +69,7 @@ test("failure feedback shows guidance or the specific error without a status pre
     const detail = failure.locator(".vq-operation-message");
     await signIn.click();
     await expect(detail).toHaveText("Please try again, or contact your administrator");
-    await expect(failure.locator("h2")).toBeHidden();
+    await expect(failure.getByRole("heading", { name: "Operation failed" })).toBeVisible();
     await failure.getByRole("button", { name: "OK", exact: true }).click();
 
     message = "Operation failed.\nCheck the account name.\nEnter the current password.";

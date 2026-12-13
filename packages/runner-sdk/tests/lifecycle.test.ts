@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { executeCase } from "../src/index.js";
 import { analyze } from "../../compiler/src/index.js";
@@ -57,7 +58,7 @@ function input() {
         namespace: "attempt",
         attemptNo: 1,
     } satisfies ExecutionSnapshotV1;
-    return { source, plan: analyze(source).cases[0]!, execution };
+    return { source, plan: requirePresent(analyze(source).cases[0]), execution };
 }
 it("requires both fixture lifecycle operations before authentication or business execution", async () => {
     const { source, plan, execution } = input();
@@ -182,7 +183,7 @@ it("cancelled business action settles observers and still runs fixture cleanup",
 });
 it("rejects resolved fixture input before authentication and passes explicit input separately", async () => {
     const { source, plan, execution } = input();
-    const fixture = source.assets.find((a) => a.kind === "FIXTURE")!;
+    const fixture = requirePresent(source.assets.find((a) => a.kind === "FIXTURE"));
     if (fixture.kind !== "FIXTURE") throw Error();
     fixture.document.inputSchema = {
         type: "object",
@@ -235,7 +236,7 @@ it.each([false, true])(
         const { source, execution } = input();
         const secret = "generic-cleanup-token-protected";
         f.responses.set("/cleanup-echo", { token: secret });
-        const caseAsset = source.assets.find((a) => a.kind === "CASE")!;
+        const caseAsset = requirePresent(source.assets.find((a) => a.kind === "CASE"));
         if (caseAsset.kind !== "CASE") throw Error();
         caseAsset.document.steps = [
             {
@@ -272,7 +273,7 @@ it.each([false, true])(
         expect(analysis.issues).toEqual([]);
         const events: unknown[] = [];
         let cleaned: unknown;
-        const result = await executeCase(analysis.cases[0]!, source, {
+        const result = await executeCase(requirePresent(analysis.cases[0]), source, {
             page: f.page,
             execution,
             redact: (value) => value,
@@ -299,7 +300,7 @@ it.each([false, true])(
             expect(result.errorCode).toBe("FIXTURE_OUTPUT_INVALID");
             expect(result.steps).toEqual([]);
         } else {
-            expect(result.steps[0]!.assertions[0]!.actual).toEqual({
+            expect(requirePresent(requirePresent(result.steps[0]).assertions[0]).actual).toEqual({
                 present: true,
                 value: "[REDACTED]",
             });
@@ -313,7 +314,7 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
         const other = await fixture();
         try {
             const { source, execution } = input();
-            const doc = source.assets[0]!;
+            const doc = source.assets[0];
             if (doc.kind !== "CASE") throw Error();
             const lifecycle: Required<NonNullable<CaseDslV1["lifecycle"]>> = {
                 prepare: [{ id: "before", action: "goto", path: "/prepare-browser" }],
@@ -335,11 +336,12 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
                 severity: "BLOCK",
                 expectedSource: "REQ",
             } as const;
-            if (condition === "FAILURE") doc.document.steps[0]!.afterAssertions = [wrongURL];
-            if (condition === "CLEANUP_FAILED") lifecycle.cleanup[0]!.steps[0]!.afterAssertions = [wrongURL];
+            if (condition === "FAILURE") doc.document.steps[0].afterAssertions = [wrongURL];
+            if (condition === "CLEANUP_FAILED")
+                requirePresent(lifecycle.cleanup[0]).steps[0].afterAssertions = [wrongURL];
             if (condition === "BOTH_FAILED") {
-                lifecycle.prepare[0]!.afterAssertions = [wrongURL];
-                lifecycle.cleanup[1]!.steps[0]!.afterAssertions = [wrongURL];
+                requirePresent(lifecycle.prepare[0]).afterAssertions = [wrongURL];
+                requirePresent(lifecycle.cleanup[1]).steps[0].afterAssertions = [wrongURL];
             }
             const { rehash } = await import("../../compiler/tests/helpers.js");
             rehash(source);
@@ -363,7 +365,7 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
             other.hooks.set(path, async () => {
                 order.push("page cleanup");
             });
-            const plan = analysis.cases[0]!;
+            const plan = requirePresent(analysis.cases[0]);
             const result = await executeCase(plan, source, {
                 page: other.page,
                 execution,
@@ -396,7 +398,7 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
                 condition === "LEASE_LOST" || condition === "CLEANUP_FAILED" || condition === "BOTH_FAILED";
             if (condition === "BOTH_FAILED") {
                 expect(result.errorCode).toBe("PAGE_PREPARE_FAILED");
-                expect(skipped).toEqual([plan.steps[0]!.step.id]);
+                expect(skipped).toEqual([requirePresent(plan.steps[0]).step.id]);
             }
             expect(result.cleanupStatus).toBe(cleanupFailed ? "FAILED" : "SUCCEEDED");
             expect(result.cleanupErrorCode).toBe(

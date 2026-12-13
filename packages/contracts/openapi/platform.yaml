@@ -5701,18 +5701,37 @@
                 "description": "Remove the exact relationship from its owning requirement revision. Inherited items identify their owning revision in documentId.",
                 "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
-                    { "name": "workspaceId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } },
-                    { "name": "documentId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } },
-                    { "name": "linkId", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } }
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "linkId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
                 ],
                 "responses": {
                     "200": {
                         "description": "The exact relationship was removed.",
-                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmptyEnvelope" } } }
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/EmptyEnvelope" } }
+                        }
                     },
                     "default": {
                         "description": "Stable error.",
-                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
                     }
                 }
             }
@@ -12898,9 +12917,7 @@
         "/api/v1/account/preferences": {
             "get": {
                 "operationId": "getAccountPreferences",
-                "tags": [
-                    "accounts"
-                ],
+                "tags": ["accounts"],
                 "responses": {
                     "200": {
                         "description": "Success",
@@ -12978,17 +12995,13 @@
                         "WebSession": []
                     },
                     {
-                        "EmployeeOAuth": [
-                            "veriq:employee"
-                        ]
+                        "EmployeeOAuth": ["veriq:employee"]
                     }
                 ]
             },
             "patch": {
                 "operationId": "updateAccountPreferences",
-                "tags": [
-                    "accounts"
-                ],
+                "tags": ["accounts"],
                 "responses": {
                     "200": {
                         "description": "Success",
@@ -13064,12 +13077,10 @@
                 "security": [
                     {
                         "WebSession": [],
-                            "CsrfToken": []
+                        "CsrfToken": []
                     },
                     {
-                        "EmployeeOAuth": [
-                            "veriq:employee"
-                        ]
+                        "EmployeeOAuth": ["veriq:employee"]
                     }
                 ],
                 "requestBody": {
@@ -17972,17 +17983,11 @@
                 "properties": {
                     "language": {
                         "type": "string",
-                        "enum": [
-                            "zh",
-                            "en"
-                        ]
+                        "enum": ["zh", "en"]
                     },
                     "theme": {
                         "type": "string",
-                        "enum": [
-                            "light",
-                            "dark"
-                        ]
+                        "enum": ["light", "dark"]
                     },
                     "timeZone": {
                         "type": "string",
@@ -18064,10 +18069,7 @@
                                 "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc)(?:,[A-Za-z_][A-Za-z0-9_.-]*:(?:asc|desc))*)?$"
                             }
                         },
-                        "required": [
-                            "table",
-                            "sort"
-                        ]
+                        "required": ["table", "sort"]
                     }
                 },
                 "minProperties": 1
@@ -18078,17 +18080,11 @@
                 "properties": {
                     "language": {
                         "type": "string",
-                        "enum": [
-                            "zh",
-                            "en"
-                        ]
+                        "enum": ["zh", "en"]
                     },
                     "theme": {
                         "type": "string",
-                        "enum": [
-                            "light",
-                            "dark"
-                        ]
+                        "enum": ["light", "dark"]
                     },
                     "timeZone": {
                         "type": "string",
@@ -18104,9 +18100,7 @@
                         }
                     }
                 },
-                "required": [
-                    "sorts"
-                ]
+                "required": ["sorts"]
             },
             "AccountPreferencesEnvelope": {
                 "type": "object",
@@ -18119,10 +18113,7 @@
                         "type": "string"
                     }
                 },
-                "required": [
-                    "data",
-                    "requestId"
-                ]
+                "required": ["data", "requestId"]
             },
             "EmployeeOAuthConfigDTO": {
                 "type": "object",

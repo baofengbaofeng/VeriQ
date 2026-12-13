@@ -49,11 +49,11 @@
 .vq-theme-toggle:active {
     transform: translateY(1px);
 }
-.vq-topbar .vq-theme-toggle:hover {
-    filter: none;
-}
 .vq-theme-toggle:hover {
     background: var(--vq-hover);
+}
+.vq-topbar .vq-theme-toggle:hover {
+    filter: none;
 }
 .vq-user-trigger .vq-user-name {
     line-height: 18px;
@@ -62,6 +62,15 @@
 .vq-user-trigger .vq-avatar {
     margin-inline-end: 8px;
     border-radius: 6px;
+}
+.vq-profile .vq-avatar {
+    border-radius: 8px;
+}
+.vq-profile .vq-avatar,
+.vq-user-trigger .vq-avatar {
+    border: 1px solid var(--vq-profile-border);
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand-dark);
 }
 .vq-sidebar[data-collapsed="true"] .vq-user-trigger .vq-avatar {
     margin-inline-end: 0;
@@ -149,6 +158,9 @@
     min-block-size: 0;
     overflow: auto;
 }
+.vq-workspace-menu > .vq-menu-item {
+    flex-shrink: 0;
+}
 .vq-preference-menu .vq-preference-options .vq-menu-item {
     overflow-wrap: anywhere;
 }
@@ -185,8 +197,11 @@
  * moving from the entry to an option does not cross other rows; the parent menu handles scrolling.
  */
 .vq-preference-inline > [data-radix-popper-content-wrapper] {
+    /* biome-ignore lint/complexity/noImportantStyles: Radix assigns the popper a fixed position inline. */
     position: static !important;
+    /* biome-ignore lint/complexity/noImportantStyles: Drop the inline popper translation for the stacked layout. */
     transform: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: Let the inline submenu shrink below the Radix anchor width. */
     min-width: 0 !important;
 }
 .vq-preference-inline .vq-preference-menu {
@@ -230,15 +245,6 @@
     align-items: center;
     gap: 16px;
     text-align: center;
-}
-.vq-profile .vq-avatar {
-    border-radius: 8px;
-}
-.vq-profile .vq-avatar,
-.vq-user-trigger .vq-avatar {
-    border: 1px solid var(--vq-profile-border);
-    background: var(--vq-brand-soft);
-    color: var(--vq-brand-dark);
 }
 .vq-profile-meta {
     min-width: 0;
@@ -380,6 +386,13 @@
     background: var(--vq-canvas);
 }
 /*
+ * The dark canvas swallows light shadows, so cards and overlays use shadows with higher opacity,
+ * preserving the original surface hierarchy and distinguishable edges.
+ */
+[data-theme="dark"] .panel {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
+}
+/*
  * Console cards and table headers use the surface and rail colors respectively; the hierarchy in
  * dark mode still matches light mode, and row hover uses existing color tokens.
  */
@@ -452,13 +465,6 @@
     border-color: var(--vq-border);
 }
 /*
- * The dark canvas swallows light shadows, so cards and overlays use shadows with higher opacity,
- * preserving the original surface hierarchy and distinguishable edges.
- */
-[data-theme="dark"] .panel {
-    box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
-}
-/*
  * The outer page container groups content without painting a card around it.
  */
 :root :is(.vq-content-inner, .vq-standalone) > .panel {
@@ -525,6 +531,9 @@
     width: 16px;
     height: 16px;
 }
+.vq-settings-tabs svg {
+    flex: none;
+}
 .vq-workspace-picker[data-state="open"] svg {
     transform: rotate(180deg);
 }
@@ -553,9 +562,6 @@
     max-height: 256px;
     min-height: 0;
     overflow-y: auto;
-}
-.vq-workspace-menu > .vq-menu-item {
-    flex-shrink: 0;
 }
 
 /*
@@ -603,7 +609,4 @@
         color: LinkText;
         forced-color-adjust: none;
     }
-}
-.vq-settings-tabs svg {
-    flex: none;
 }

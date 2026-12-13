@@ -1,10 +1,6 @@
 import "./spinner.css";
 
-export function Spinner({
-    label,
-    className,
-    size,
-}: { label?: string; className?: string; size?: "compact" }) {
+export function Spinner({ label, className, size }: { label?: string; className?: string; size?: "compact" }) {
     return (
         <div
             className={className ? `vq-spinner ${className}` : "vq-spinner"}

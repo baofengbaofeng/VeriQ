@@ -2,6 +2,7 @@
  * The independent HTTP fixture for component interaction maintains the paged query context, reusing the
  * projection and revision sent by real forms, without accessing the manual acceptance database.
  */
+import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 export async function serveFormPages(
@@ -24,7 +25,7 @@ export async function serveFormPages(
         if (kind === "IMPORT_MAPPING")
             return rows.toSorted((a, b) => Number(knownColumn(a.value)) - Number(knownColumn(b.value)));
         if (kind !== "V1_UNDECLARED_FIELDS") return rows;
-        const source = rows[0]!.value as { declared: string[]; keys: string[] };
+        const source = requirePresent(rows[0]).value as { declared: string[]; keys: string[] };
         expect(Object.keys(source).sort()).toEqual(["declared", "keys"]);
         repairInputs.push(source);
         return source.keys
@@ -45,7 +46,7 @@ export async function serveFormPages(
     await page.route(pattern, async (route) => {
         const req = route.request(),
             url = new URL(req.url()),
-            id = url.pathname.split("/").at(-1)!;
+            id = requirePresent(url.pathname.split("/").at(-1));
         const existing = tables.get(id);
         if (req.method() === "POST" && [...ordinaryKinds, "V1_UNDECLARED_FIELDS"].includes(req.postDataJSON().kind)) {
             const key = randomUUID();

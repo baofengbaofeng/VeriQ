@@ -225,7 +225,7 @@ export function StepFieldFlow<Item extends object>({
                 description={
                     removeIndex >= 0
                         ? tx(standalone ? "Template assertion removal" : "Case step item removal", {
-                              name: itemName(items[removeIndex]!),
+                              name: itemName(items[removeIndex]),
                           })
                         : undefined
                 }

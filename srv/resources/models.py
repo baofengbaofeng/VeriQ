@@ -29,6 +29,7 @@ class RequirementDocumentRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Use the physical table created in the second release migration."""
 
@@ -62,7 +63,10 @@ class RequirementParsingRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
+        """Use the existing veriq_requirement_parsing table."""
+
         db_table = "veriq_requirement_parsing"
 
 
@@ -92,6 +96,7 @@ class RequirementCaseLinkRow(AttributedRow):
     expectation_hash: models.CharField[str, str] = models.CharField(max_length=100)
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The MySQL migration binds the document and case through composite workspace foreign keys."""
 
@@ -116,6 +121,7 @@ class ResourceRow(AttributedRow):
     creation_request_hash: models.CharField[str, str] = models.CharField(max_length=64)
     has_creation_request_hash: models.BooleanField[bool, bool] = models.BooleanField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The resource catalog's unique business ID provides the shared version, draft, and validation reference.
 
@@ -153,6 +159,7 @@ class ResourceVersionRow(AttributedRow):
     published_by: models.CharField[str, str] = models.CharField(max_length=36)
     document_json = models.JSONField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Versions use the resource business ID for the ORM relation.
 
@@ -175,6 +182,7 @@ class ResourceDraftRow(AttributedRow):
     last_editor_user_id: models.CharField[str, str] = models.CharField(max_length=36)
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The draft table locates the current working copy by workspace and resource business ID.
 
@@ -212,6 +220,7 @@ class ResourceDependencyRow(AttributedRow):
     )
     dependency_version_id: str
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The dependency table maps source and target relations on the same version table.
 
@@ -248,6 +257,7 @@ class ValidationReceiptRow(WorkspaceMetricRow):
     )
     has_server_compilation_id: models.BooleanField[bool, bool] = models.BooleanField()
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(WorkspaceMetricRow.Meta):  # pylint: disable=too-few-public-methods
         """Map the validation receipt to the existing physical row of a unique job.
 
@@ -290,5 +300,8 @@ class RequirementAttachmentRow(OriginalAttachmentRow):
         RequirementDocumentRow, db_column="document_id", on_delete=models.DO_NOTHING
     )
 
+    # pylint: disable-next=too-few-public-methods
     class Meta(OriginalAttachmentRow.Meta):
+        """Use the existing veriq_requirement_attachments table."""
+
         db_table = "veriq_requirement_attachments"

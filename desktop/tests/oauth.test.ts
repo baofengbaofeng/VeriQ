@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HostSession } from "../src/main/auth/session.ts";
@@ -174,5 +175,5 @@ test("refresh credential storage rejects unavailable OS protection", async () =>
             throw new Error("UNEXPECTED_DECRYPTION");
         },
     });
-    await assert.rejects(store.ensure!(), /COOKIE_OS_PROTECTION/);
+    await assert.rejects(requirePresent(store.ensure).call(store), /COOKIE_OS_PROTECTION/);
 });

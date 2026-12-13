@@ -186,6 +186,40 @@ def _image_content(media_type: Literal["image/png", "image/jpeg"], data: bytes) 
     return ModelImage(media_type, base64.b64encode(data).decode(), width, height)
 
 
+def _text_budget(files: list[dict[str, str]]) -> tuple[int, bool]:
+    """Estimate the decoded batch size before sharing the text allowance across files."""
+    text_files = [entry["dataBase64"] for entry in files if entry["mediaType"] in _TEXT_TYPES]
+    text_left = len(text_files)
+    text_size = sum(
+        len(encoded) // 4 * 3 - int(encoded.endswith("=")) - int(encoded.endswith("=="))
+        for encoded in text_files
+    )
+    needs_excerpts = text_size > TEXT_ATTACHMENT_LIMIT
+    return text_left, needs_excerpts
+
+
+def _decode_attachment(entry: dict[str, str]) -> tuple[str, str, bytes]:
+    """Validate each name, media type and byte count before accepting attachment data."""
+    name, media_type = entry["name"], entry["mediaType"]
+    if (
+        not name.strip()
+        or "/" in name
+        or "\\" in name
+        or any(unicodedata.category(ch) in {"Cc", "Cs", "Cf"} for ch in name)
+        or PurePath(name).suffix.lower() not in _SUFFIXES.get(media_type, ())
+    ):
+        raise _invalid()
+    try:
+        data = base64.b64decode(entry["dataBase64"], validate=True)
+    except ValueError:
+        raise _invalid() from None
+    if not data:
+        raise _invalid()
+    if len(data) > ATTACHMENT_FILE_BYTES:
+        raise _limit()
+    return name, media_type, data
+
+
 def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
     """After server-side session ownership is verified, read bounded files.
 
@@ -200,42 +234,16 @@ def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
     files = files or []
     if len(files) > ATTACHMENT_BATCH_COUNT:
         raise _limit()
-    text_files = [entry["dataBase64"] for entry in files if entry["mediaType"] in _TEXT_TYPES]
-    text_left = len(text_files)
-    text_size = sum(
-        len(encoded) // 4 * 3 - int(encoded.endswith("=")) - int(encoded.endswith("=="))
-        for encoded in text_files
-    )
-    needs_excerpts = text_size > TEXT_ATTACHMENT_LIMIT
+    text_left, needs_excerpts = _text_budget(files)
     text_budget = TEXT_ATTACHMENT_LIMIT
     for entry in files:
-        name, media_type = entry["name"], entry["mediaType"]
-        if (
-            not name.strip()
-            or "/" in name
-            or "\\" in name
-            or any(unicodedata.category(ch) in {"Cc", "Cs", "Cf"} for ch in name)
-            or PurePath(name).suffix.lower() not in _SUFFIXES.get(media_type, ())
-        ):
-            raise _invalid()
-        try:
-            data = base64.b64decode(entry["dataBase64"], validate=True)
-        except ValueError:
-            raise _invalid() from None
-        if not data:
-            raise _invalid()
-        if len(data) > ATTACHMENT_FILE_BYTES:
-            raise _limit()
+        name, media_type, data = _decode_attachment(entry)
         material = {"name": name, "mediaType": media_type}
         if media_type in _TEXT_TYPES:
-            content = _text_content(data).encode()
-            limit = text_budget // text_left if needs_excerpts else len(content)
-            excerpt = content[:limit].decode("utf-8", errors="ignore")
-            material["content"] = excerpt
+            text_budget -= _add_text(
+                material, data, text_budget // text_left if needs_excerpts else None
+            )
             text_left -= 1
-            text_budget -= len(excerpt.encode())
-            if len(content) > limit:
-                material["contentTruncated"] = "true"
         else:
             images.append(
                 _image_content(cast(Literal["image/png", "image/jpeg"], media_type), data)
@@ -248,3 +256,14 @@ def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
     # and order must also match the original request.
     fingerprint = sha256(canonical_bytes([metadata, hashes])).hexdigest() if metadata else None
     return AgentAttachments(metadata, materials, tuple(images), tuple(originals), fingerprint)
+
+
+def _add_text(material: dict[str, str], data: bytes, budget: int | None) -> int:
+    """Count only complete UTF-8 characters so unused bytes remain available for later files."""
+    content = _text_content(data).encode()
+    limit = budget if budget is not None else len(content)
+    excerpt = content[:limit].decode("utf-8", errors="ignore")
+    material["content"] = excerpt
+    if len(content) > limit:
+        material["contentTruncated"] = "true"
+    return len(excerpt.encode())

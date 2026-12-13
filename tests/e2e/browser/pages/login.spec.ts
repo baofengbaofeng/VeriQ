@@ -23,6 +23,17 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     const panel = page.getByRole("complementary");
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("img", { name: "VeriQ" })).toBeVisible();
+    const tagline = panel.locator(".vq-auth-tagline");
+    await expect(tagline).toHaveText("Reproducible verification, reliable software quality.");
+    await expect(page).toHaveTitle(`VeriQ · ${(await tagline.textContent()) ?? ""}`);
+    await page.getByRole("button", { name: "English", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "中文" }).click();
+    await expect(tagline).toHaveText("用可复现的验证，支撑软件质量。");
+    await expect(page).toHaveTitle(`VeriQ · ${(await tagline.textContent()) ?? ""}`);
+    await page.reload();
+    await expect(page).toHaveTitle("VeriQ · 用可复现的验证，支撑软件质量。");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
     await expect(page.getByRole("button", { name: "Dark mode" })).toBeVisible();
     await expect(page.getByRole("button", { name: "English" })).toBeVisible();
     const email = page.getByRole("textbox", { name: "Email", exact: true });

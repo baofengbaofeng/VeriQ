@@ -13,7 +13,9 @@ const endpoint = "/account/preferences";
 const SavePreference = createContext<(change: Change) => void>(() => {});
 export const useSavePreference = () => useContext(SavePreference);
 
-/** Hydrate before mounting the first table. Serialize patches and cancel pending work on account changes. */
+/**
+ * Hydrate before mounting the first table. Serialize patches and cancel pending work on account changes.
+ */
 export function AccountPreferences({ owner, children }: { owner: string; children: ReactNode }) {
     useAppLocale();
     const [sorts, setSorts] = useState<Preferences["sorts"]>();

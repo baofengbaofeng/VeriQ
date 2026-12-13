@@ -1,3 +1,4 @@
+import { requirePresent } from "./required.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
@@ -23,5 +24,5 @@ export function schemaValidator(name: string, stopAtFirstError = false) {
         addFormats.default(quick);
         quick.addSchema(schema);
     }
-    return (stopAtFirstError ? quick! : ajv).getSchema(`${schema.$id}#/$defs/${name}`)!;
+    return requirePresent((stopAtFirstError ? requirePresent(quick) : ajv).getSchema(`${schema.$id}#/$defs/${name}`));
 }

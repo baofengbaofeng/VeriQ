@@ -64,6 +64,7 @@ class OutboundCall:  # pylint: disable=too-many-instance-attributes
                 elif isinstance(error, smtplib.SMTPResponseException):
                     code = error.smtp_code
                 elif self.transport == "mysql" and error is not None and error.args:
+                    # Do not interpret a boolean exception argument as an error number.
                     if type(error.args[0]) is int:  # pylint: disable=unidiomatic-typecheck
                         code = error.args[0]
                 log(
@@ -113,6 +114,7 @@ def s3_operation(event: str) -> Iterator[None]:
             yield
         except ClientError as error:
             status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            # Exclude booleans when recognizing a numeric response status.
             if type(status) is int:  # pylint: disable=unidiomatic-typecheck
                 call.status = status
             raise

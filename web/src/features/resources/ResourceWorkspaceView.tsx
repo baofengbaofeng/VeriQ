@@ -15,7 +15,7 @@ import { useReactTable, getCoreRowModel, flexRender, type ColumnDef } from "@tan
 import { useTranslation } from "react-i18next";
 import { validateSchema, type ResourceKind } from "@veriq/contracts";
 import { DialogActions, Section } from "@veriq/ui";
-import { type Workspace } from "../workspaces/adapters";
+import type { Workspace } from "../workspaces/adapters";
 import { ApiError } from "../../transport/api";
 import { Button, Field, Select, SelectItem, Sheet, Tooltip } from "../../components";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
@@ -29,9 +29,9 @@ import {
     TableBody,
     type TableExportColumn,
 } from "../../components/table-view";
-import { type ResourceAdapter, type Resource } from "./adapters";
+import type { ResourceAdapter, Resource } from "./adapters";
 import { resourceDetailHref } from "./resource-routes";
-import { type DatasetListPosition } from "./datasets/dataset-routes";
+import type { DatasetListPosition } from "./datasets/dataset-routes";
 import {
     datasetCreationFormats,
     defaultDatasetCreationFormat,
@@ -440,8 +440,8 @@ function ResourceWorkspaceContent({
                         const version = orderedColumns.summary(row.original)?.latestPublishedVersion;
                         if (!version) return null;
                         return (
-                            <Tooltip content={orderedColumns.versionHint(version)}>
-                                <span tabIndex={0}>{orderedColumns.latestVersion.value(row.original)}</span>
+                            <Tooltip focusable content={orderedColumns.versionHint(version)}>
+                                <span>{orderedColumns.latestVersion.value(row.original)}</span>
                             </Tooltip>
                         );
                     },

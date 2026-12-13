@@ -4,6 +4,7 @@
  * a single-line private configuration stores the random endpoint, reports and archives return only boolean counts, and
  * no assertion may print raw errors or private markers.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test, expect } from "vitest";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -226,7 +227,7 @@ test.skipIf(process.platform === "win32")(
             await listening;
             const endpoint = `ws://127.0.0.1:${(server.address() as { port: number }).port}/${token}`;
             const source = snapshot([{ id: "open", action: "goto", path: "/" }]),
-                plan = analyze(source).cases[0]!;
+                plan = requirePresent(analyze(source).cases[0]);
             const register = fileURLToPath(new URL("../src/register-case.ts", import.meta.url));
             await writeFile(join(root, "package.json"), '{"type":"module"}', {
                 mode: 0o600,

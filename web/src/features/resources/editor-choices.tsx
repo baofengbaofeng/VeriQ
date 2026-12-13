@@ -2,6 +2,7 @@
  * Selectors within the same case or flow share one private, revisioned working copy, querying available items and
  * out-of-page selected values by field and containing step.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import {
     createContext,
     useContext,
@@ -57,7 +58,7 @@ export function EditorBindingCombobox({
     const [open, setOpen] = useState(false);
     const options = usePagedOptions({
         queryKey: ["editor-choices", reader?.key, { choiceField: "bindings" }],
-        read: (page, signal) => reader!.read({ choiceField: "bindings" }, page, signal),
+        read: (page, signal) => requirePresent(reader).read({ choiceField: "bindings" }, page, signal),
         rowId: (row) => row.id,
         enabled: open && !!reader,
         gcTime: 0,
@@ -319,7 +320,7 @@ export function EditorChoiceSelect({
         enabled: engaged && !!reader,
         subscribed: engaged && !!reader,
         gcTime: 0,
-        queryFn: ({ pageParam, signal }) => reader!.read(filter, pageParam, signal),
+        queryFn: ({ pageParam, signal }) => requirePresent(reader).read(filter, pageParam, signal),
     });
     const rows = list.data?.items ?? [];
     const missing = !!value && !rows.some((row) => row.value === value);
@@ -329,7 +330,8 @@ export function EditorChoiceSelect({
         subscribed: engaged && !!reader,
         gcTime: 0,
         retry: false,
-        queryFn: ({ signal }) => reader!.read({ ...filter, exactChoice: value }, { page: 1, size: 1 }, signal),
+        queryFn: ({ signal }) =>
+            requirePresent(reader).read({ ...filter, exactChoice: value }, { page: 1, size: 1 }, signal),
     });
     return (
         <div ref={group} onFocusCapture={() => setEngaged(true)} onPointerDownCapture={() => setEngaged(true)}>

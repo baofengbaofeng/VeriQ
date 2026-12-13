@@ -2,6 +2,7 @@
  * Account quotas of independent windows and slow reads within the same window are tested through observable
  * host registrations; four slow reads remain incomplete until all cancellation assertions finish.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
 import test from "node:test";
@@ -33,7 +34,7 @@ function physicalHost(wait?: Promise<void>) {
             assert.ok(tables.has(id));
             stats.reads++;
             await wait;
-            const items = tables.get(id)! as TemporaryRow<Row>[];
+            const items = requirePresent(tables.get(id)) as TemporaryRow<Row>[];
             return { items, total: items.length, totalPages: items.length ? 1 : 0, page, size, revision };
         },
         async close(id) {
@@ -51,7 +52,7 @@ test("an owned idle registration makes room at the shared quota while foreign ta
     const actor = boundedTables(host, {}, "workspace"),
         resident = [];
     for (let i = 0; i < 8; i++) resident.push(await actor.create("FORM_ROWS", [], signal));
-    const first = resident[0]!;
+    const first = requirePresent(resident[0]);
     const latest = [{ id: "field", value: "latest" }];
     await actor.replace(first.id, 1, latest, signal);
     const ninth = await actor.create("FORM_ROWS", [], signal);

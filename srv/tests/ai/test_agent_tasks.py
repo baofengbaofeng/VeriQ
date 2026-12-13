@@ -350,10 +350,10 @@ async def test_cli_and_delegated_worker_are_queryable_after_process_restart(site
     assert operations.is_success, operations.text
     entries = operations.json()["data"]["items"]
     assert [(row["action"], row["outcome"]) for row in entries] == [
-        ("cli.400.run.rotate-master-key", "failure"),
+        ("cli.200.run.agent-worker", "success"),
+        ("cli.200.run.agent-worker", "success"),
         ("cli.200.run.rotate-master-key", "success"),
-        ("cli.200.run.agent-worker", "success"),
-        ("cli.200.run.agent-worker", "success"),
+        ("cli.400.run.rotate-master-key", "failure"),
     ]
     assert len({row["id"] for row in entries}) == 4
     assert all(row["actorId"] is None and row["workspaceId"] is None for row in entries)
@@ -362,8 +362,8 @@ async def test_cli_and_delegated_worker_are_queryable_after_process_restart(site
     assert audit.is_success, audit.text
     events = audit.json()["data"]["items"]
     assert [event["action"] for event in events] == [
-        "agent.task_worker_following",
         "agent.task_worker_completed",
+        "agent.task_worker_following",
     ]
     assert all(
         (event["actorId"], event["workspaceId"], event["targetId"], event["outcome"])

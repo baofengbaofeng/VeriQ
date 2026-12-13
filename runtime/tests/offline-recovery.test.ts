@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -82,7 +83,7 @@ for (const winner of ["host", "recovery"])
     test(`recovery observation versus real process launch: ${winner} wins`, { timeout: 30000 }, async () => {
         const root = await mkdtemp(join(tmpdir(), "vq-race-")),
             result = initialResult(),
-            attemptId = result.attempts[0]!.attemptId;
+            attemptId = result.attempts[0].attemptId;
         const store = await LocalStore.open(root);
         store.reserve(result.workspaceId, result.localRunId, attemptId, result);
         const recovering = child(
@@ -169,8 +170,8 @@ test("ownership handoff commits the next attempt checkpoint before abrupt host d
         result = initialResult();
     const store = await LocalStore.open(root);
     try {
-        store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
-        const owner = store.active()!;
+        store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
+        const owner = requirePresent(store.active());
         store.stopped(
             result.localRunId,
             {
@@ -194,7 +195,7 @@ test("ownership handoff commits the next attempt checkpoint before abrupt host d
             host.process.kill("SIGKILL");
             await new Promise<void>((r) => host.process.once("exit", () => r()));
             const reopened = await LocalStore.open(root);
-            const owned = reopened.active()!;
+            const owned = requirePresent(reopened.active());
             assert(
                 reopened.result(owned.workspaceId, owned.runId).attempts.some((a) => a.attemptId === owned.attemptId),
                 "ownership names an attempt absent from the durable report",
@@ -228,7 +229,7 @@ test("ambiguous legacy upload retains history and an actionable pending error wi
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     try {
         const store = await LocalStore.open(root);
-        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0]!.attemptId, result);
+        let owner = store.reserve(result.workspaceId, result.localRunId, result.attempts[0].attemptId, result);
         owner = store.stopped(
             result.localRunId,
             {
@@ -257,8 +258,11 @@ test("ambiguous legacy upload retains history and an actionable pending error wi
         );
         const reopened = await LocalStore.open(root);
         assert.deepEqual(reopened.result(result.workspaceId, result.localRunId), result);
-        assert.equal(reopened.history(result.workspaceId)[0]!.uploadState, "PENDING");
-        assert.equal(reopened.history(result.workspaceId)[0]!.uploadError, "OFFLINE_VARIANT_FACTS_REQUIRED");
+        assert.equal(requirePresent(reopened.history(result.workspaceId)[0]).uploadState, "PENDING");
+        assert.equal(
+            requirePresent(reopened.history(result.workspaceId)[0]).uploadError,
+            "OFFLINE_VARIANT_FACTS_REQUIRED",
+        );
         assert.equal(reopened.active(), undefined);
         reopened.close();
         assert.equal(requests, 1);

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { canonicalBytes } from "@veriq/contracts";
@@ -389,7 +390,7 @@ export class ArchiveScan {
         let prefix = "";
         const components = path.split("/");
         for (let index = 0; index < components.length; index++) {
-            prefix = prefix ? `${prefix}/${components[index]}` : components[index]!;
+            prefix = prefix ? `${prefix}/${components[index]}` : requirePresent(components[index]);
             const leaf = index === components.length - 1,
                 requested = leaf ? kind : "directory";
             const prior = this.cases.get(prefix.toLowerCase());
@@ -562,7 +563,7 @@ export class ArchiveScan {
                 hops = 0;
             const floor = root.split("/").length;
             while (pending.length) {
-                const component = pending.shift()!;
+                const component = requirePresent(pending.shift());
                 if (component === ".") continue;
                 if (component === "..") {
                     if (stack.length <= floor) this.tx.fail("PAYLOAD_ARCHIVE_LINK");
@@ -583,7 +584,7 @@ export class ArchiveScan {
             const terminal = stack.join("/");
             if ((terminal !== root && !terminal.startsWith(root + "/")) || !this.effective.has(terminal))
                 this.tx.fail("PAYLOAD_ARCHIVE_LINK");
-            if (graph.has(terminal)) graph.get(dirname(link.path))!.push(terminal);
+            if (graph.has(terminal)) requirePresent(graph.get(dirname(link.path))).push(terminal);
         }
         const marks = new Map<string, number>();
         for (const node of graph.keys()) {
@@ -591,14 +592,14 @@ export class ArchiveScan {
             const work: { path: string; index: number }[] = [{ path: node, index: 0 }];
             marks.set(node, 1);
             while (work.length) {
-                const head = work.at(-1)!,
-                    edges = graph.get(head.path)!;
+                const head = requirePresent(work.at(-1)),
+                    edges = requirePresent(graph.get(head.path));
                 if (head.index === edges.length) {
                     marks.set(head.path, 2);
                     work.pop();
                     continue;
                 }
-                const next = edges[head.index++]!;
+                const next = requirePresent(edges[head.index++]);
                 if (marks.get(next) === 1) this.tx.fail("PAYLOAD_ARCHIVE_LINK");
                 if (!marks.has(next)) {
                     marks.set(next, 1);

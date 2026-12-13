@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { expect, it } from "vitest";
 import * as compiler from "../src/index.js";
 import { snapshot } from "./helpers.js";
@@ -5,11 +6,11 @@ import { snapshot } from "./helpers.js";
 it("retains actual analyzer code and source pointer without echoing source values", () => {
     const source = snapshot([{ id: "click", action: "click", target: "synthetic-private-credential" }]);
     const issues = compiler.analyze(source).issues;
-    const actual = issues.find((issue) => issue.code === "UNKNOWN_ELEMENT")!;
+    const actual = requirePresent(issues.find((issue) => issue.code === "UNKNOWN_ELEMENT"));
     expect(actual).toBeDefined();
     const project = compiler.safeDiagnostics;
     expect(project, "compiler needs a structured safe diagnostic projection").toBeTypeOf("function");
-    const projected = project!(issues);
+    const projected = project(issues);
     expect(projected).toContainEqual({
         code: actual.code,
         path: actual.path,
@@ -27,7 +28,7 @@ it("bounds diagnostic count and omits unsafe dynamic paths instead of inventing 
     }));
     const project = compiler.safeDiagnostics;
     expect(project).toBeTypeOf("function");
-    const result = project!(issues);
+    const result = project(issues);
     expect(result).toHaveLength(100);
     expect(result.every((issue) => issue.path === "")).toBe(true);
     expect(JSON.stringify(result)).not.toContain("synthetic-private-credential");

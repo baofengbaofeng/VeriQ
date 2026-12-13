@@ -22,7 +22,7 @@ const core = [
 /**
  * The fixed source inventory locates host bytes only from the current module URL and the location
  * adjacent to the actual contracts entry; a recipe can never specify an arbitrary host path. The
- * repository-relative keys keep the twenty identities in the review contract unchanged, even when
+ * repository-relative keys identify all twenty-one generator inputs for review, even when
  * a shared dependency comes from its actual workspace module location.
  */
 export const GENERATOR_SOURCES: readonly Readonly<{ path: string; url: string }>[] = Object.freeze(
@@ -40,6 +40,7 @@ export const GENERATOR_SOURCES: readonly Readonly<{ path: string; url: string }>
             url: new URL(`../src/distribution/${name}.ts`, import.meta.url),
         })),
         { path: "packages/contracts/src/index.ts", url: contractEntry },
+        { path: "packages/contracts/src/required.ts", url: new URL("required.ts", contractEntry) },
         {
             path: "packages/contracts/src/validators.ts",
             url: new URL("validators.ts", contractEntry),

@@ -4,6 +4,7 @@
  * dependencies must still resolve from the owned copy, so passing only shows the loading closure holds and does
  * not replace credential and volume acceptance for the target dedicated UID.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -113,7 +114,21 @@ test(
         const root = await mkdtemp(join(tmpdir(), "veriq-fixture-ownership-"));
         const source = join(root, "source"),
             target = join(root, "target");
-        async function attributes(directory: string, member = ""): Promise<any[]> {
+        async function attributes(
+            directory: string,
+            member = "",
+        ): Promise<
+            {
+                path: string;
+                dev: number;
+                ino: number;
+                link?: string;
+                directory?: boolean;
+                uid: number;
+                gid: number;
+                mode: number;
+            }[]
+        > {
             const path = join(directory, member),
                 entry = await lstat(path);
             const current = {
@@ -163,13 +178,13 @@ test(
                     assert.equal(entry.link, "nested/tool.mjs");
                     continue;
                 }
-                assert.equal(entry.uid, process.getuid!());
-                assert.equal(entry.gid, process.getgid!());
+                assert.equal(entry.uid, requirePresent(process.getuid)());
+                assert.equal(entry.gid, requirePresent(process.getgid)());
                 assert.equal(entry.mode & 0o7777, entry.directory || entry.path === "nested/tool.mjs" ? 0o755 : 0o644);
             }
             assert.deepEqual(result.ownership, {
-                uid: process.getuid!(),
-                gid: process.getgid!(),
+                uid: requirePresent(process.getuid)(),
+                gid: requirePresent(process.getgid)(),
                 regularFiles: 3,
                 directories: 2,
             });
@@ -178,7 +193,7 @@ test(
                 createHash("sha256").update(JSON.stringify(result.inventory)).digest("hex"),
             );
             assert(
-                result.inventory.every((entry: any) => entry.uid === undefined && entry.gid === undefined),
+                result.inventory.every((entry: object) => !("uid" in entry) && !("gid" in entry)),
                 "Byte inventory remains independent from copied ownership",
             );
         } finally {
@@ -235,7 +250,14 @@ async function graphFixture() {
         optionalDependencies: { hostonly: "1.0.0" },
     };
     const edge = (specifier: string, version = specifier) => ({ specifier, version });
-    const packages: Record<string, any> = {
+    const packages: Record<
+        string,
+        {
+            resolution: { directory?: string; integrity?: string; type?: string };
+            peerDependencies?: Record<string, string>;
+            os?: string[];
+        }
+    > = {
         "unit@1.0.0": {
             resolution: { integrity: "sha512-unit" },
             peerDependencies: { peer: "1.0.0" },
@@ -243,7 +265,7 @@ async function graphFixture() {
         "peer@1.0.0": { resolution: { integrity: "sha512-peer" } },
         "hostonly@1.0.0": { resolution: { integrity: "sha512-host" }, os: ["darwin"] },
     };
-    const snapshots: Record<string, any> = {
+    const snapshots: Record<string, { dependencies?: Record<string, string>; optional?: boolean }> = {
         "unit@1.0.0(peer@1.0.0)": { dependencies: { peer: "1.0.0" } },
         "peer@1.0.0": {},
         "hostonly@1.0.0": { optional: true },
@@ -257,21 +279,21 @@ async function graphFixture() {
         },
         optionalDependencies: { hostonly: edge("1.0.0") },
     };
-    const rootLock: any = {
+    const rootLock = {
         lockfileVersion: "9.0",
         settings: { autoInstallPeers: true, excludeLinksFromLockfile: false },
-        importers: { runtime: importer },
+        importers: { runtime: importer } as Record<string, Partial<typeof importer>>,
         packages,
         snapshots,
     };
-    const deployed: any = {
+    const deployed: typeof runtime & { devDependencies?: Record<string, string> } = {
         ...runtime,
         dependencies: {
             ...Object.fromEntries(names.map((name) => [`@veriq/${name}`, workspaceId(name)])),
             unit: "1.0.0",
         },
     };
-    const derived: any = structuredClone({
+    const derived = structuredClone({
         ...rootLock,
         importers: {
             ".": {
@@ -283,7 +305,7 @@ async function graphFixture() {
             },
         },
     });
-    const manifests = new Map<string, any>([["runtime", runtime]]);
+    const manifests = new Map<string, Record<string, unknown>>([["runtime", runtime]]);
     for (const name of names) {
         const manifest = {
             name: `@veriq/${name}`,
@@ -304,7 +326,7 @@ async function graphFixture() {
         };
         derived.snapshots[workspaceId(name)] = { dependencies: { unit: "1.0.0(peer@1.0.0)" } };
     }
-    const json = async (path: string, value: any) => {
+    const json = async (path: string, value: unknown) => {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, JSON.stringify(value, null, 4) + "\n");
     };
@@ -318,20 +340,26 @@ async function graphFixture() {
         ["peer", "1.0.0"],
         ...names.map((name) => [`@veriq/${name}`, "0.1.0"]),
     ]) {
-        const directory = join(source, "node_modules/.pnpm", name!.replace("/", "+"), "node_modules", name!);
-        installed.set(name!, directory);
-        const manifest = name!.startsWith("@veriq/")
-            ? manifests.get(`packages/${name!.split("/")[1]}`)
+        const directory = join(
+            source,
+            "node_modules/.pnpm",
+            requirePresent(name).replace("/", "+"),
+            "node_modules",
+            requirePresent(name),
+        );
+        installed.set(requirePresent(name), directory);
+        const manifest = requirePresent(name).startsWith("@veriq/")
+            ? manifests.get(`packages/${requirePresent(name).split("/")[1]}`)
             : { name, version, type: "module", exports: "./index.js" };
         await json(join(directory, "package.json"), manifest);
         await writeFile(join(directory, "index.js"), "export const marker = 1;\n");
-        await mkdir(dirname(join(source, "node_modules", name!)), { recursive: true });
+        await mkdir(dirname(join(source, "node_modules", requirePresent(name))), { recursive: true });
         await symlink(
-            relative(dirname(join(source, "node_modules", name!)), directory),
-            join(source, "node_modules", name!),
+            relative(dirname(join(source, "node_modules", requirePresent(name))), directory),
+            join(source, "node_modules", requirePresent(name)),
         );
     }
-    const modules: any = {
+    const modules = {
         included: { dependencies: true, devDependencies: false, optionalDependencies: true },
         packageManager: "pnpm@11.25.0",
         nodeLinker: "isolated",
@@ -388,32 +416,32 @@ test("three frozen locks accept only the exact production graph and installed in
  */
 const graphMutations: Record<string, (f: Awaited<ReturnType<typeof graphFixture>>) => Promise<void> | void> = {
     integrity: (f) => {
-        f.derived.packages["unit@1.0.0"].resolution.integrity = "sha512-drift";
+        requirePresent(f.derived.packages["unit@1.0.0"]).resolution.integrity = "sha512-drift";
     },
     version: (f) => {
         f.derived.importers["."].dependencies.unit.version = "2.0.0";
     },
     peerSuffix: (f) => {
-        f.derived.snapshots["unit@1.0.0(peer@2.0.0)"] = f.derived.snapshots["unit@1.0.0(peer@1.0.0)"];
+        f.derived.snapshots["unit@1.0.0(peer@2.0.0)"] = requirePresent(f.derived.snapshots["unit@1.0.0(peer@1.0.0)"]);
         delete f.derived.snapshots["unit@1.0.0(peer@1.0.0)"];
     },
     peerDeclaration: (f) => {
-        f.derived.packages["unit@1.0.0"].peerDependencies.peer = "2.0.0";
+        requirePresent(requirePresent(f.derived.packages["unit@1.0.0"]).peerDependencies).peer = "2.0.0";
     },
     dependencyEdge: (f) => {
-        f.derived.snapshots["unit@1.0.0(peer@1.0.0)"].dependencies.peer = "2.0.0";
+        requirePresent(requirePresent(f.derived.snapshots["unit@1.0.0(peer@1.0.0)"]).dependencies).peer = "2.0.0";
     },
     optionalEdge: (f) => {
-        delete f.derived.importers["."].optionalDependencies;
+        Reflect.deleteProperty(f.derived.importers["."], "optionalDependencies");
     },
     importerSpecifier: (f) => {
         f.derived.importers["."].dependencies.unit.specifier = "^1.0.0";
     },
     workspacePath: (f) => {
-        f.derived.packages[f.workspaceId("compiler")].resolution.directory = "../../outside";
+        requirePresent(f.derived.packages[f.workspaceId("compiler")]).resolution.directory = "../../outside";
     },
     workspaceDependency: (f) => {
-        f.derived.snapshots[f.workspaceId("contracts")].dependencies.unit = "2.0.0";
+        requirePresent(requirePresent(f.derived.snapshots[f.workspaceId("contracts")]).dependencies).unit = "2.0.0";
     },
     missingSnapshot: (f) => {
         delete f.derived.snapshots["peer@1.0.0"];
@@ -423,9 +451,11 @@ const graphMutations: Record<string, (f: Awaited<ReturnType<typeof graphFixture>
         f.derived.snapshots["dev@9.0.0"] = {};
     },
     devImporter: (f) => {
-        f.derived.importers["."].devDependencies = {
-            dev: { specifier: "9.0.0", version: "9.0.0" },
-        };
+        Object.assign(f.derived.importers["."], {
+            devDependencies: {
+                dev: { specifier: "9.0.0", version: "9.0.0" },
+            },
+        });
     },
     devManifest: (f) => {
         f.deployed.devDependencies = { dev: "9.0.0" };
@@ -437,7 +467,7 @@ const graphMutations: Record<string, (f: Awaited<ReturnType<typeof graphFixture>
         f.derived.lockfileVersion = "8.0";
     },
     unknownImporter: (f) => {
-        f.derived.importers.other = {};
+        Object.assign(f.derived.importers, { other: {} });
     },
     incompleteSkipped: (f) => {
         f.modules.skipped = [];
@@ -478,7 +508,7 @@ test("three frozen locks reject actual current lock drift independently of the d
     const fixture = await graphFixture();
     try {
         const current = structuredClone(fixture.derived);
-        current.packages["peer@1.0.0"].resolution.integrity = "sha512-current-drift";
+        requirePresent(current.packages["peer@1.0.0"]).resolution.integrity = "sha512-current-drift";
         await fixture.json(join(fixture.source, "node_modules/.pnpm/lock.yaml"), current);
         await assert.rejects(verifyFrozenFixtureDeployment(fixture.repository, fixture.source), /FIXTURE_/);
     } finally {
@@ -507,19 +537,19 @@ test("frozen prepare uses bounded exact official argv and binds successful sourc
     const fixture = await graphFixture();
     let deploymentRoot: string | undefined;
     try {
-        const calls: any[] = [];
-        const execute = async (file: string, args: string[], options: any) => {
+        const calls: { file: string; args: string[]; options: unknown }[] = [];
+        const execute = async (file: string, args: string[], options: import("node:child_process").ExecFileOptions) => {
             calls.push({ file, args, options });
             if (args[1] === "--version") return { stdout: "11.25.0\n", stderr: "" };
             if (args[1] === "config") {
                 assert.deepEqual(args.slice(1, 3), ["config", "get"]);
-                assert(["registry", "minimumReleaseAge"].includes(args[3]!));
+                assert(["registry", "minimumReleaseAge"].includes(requirePresent(args[3])));
                 return {
                     stdout: args[3] === "registry" ? "https://registry.npmjs.org/\n" : "1440\n",
                     stderr: "",
                 };
             }
-            deploymentRoot = dirname(args.at(-1)!);
+            deploymentRoot = dirname(requirePresent(args.at(-1)));
             assert.deepEqual(args.slice(1, -1), [
                 "--filter",
                 "@veriq/runtime",
@@ -534,15 +564,15 @@ test("frozen prepare uses bounded exact official argv and binds successful sourc
             assert.equal(options.timeout, 120000);
             assert.equal(options.maxBuffer, 1024 * 1024);
             const { cp } = await import("node:fs/promises");
-            await cp(fixture.source, args.at(-1)!, { recursive: true, verbatimSymlinks: true });
+            await cp(fixture.source, requirePresent(args.at(-1)), { recursive: true, verbatimSymlinks: true });
             const deployed = structuredClone(fixture.derived);
             for (const name of ["compiler", "contracts", "runner-sdk"])
-                deployed.packages[fixture.workspaceId(name)].resolution.directory = relative(
-                    args.at(-1)!,
+                requirePresent(deployed.packages[fixture.workspaceId(name)]).resolution.directory = relative(
+                    requirePresent(args.at(-1)),
                     join(fixture.repository, "packages", name),
                 );
-            await fixture.json(join(args.at(-1)!, "pnpm-lock.yaml"), deployed);
-            await fixture.json(join(args.at(-1)!, "node_modules/.pnpm/lock.yaml"), deployed);
+            await fixture.json(join(requirePresent(args.at(-1)), "pnpm-lock.yaml"), deployed);
+            await fixture.json(join(requirePresent(args.at(-1)), "node_modules/.pnpm/lock.yaml"), deployed);
             const state = JSON.parse(await readFile(join(fixture.evidence, "restricted-file-deployment.json"), "utf8"));
             assert.equal(await readFile(join(state.root, ".owned"), "utf8"), state.nonce);
             assert.equal((await lstat(state.root)).mode & 0o777, 0o700);
@@ -719,7 +749,7 @@ for (const bad of ["nonce", "uid", "parent", "basename", "symlink"])
         });
         const state = {
             root: owned,
-            uid: process.getuid!(),
+            uid: requirePresent(process.getuid)(),
             nonce: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             source: join(owned, "runtime"),
         };
@@ -768,7 +798,7 @@ test("business child enters a new network namespace before dropping its dedicate
         1235,
         "/owned/staged",
         ["fixture.ts", "closure"],
-        async (file: string, args: string[], options: any) => {
+        async (file: string, args: string[], options: import("node:child_process").ExecFileOptions) => {
             calls++;
             assert.equal(file, "/usr/bin/timeout");
             assert.deepEqual(args, [

@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, opendir, readlink } from "node:fs/promises";
@@ -170,7 +171,7 @@ export function relative(value: unknown, link = false): string {
             part === "." ||
             part === ".." ||
             /\.asar$/i.test(part) ||
-            /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])$/i.test(part.split(".")[0]!.trimEnd())
+            /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])$/i.test(requirePresent(part.split(".")[0]).trimEnd())
         )
             fail("PAYLOAD_PATH");
     }

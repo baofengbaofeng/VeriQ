@@ -115,7 +115,8 @@ export function ReportAnalysisButton({
             const caseDetails = sample?.items.map((row) => {
                 const title = row.title?.replace(/\s+/gu, " ").slice(0, 200);
                 const codes = row.diagnostics?.failureCodes.slice(0, 5).join(", ");
-                return `- ${[title, row.id, codes, row.diagnostics?.retryRecovered ? t("diagnostics.recovery") : ""].filter(Boolean).join(" · ")}`;
+                const recovery = row.diagnostics?.retryRecovered ? t("diagnostics.recovery") : "";
+                return `- ${[title, row.id, codes, recovery].filter(Boolean).join(" · ")}`;
             });
             const sections = [
                 t("analysisPrompt"),
@@ -126,7 +127,12 @@ export function ReportAnalysisButton({
                     ...(run.outcome ? [`${t("runOutcome")}: ${tx(`Run outcome: ${run.outcome}`)}`] : []),
                     `${t("gateAt")}: ${gateText(gateAtExecution)}`,
                     `${t("gateNow")}: ${gateText(gateNow)}`,
-                    `${t("cases")}: ${statistics.caseCount} · ${t("firstPass")}: ${statistics.firstPassCount} · ${t("retryPass")}: ${statistics.retryPassCount} · ${t("infra")}: ${statistics.infrastructureErrorCount}`,
+                    [
+                        `${t("cases")}: ${statistics.caseCount}`,
+                        `${t("firstPass")}: ${statistics.firstPassCount}`,
+                        `${t("retryPass")}: ${statistics.retryPassCount}`,
+                        `${t("infra")}: ${statistics.infrastructureErrorCount}`,
+                    ].join(" · "),
                 ].join("\n"),
                 caseDetails?.length ? [t("analysisFailedCases"), ...caseDetails].join("\n") : "",
             ];

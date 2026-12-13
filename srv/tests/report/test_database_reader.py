@@ -196,10 +196,10 @@ async def test_live_database_evidence(engine):
     if spec is None:
         pytest.skip(f"No {engine} test instance in the fixture manifest")
     cfg = config(engine) | spec["connection"]
-    authority = f'[{cfg["host"]}]' if ":" in cfg["host"] else cfg["host"]
+    authority = f"[{cfg['host']}]" if ":" in cfg["host"] else cfg["host"]
     policy = SimpleNamespace(
         quality_evidence_database_targets=[
-            f'{engine}://{authority}:{cfg["port"]}/{cfg["database"]}'
+            f"{engine}://{authority}:{cfg['port']}/{cfg['database']}"
         ],
         quality_database_ca_bundle=spec["ca"],
     )

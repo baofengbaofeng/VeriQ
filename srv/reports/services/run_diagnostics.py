@@ -33,6 +33,8 @@ FAILURE_CODES = set(_ERROR_CODES) | set(_FAILURES)
 
 @dataclass(frozen=True)
 class CaseDiagnosticFilters:
+    """Diagnostic kinds and failure codes requested for a case page."""
+
     kinds: tuple[str, ...] = ()
     failure_codes: tuple[str, ...] = ()
 

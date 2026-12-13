@@ -3,6 +3,7 @@
  * translates SDK facts into ExecutionEvent.
  */
 
+import { requirePresent } from "@veriq/contracts/required";
 import { validateSchema, type ExecutionEventV1 } from "@veriq/contracts";
 import type { LiveStepEvent, CaseResult } from "@veriq/runner-sdk";
 import type { AgentClient, Claim } from "../agent/transport.ts";
@@ -69,7 +70,7 @@ export class EventBuffer {
                     events,
                 });
                 if (
-                    reply.acceptedThrough < events[events.length - 1]!.sequence ||
+                    reply.acceptedThrough < requirePresent(events[events.length - 1]).sequence ||
                     reply.acceptedThrough > this.sequence
                 )
                     throw new Error("INVALID_EVENT_ACK");

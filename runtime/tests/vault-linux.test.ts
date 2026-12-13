@@ -3,6 +3,7 @@
  * real exit after cancellation; all keys are synthetic in-memory values. Script fixtures verify only the host
  * boundary and do not replace evidence from the target system's libsecret or a real locked vault.
  */
+import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
@@ -57,10 +58,10 @@ test("request stdin stays open until helper exits and response requires actual n
         });
         assert.deepEqual(await backend.probe(signal()), { status: "ready" });
         assert.equal(observations.length, 1);
-        assert.equal(observations[0]!.code, 0);
-        assert.equal(observations[0]!.signal, null);
-        assert.equal(observations[0]!.exitConfirmed, true);
-        assert.throws(() => process.kill(observations[0]!.pid!, 0), { code: "ESRCH" });
+        assert.equal(requirePresent(observations[0]).code, 0);
+        assert.equal(requirePresent(observations[0]).signal, null);
+        assert.equal(requirePresent(observations[0]).exitConfirmed, true);
+        assert.throws(() => process.kill(requirePresent(requirePresent(observations[0]).pid), 0), { code: "ESRCH" });
     } finally {
         await fixture.cleanup();
     }
@@ -200,7 +201,7 @@ test("deadline and cancellation stop only the owned child and mark writes unconf
         assert.equal(observations.length, 3);
         for (const observation of observations) {
             assert(observation.exitConfirmed);
-            assert.throws(() => process.kill(observation.pid!, 0), { code: "ESRCH" });
+            assert.throws(() => process.kill(requirePresent(observation.pid), 0), { code: "ESRCH" });
         }
     } finally {
         await fixture.cleanup();
@@ -221,7 +222,7 @@ test("concurrent instances cannot spawn a replacement before the owned helper ex
         });
         assert.deepEqual(await pending, { status: "failed" });
         assert.equal(observations.length, 1);
-        assert(observations[0]!.exitConfirmed);
+        assert(requirePresent(observations[0]).exitConfirmed);
         await first.get(scope, signal());
         assert.equal(observations.length, 2);
     } finally {
@@ -248,7 +249,7 @@ test(
                 pid: child.pid,
                 start: procStat.slice(procStat.lastIndexOf(")") + 2).split(" ")[19],
                 executable: await readlink(`/proc/${child.pid}/exe`),
-                uid: process.getuid!(),
+                uid: requirePresent(process.getuid)(),
             };
             await writeFile(
                 join(evidence, "fixture-ownership.json"),
@@ -265,7 +266,7 @@ test(
             assert(refused.errors.length > 0);
             assert.equal(refused.roots.length, 0);
             assert((await stat(root)).isDirectory());
-            assert.doesNotThrow(() => process.kill(child.pid!, 0));
+            assert.doesNotThrow(() => process.kill(requirePresent(child.pid), 0));
             process.stdout.write("VAULT_PIDFD_UID_REFUSAL " + JSON.stringify(refused) + "\n");
             await writeFile(
                 join(evidence, "fixture-ownership.json"),
@@ -277,7 +278,7 @@ test(
                             pid: process.pid,
                             start: "0",
                             executable: process.execPath,
-                            uid: process.getuid!(),
+                            uid: requirePresent(process.getuid)(),
                         },
                     ],
                 }),

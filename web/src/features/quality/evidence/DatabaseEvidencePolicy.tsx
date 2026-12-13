@@ -311,7 +311,9 @@ function ObjectEditor({
     );
 }
 
-/** Inputs in separate cells belong to this row's form, including when Enter submits it. */
+/**
+ * Inputs in separate cells belong to this row's form, including when Enter submits it.
+ */
 function RuleEditorCells({
     object,
     objects,
@@ -621,7 +623,8 @@ export function DatabaseEvidencePolicy({
                 </PolicyTable>
                 <span className="vq-field-hint">
                     {tx(
-                        "Double-click a cell to edit the object, or select its rule count to manage verification rules.",
+                        "Double-click a cell to edit the object, or select its rule count to manage " +
+                            "verification rules.",
                     )}
                 </span>
             </section>

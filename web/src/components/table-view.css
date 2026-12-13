@@ -18,8 +18,10 @@ table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
     white-space: nowrap;
 }
 
-/* A narrow preferred width lets native auto layout fit the widest heading or value
- * and gives surplus space to the remaining columns. Keep detail and editing layouts independent. */
+/*
+ * A narrow preferred width lets native auto layout fit the widest heading or value
+ * and gives surplus space to the remaining columns. Keep detail and editing layouts independent.
+ */
 .vq-table-compact,
 table[data-vq-table]:where(:not(.vq-directory-table)):has(> thead)
     > tbody
@@ -194,6 +196,11 @@ table td.vq-table-empty {
     color: var(--vq-muted, var(--vq-brand-text));
 }
 
+.vq-table-filter-category > svg {
+    flex: none;
+    margin-inline-start: auto;
+}
+
 .vq-data-table-controls .vq-user-search svg {
     flex: none;
 }
@@ -211,6 +218,17 @@ table td.vq-table-empty {
     min-inline-size: 0;
     padding: 0 12px 10px;
     border-block-end: 1px solid var(--vq-border);
+}
+
+/*
+ * * The table width is determined by a single row of content; the outer scroll area is constrained
+ * within the parent container, and long values and the last-column actions stay visible as the
+ * table scrolls horizontally.
+ */
+.table-scroll {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
 }
 
 .vq-data-table > .table-scroll {
@@ -297,6 +315,19 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     border: 0;
     border-radius: 0;
 }
+.vq-user-table td {
+    border-bottom: 1px solid var(--vq-border);
+    color: var(--vq-secondary);
+}
+.vq-user-table th {
+    background: var(--vq-field);
+    border-top: 1px solid var(--vq-border);
+    border-bottom: 1px solid var(--vq-border);
+    padding: 6px 11px;
+    text-align: start;
+    font-weight: 500;
+    color: var(--vq-muted);
+}
 
 .vq-data-table > .table-scroll > table th,
 .vq-data-table > .table-scroll > table td {
@@ -333,17 +364,6 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 
 .vq-data-table-footer .vq-pagination button {
     margin: 0;
-}
-
-/*
- * * The table width is determined by a single row of content; the outer scroll area is constrained
- * within the parent container, and long values and the last-column actions stay visible as the
- * table scrolls horizontally.
- */
-.table-scroll {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    overflow-x: auto;
 }
 
 .vq-table-empty,
@@ -392,11 +412,6 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     font-weight: 400;
 }
 
-.vq-table-filter-category > svg {
-    flex: none;
-    margin-inline-start: auto;
-}
-
 .vq-table-filter-value {
     color: inherit;
     opacity: 0.75;
@@ -420,19 +435,6 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     border-radius: 8px;
     border: 1px solid var(--vq-border);
 }
-.vq-user-table th {
-    background: var(--vq-field);
-    border-top: 1px solid var(--vq-border);
-    border-bottom: 1px solid var(--vq-border);
-    padding: 6px 11px;
-    text-align: start;
-    font-weight: 500;
-    color: var(--vq-muted);
-}
-.vq-user-table td {
-    border-bottom: 1px solid var(--vq-border);
-    color: var(--vq-secondary);
-}
 .vq-user-table tbody tr:last-child td {
     border-bottom: 0;
 }
@@ -440,7 +442,9 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     background: var(--vq-hover);
 }
 
-/* Employee.email and Employee.display_name share the space left by content-sized columns. */
+/*
+ * Employee.email and Employee.display_name share the space left by content-sized columns.
+ */
 .vq-directory-table {
     --vq-directory-email: minmax(0, 254fr);
     --vq-directory-name: minmax(0, 160fr);

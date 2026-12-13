@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { localPageQuery, projectPage } from "../host/page-query.ts";
 import { commandObject } from "./command-input.ts";
@@ -133,7 +134,10 @@ export function queryResources(source: Source, read: ResourceRead) {
         case "version":
             return version;
         case "versionOption":
-            return { ...header(version!, resource!), content: version!.content };
+            return {
+                ...header(requirePresent(version), requirePresent(resource)),
+                content: requirePresent(version).content,
+            };
         case "draft": {
             const draft = source.drafts?.find((row) => row.resourceId === resourceId);
             if (draft) return draft;
@@ -150,7 +154,7 @@ export function queryResources(source: Source, read: ResourceRead) {
             };
         }
         case "sourcePage": {
-            const files = source.sourceFiles?.[versionId!];
+            const files = source.sourceFiles?.[requirePresent(versionId)];
             if (!files) throw new Error("SOURCE_NOT_AVAILABLE");
             const rows = files.files.filter((file) => query.exactPath === undefined || query.exactPath === file.path);
             return {
@@ -165,7 +169,7 @@ export function queryResources(source: Source, read: ResourceRead) {
             };
         }
         case "sourceFiles": {
-            const files = source.sourceFiles?.[versionId!];
+            const files = source.sourceFiles?.[requirePresent(versionId)];
             if (!files) throw new Error("SOURCE_NOT_AVAILABLE");
             return files;
         }

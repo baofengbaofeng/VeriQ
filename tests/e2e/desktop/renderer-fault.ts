@@ -1,4 +1,5 @@
-import { _electron, chromium } from "../../../desktop/tests/fixtures";
+import { requirePresent } from "../../../packages/contracts/src/required.ts";
+import { type _electron, chromium } from "../../../desktop/tests/fixtures";
 import { readFile, appendFile, realpath, open } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -50,18 +51,27 @@ export type RendererTarget = {
  */
 export function rendererTarget(source: RendererRoleSource, previous?: RendererTarget): RendererTarget {
     const windows = source.BrowserWindow.getAllWindows();
-    if (windows.length !== 1 || windows[0]!.webContents.getURL() !== "veriq://app/index.html")
+    if (windows.length !== 1 || requirePresent(windows[0]).webContents.getURL() !== "veriq://app/index.html")
         throw new Error("RENDERER_FAULT_APP_WINDOW_REQUIRED");
-    const window = windows[0]!;
+    const window = requirePresent(windows[0]);
     const rendererPid = window.webContents.getOSProcessId();
     if (!Number.isSafeInteger(rendererPid) || rendererPid <= 1 || rendererPid === process.pid)
         throw new Error("RENDERER_FAULT_PID_INVALID");
     const metrics = source.app.getAppMetrics();
     const main = metrics.filter((metric) => metric.pid === process.pid);
     const renderer = metrics.filter((metric) => metric.pid === rendererPid);
-    if (main.length !== 1 || renderer.length !== 1 || main[0]!.type !== "Browser" || renderer[0]!.type !== "Tab")
+    if (
+        main.length !== 1 ||
+        renderer.length !== 1 ||
+        requirePresent(main[0]).type !== "Browser" ||
+        requirePresent(renderer[0]).type !== "Tab"
+    )
         throw new Error("RENDERER_FAULT_METRIC_ROLE_MISMATCH");
-    if (![main[0]!.creationTime, renderer[0]!.creationTime].every((time) => Number.isFinite(time) && time > 0))
+    if (
+        ![requirePresent(main[0]).creationTime, requirePresent(renderer[0]).creationTime].every(
+            (time) => Number.isFinite(time) && time > 0,
+        )
+    )
         throw new Error("RENDERER_FAULT_METRIC_TIME_INVALID");
     const target = {
         mainPid: process.pid,
@@ -69,8 +79,8 @@ export function rendererTarget(source: RendererRoleSource, previous?: RendererTa
         windowId: window.id,
         contentsId: window.webContents.id,
         executable: process.execPath,
-        mainCreationTime: main[0]!.creationTime,
-        rendererCreationTime: renderer[0]!.creationTime,
+        mainCreationTime: requirePresent(main[0]).creationTime,
+        rendererCreationTime: requirePresent(renderer[0]).creationTime,
     };
     if (
         previous &&
@@ -232,7 +242,7 @@ export async function reconnectRenderer(electron: Desktop, profile: string, proo
             .flatMap((context) => context.pages())
             .filter((page) => page.url() === proof.url);
         if (candidates.length !== 1) throw new Error("RENDERER_DRIVER_IDENTITY_CHANGED");
-        const page = candidates[0]!;
+        const page = requirePresent(candidates[0]);
         const session = await page.context().newCDPSession(page);
         try {
             const result = await session.send("Target.getTargetInfo");
@@ -300,12 +310,12 @@ export async function terminateRenderer(electron: Desktop, root: string, evidenc
     }, target);
     const start = async (pid: number) => {
         const raw = await readFile(`/proc/${pid}/stat`, "utf8");
-        return raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19]!;
+        return requirePresent(raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19]);
     };
     const request = {
         mainPid: target.mainPid,
         rendererPid: target.rendererPid,
-        uid: process.getuid!(),
+        uid: requirePresent(process.getuid)(),
         mainStart: await start(target.mainPid),
         rendererStart: await start(target.rendererPid),
         executable: await realpath(target.executable),

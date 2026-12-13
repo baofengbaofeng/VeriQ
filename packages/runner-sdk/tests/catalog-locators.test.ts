@@ -1,3 +1,4 @@
+import { requirePresent } from "@veriq/contracts/required";
 import { afterAll, beforeAll, expect, expectTypeOf, it } from "vitest";
 import type { ariaRoles, ElementCatalogV1, LocatorV1 } from "@veriq/contracts";
 import type { Page } from "@playwright/test";
@@ -50,7 +51,7 @@ it.each(["text", "xpath"])("locates %s exactly inside a scope", async (by) => {
 });
 it("supports nonexact text and record filtering without matching outside the scope", async () => {
     const ctx = context({ by: "text", value: "Save", exact: false });
-    ctx.catalog.elements[1]!.recordKey = "one";
+    requirePresent(ctx.catalog.elements[1]).recordKey = "one";
     try {
         expect(await locator("target", ctx).count()).toBe(1);
     } finally {
@@ -153,7 +154,7 @@ it.each([
         </section><div role="button">Save</div><input id="outside">`);
     const ctx = context(value);
     ctx.vars.record = "one";
-    ctx.catalog.elements[1]!.recordKey = "{{vars.record}}";
+    requirePresent(ctx.catalog.elements[1]).recordKey = "{{vars.record}}";
     try {
         expect(await locator("target", ctx).getAttribute("id")).toBe(expected);
     } finally {

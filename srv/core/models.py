@@ -18,6 +18,7 @@ class PublishedRow(models.Model):
     # return type.
     objects: ClassVar[models.Manager[Self]]
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta:  # pylint: disable=too-few-public-methods
         """Declare the abstract base shared by all control-plane mappings.
 
@@ -38,6 +39,7 @@ class AttributedRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=64)
     updated_by: models.CharField[str, str] = models.CharField(max_length=64)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Let concrete business projections inherit the creator and updater columns.
 
@@ -55,6 +57,7 @@ class WorkspaceMetricRow(PublishedRow):
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
 
+    # Django reads this metadata when mapping the model to the existing table.
     class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Let current tables with a workspace dimension share the statistics filter field.
 
