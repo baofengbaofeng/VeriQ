@@ -30,6 +30,7 @@ import {
 } from "./adapters";
 import { formJson } from "./datasets/dataset-import";
 import { ImportRows } from "./datasets/DatasetImportRows";
+import { BoundedFields } from "./BindingFields";
 import { ResourceForms } from "./ResourceForms";
 import { additionalResourceKinds } from "./resource-routes";
 import { SourceEditor, SourceDiff } from "../../components/SourceEditor";
@@ -166,8 +167,8 @@ function ScopedResourceEditor({
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
     const standaloneSuite = webConsole && standalone && resource.kind === "SUITE";
-    const standaloneCase = webConsole && standalone && resource.kind === "CASE";
-    const orderedEditor = standaloneCase || standaloneSuite;
+    const stepEditor = webConsole && standalone && (resource.kind === "CASE" || resource.kind === "FLOW");
+    const orderedEditor = webConsole && standalone && (resource.kind === "CASE" || resource.kind === "SUITE");
     const standaloneSourceEditor = standalone;
     const inlineDraftValidation =
         webConsole && standalone && additionalResourceKinds.some((kind) => kind === resource.kind);
@@ -530,7 +531,7 @@ function ScopedResourceEditor({
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
     const autoValidatePublication = orderedEditor || showJsonDraftActions;
     const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
-    const readOnlyOrderedForm = orderedEditor && selectedDatasetTab === "form" && !writable;
+    const readOnlyAuthoringForm = inlineDraftValidation && selectedDatasetTab === "form" && !writable;
     const showFieldValidation = inlineDraftValidation && selectedDatasetTab === "form";
     function checkInlineJson() {
         const invalid = invalidInlineJson(formFields.current);
@@ -559,6 +560,8 @@ function ScopedResourceEditor({
         for (const target of formFields.current?.querySelectorAll<HTMLElement>("[data-resource-field]") ?? []) {
             if (target.dataset.resourceField) targets.set(target.dataset.resourceField, target);
         }
+        if (content.kind === "CASE" && content.document.fixtureInput && !content.document.fixtureVersionId)
+            paths.add("content.document.fixtureVersionId");
         const affected = new Set<string>();
         for (const issuePath of paths) {
             let path = issuePath;
@@ -915,7 +918,7 @@ function ScopedResourceEditor({
     const draftActions = (
         <>
             {selectedDatasetTab !== "import" &&
-                !readOnlyOrderedForm &&
+                !readOnlyAuthoringForm &&
                 !(standaloneCatalog && selectedDatasetTab === "form") &&
                 !showDatasetRowActions && (
                     <div
@@ -924,7 +927,7 @@ function ScopedResourceEditor({
                                 ? "vq-actions vq-dataset-json-actions"
                                 : standaloneDatasetSource
                                   ? "vq-actions vq-dataset-draft-actions"
-                                  : orderedEditor
+                                  : inlineDraftValidation
                                     ? "vq-actions vq-ordered-draft-actions"
                                     : "vq-actions"
                         }
@@ -950,45 +953,54 @@ function ScopedResourceEditor({
         <fieldset
             ref={formFields}
             className="vq-editor-fields"
-            disabled={busy || (!writable && !standaloneCase && !v2Dataset && resource.kind !== "ELEMENT_CATALOG")}
+            disabled={
+                busy ||
+                (!writable &&
+                    !stepEditor &&
+                    !(inlineDraftValidation && resource.kind === "ASSERTION") &&
+                    !v2Dataset &&
+                    resource.kind !== "ELEMENT_CATALOG")
+            }
         >
             <VersionSelectionScope
                 workspaceId={workspace.id}
                 adapter={adapter}
                 signal={signal}
-                searchable={standaloneCase}
+                searchable={stepEditor || (inlineDraftValidation && resource.kind === "ASSERTION")}
             >
-                <ResourceForms
-                    key={formLifetime}
-                    kind={resource.kind}
-                    versions={selectedVersions}
-                    preview={(data, query) =>
-                        adapter.httpPreview(resource.id, data, query ? AbortSignal.any([query, signal]) : signal)
-                    }
-                    lockDatasetEdits={busy || !writable}
-                    lockCatalogEdits={busy || !writable}
-                    catalogActions={standaloneCatalog && selectedDatasetTab === "form" ? draftButtons : undefined}
-                    datasetActions={showDatasetRowActions ? draftButtons : undefined}
-                    datasetDraftSource={
-                        webConsole && staticDataset && !dirty && !jsonDirty
-                            ? { resourceId: resource.id, revision: saved.revision }
-                            : undefined
-                    }
-                    allowDatasetExport={allowDatasetExport}
-                    datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
-                    caseFlow={standaloneCase ? { readOnly: !writable, busy } : undefined}
-                    suiteFlow={standaloneSuite ? { adapter, readOnly: !writable, busy } : undefined}
-                    authenticationSettings={
-                        hasRouter &&
-                        resource.kind === "ENVIRONMENT" &&
-                        writable &&
-                        adapter instanceof CloudResourceAdapter ? (
-                            <Link to={`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`}>
-                                {tx("Manage authentication and credentials")}
-                            </Link>
-                        ) : undefined
-                    }
-                />
+                <BoundedFields.Provider value={inlineDraftValidation}>
+                    <ResourceForms
+                        key={formLifetime}
+                        kind={resource.kind}
+                        versions={selectedVersions}
+                        preview={(data, query) =>
+                            adapter.httpPreview(resource.id, data, query ? AbortSignal.any([query, signal]) : signal)
+                        }
+                        lockDatasetEdits={busy || !writable}
+                        lockCatalogEdits={busy || !writable}
+                        catalogActions={standaloneCatalog && selectedDatasetTab === "form" ? draftButtons : undefined}
+                        datasetActions={showDatasetRowActions ? draftButtons : undefined}
+                        datasetDraftSource={
+                            webConsole && staticDataset && !dirty && !jsonDirty
+                                ? { resourceId: resource.id, revision: saved.revision }
+                                : undefined
+                        }
+                        allowDatasetExport={allowDatasetExport}
+                        datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
+                        authoring={inlineDraftValidation ? { readOnly: !writable, busy } : undefined}
+                        suiteFlow={standaloneSuite ? { adapter, readOnly: !writable, busy } : undefined}
+                        authenticationSettings={
+                            hasRouter &&
+                            resource.kind === "ENVIRONMENT" &&
+                            writable &&
+                            adapter instanceof CloudResourceAdapter ? (
+                                <Link to={`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`}>
+                                    {tx("Manage authentication and credentials")}
+                                </Link>
+                            ) : undefined
+                        }
+                    />
+                </BoundedFields.Provider>
             </VersionSelectionScope>
         </fieldset>
     );
@@ -1152,7 +1164,7 @@ function ScopedResourceEditor({
             data-console={webConsole || undefined}
             data-standalone={standalone || undefined}
         >
-            {!orderedEditor && (
+            {!inlineDraftValidation && (
                 <div className="vq-actions vq-resource-editor-heading">
                     {!standalone && (
                         <h2>

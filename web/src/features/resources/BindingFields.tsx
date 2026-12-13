@@ -1,0 +1,521 @@
+import { createContext, useContext, useId, useState, type ReactNode, type ComponentProps } from "react";
+import { type JsonValue, validateSchema } from "@veriq/contracts";
+import { Radio } from "@veriq/ui";
+import { Field as FormField, IconButton } from "../../components";
+import { DataTable, Table, TableStateCell, TableViewport } from "../../components/table-view";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { Tooltip } from "../../components/Tooltip";
+import { parseInputJson } from "../../components/inline-form-validation";
+import { tx } from "../../i18n/locale";
+import { formJson } from "./datasets/dataset-import";
+import { usePrimitiveRows } from "./datasets/row-identity";
+import { invalidInlineJson } from "./editor-support";
+import { EditorBindingCombobox } from "./editor-choices";
+import {
+    DraftFieldTarget,
+    JsonField,
+    JsonTypeSelect,
+    JsonValueControl,
+    ResourceRowAction,
+    useValue,
+    useSet,
+} from "./fields";
+
+export const BoundedFields = createContext(false);
+const BindingMode = createContext(true);
+
+// Keep the recording and embedded editors on their own submission paths.
+export function BindingField(props: ComponentProps<typeof JsonField>) {
+    const bounded = useContext(BoundedFields);
+    return bounded ? <TypedField {...props} /> : <JsonField {...props} />;
+}
+
+function TypedField({ name, label, allowBinding }: ComponentProps<typeof JsonField>) {
+    const current = useValue<JsonValue | undefined>(name);
+    const value = current === undefined ? {} : current;
+    const set = useSet();
+    const change = (next: JsonValue) => set(name, next);
+    return (
+        <DraftFieldTarget name={name} group>
+            <div className="vq-value vq-case-fixture-bindings vq-typed-field">
+                <JsonTypeSelect label={label} value={value} onChange={change} />
+                <BindingMode.Provider value={!!allowBinding}>
+                    <FixtureBindingValue label={label} value={value} onChange={change} />
+                </BindingMode.Provider>
+            </div>
+        </DraftFieldTarget>
+    );
+}
+
+function AddDeclarationButton({
+    label,
+    disabled,
+    onClick,
+}: {
+    label: string;
+    disabled?: boolean;
+    onClick: () => void;
+}) {
+    return (
+        <IconButton
+            tone="ghost"
+            aria-label={label}
+            tooltip={label}
+            disabled={disabled}
+            onClick={(event) => {
+                const invalid = invalidInlineJson(event.currentTarget.closest("tr"));
+                if (invalid) {
+                    invalid.focus();
+                    return;
+                }
+                onClick();
+            }}
+        >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+        </IconButton>
+    );
+}
+
+export function CaseDeclarationTable<Value>({
+    title,
+    nameLabel,
+    valueLabel,
+    removeLabel,
+    emptyLabel,
+    entries,
+    renderName,
+    renderValue,
+    onRemove,
+    typeColumn,
+    add,
+}: {
+    title: string;
+    nameLabel: string;
+    valueLabel: string;
+    removeLabel: string;
+    emptyLabel: string;
+    entries: Record<string, Value>;
+    renderName?: (name: string) => ReactNode;
+    renderValue: (name: string, value: Value) => ReactNode;
+    onRemove: (name: string) => void;
+    typeColumn?: { label: string; render: (name: string, value: Value) => ReactNode; input: ReactNode };
+    add: { name: ReactNode; value: ReactNode; label: string; disabled: boolean; onClick: () => void };
+}) {
+    const rows = Object.entries(entries);
+    return (
+        <DataTable label={title}>
+            <TableViewport>
+                <Table className="vq-case-declaration-table" aria-label={title} appearance="standard">
+                    <colgroup>
+                        <col />
+                        {typeColumn && <col className="vq-case-declaration-type-column" />}
+                        <col />
+                        <col className="vq-case-declaration-action-column" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">{nameLabel}</th>
+                            {typeColumn && <th scope="col">{typeColumn.label}</th>}
+                            <th scope="col">{valueLabel}</th>
+                            <TableActionHeader />
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.length === 0 && (
+                            <tr>
+                                <TableStateCell colSpan={typeColumn ? 4 : 3}>{emptyLabel}</TableStateCell>
+                            </tr>
+                        )}
+                        {rows.map(([name, value]) => (
+                            <tr key={name}>
+                                <td>
+                                    {renderName ? (
+                                        renderName(name)
+                                    ) : (
+                                        <Tooltip content={name}>
+                                            <span className="vq-case-declaration-name">{name}</span>
+                                        </Tooltip>
+                                    )}
+                                </td>
+                                {typeColumn && <td>{typeColumn.render(name, value)}</td>}
+                                <td>{renderValue(name, value)}</td>
+                                <TableActionCell>
+                                    <ResourceRowAction
+                                        label={`${removeLabel} · ${name}`}
+                                        icon="remove"
+                                        onClick={() => onRemove(name)}
+                                    />
+                                </TableActionCell>
+                            </tr>
+                        ))}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td className="vq-table-row-number" />
+                            <td>{add.name}</td>
+                            {typeColumn && <td>{typeColumn.input}</td>}
+                            <td>{add.value}</td>
+                            <TableActionCell>
+                                <AddDeclarationButton label={add.label} disabled={add.disabled} onClick={add.onClick} />
+                            </TableActionCell>
+                        </tr>
+                    </tfoot>
+                </Table>
+            </TableViewport>
+        </DataTable>
+    );
+}
+
+function isJsonObject(value: JsonValue) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function FixtureBooleanInput({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: boolean;
+    onChange: (value: boolean) => void;
+}) {
+    const id = useId();
+    return (
+        <div className="vq-case-fixture-boolean" role="radiogroup" aria-label={label}>
+            <label htmlFor={id + "-true"}>
+                <Radio id={id + "-true"} name={id} value="true" checked={value} onChange={() => onChange(true)} />
+                True
+            </label>
+            <label htmlFor={id + "-false"}>
+                <Radio id={id + "-false"} name={id} value="false" checked={!value} onChange={() => onChange(false)} />
+                False
+            </label>
+        </div>
+    );
+}
+
+export function FixtureBindingValue({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: JsonValue;
+    onChange: (value: JsonValue) => void;
+}) {
+    const bindings = useContext(BindingMode);
+    return (
+        <JsonValueControl
+            label={label}
+            value={value}
+            onChange={onChange}
+            hideLabel
+            hideType
+            declaredType={typeof value === "number" ? "number" : undefined}
+            renderString={
+                bindings
+                    ? (label, value, change) => <EditorBindingCombobox label={label} value={value} onChange={change} />
+                    : undefined
+            }
+            renderBoolean={(label, value, change) => (
+                <FixtureBooleanInput label={label} value={value} onChange={change} />
+            )}
+            renderArray={(label, value, change) => <FixtureArrayEditor label={label} value={value} onChange={change} />}
+            renderObject={(label, value, change) => (
+                <FixtureObjectEditor label={label} value={value} onChange={change} />
+            )}
+        />
+    );
+}
+
+function FixtureMemberValue({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: JsonValue;
+    onChange: (value: JsonValue) => void;
+}) {
+    return isJsonObject(value) || Array.isArray(value) ? (
+        <InlineJsonInput label={label} value={value} onChange={onChange} />
+    ) : (
+        <FixtureBindingValue label={label} value={value} onChange={onChange} />
+    );
+}
+
+export function InlineJsonInput({
+    label,
+    value,
+    onChange,
+    schema,
+}: {
+    label: string;
+    value: JsonValue;
+    onChange: (value: JsonValue) => void;
+    schema?: "JsonSchema" | "JsonValue";
+}) {
+    const binding = useContext(BindingMode);
+    const id = useId();
+    const [draft, setDraft] = useState<{ text: string; invalid: boolean }>();
+
+    function update(text: string) {
+        const parsed = parseInputJson(text);
+        const compound = parsed !== null && typeof parsed === "object";
+        try {
+            if (compound && !validateSchema(schema ?? (binding ? "BindingJsonValue" : "JsonValue"), parsed).length) {
+                setDraft({ text, invalid: false });
+                onChange(formJson(parsed as JsonValue));
+                return;
+            }
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+        }
+        setDraft({ text, invalid: true });
+    }
+
+    return (
+        <FormField
+            htmlFor={id}
+            label={label}
+            hideLabel
+            invalid={draft?.invalid}
+            hint={
+                draft?.invalid
+                    ? schema === "JsonSchema"
+                        ? tx("Schema object required")
+                        : tx("输入有效的 JSON 对象或数组 / Enter a valid JSON object or array")
+                    : undefined
+            }
+        >
+            <input
+                id={id}
+                data-resource-inline-json
+                value={draft?.text ?? JSON.stringify(value)}
+                onChange={(event) => update(event.target.value)}
+                onBlur={() => {
+                    if (!draft?.invalid) setDraft(undefined);
+                }}
+                onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !draft?.invalid) return;
+                    event.stopPropagation();
+                    setDraft(undefined);
+                }}
+            />
+        </FormField>
+    );
+}
+
+function FixtureMemberTable({
+    label,
+    nameHeading,
+    children,
+    addRow,
+}: {
+    label: string;
+    nameHeading: string;
+    children: ReactNode;
+    addRow: ReactNode;
+}) {
+    return (
+        <TableViewport pinEdges={false}>
+            <Table className="vq-fixture-member-table" aria-label={label} numberRows={false}>
+                <colgroup>
+                    <col className="vq-fixture-member-name" />
+                    <col className="vq-fixture-member-type" />
+                    <col />
+                    <col className="vq-fixture-member-action" />
+                </colgroup>
+                <thead className="vq-visually-hidden">
+                    <tr>
+                        <th scope="col">{nameHeading}</th>
+                        <th scope="col">{tx("字段类型 / Field type")}</th>
+                        <th scope="col">{tx("字段值 / Field value")}</th>
+                        <TableActionHeader />
+                    </tr>
+                </thead>
+                <tbody>{children}</tbody>
+                <tfoot>{addRow}</tfoot>
+            </Table>
+        </TableViewport>
+    );
+}
+
+function FixtureMemberRow({
+    name,
+    label,
+    value,
+    onChange,
+    action,
+}: {
+    name: ReactNode;
+    label: string;
+    value: JsonValue;
+    onChange: (value: JsonValue) => void;
+    action: ReactNode;
+}) {
+    return (
+        <tr>
+            <th scope="row">{name}</th>
+            <td>
+                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel nestedJson />
+            </td>
+            <td>
+                <FixtureMemberValue label={label} value={value} onChange={onChange} />
+            </td>
+            <TableActionCell>{action}</TableActionCell>
+        </tr>
+    );
+}
+
+function FixtureArrayEditor({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: JsonValue[];
+    onChange: (value: JsonValue[]) => void;
+}) {
+    const rows = usePrimitiveRows(value.length);
+    const [nextValue, setNextValue] = useState<JsonValue>("");
+    const valueLabel = tx("字段值 / Field value");
+    return (
+        <FixtureMemberTable
+            label={label}
+            nameHeading={tx("Line number")}
+            addRow={
+                <FixtureMemberRow
+                    name={valueLabel + "[" + value.length + "]"}
+                    label={label + "[" + value.length + "]"}
+                    value={nextValue}
+                    onChange={setNextValue}
+                    action={
+                        <AddDeclarationButton
+                            label={tx("添加值 / Add value")}
+                            onClick={() => {
+                                rows.append();
+                                onChange([...value, nextValue]);
+                                setNextValue("");
+                            }}
+                        />
+                    }
+                />
+            }
+        >
+            {value.map((item, index) => {
+                const itemLabel = label + "[" + index + "]";
+                return (
+                    <FixtureMemberRow
+                        key={rows.keys[index]}
+                        name={valueLabel + "[" + index + "]"}
+                        label={itemLabel}
+                        value={item}
+                        onChange={(next) =>
+                            onChange(value.map((entry, position) => (position === index ? next : entry)))
+                        }
+                        action={
+                            <ResourceRowAction
+                                label={tx("删除 / Remove") + " · " + itemLabel}
+                                icon="remove"
+                                onClick={() => {
+                                    rows.remove(index);
+                                    onChange(value.filter((_, position) => position !== index));
+                                }}
+                            />
+                        }
+                    />
+                );
+            })}
+        </FixtureMemberTable>
+    );
+}
+
+export function availableFixtureName(entries: Record<string, JsonValue>, name: string) {
+    return Boolean(name) && !Object.hasOwn(entries, name) && !["__proto__", "constructor", "prototype"].includes(name);
+}
+
+function FixtureObjectEditor({
+    label,
+    value,
+    onChange,
+}: {
+    label: string;
+    value: Record<string, JsonValue>;
+    onChange: (value: Record<string, JsonValue>) => void;
+}) {
+    const id = useId();
+    const [name, setName] = useState("");
+    const [nextValue, setNextValue] = useState<JsonValue>("");
+    const valid = availableFixtureName(value, name);
+    const nameLabel = tx("字段名 / Field name");
+    const nextLabel = tx("{{value0}} 字段值 / Field value", { value0: label });
+    return (
+        <FixtureMemberTable
+            label={label}
+            nameHeading={nameLabel}
+            addRow={
+                <FixtureMemberRow
+                    name={
+                        <FormField
+                            htmlFor={id}
+                            label={tx("{{value0}} 字段名 / Field name", { value0: label })}
+                            invalid={!!name && !valid}
+                            hideLabel
+                        >
+                            <input
+                                id={id}
+                                placeholder={nameLabel}
+                                value={name}
+                                onChange={(event) => setName(event.target.value)}
+                            />
+                        </FormField>
+                    }
+                    label={nextLabel}
+                    value={nextValue}
+                    onChange={setNextValue}
+                    action={
+                        <AddDeclarationButton
+                            label={tx("添加属性 / Add property")}
+                            disabled={!valid}
+                            onClick={() => {
+                                onChange({ ...value, [name]: nextValue });
+                                setName("");
+                                setNextValue("");
+                            }}
+                        />
+                    }
+                />
+            }
+        >
+            {Object.entries(value).map(([key, item]) => {
+                const propertyLabel = label + "." + key;
+                return (
+                    <FixtureMemberRow
+                        key={key}
+                        name={
+                            <Tooltip content={key}>
+                                <span className="vq-case-declaration-name">{key}</span>
+                            </Tooltip>
+                        }
+                        label={propertyLabel}
+                        value={item}
+                        onChange={(next) => onChange({ ...value, [key]: next })}
+                        action={
+                            <ResourceRowAction
+                                label={tx("删除 / Remove") + " · " + propertyLabel}
+                                icon="remove"
+                                onClick={() => {
+                                    const { [key]: _removed, ...remaining } = value;
+                                    onChange(remaining);
+                                }}
+                            />
+                        }
+                    />
+                );
+            })}
+        </FixtureMemberTable>
+    );
+}

@@ -3,6 +3,7 @@ import { DialogActions } from "@veriq/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
     FormProvider,
+    get,
     useFieldArray,
     useForm,
     useFormContext,
@@ -17,7 +18,7 @@ import { FormDialog } from "../../../components/FormDialog";
 import { Sheet } from "../../../components/Sheet";
 import { tx } from "../../../i18n/locale";
 import { EditorChoices, StepIndex } from "../editor-choices";
-import { clean } from "../editor-support";
+import { clean, invalidInlineJson } from "../editor-support";
 import { type EditorValues, useSet, useValue } from "../fields";
 import { OrderedResourceFlow, ResourceFlowCard } from "../OrderedResourceFlow";
 
@@ -30,6 +31,7 @@ export type CaseFlowOptions = { readOnly: boolean; busy: boolean };
 function StepEditor({
     initial,
     otherIds,
+    flow,
     index,
     readOnly,
     busy,
@@ -40,6 +42,7 @@ function StepEditor({
 }: {
     initial: StepV1;
     otherIds: Set<string>;
+    flow: boolean;
     index: number;
     readOnly: boolean;
     busy: boolean;
@@ -53,6 +56,7 @@ function StepEditor({
         defaultValues: { step: structuredClone(initial), content: getValues("content") },
     });
     const step = form.watch("step") as StepV1;
+    const { dirtyFields } = form.formState;
     const [error, setError] = useState("");
     return (
         <FormProvider {...form}>
@@ -62,10 +66,16 @@ function StepEditor({
                     event.preventDefault();
                     event.stopPropagation();
                     if (readOnly || busy) return;
+                    const invalidInput = invalidInlineJson(event.currentTarget);
+                    if (invalidInput) {
+                        invalidInput.focus();
+                        return;
+                    }
+                    form.clearErrors();
                     const updated = clean(form.getValues("step"));
                     if (otherIds.has(updated.id)) {
                         form.setError("step.id", { type: "schema" });
-                        setError(tx("Case step duplicate key"));
+                        setError(tx(flow ? "Flow step duplicate key" : "Case step duplicate key"));
                         return;
                     }
                     const issues = validateSchema("StepV1", updated, true);
@@ -81,12 +91,14 @@ function StepEditor({
                                 ].join("."),
                             ),
                         );
-                        for (const target of event.currentTarget.querySelectorAll<HTMLElement>(
-                            "[data-resource-field]",
-                        )) {
-                            const path = target.dataset.resourceField;
-                            if (path && paths.has(path)) form.setError(path as FieldPath<StepForm>, { type: "schema" });
-                        }
+                        // Other action variants can flag valid fields as extra properties. Prefer visible edits.
+                        const visible = Array.from(
+                            event.currentTarget.querySelectorAll<HTMLElement>("[data-resource-field]"),
+                        )
+                            .map((target) => target.dataset.resourceField)
+                            .filter((path): path is FieldPath<StepForm> => !!path && paths.has(path));
+                        const edited = visible.filter((path) => get(dirtyFields, path));
+                        for (const path of edited.length ? edited : visible) form.setError(path, { type: "schema" });
                         setError(tx("Case step invalid"));
                         return;
                     }
@@ -128,12 +140,14 @@ function StepEditor({
 
 export function CaseStepFlow({
     options,
+    flow,
     checkpoint,
     fields,
     createStep,
     source,
 }: {
     options: CaseFlowOptions;
+    flow: boolean;
     checkpoint: ReactNode;
     fields: (path: string, pageKeys: string[]) => ReactNode;
     createStep: () => StepV1;
@@ -170,6 +184,7 @@ export function CaseStepFlow({
     };
     const editorForm = editor && editIndex >= 0 && (
         <StepEditor
+            flow={flow}
             initial={editor.step}
             index={editIndex}
             readOnly={readOnly}
@@ -218,9 +233,11 @@ export function CaseStepFlow({
                     {label} <span className="vq-suite-count">· {steps.length}</span>
                 </h2>
                 <div className="vq-suite-actions vq-case-step-actions">
-                    <fieldset className="vq-case-checkpoint" disabled={locked}>
-                        {checkpoint}
-                    </fieldset>
+                    {checkpoint && (
+                        <fieldset className="vq-case-checkpoint" disabled={locked}>
+                            {checkpoint}
+                        </fieldset>
+                    )}
                     {!readOnly && (
                         <Button
                             ref={addStepButton}
@@ -322,7 +339,9 @@ export function CaseStepFlow({
                     if (!open) setRemoveId(undefined);
                 }}
                 title={tx("Case step removal")}
-                description={tx("Confirm case step removal", { name: steps[removeIndex]?.id })}
+                description={tx(flow ? "Confirm flow step removal" : "Confirm case step removal", {
+                    name: steps[removeIndex]?.id,
+                })}
             >
                 <DialogActions>
                     <Button tone="secondary" onClick={() => setRemoveId(undefined)}>

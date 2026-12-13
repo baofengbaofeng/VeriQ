@@ -3,7 +3,16 @@ import { Tooltip } from "./Tooltip";
  * Tables group filters into one keyboard menu, while the caller owns the
  * selected conditions, query scope, and page-reset behavior.
  */
-import { useCallback, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import {
+    useCallback,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type MutableRefObject,
+    type ReactNode,
+    type RefObject,
+} from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { Button } from "./Button";
@@ -13,12 +22,12 @@ import { tx, useAppLocale } from "../i18n/locale";
  * Single-select and multi-select store conditions separately; the business page provides current-language labels
  * and the option values used by real queries, while the menu only presents and selects them.
  */
-type TableFilter = {
-    label: string;
-    choices: readonly (readonly [string, string])[];
-} & (
-    | { multiple: true; value: readonly string[]; onChange: (values: string[]) => void }
-    | { multiple?: false; value: string; onChange: (value: string) => void }
+type Choices = readonly (readonly [string, string])[];
+type TableFilter = { label: string } & (
+    | { multiple: true; value: readonly string[]; choices: Choices; onChange: (values: string[]) => void }
+    // Paged submenus load their own choices only while open.
+    | { multiple: true; value: readonly string[]; choices?: never; options: ReactNode }
+    | { multiple?: false; value: string; choices: Choices; onChange: (value: string) => void }
 );
 
 const menuGap = 4;
@@ -210,7 +219,7 @@ function FilterSection({
         };
     }, [open, submenu, triggerRef]);
     const selected = filter.choices
-        .filter(([value]) => value && (filter.multiple ? filter.value.includes(value) : filter.value === value))
+        ?.filter(([value]) => value && (filter.multiple ? filter.value.includes(value) : filter.value === value))
         .map(([, label]) => label)
         .join(", ");
     return (
@@ -271,30 +280,18 @@ function FilterSection({
  * toggled independently, while single-select groups are mutually exclusive and allow returning to all.
  */
 function FilterOptions({ filter }: { filter: TableFilter }) {
-    const check = (
-        <DropdownMenu.ItemIndicator className="vq-dropdown-check">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
-                <use href={`${icons}#check`} />
-            </svg>
-        </DropdownMenu.ItemIndicator>
-    );
-    if (filter.multiple)
+    if (filter.multiple) {
+        if ("options" in filter) return filter.options;
         return filter.choices.map(([value, label]) => (
-            <DropdownMenu.CheckboxItem
+            <TableFilterCheckbox
                 key={value}
-                className="vq-dropdown-item"
-                checked={filter.value.includes(value)}
-                onCheckedChange={(checked) =>
-                    filter.onChange(
-                        checked ? [...filter.value, value] : filter.value.filter((current) => current !== value),
-                    )
-                }
-                onSelect={(event) => event.preventDefault()}
-            >
-                <span>{label}</span>
-                {check}
-            </DropdownMenu.CheckboxItem>
+                value={value}
+                label={label}
+                selected={filter.value}
+                onChange={filter.onChange}
+            />
         ));
+    }
     return (
         <DropdownMenu.RadioGroup value={filter.value} onValueChange={filter.onChange}>
             {filter.choices.map(([value, label]) => (
@@ -305,9 +302,57 @@ function FilterOptions({ filter }: { filter: TableFilter }) {
                     className="vq-dropdown-item"
                 >
                     <span>{label}</span>
-                    {check}
+                    <FilterCheck />
                 </DropdownMenu.RadioItem>
             ))}
         </DropdownMenu.RadioGroup>
+    );
+}
+
+function FilterCheck() {
+    return (
+        <DropdownMenu.ItemIndicator className="vq-dropdown-check">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
+                <use href={`${icons}#check`} />
+            </svg>
+        </DropdownMenu.ItemIndicator>
+    );
+}
+
+export function TableFilterCheckbox({
+    value,
+    label,
+    selected,
+    onChange,
+    tooltip,
+    disabled,
+}: {
+    value: string;
+    label: string;
+    selected: readonly string[];
+    onChange: (values: string[]) => void;
+    tooltip?: string;
+    disabled?: boolean;
+}) {
+    const item = (
+        <DropdownMenu.CheckboxItem
+            className="vq-dropdown-item"
+            disabled={disabled}
+            checked={selected.includes(value)}
+            onCheckedChange={(checked) =>
+                onChange(checked ? [...selected, value] : selected.filter((current) => current !== value))
+            }
+            onSelect={(event) => event.preventDefault()}
+        >
+            <span>{label}</span>
+            <FilterCheck />
+        </DropdownMenu.CheckboxItem>
+    );
+    return tooltip ? (
+        <Tooltip content={tooltip} disableHoverableContent>
+            {item}
+        </Tooltip>
+    ) : (
+        item
     );
 }

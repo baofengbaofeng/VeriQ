@@ -23,7 +23,7 @@
                 </dd>
                 <dt>Steps</dt>
                 <dd>
-                    Each row has a Step ID and an Action. The action determines its fields, such as Origin-relative path
+                    Each card shows a Step ID and an Action. The action determines its fields, such as Origin-relative path
                     for <code>goto</code> or Target for a click or fill. Add assertions, observers or extractions where
                     the step requires them.
                 </dd>
@@ -33,6 +33,11 @@
                     under Settings &amp; references to filter consumers by kind and status.
                 </dd>
             </dl>
+            <p>
+                Add parameters in the last table row. Drag step cards or use the arrow keys on a move handle.
+                Edit a step in the side drawer and save it before saving the draft. A page key can come from the
+                caller or an earlier step. Choose <code>json</code> for a nested property or item and enter the object or array directly.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 Use a one-step flow to open the VeriQ sample employee directory. Set Step ID <code>open</code>, Action
@@ -75,6 +80,11 @@
                 <dt>版本和设置与引用</dt>
                 <dd>比较已发布版本和草稿。修改共用流程前，在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
             </dl>
+            <p>
+                在参数表末行添加参数。拖动步骤卡片或聚焦移动手柄后用方向键排序。
+                从右侧抽屉编辑步骤，保存步骤后再保存草稿。页面 Key 可来自调用方或流程内先前捕获的页面。
+                属性或数组元素还需要嵌套时，选 <code>json</code> 并直接输入对象或数组。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 用一个步骤打开 VeriQ 示例员工目录。步骤 ID 填 <code>open</code>，动作选 <code>goto</code>，相对路径填

@@ -83,6 +83,14 @@ for (const language of ["en", "zh"] as const) {
                 }
                 if (current.endsWith("/resource-version-options/00000000-0000-4000-8000-000000000000"))
                     return route.fulfill({ status: 404, json: { code: "VERSION_NOT_FOUND", message: "No version" } });
+                if (
+                    current.endsWith("/table-queries") &&
+                    req.method() === "POST" &&
+                    req.postDataJSON().kind === "EDITOR_CHOICES"
+                )
+                    return reply({ id: "choices", revision: 1, expiresAt: "2099-01-01T00:00:00Z" });
+                if (current.endsWith("/table-queries/choices"))
+                    return reply({ ...empty, id: "choices", revision: 2, expiresAt: "2099-01-01T00:00:00Z" });
                 if (current.includes("/table-queries")) return route.fallback();
                 if (current.includes("resource-version-options/") && !current.endsWith("resource-version-options"))
                     return route.fulfill({ status: 404, json: { code: "VERSION_NOT_FOUND", message: "No version" } });
@@ -120,7 +128,14 @@ for (const language of ["en", "zh"] as const) {
             await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
             const tabs = main.getByRole("tablist", { name: language === "en" ? "Resource editor" : "资源编辑器" });
             await expect(tabs.getByRole("tab")).toHaveCount(4);
-            const field = main.getByRole(kind === "SUITE" ? "combobox" : "textbox", {
+            const nested = kind === "ASSERTION" || kind === "FLOW";
+            if (kind === "ASSERTION") await main.getByRole("button", { name: /^(Edit|编辑) assertion_/ }).click();
+            if (kind === "FLOW")
+                await main
+                    .getByRole("button", { name: language === "en" ? "Edit step open" : "编辑步骤 open", exact: true })
+                    .click();
+            const scope = nested ? page.getByRole("dialog") : main;
+            const field = scope.getByRole(kind === "SUITE" ? "combobox" : "textbox", {
                 name: draftFieldLabels[kind][language === "en" ? 0 : 1],
                 exact: true,
             });
@@ -135,11 +150,16 @@ for (const language of ["en", "zh"] as const) {
             } else {
                 await field.fill("");
             }
-            await main
-                .getByRole("button", { name: language === "en" ? "Save draft" : "保存草稿", exact: true })
-                .click();
+            const submit = nested
+                ? language === "en"
+                    ? "Save"
+                    : "保存"
+                : language === "en"
+                  ? "Save draft"
+                  : "保存草稿";
+            await scope.getByRole("button", { name: submit, exact: true }).click();
             await expect(field).toHaveAttribute("aria-invalid", "true");
-            await expect(main.locator('[aria-invalid="true"]:visible')).toHaveCount(1);
+            await expect(scope.locator('[aria-invalid="true"]:visible')).toHaveCount(1);
             expect
                 .soft(
                     await field.evaluate((control) => {
@@ -150,10 +170,12 @@ for (const language of ["en", "zh"] as const) {
                     "the invalid field stays visible beneath the sticky header",
                 )
                 .toBe(true);
-            await expect(page.getByRole("dialog")).toHaveCount(0);
             expect(draftWrites).toBe(0);
             await field.focus();
             await expect(field).not.toHaveAttribute("aria-invalid", "true");
+            if (nested)
+                await scope.getByRole("button", { name: language === "en" ? "Cancel" : "取消", exact: true }).click();
+            await expect(page.getByRole("dialog")).toHaveCount(0);
             await tabs
                 .getByRole("tab", { name: language === "en" ? "Content (JSON)" : "内容（JSON）", exact: true })
                 .click();
@@ -176,7 +198,7 @@ for (const language of ["en", "zh"] as const) {
             await expect(page).toHaveURL(path);
             await expect(search).toHaveValue("narrow");
             const details = main.getByRole("link", { name: new RegExp(`narrow ${kind}`) });
-            await expect(details.locator("svg use")).toHaveAttribute("href", /#view$/u);
+            await expect(details.locator("svg use")).toHaveAttribute("href", /#settings$/u);
             await expect(details).toHaveAttribute("href", `${path}/${id}?workspaceId=${ws}`);
             await search.fill("narrow sample");
             await search.press("Enter");

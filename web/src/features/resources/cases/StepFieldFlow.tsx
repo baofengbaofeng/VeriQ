@@ -14,20 +14,22 @@ import { Button } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
 import { tx } from "../../../i18n/locale";
 import { OrderedResourceFlow, ResourceFlowCard } from "../OrderedResourceFlow";
-import { clean } from "../editor-support";
+import { clean, invalidInlineJson } from "../editor-support";
 import { DraftFieldTarget, useSet, useValue, type EditorValues } from "../fields";
 
-type RowSchema = "AssertionV1" | "ObserverV1" | "ExtractionV1";
+type RowSchema = "EnvironmentRoleV1" | "AssertionV1" | "ObserverV1" | "ExtractionV1";
 type ItemForm = { item: object; content: EditorValues["content"] };
 
-function StepFieldEditor<Item extends object>({
+export function StepFieldEditor<Item extends object>({
     item,
+    readOnly,
     schema,
     fields,
     apply,
     close,
 }: {
     item: Item;
+    readOnly: boolean;
     schema: RowSchema;
     fields: (path: string) => ReactNode;
     apply: (item: Item) => void;
@@ -46,6 +48,12 @@ function StepFieldEditor<Item extends object>({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
+                    if (readOnly) return;
+                    const invalidInput = invalidInlineJson(event.currentTarget);
+                    if (invalidInput) {
+                        invalidInput.focus();
+                        return;
+                    }
                     const next = clean(form.getValues("item"));
                     const issues = validateSchema(schema, next, true);
                     if (issues.length) {
@@ -60,7 +68,9 @@ function StepFieldEditor<Item extends object>({
                     apply(next as Item);
                 }}
             >
-                <div className="vq-case-basics vq-case-step-item-fields">{fields("item")}</div>
+                <fieldset disabled={readOnly} className="vq-case-basics vq-case-step-item-fields">
+                    {fields("item")}
+                </fieldset>
                 {invalid && (
                     <p role="alert" className="vq-suite-invalid">
                         {tx("Case step item invalid")}
@@ -68,9 +78,9 @@ function StepFieldEditor<Item extends object>({
                 )}
                 <DialogActions>
                     <Button tone="secondary" onClick={close}>
-                        {tx("Cancel")}
+                        {tx(readOnly ? "Close" : "Cancel")}
                     </Button>
-                    <Button type="submit">{tx("Save")}</Button>
+                    {!readOnly && <Button type="submit">{tx("Save")}</Button>}
                 </DialogActions>
             </form>
         </FormProvider>
@@ -79,6 +89,7 @@ function StepFieldEditor<Item extends object>({
 
 export function StepFieldFlow<Item extends object>({
     name,
+    standalone,
     title,
     hint,
     schema,
@@ -88,6 +99,7 @@ export function StepFieldFlow<Item extends object>({
     summary,
 }: {
     name: string;
+    standalone?: { readOnly: boolean; busy: boolean };
     title: string;
     hint?: ReactNode;
     schema: RowSchema;
@@ -98,6 +110,8 @@ export function StepFieldFlow<Item extends object>({
 }) {
     const { control } = useFormContext<EditorValues>();
     const set = useSet();
+    const readOnly = !!standalone?.readOnly;
+    const locked = readOnly || !!standalone?.busy;
     const items = useValue<Item[] | undefined>(name) ?? [];
     const array = useFieldArray({ control: control as unknown as Control<FieldValues>, name, keyName: "_formId" });
     const ids = array.fields.map((row) => row._formId);
@@ -110,25 +124,37 @@ export function StepFieldFlow<Item extends object>({
     const closeEditor = () => setEditor(undefined);
 
     function move(from: number, to: number) {
-        if (from >= 0 && to >= 0 && to < items.length && from !== to) array.move(from, to);
+        if (!locked && from >= 0 && to >= 0 && to < items.length && from !== to) array.move(from, to);
     }
 
     return (
         <DraftFieldTarget name={name} group>
-            <section className="vq-section vq-case-step-item-flow" aria-labelledby={heading}>
+            <section
+                className={
+                    standalone
+                        ? "vq-section vq-case-step-item-flow vq-template-flow"
+                        : "vq-section vq-case-step-item-flow"
+                }
+                aria-labelledby={heading}
+            >
                 <div className="vq-resource-list-heading">
-                    <h3 id={heading}>{title}</h3>
-                    <Button tone="secondary" onClick={() => setEditor({ item: create() })}>
-                        <span aria-hidden="true">＋</span>
-                        {tx("Case step item create")}
-                    </Button>
+                    <h3 id={heading}>
+                        {title}
+                        {standalone && <span className="vq-suite-count"> · {items.length}</span>}
+                    </h3>
+                    {!readOnly && (
+                        <Button disabled={locked} tone="secondary" onClick={() => setEditor({ item: create() })}>
+                            <span aria-hidden="true">＋</span>
+                            {tx("Case step item create")}
+                        </Button>
+                    )}
                 </div>
                 {hint}
                 <span className="vq-visually-hidden" id={instructions}>
                     {tx("Case step item reorder")}
                 </span>
                 {ids.length > 0 && (
-                    <OrderedResourceFlow vertical ids={ids} label={title} onMove={move}>
+                    <OrderedResourceFlow vertical={!standalone} ids={ids} label={title} onMove={move}>
                         {(card) => {
                             const item = items[card.index];
                             if (!item) return null;
@@ -137,8 +163,8 @@ export function StepFieldFlow<Item extends object>({
                                 <ResourceFlowCard
                                     key={card.id}
                                     {...card}
-                                    readOnly={false}
-                                    unavailable={false}
+                                    readOnly={readOnly}
+                                    unavailable={locked}
                                     instructions={instructions}
                                     dragLabel={tx("Case step item move", { name: label })}
                                     editLabel={tx("Case step item edit", { name: label })}
@@ -148,6 +174,11 @@ export function StepFieldFlow<Item extends object>({
                                     remove={() => setRemoveId(card.id)}
                                 >
                                     {summary(item)}
+                                    {readOnly && (
+                                        <Button tone="ghost" onClick={() => setEditor({ id: card.id, item })}>
+                                            {tx("Details")}
+                                        </Button>
+                                    )}
                                 </ResourceFlowCard>
                             );
                         }}
@@ -159,12 +190,19 @@ export function StepFieldFlow<Item extends object>({
                 onOpenChange={(open) => {
                     if (!open) closeEditor();
                 }}
-                title={tx(editor?.id ? "Case step item edit" : "Case step item create named", { name: title })}
-                description={tx("Configure this item for the selected test step.")}
+                title={
+                    readOnly
+                        ? tx("Assertion details")
+                        : tx(editor?.id ? "Case step item edit" : "Case step item create named", { name: title })
+                }
+                description={tx(
+                    standalone ? "Template assertion hint" : "Configure this item for the selected test step.",
+                )}
                 size="wide"
             >
                 {editor && editIndex >= 0 && (
                     <StepFieldEditor
+                        readOnly={locked}
                         item={editor.item}
                         schema={schema}
                         fields={fields}
@@ -179,13 +217,17 @@ export function StepFieldFlow<Item extends object>({
             </FormDialog>
             <FormDialog
                 confirmation
-                open={removeIndex >= 0}
+                open={!locked && removeIndex >= 0}
                 onOpenChange={(open) => {
                     if (!open) setRemoveId(undefined);
                 }}
                 title={tx("Case step item remove title")}
                 description={
-                    removeIndex >= 0 ? tx("Case step item removal", { name: itemName(items[removeIndex]!) }) : undefined
+                    removeIndex >= 0
+                        ? tx(standalone ? "Template assertion removal" : "Case step item removal", {
+                              name: itemName(items[removeIndex]!),
+                          })
+                        : undefined
                 }
             >
                 <DialogActions>
@@ -195,7 +237,7 @@ export function StepFieldFlow<Item extends object>({
                     <Button
                         tone="danger"
                         onClick={() => {
-                            if (removeIndex < 0) return;
+                            if (locked || removeIndex < 0) return;
                             array.remove(removeIndex);
                             setRemoveId(undefined);
                         }}

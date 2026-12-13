@@ -4,6 +4,9 @@
  * Works with IdentityManager; secretRef references credential metadata only.
  */
 
+import { EnvironmentValues } from "./EnvironmentValues";
+import { RoleTable } from "./RoleTable";
+import { IdentityVersions } from "./IdentityVersions";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { ReactNode } from "react";
 import { Field, List, StringList, useValue, useSet } from "../fields";
@@ -12,7 +15,15 @@ import { Button, Section } from "@veriq/ui";
  * Edits authAdapter/secret version references and allowedIdentityIds under the given RHF path. When role=true, a
  * roleKey is additionally required; the comment warns against saving plaintext.
  */
-export function IdentityFields({ path, role = false }: { path: string; role?: boolean }) {
+export function IdentityFields({
+    path,
+    role = false,
+    searchable = false,
+}: {
+    path: string;
+    role?: boolean;
+    searchable?: boolean;
+}) {
     useAppLocale();
     return (
         <>
@@ -23,22 +34,35 @@ export function IdentityFields({ path, role = false }: { path: string; role?: bo
                     hint={tx("Use a stable key such as reader.")}
                 />
             )}
-            <Field
-                name={`${path}.authAdapterVersionId`}
-                label={tx("认证适配器固定版本 / Auth adapter version UUID")}
-                hint={tx("Enter the UUID of a published version.")}
-            />
-            <Field
-                name={`${path}.secretRef`}
-                label={tx("凭证引用 / Secret reference")}
-                hint={tx("Use the credential reference key from Workspace settings.")}
-            />
-            <Field
-                name={`${path}.secretVersionId`}
-                label={tx("凭证固定版本 / Secret version UUID")}
-                hint={tx("Enter the UUID of a published version.")}
-            />
-            <StringList name={`${path}.allowedIdentityIds`} label={tx("允许身份 ID / Allowed identity IDs")} />
+            {searchable ? (
+                <IdentityVersions path={path} role={role} />
+            ) : (
+                <>
+                    <Field
+                        name={`${path}.authAdapterVersionId`}
+                        label={tx("认证适配器固定版本 / Auth adapter version UUID")}
+                        hint={tx("Enter the UUID of a published version.")}
+                    />
+                    <Field
+                        name={`${path}.secretRef`}
+                        label={tx("凭证引用 / Secret reference")}
+                        hint={tx("Use the credential reference key from Workspace settings.")}
+                    />
+                    <Field
+                        name={`${path}.secretVersionId`}
+                        label={tx("凭证固定版本 / Secret version UUID")}
+                        hint={tx("Enter the UUID of a published version.")}
+                    />
+                </>
+            )}
+            {searchable ? (
+                <EnvironmentValues
+                    name={`${path}.allowedIdentityIds`}
+                    label={tx("允许身份 ID / Allowed identity IDs")}
+                />
+            ) : (
+                <StringList name={`${path}.allowedIdentityIds`} label={tx("允许身份 ID / Allowed identity IDs")} />
+            )}
             <small>
                 {tx("只保存固定版本引用，不包含密码或会话 / Version references only, no credentials or sessions.")}
             </small>
@@ -51,14 +75,20 @@ export function IdentityFields({ path, role = false }: { path: string; role?: bo
  * filled in.
  * Reads and writes go only through useValue/useSet; saving is triggered by the resource editor toolbar.
  */
-export function EnvironmentFields({ authenticationSettings }: { authenticationSettings?: ReactNode }) {
+export function EnvironmentFields({
+    authenticationSettings,
+    authoring,
+}: {
+    authenticationSettings?: ReactNode;
+    authoring?: { readOnly: boolean; busy: boolean };
+}) {
     useAppLocale();
     const fixture = useValue<unknown>("content.document.fixtureIdentity"),
         set = useSet();
     return (
-        <>
+        <div className={authoring ? "vq-case-settings-fields vq-environment-fields" : undefined}>
             <Section title={tx("Environment connection settings")}>
-                <div className="vq-fields">
+                <div className={authoring ? "vq-case-basics" : "vq-fields"}>
                     <Field
                         name="content.document.baseURL"
                         label={tx("前端 URL / Frontend URL")}
@@ -81,31 +111,52 @@ export function EnvironmentFields({ authenticationSettings }: { authenticationSe
                     />
                     <Field name="content.document.buildSha" label={tx("应用构建 SHA / Build SHA")} optional />
                 </div>
-                <StringList name="content.document.allowedOrigins" label={tx("允许来源 / Allowed origins")} />
+                {authoring ? (
+                    <EnvironmentValues
+                        name="content.document.allowedOrigins"
+                        label={tx("允许来源 / Allowed origins")}
+                        required
+                    />
+                ) : (
+                    <StringList name="content.document.allowedOrigins" label={tx("允许来源 / Allowed origins")} />
+                )}
             </Section>
-            {authenticationSettings && <div>{authenticationSettings}</div>}
-            <List
-                name="content.document.roles"
-                title={tx("业务角色身份 / Business role identities")}
-                initial={() => ({
-                    roleKey: "reader",
-                    authAdapterVersionId: "",
-                    secretRef: "business",
-                    secretVersionId: "",
-                    allowedIdentityIds: [],
-                })}
-            >
-                {(path) => <IdentityFields path={path} role />}
-            </List>
+            {authoring ? (
+                <RoleTable
+                    {...authoring}
+                    fields={(path) => <IdentityFields path={path} role searchable />}
+                    settings={authenticationSettings}
+                />
+            ) : (
+                <>
+                    {authenticationSettings && <div>{authenticationSettings}</div>}
+                    <List
+                        name="content.document.roles"
+                        title={tx("业务角色身份 / Business role identities")}
+                        initial={() => ({
+                            roleKey: "reader",
+                            authAdapterVersionId: "",
+                            secretRef: "business",
+                            secretVersionId: "",
+                            allowedIdentityIds: [],
+                        })}
+                    >
+                        {(path) => <IdentityFields path={path} role />}
+                    </List>
+                </>
+            )}
             {fixture ? (
                 <Section title={tx("Fixture identity")}>
-                    <div className="vq-fields">
+                    <div className={authoring ? "vq-case-basics" : "vq-fields"}>
                         <Field
                             name="content.document.fixtureBaseURL"
                             label={tx("Fixture URL")}
                             hint={tx("Enter an absolute HTTP or HTTPS URL.")}
                         />
-                        <IdentityFields path="content.document.fixtureIdentity" />
+                        <IdentityFields
+                            path="content.document.fixtureIdentity"
+                            searchable={!!authoring && !authoring.readOnly}
+                        />
                     </div>
                     <Button
                         tone="danger"
@@ -133,6 +184,6 @@ export function EnvironmentFields({ authenticationSettings }: { authenticationSe
                     {tx("添加独立 Fixture 身份 / Add fixture identity")}
                 </Button>
             )}
-        </>
+        </div>
     );
 }

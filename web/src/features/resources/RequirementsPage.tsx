@@ -9,8 +9,6 @@ import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
 import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
 import { Button, Field, Input, Tooltip } from "../../components";
-import { FilterDialogButton } from "../../components/FilterDialogButton";
-import { TableResetButton } from "../../components/TableFilters";
 import { FormDialog } from "../../components/FormDialog";
 import { IconButton } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
@@ -31,7 +29,8 @@ import type { Workspace } from "../workspaces/adapters";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { RequirementBody } from "./RequirementBody";
 import { useRequestLifetime } from "../../transport/request-lifetime";
-import { RequirementFilterDialog, emptyRequirementFilters, parseLabels } from "./RequirementFilterDialog";
+import { TableFilters } from "../../components/TableFilters";
+import { RequirementSubmitterOptions } from "./RequirementSubmitterOptions";
 import { RequirementLinks } from "./RequirementLinks";
 import { useAgentWindow } from "../agent/agent-window";
 import "./requirements.css";
@@ -51,6 +50,7 @@ const fileTypes = new Map<string, FileType>([
     [".xmind", { mediaType: "application/x-xmind", icon: "nav-workflow" }],
 ]);
 const accept = Array.from(fileTypes.keys()).join(",");
+const parseLabels = { PENDING: "Pending parsing", PARSED: "Parsed", FAILED: "Parsing failed" } as const;
 
 /**
  * Present authorized requirement source revisions separately from executable resources.
@@ -90,11 +90,11 @@ function RequirementDocuments({
     useAppLocale();
     const writable = !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/requirement-documents`;
-    const [filterOpen, setFilterOpen] = useState(false);
-    const [filters, setFilters] = useState(emptyRequirementFilters);
+    const [statuses, setStatuses] = useState<string[]>([]);
+    const [submitters, setSubmitters] = useState<string[]>([]);
     const filterParams = {
-        parseStatuses: filters.statuses.join(","),
-        submitterIds: filters.submitters.map(({ id }) => id).join(","),
+        parseStatuses: statuses.join(","),
+        submitterIds: submitters.join(","),
     };
     const [importing, setImporting] = useState(false);
     const [selected, setSelected] = useState<Revision>();
@@ -144,10 +144,34 @@ function RequirementDocuments({
                 busy={list.isFetching}
                 beforeDownload={
                     <>
-                        <FilterDialogButton onClick={() => setFilterOpen(true)} />
-                        <TableResetButton
+                        <TableFilters
+                            filters={[
+                                {
+                                    label: tx("Parsing status"),
+                                    multiple: true,
+                                    choices: Object.entries(parseLabels).map(
+                                        ([value, label]) => [value, tx(label)] as const,
+                                    ),
+                                    value: statuses,
+                                    onChange: setStatuses,
+                                },
+                                {
+                                    label: tx("Requirement submitter"),
+                                    multiple: true,
+                                    value: submitters,
+                                    options: (
+                                        <RequirementSubmitterOptions
+                                            workspaceId={workspace.id}
+                                            signal={signal}
+                                            selected={submitters}
+                                            onChange={setSubmitters}
+                                        />
+                                    ),
+                                },
+                            ]}
                             onReset={() => {
-                                setFilters(emptyRequirementFilters);
+                                setStatuses([]);
+                                setSubmitters([]);
                                 list.view.setSearch("");
                             }}
                         />
@@ -252,19 +276,6 @@ function RequirementDocuments({
                     </Table>
                 </TableViewport>
             </DataTable>
-            {filterOpen && (
-                <RequirementFilterDialog
-                    workspaceId={workspace.id}
-                    signal={signal}
-                    value={filters}
-                    close={() => setFilterOpen(false)}
-                    apply={(value) => {
-                        setFilters(value);
-                        list.view.setPage(1);
-                        setFilterOpen(false);
-                    }}
-                />
-            )}
             {importing && (
                 <RequirementImportDialog
                     root={root}

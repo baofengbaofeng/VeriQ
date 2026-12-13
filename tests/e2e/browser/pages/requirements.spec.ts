@@ -489,51 +489,77 @@ for (const excel of [false, true]) {
     });
 }
 
-test("combines multiple parsing statuses and submitters with search and resets the list", async ({ page }) => {
-    await consoleFixture(page);
-    const root = `/api/v1/workspaces/${workspace.id}`;
-    const members = ["Morgan", "Robin"].map((displayName, index) => ({
-        userId: `11111111-2222-4333-8444-55555555555${index}`,
-        displayName,
-        email: `${displayName}@example.test`,
-    }));
-    await page.route(`**${root}/members**`, (route) => route.fulfill({ json: { data: pageData(members) } }));
-    let query = new URLSearchParams();
-    await page.route(`**${root}/requirement-documents**`, (route) => {
-        query = new URL(route.request().url()).searchParams;
-        return route.fulfill({ json: { data: pageData([]) } });
+for (const zh of [false, true]) {
+    test(`filters requirements from the standard menu and identifies submitters by UUID (${zh ? "zh" : "en"})`, async ({
+        page,
+    }) => {
+        await consoleFixture(page, zh ? "zh" : "en");
+        const root = `/api/v1/workspaces/${workspace.id}`;
+        const name = zh ? "李明" : "Morgan";
+        const members = [0, 1].map((index) => ({
+            userId: `11111111-2222-4333-8444-55555555555${index}`,
+            displayName: name,
+            email: `member${index}@example.test`,
+        }));
+        let term: string | null = null;
+        await page.route(`**${root}/members**`, (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            term = params.get("q");
+            const number = Number(params.get("page") || "1");
+            return route.fulfill({
+                json: { data: { ...pageData([members[number - 1]]), page: number, total: 2, totalPages: 2 } },
+            });
+        });
+        let query = new URLSearchParams();
+        await page.route(`**${root}/requirement-documents**`, (route) => {
+            query = new URL(route.request().url()).searchParams;
+            return route.fulfill({ json: { data: pageData([]) } });
+        });
+        await page.goto("/resources/requirements");
+        const search = page.getByRole("searchbox", { name: zh ? "搜索需求文档" : "Search requirement documents" });
+        await search.fill("refund");
+        await expect.poll(() => query.get("q")).toBe("refund");
+        const open = page.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true });
+        await open.click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        const status = page.getByRole("menuitem", { name: zh ? "解析状态" : "Parsing status", exact: true });
+        await status.hover();
+        for (const label of zh ? ["待解析", "解析失败"] : ["Pending parsing", "Parsing failed"]) {
+            await page.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+        }
+        await expect.poll(() => query.get("parseStatuses")?.split(",").sort()).toEqual(["FAILED", "PENDING"]);
+        await expect(status.locator(".vq-table-filter-count")).toHaveText("2");
+        await page.keyboard.press("Escape");
+        const submitters = page.getByRole("menuitem", {
+            name: zh ? "需求提报人" : "Requirement submitter",
+            exact: true,
+        });
+        await submitters.hover();
+        const memberSearch = page.getByRole("searchbox", { name: zh ? "搜索工作区成员" : "Search workspace members" });
+        await memberSearch.fill(name);
+        await expect.poll(() => term).toBe(name);
+        await page.getByRole("menuitem", { name: zh ? "加载更多" : "Load more", exact: true }).click();
+        const options = page.getByRole("menuitemcheckbox", { name, exact: true });
+        await expect(options).toHaveText([name, name]);
+        await options.nth(1).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(members[1].userId);
+        await options.nth(1).click();
+        await expect.poll(() => query.get("submitterIds")).toBe(members[1].userId);
+        await page.keyboard.press("ArrowUp");
+        await expect(options.first()).toBeFocused();
+        await expect(page.getByRole("tooltip")).toHaveText(members[0].userId);
+        await page.keyboard.press("Space");
+        await expect
+            .poll(() => query.get("submitterIds")?.split(",").sort())
+            .toEqual(members.map(({ userId }) => userId));
+        expect(query.get("q")).toBe("refund");
+        expect(query.get("page")).toBe("1");
+        await expect(submitters.locator(".vq-table-filter-count")).toHaveText("2");
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await expect(open).toBeFocused();
+        await page.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }).click();
+        await expect(search).toHaveValue("");
+        await expect.poll(() => ["parseStatuses", "submitterIds", "q"].filter((key) => query.has(key))).toEqual([]);
     });
-    await page.goto("/resources/requirements");
-    const search = page.getByRole("searchbox", { name: "Search requirement documents" });
-    await search.fill("refund");
-    await expect.poll(() => query.get("q")).toBe("refund");
-    const open = page.getByRole("button", { name: "Filter", exact: true });
-    await open.click();
-    const filter = page.getByRole("dialog", { name: "Filter requirements" });
-    const status = filter.getByRole("combobox", { name: "Parsing status", exact: true });
-    await status.click();
-    for (const name of ["Pending parsing", "Parsing failed"]) {
-        await filter.getByRole("option", { name, exact: true }).click();
-    }
-    await status.press("Escape");
-    const submitter = filter.getByRole("combobox", { name: "Requirement submitter", exact: true });
-    for (const member of members) {
-        await submitter.fill(member.displayName);
-        await page.getByRole("option", { name: member.displayName, exact: true }).click();
-    }
-    await submitter.press("Escape");
-    await filter.getByRole("button", { name: "Apply filters" }).click();
-    await expect.poll(() => query.get("parseStatuses")?.split(",").sort()).toEqual(["FAILED", "PENDING"]);
-    expect(query.get("submitterIds")?.split(",").sort()).toEqual(members.map(({ userId }) => userId));
-    expect(query.get("q")).toBe("refund");
-    expect(query.get("page")).toBe("1");
-    await open.click();
-    await filter.getByRole("button", { name: "Remove Morgan" }).click();
-    await filter.getByRole("button", { name: "Cancel" }).click();
-    await open.click();
-    await expect(filter.getByRole("button", { name: "Remove Morgan" })).toBeVisible();
-    await filter.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("button", { name: "All", exact: true }).click();
-    await expect(search).toHaveValue("");
-    await expect.poll(() => ["parseStatuses", "submitterIds", "q"].filter((key) => query.has(key))).toEqual([]);
-});
+}

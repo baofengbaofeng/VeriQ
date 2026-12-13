@@ -140,7 +140,7 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     await expect(attempts.getByRole("columnheader", { name: "Diagnostics", exact: true })).toBeVisible();
     await attempts.getByRole("button", { name: "Next", exact: true }).click();
     const recoveredRow = attempts.getByRole("row").filter({ hasText: "Retry recovery" });
-    await expect(recoveredRow).toContainText("FAILED");
+    await expect(recoveredRow).toContainText("Execution failed");
     const filter = attempts.getByRole("button", { name: "Filter", exact: true });
     await filter.click();
     await page.getByRole("menuitem", { name: "Diagnostic type", exact: true }).press("ArrowRight");
@@ -158,7 +158,7 @@ test("the first report tab combines diagnosis filters with the complete retry ch
         const params = new URL(request.url()).searchParams;
         return params.get("includeDiagnostics") === "true" && params.get("failureCodes") === "FAILED";
     });
-    await page.getByRole("menuitemcheckbox", { name: "FAILED (10)", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Execution failed (10)", exact: true }).click();
     await codeMatch;
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");

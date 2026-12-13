@@ -644,17 +644,19 @@ function DeclaredNumberInput({
     label,
     value,
     integer,
+    hideLabel,
     onChange,
 }: {
     label: string;
     value: number;
     integer: boolean;
+    hideLabel?: boolean;
     onChange: (value: number) => void;
 }) {
     const [draft, setDraft] = useState<string>();
     return (
         <label>
-            {label}
+            {hideLabel ? <span className="vq-visually-hidden">{label}</span> : label}
             <input
                 aria-label={label}
                 type="number"
@@ -718,6 +720,7 @@ export function JsonValueControl({
                     label={label}
                     value={value as number}
                     integer={declaredType === "integer"}
+                    hideLabel={hideLabel}
                     onChange={onChange}
                 />
             </div>

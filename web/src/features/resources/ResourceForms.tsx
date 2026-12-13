@@ -5,7 +5,7 @@
  * here.
  */
 
-import { ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
+import { FixtureSchema } from "./FixtureSchema";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useMemo, useState, type ReactNode } from "react";
 import { CollectionControls } from "../../components/collection-page";
@@ -14,14 +14,13 @@ import type { ResourceDocumentV1, ResourceKind, JsonValue, DatasetDocument, Data
 import { HttpDatasetFields, newHttpDataset, type HttpPreview } from "./datasets/HttpDatasetFields";
 import { DatasetFields, newStaticDataset } from "./datasets/DatasetFields";
 import { CatalogElements } from "./catalog/CatalogElements";
-import { CaseEditor } from "./cases/CaseEditor";
+import { CaseEditor, DeclarationEditor, StepAssertionFlow } from "./cases/CaseEditor";
 import { AssertionEditor, newAssertion } from "./assertions/AssertionEditor";
 import { EnvironmentFields } from "./environments/EnvironmentFields";
 import { SuiteCases } from "./suites/SuiteCases";
 import type { ResourceAdapter } from "./adapters";
 import {
     Field,
-    JsonField,
     JsonValueControl,
     List,
     StringList,
@@ -31,7 +30,7 @@ import {
     useSet,
     type VersionOption,
 } from "./fields";
-import { Checkbox, Button, Section } from "@veriq/ui";
+import { Button, Section } from "@veriq/ui";
 /**
  * The kind enum order available in the create-resource dropdown, aligned with the contract ResourceKind and
  * containing no deprecated values. Order changes must be synced to create-form tests.
@@ -180,7 +179,7 @@ export function ResourceForms({
     datasetDraftSource,
     allowDatasetExport = false,
     datasetImportGeneration,
-    caseFlow,
+    authoring,
     suiteFlow,
 }: {
     kind: ResourceKind;
@@ -194,13 +193,29 @@ export function ResourceForms({
     datasetDraftSource?: DatasetDraftSource;
     allowDatasetExport?: boolean;
     datasetImportGeneration?: number;
-    caseFlow?: import("./cases/CaseStepFlow").CaseFlowOptions;
+    authoring?: import("./cases/CaseStepFlow").CaseFlowOptions;
     suiteFlow?: { adapter: ResourceAdapter; readOnly: boolean; busy: boolean };
 }) {
     useAppLocale();
     if (kind === "CASE" || kind === "FLOW")
-        return <CaseEditor versions={versions} flow={kind === "FLOW"} caseFlow={caseFlow} />;
-    if (kind === "ENVIRONMENT") return <EnvironmentFields authenticationSettings={authenticationSettings} />;
+        return <CaseEditor versions={versions} flow={kind === "FLOW"} caseFlow={authoring} />;
+    if (kind === "ENVIRONMENT")
+        return <EnvironmentFields authoring={authoring} authenticationSettings={authenticationSettings} />;
+    if (kind === "ASSERTION" && authoring)
+        return (
+            <>
+                <fieldset className="vq-case-settings-fields" disabled={authoring.readOnly || authoring.busy}>
+                    <DeclarationEditor parameters={tx("模板参数类型 / Template parameter types")} />
+                </fieldset>
+                <StepAssertionFlow
+                    name="content.document.assertions"
+                    scope="ASSERTION"
+                    phase="TEMPLATE"
+                    versions={versions}
+                    standalone={authoring}
+                />
+            </>
+        );
     if (kind === "ASSERTION")
         return (
             <>
@@ -268,9 +283,9 @@ export function ResourceForms({
             </List>
         );
     return (
-        <>
+        <div className="vq-case-settings-fields">
             <Section title={tx("Fixture service endpoints")}>
-                <div className="vq-fields">
+                <div className="vq-case-basics">
                     <Field
                         name="content.document.prepare.path"
                         label={tx("准备 POST 路径 / Prepare path")}
@@ -300,9 +315,17 @@ export function ResourceForms({
                     />
                 </div>
             </Section>
-            <SchemaFields path="content.document.inputSchema" label={tx("输入 Schema / Input schema")} />
-            <SchemaFields path="content.document.outputSchema" label={tx("输出 Schema / Output schema")} />
-        </>
+            <FixtureSchema
+                locked={!!authoring?.busy || !!authoring?.readOnly}
+                path="content.document.inputSchema"
+                label={tx("输入 Schema / Input schema")}
+            />
+            <FixtureSchema
+                locked={!!authoring?.busy || !!authoring?.readOnly}
+                path="content.document.outputSchema"
+                label={tx("输出 Schema / Output schema")}
+            />
+        </div>
     );
 }
 function DatasetForm({
@@ -465,129 +488,5 @@ function UndeclaredValues({ path }: { path: string }) {
                 );
             })}
         </section>
-    );
-}
-function SchemaFields({ path, label }: { path: string; label: string }) {
-    useAppLocale();
-    const schema = useValue<Record<string, JsonValue>>(path) ?? {},
-        set = useSet();
-    const properties =
-        schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)
-            ? schema.properties
-            : {};
-    const required = Array.isArray(schema.required) ? schema.required : [];
-    const add = () => {
-        let index = 1;
-        while (Object.hasOwn(properties, "field_" + index)) index++;
-        const name = "field_" + index;
-        set(path, {
-            ...schema,
-            type: "object",
-            properties: { ...properties, [name]: { type: "string" } },
-        });
-    };
-    return (
-        <Section title={label}>
-            <Field
-                name={`${path}.type`}
-                label={tx("根类型 / Root type")}
-                options={["object", "array", "string", "number", "integer", "boolean", "null"]}
-                optional
-            />
-            <Field name={`${path}.additionalProperties`} label={tx("允许附加字段 / Allow extra properties")} check />
-            {Object.entries(properties).map(([key, def]) => (
-                <div className="vq-item" key={key}>
-                    <label>
-                        {tx("字段名 / Property")}
-                        <input
-                            aria-label={tx("{{value0}} property {{value1}}", {
-                                value0: label,
-                                value1: key,
-                            })}
-                            defaultValue={key}
-                            onBlur={(e) => {
-                                const next = e.target.value;
-                                if (
-                                    next &&
-                                    next !== key &&
-                                    !Object.hasOwn(properties, next) &&
-                                    !["__proto__", "constructor", "prototype"].includes(next)
-                                )
-                                    set(path, {
-                                        ...schema,
-                                        properties: Object.fromEntries(
-                                            Object.entries(properties).map(([k, v]) => [k === key ? next : k, v]),
-                                        ),
-                                        required: required.map((k) => (k === key ? next : k)),
-                                    });
-                            }}
-                        />
-                    </label>
-                    <ResourceSelect
-                        aria-label={tx("{{value0}}.{{value1}} type", {
-                            value0: label,
-                            value1: key,
-                        })}
-                        value={
-                            def !== null &&
-                            typeof def === "object" &&
-                            !Array.isArray(def) &&
-                            typeof def.type === "string"
-                                ? def.type
-                                : "string"
-                        }
-                        onValueChange={(selection) =>
-                            set(path, {
-                                ...schema,
-                                properties: {
-                                    ...properties,
-                                    [key]: {
-                                        ...(def !== null && typeof def === "object" && !Array.isArray(def) ? def : {}),
-                                        type: selection,
-                                    },
-                                },
-                            })
-                        }
-                    >
-                        {["object", "array", "string", "number", "integer", "boolean", "null"].map((t) => (
-                            <ResourceSelectItem value={t} key={t}>
-                                {t}
-                            </ResourceSelectItem>
-                        ))}
-                    </ResourceSelect>
-                    <label className="vq-check">
-                        {tx("必需 / Required")}
-                        <Checkbox
-                            checked={required.includes(key)}
-                            onChange={(e) =>
-                                set(path, {
-                                    ...schema,
-                                    required: e.target.checked ? [...required, key] : required.filter((k) => k !== key),
-                                })
-                            }
-                        />
-                    </label>
-                    <Button
-                        tone="danger"
-                        onClick={() =>
-                            set(path, {
-                                ...schema,
-                                properties: Object.fromEntries(Object.entries(properties).filter(([k]) => k !== key)),
-                                required: required.filter((k) => k !== key),
-                            })
-                        }
-                    >
-                        {tx("删除 / Remove")}
-                    </Button>
-                </div>
-            ))}
-            <Button tone="secondary" onClick={add}>
-                {tx("添加 Schema 字段 / Add schema property")}
-            </Button>
-            <details>
-                <summary>{tx("完整 Schema 高级字段 / Complete schema fields")}</summary>
-                <JsonField name={path} label={label} />
-            </details>
-        </Section>
     );
 }
