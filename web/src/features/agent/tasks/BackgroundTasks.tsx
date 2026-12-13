@@ -24,11 +24,12 @@ type TaskScope = {
     adapter: CloudAgentAdapter;
     onReadDenied: (error: unknown) => void;
     enabled: boolean;
+    pinned?: boolean;
 };
 
 const active = (task: Task) => task.state === "QUEUED" || task.state === "FOLLOWING" || task.state === "ANALYZING";
 const emptyTaskClass = "vq-workspace-combobox-status vq-agent-centered";
-const states = {
+export const taskStates = {
     QUEUED: "Queued for follow-up",
     FOLLOWING: "Following run",
     ANALYZING: "Analyzing run",
@@ -50,6 +51,7 @@ export function useAgentTasks({
     adapter,
     onReadDenied,
     enabled,
+    pinned,
 }: TaskScope) {
     const key = ["workspace", workspaceId, "agent", owner, "session", sessionId, "tasks"];
     const cache = useQueryClient();
@@ -73,7 +75,7 @@ export function useAgentTasks({
             const params = { page: index + 1, size: 100, q: query.search || undefined };
             return {
                 queryKey: [...key, params],
-                enabled: enabled && open,
+                enabled: enabled && (open || !!pinned),
                 queryFn: ({ signal: request }: { signal: AbortSignal }) => {
                     const scope = AbortSignal.any([signal, request]);
                     return observeAgentRead(adapter.tasks(sessionId, params, scope), scope, onReadDenied);
@@ -85,7 +87,7 @@ export function useAgentTasks({
         }),
     });
     const items =
-        enabled && open && !searching
+        enabled && (open || pinned) && !searching
             ? [
                   ...new Map(
                       batches
@@ -318,7 +320,7 @@ export function BackgroundTasks({
                                 <li className="vq-agent-task-row" key={task.id}>
                                     <UuidText>{task.runId}</UuidText>
                                     <p>
-                                        {tx(states[task.state])} ·{" "}
+                                        {tx(taskStates[task.state])} ·{" "}
                                         {tx(task.mode === "AUTO" ? "Automatic delegation" : "Manual delegation")}
                                     </p>
                                     {task.outcome && <p>{task.outcome}</p>}

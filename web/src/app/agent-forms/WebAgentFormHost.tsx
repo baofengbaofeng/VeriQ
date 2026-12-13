@@ -10,7 +10,7 @@ import { useWorkspace, PinnedFormWorkspace } from "../../features/workspaces/Wor
 import { scopeAgentFormSignal } from "../../transport/api";
 import { formDestination } from "./form-destination";
 
-function webFormHref(reference: WorkspaceFormReference) {
+export function webFormHref(reference: WorkspaceFormReference) {
     const target = formDestination({ type: "OPEN_WORKSPACE_FORM", ...reference }, "web");
     if (target?.platform !== "web") return;
     if (reference.capability === "WORKSPACE_AUDIT") return `/reports/audit?workspaceId=${reference.workspaceId}`;

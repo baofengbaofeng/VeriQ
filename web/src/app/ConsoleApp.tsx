@@ -212,39 +212,8 @@ function ConsoleSession() {
                     </WorkspaceProvider>
                 }
             >
-                <Route path="/account" element={<Account />} />
-                <Route path="/admin/users" element={<AdminUsers />} />
-                <Route path="/admin/audit" element={<OperationAuditPage system />} />
-                <Route path="/workspaces" element={<WorkspaceSettingsPage />} />
-                <Route path="/runtimes" element={<RuntimePage />} />
-                <Route path="/resources/element-catalogs" element={<ResourcePage fixedKind="ELEMENT_CATALOG" />} />
-                <Route path={catalogDetailRoute} element={<CatalogDetailPage />} />
-                {additionalResourceKinds.map((kind) => (
-                    <Route
-                        key={kind}
-                        path={`${resourcePages[kind].path}/:resourceId`}
-                        element={<ResourceDetailPage kind={kind} />}
-                    />
-                ))}
-                <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
-                <Route path={datasetDetailRoute} element={<DatasetDetailPage />} />
-                <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />
-                <Route path="/resources/assertion" element={<ResourcePage fixedKind="ASSERTION" />} />
-                <Route path="/resources/environments" element={<EnvironmentPage />} />
-                <Route path="/resources/flows" element={<ResourcePage fixedKind="FLOW" />} />
-                <Route path="/resources/cases" element={<ResourcePage fixedKind="CASE" />} />
-                <Route path="/resources/requirements" element={<RequirementsPage />} />
-                <Route path="/quality/dashboard" element={<QualityDashboardPage />} />
-                <Route path="/quality/manual-tests" element={<ManualTestsPage />} />
-                <Route path="/quality/test-defects" element={<TestDefectsPage />} />
-                <Route path="/resources/suites" element={<ResourcePage fixedKind="SUITE" />} />
-                <Route path={aiGenerationAnalysisPath} element={<AiPage section="generation-analysis" />} />
-                <Route path={aiHistoryPath} element={<AiPage section="history" />} />
-                <Route path="/reports" element={<ReportPage />} />
-                <Route path="/reports/audit" element={<OperationAuditPage />} />
+                {employeePages()}
                 <Route path={mcpOperationReviewPath} element={<McpOperationReviewPage />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/execution-plans" element={<ExecutionPlansPage />} />
                 <Route path="/invitations/accept" element={invitation} />
                 <Route path="/" element={<Navigate to={user ? "/account" : initialized ? "/login" : "/setup"} />} />
             </Route>
@@ -281,5 +250,45 @@ function ConsoleSession() {
                 render={shell}
             />
         </Auth.Provider>
+    );
+}
+
+/** Both authenticated shells use the same routes. Browser-session approval stays in ConsoleSession. */
+export function employeePages(report: React.ReactElement = <ReportPage />) {
+    return (
+        <>
+            <Route path="/account" element={<Account />} />
+            <Route path="/admin/users" element={<AdminUsers />} />
+            <Route path="/admin/audit" element={<OperationAuditPage system />} />
+            <Route path="/workspaces" element={<WorkspaceSettingsPage />} />
+            <Route path="/runtimes" element={<RuntimePage />} />
+            <Route path="/resources/element-catalogs" element={<ResourcePage fixedKind="ELEMENT_CATALOG" />} />
+            <Route path={catalogDetailRoute} element={<CatalogDetailPage />} />
+            {additionalResourceKinds.map((kind) => (
+                <Route
+                    key={kind}
+                    path={`${resourcePages[kind].path}/:resourceId`}
+                    element={<ResourceDetailPage kind={kind} />}
+                />
+            ))}
+            <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
+            <Route path={datasetDetailRoute} element={<DatasetDetailPage />} />
+            <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />
+            <Route path="/resources/assertion" element={<ResourcePage fixedKind="ASSERTION" />} />
+            <Route path="/resources/environments" element={<EnvironmentPage />} />
+            <Route path="/resources/flows" element={<ResourcePage fixedKind="FLOW" />} />
+            <Route path="/resources/cases" element={<ResourcePage fixedKind="CASE" />} />
+            <Route path="/resources/requirements" element={<RequirementsPage />} />
+            <Route path="/quality/dashboard" element={<QualityDashboardPage />} />
+            <Route path="/quality/manual-tests" element={<ManualTestsPage />} />
+            <Route path="/quality/test-defects" element={<TestDefectsPage />} />
+            <Route path="/resources/suites" element={<ResourcePage fixedKind="SUITE" />} />
+            <Route path={aiGenerationAnalysisPath} element={<AiPage section="generation-analysis" />} />
+            <Route path={aiHistoryPath} element={<AiPage section="history" />} />
+            <Route path="/reports" element={report} />
+            <Route path="/reports/audit" element={<OperationAuditPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/execution-plans" element={<ExecutionPlansPage />} />
+        </>
     );
 }

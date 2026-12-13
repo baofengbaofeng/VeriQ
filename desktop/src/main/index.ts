@@ -42,7 +42,7 @@ import { NativeOAuth } from "./auth/oauth";
 import { protectedOAuthStore, transientOAuthStore } from "./auth/oauth-store";
 import { requireCookieProtection } from "./auth/cookie-protection";
 import { prepareCookieStorage } from "./auth/cookie-migration";
-import { parseSchema, resolveOperation } from "./ipc/policy";
+import { isSaveOperation, parseSchema, resolveOperation } from "./ipc/policy";
 import { object } from "../shared/ipc-payload.js";
 import { authorizeSender } from "./ipc/scope";
 import { RecordingView, type RecordingScope } from "./recording/recording-view";
@@ -57,7 +57,17 @@ import { privateDirectory, readPrivate, updatePrivate } from "@veriq/runtime/pri
 declare const __VERIQ_SOURCE_WORKBENCH__: boolean;
 const sourceWorkbench = __VERIQ_SOURCE_WORKBENCH__;
 const sourceOrigin = controlOrigin(process.env.VERIQ_SOURCE_CONTROL_ORIGIN ?? "http://127.0.0.1:5173");
-if (sourceWorkbench && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(sourceOrigin).hostname))
+// Only the trusted development launcher can extend the list. The renderer can select an
+// approved local destination, never introduce a new server or relay through a proxy.
+const sourceOrigins = sourceWorkbench
+    ? Array.from(
+          new Set([
+              sourceOrigin,
+              ...(process.env.VERIQ_SOURCE_CONTROL_ORIGINS ?? "").split(",").filter(Boolean).map(controlOrigin),
+          ]),
+      )
+    : [];
+if (sourceOrigins.some((item) => !["127.0.0.1", "localhost", "[::1]"].includes(new URL(item).hostname)))
     throw new Error("SOURCE_WORKBENCH_LOCAL_ONLY");
 if (sourceWorkbench && app.isPackaged) throw new Error("SOURCE_WORKBENCH_REQUIRES_UNPACKAGED_APP");
 
@@ -352,7 +362,7 @@ async function state(): Promise<DesktopState> {
     }
     return {
         origin,
-        ...(sourceWorkbench ? { sourceWorkbench: true } : {}),
+        ...(sourceWorkbench ? { sourceWorkbench: true, sourceOrigins } : { proxy }),
         ...(agentIssue ? { agentIssue } : {}),
         ...(host.user ? { user: host.user } : {}),
         ...(host.workspace ? { workspace: host.workspace } : {}),
@@ -662,11 +672,17 @@ function installBridge() {
                     throw new Error("IPC_PAYLOAD_INVALID");
                 const next = controlOrigin(value.origin);
                 if (sourceWorkbench) {
-                    if (next !== sourceOrigin || value.proxy) throw new Error("SOURCE_WORKBENCH_LOCAL_ONLY");
+                    if (!sourceOrigins.includes(next) || value.proxy) throw new Error("SOURCE_WORKBENCH_LOCAL_ONLY");
+                    if (next === origin) return;
+                    clearTableScope();
+                    await host.retire();
+                    origin = next;
+                    host = createEmployeeHost(session.fromPartition("veriq-source-host", { cache: false }));
                     return;
                 }
                 if (value.proxy && !/^https?:\/\/[a-z0-9.:[\]-]+:\d{1,5}$/i.test(value.proxy))
                     throw new Error("PROXY_INVALID");
+                if (next === origin && proxy === value.proxy) return;
                 try {
                     const active = object(await client.call({ operation: "status" }));
                     assertAgentReconfigurationAllowed(active);
@@ -824,10 +840,16 @@ function installBridge() {
             case "saveDownload": {
                 const resolved = resolveOperation(input, host.workspace?.id);
                 const name = object(input).operation;
-                if ((name !== "getCIJUnit" && name !== "downloadAgentAttachment") || resolved.kind !== "binary")
-                    throw new Error("IPC_OPERATION_DENIED");
-                const destination = await dialog.showSaveDialog(senderWindow, { defaultPath: name === "getCIJUnit" ? "veriq-junit.xml" : "attachment" });
+                if (!isSaveOperation(name) || resolved.kind !== "binary") throw new Error("IPC_OPERATION_DENIED");
+                const source = host;
+                const owner = host.user;
+                const workspace = host.workspace;
+                const destination = await dialog.showSaveDialog(senderWindow, {
+                    defaultPath: name === "getCIJUnit" ? "veriq-junit.xml" : "attachment",
+                });
                 if (!destination.canceled && destination.filePath) {
+                    if (source !== host || owner !== host.user || workspace !== host.workspace)
+                        throw new Error("HOST_SESSION_CHANGED");
                     const bytes = await host.download(input as CloudOperation);
                     await writeFile(destination.filePath, bytes, { mode: 0o600 });
                 }

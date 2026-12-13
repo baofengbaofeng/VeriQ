@@ -497,6 +497,8 @@ class _RoutedStream:
             async def hold_text(_text: str) -> None:
                 return
 
+            if domain is not Domain.GENERAL:
+                await self.publish("specialist", {"domain": domain.value, "status": "RUNNING"})
             reply = await gateway.generate_agent_stream(
                 draft,
                 [tool.advertised() for tool in self.route.active_tools.values()],
@@ -507,6 +509,9 @@ class _RoutedStream:
                 authorize_round=self.access.authorize_round,
                 input_token_budget=self.access.admission.input_bound // len(self.route.domains),
             )
+            if domain is not Domain.GENERAL:
+                status = "FAILED" if reply.error_code else "SUCCEEDED"
+                await self.publish("specialist", {"domain": domain.value, "status": status})
             usage_in = (
                 usage_in + reply.input_tokens
                 if usage_in is not None and reply.input_tokens is not None
@@ -535,7 +540,10 @@ class _RoutedStream:
                 timeout=AGENT_STREAM_TIMEOUT_SECONDS,
             )
         except model_errors:
-            pass
+            if self.route.current_domain is not Domain.GENERAL:
+                await self.publish(
+                    "specialist", {"domain": self.route.current_domain.value, "status": "FAILED"}
+                )
         if (
             reply is not None
             and reply.error_code is None

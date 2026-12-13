@@ -30,6 +30,16 @@ type Rule = {
     kind: string;
 };
 const rules: Record<string, Rule> = catalog;
+
+export function isSaveOperation(name: unknown) {
+    return (
+        name === "getCIJUnit" ||
+        name === "downloadAgentAttachment" ||
+        name === "downloadRequirementOriginal" ||
+        name === "downloadDefectAttachment"
+    );
+}
+
 const attachmentWrites = new Map<string, number>([
     ["submitAgentTurn", attachmentBatchCount],
     ["streamAgentTurn", attachmentBatchCount],
@@ -97,7 +107,9 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
             !(id === "secretRef" ? /^[A-Za-z_][A-Za-z0-9_-]{0,159}$/.test(item) : uuid.test(item))
         )
             throw new Error("IPC_PAYLOAD_INVALID");
-        if (id === "workspaceId" && item !== workspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+        // Directory membership can be read before selection. It never changes the host's selected workspace.
+        if (id === "workspaceId" && item !== workspace && input.operation !== "getWorkspace")
+            throw new Error("WORKSPACE_SCOPE_MISMATCH");
         path = path.replace(`{${id}}`, encodeURIComponent(item));
     }
     const query = input.query === undefined ? {} : object(input.query, Object.keys(rule.queries));

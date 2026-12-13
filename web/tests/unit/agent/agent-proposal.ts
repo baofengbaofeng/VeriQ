@@ -8,8 +8,18 @@ import { before, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { appI18n } from "../../../src/i18n/locale";
-import { ActionReceipt, Proposal } from "../../../src/features/agent/conversation/Proposal";
+import { registerHooks } from "node:module";
 import type { AgentSchemas } from "../../../src/features/agent/adapters";
+
+// The server renderer needs the actual controls but has no CSS pipeline.
+const assets = registerHooks({
+    load(url, context, next) {
+        if (url.endsWith(".css")) return { format: "module", shortCircuit: true, source: "" };
+        return next(url, context);
+    },
+});
+const { ActionReceipt, Proposal } = await import("../../../src/features/agent/conversation/Proposal");
+assets.deregister();
 
 const resourceId = "32dca1f0-385f-42c6-8bfc-415029cc83ee";
 const jobId = "62170262-26cf-4051-bdc8-95cadc31090c";

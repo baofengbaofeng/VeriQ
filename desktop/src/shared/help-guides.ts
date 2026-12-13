@@ -1,7 +1,20 @@
 import catalog from "../../../guides/desktop/catalog.json" with { type: "json" };
 
+import browser from "../../../guides/browser/catalog.json" with { type: "json" };
+
+export const desktopCatalog = [
+    ...catalog,
+    ...browser.map((group) => ({
+        title: group.title,
+        pages: group.pages.map(({ id, title }) => ({ id: "web-" + id, title })),
+    })),
+];
+export function guideSource(path: string) {
+    return path.replace(/^\/desktop\/web-/, "/browser/");
+}
+
 export const desktopGuideOrigin = "veriq://guide";
-export const desktopGuidePages = catalog.flatMap((group) => group.pages);
+export const desktopGuidePages = desktopCatalog.flatMap((group) => group.pages);
 
 const html = "text/html; charset=utf-8";
 export const desktopGuideAssets: ReadonlyMap<string, string> = new Map([

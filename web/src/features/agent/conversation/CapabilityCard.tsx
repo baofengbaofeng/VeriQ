@@ -2,7 +2,8 @@
  * Each click re-obtains the form card from the turn saved for that employee; the host receives only the verified
  * internal target, and switching sessions or leaving the page cancels the wait.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { AgentRail } from "../sessions/AgentRail";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { useAppLocale } from "../../../i18n/locale";
 import { Button } from "../../../components/Button";
 import {
@@ -34,6 +35,7 @@ export function CapabilityCard({
     authorize: (signal: AbortSignal) => Promise<WorkspaceFormCard>;
     onClose?: () => void;
 }) {
+    const rail = useContext(AgentRail);
     const { language } = useAppLocale();
     const pending = useRef<AbortController>();
     const [busy, setBusy] = useState(false);
@@ -42,15 +44,15 @@ export function CapabilityCard({
     if (!isWorkspaceFormCard(card) || card.workspaceId !== workspaceId || signal.aborted) return null;
     const label = formLabel(card.capability, language);
     if (!launcher.supports(card)) {
-        const hint =
-            language === "zh" ? "请在桌面端的 Agent 中打开。" : "Open this form in the desktop Agent.";
+        const hint = language === "zh" ? "请在桌面端的 Agent 中打开。" : "Open this form in the desktop Agent.";
         return (
             <p>
                 <strong>{label}</strong> {hint}
             </p>
         );
     }
-    async function open(trigger: HTMLButtonElement) {
+    const href = rail && launcher.href?.({ workspaceId, sessionId, turnId, capability: card.capability });
+    async function open(trigger: HTMLElement) {
         if (pending.current || signal.aborted) return;
         const controller = new AbortController();
         pending.current = controller;
@@ -79,9 +81,23 @@ export function CapabilityCard({
     return (
         <>
             <div className="vq-agent-message-actions">
-                <Button tone="ghost" disabled={busy} onClick={(event) => void open(event.currentTarget)}>
-                    {label}
-                </Button>
+                {href ? (
+                    <a
+                        href={href}
+                        className="vq-btn vq-btn-ghost"
+                        aria-disabled={busy}
+                        onClick={(event) => {
+                            event.preventDefault();
+                            void open(event.currentTarget);
+                        }}
+                    >
+                        {label}
+                    </a>
+                ) : (
+                    <Button tone="ghost" disabled={busy} onClick={(event) => void open(event.currentTarget)}>
+                        {label}
+                    </Button>
+                )}
             </div>
             {failed && (
                 <p role="alert">

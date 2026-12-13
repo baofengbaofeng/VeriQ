@@ -34,6 +34,54 @@ function fixture() {
     return { host, pending };
 }
 
+test("directory preflight cannot switch the host or grant a second workspace", async () => {
+    const { host, pending } = fixture();
+    const other = { ...host.workspace, id: runId };
+    const read = host.cloud({ operation: "getWorkspace", params: { workspaceId: runId } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    pending.shift()!(Response.json({ data: other }));
+    assert.deepEqual(await read, other);
+    assert.equal(host.workspace?.id, workspaceId);
+    await assert.rejects(
+        host.cloud({ operation: "listAgentSessions", params: { workspaceId: runId } }),
+        /WORKSPACE_SCOPE_MISMATCH/,
+    );
+    await assert.rejects(
+        host.cloud({ operation: "createAgentSession", params: { workspaceId: runId }, data: {} }),
+        /WORKSPACE_SCOPE_MISMATCH/,
+    );
+    assert.equal(pending.length, 0);
+});
+
+test("original downloads enforce the selected workspace and keep requirement bytes in the host", async () => {
+    const { host, pending } = fixture();
+    const requirement = {
+        operation: "downloadRequirementOriginal" as const,
+        params: { workspaceId, documentId: runId },
+        query: { attachmentId: workspaceId },
+    };
+    const defect = {
+        operation: "downloadDefectAttachment" as const,
+        params: { workspaceId, defectId: runId, attachmentId: workspaceId },
+    };
+    for (const read of [host.download(requirement), host.cloud(defect)]) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        pending.shift()!(new Response(Uint8Array.of(1, 2)));
+        assert.deepEqual(await read, Uint8Array.of(1, 2));
+    }
+    await assert.rejects(host.cloud(requirement), /IPC_OPERATION_DENIED/);
+    await assert.rejects(host.download(operation), /IPC_OPERATION_DENIED/);
+    await assert.rejects(
+        host.cloud({ ...defect, params: { ...defect.params, workspaceId: runId } }),
+        /WORKSPACE_SCOPE_MISMATCH/,
+    );
+    await assert.rejects(
+        host.download({ ...requirement, params: { ...requirement.params, workspaceId: runId } }),
+        /WORKSPACE_SCOPE_MISMATCH/,
+    );
+    assert.equal(pending.length, 0);
+});
+
 test("a healthy report response still delivers frames on its original handle after 60 seconds", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     t.mock.method(AbortSignal, "timeout", (ms: number) => {

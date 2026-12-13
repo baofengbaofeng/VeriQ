@@ -1,4 +1,4 @@
-import { test, expect, _electron } from "@playwright/test";
+import { test, expect, _electron } from "../../../desktop/tests/fixtures";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -65,7 +65,9 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
                 received.set(event.id, event);
             }
             batches.push(events);
-            if (!acknowledge) {
+            // The workspace directory selects the first authorized workspace at sign-in.
+            // Simulate a lost acknowledgement for the configure event, after that initial batch.
+            if (!acknowledge && events.some(({ action }) => action === "configure")) {
                 response.writeHead(503).end();
                 return true;
             }
@@ -126,6 +128,7 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await expect
             .poll(async () => (await window.evaluate(() => window.veriq.state())).user?.user.id)
             .toBe(employeeId);
+        await window.getByRole("button", { name: "Desktop tools" }).click();
     }
     try {
         let window = await launch();
@@ -134,9 +137,12 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
             "AUTHENTICATION_REQUIRED",
         );
         await signIn(window);
+        await expect
+            .poll(() => window.evaluate(() => window.veriq.local({ operation: "operationAuditPage" })))
+            .toMatchObject({ items: expect.not.arrayContaining([expect.objectContaining({ delivery: "pending" })]) });
         await window.evaluate((origin) => window.veriq.configure(origin, ""), issuer.origin);
-        await expect.poll(() => batches[0]?.find(({ action }) => action === "configure")).toBeDefined();
-        const original = batches[0]!.find(({ action }) => action === "configure")!;
+        await expect.poll(() => batches.flat().find(({ action }) => action === "configure")).toBeDefined();
+        const original = batches.flat().find(({ action }) => action === "configure")!;
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
         await window.getByText("Local operation audit", { exact: true }).click();
         await window.getByRole("searchbox", { name: "Search audit operations" }).fill("configure");
@@ -176,6 +182,7 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await app!.close();
         app = undefined;
 
+        const attempts = batches.flat().filter(({ id }) => id === original.id).length;
         acknowledge = true;
         window = await launch();
         await signIn(window);
@@ -183,7 +190,7 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await expect.poll(() => window.evaluate(() => innerWidth)).toBe(1000);
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
         await window.getByText("Local operation audit", { exact: true }).press("Enter");
-        await expect.poll(() => batches.flat().filter(({ id }) => id === original.id).length).toBe(2);
+        await expect.poll(() => batches.flat().filter(({ id }) => id === original.id).length).toBe(attempts + 1);
         expect([...received.values()].filter(({ action }) => action === "configure")).toEqual([original]);
         await expect
             .poll(async () => {
@@ -197,13 +204,15 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         table = window.getByRole("table", { name: "Local operation audit" });
         await expect(table.getByRole("cell", { name: "Delivered", exact: true })).toBeVisible();
 
-        await window.getByRole("button", { name: "Settings & diagnostics", exact: true }).click();
+        await window.getByRole("button", { name: "Overview", exact: true }).click();
         await window
             .getByRole("combobox", { name: "平台工作区 / Platform workspace", exact: true })
             .selectOption(workspaceId);
+        await window.getByRole("button", { name: "Desktop settings", exact: true }).click();
+        await window.getByRole("button", { name: "Workspace", exact: true }).click();
         await window.getByText("Role permissions", { exact: true }).press("Enter");
-        const permissionsGroup = window.getByRole("group", { name: "Permissions for the selected role" });
-        await expect(window.getByRole("heading", { name: "Permissions for the selected role" })).toBeVisible();
+        const permissionsGroup = window.getByRole("group", { name: "Owner", exact: true });
+        await expect(permissionsGroup.getByRole("heading", { name: "Resources and execution" })).toBeVisible();
         await expect(permissionsGroup).toHaveCSS("border-top-width", "0px");
         const insets = await permissionsGroup.evaluate((fieldset) => {
             const form = fieldset.closest("form");
@@ -236,6 +245,10 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await expect(saved.getByText("Role permissions saved", { exact: true })).toBeVisible();
         await saved.getByRole("button", { name: "OK", exact: true }).click();
         expect(policy.roles.VIEWER).toContain("edit");
+        await window
+            .getByRole("dialog", { name: "Desktop settings" })
+            .getByRole("button", { name: "Close", exact: true })
+            .click();
 
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
         await window.getByText("Workspace audit", { exact: true }).click();
@@ -245,9 +258,9 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
                 .getByRole("table", { name: "Operation audit", exact: true })
                 .getByRole("cell", { name: "workspace.role_policy_updated", exact: true }),
         ).toBeVisible();
-        const trend = window.getByRole("region", { name: "Audit activity by day", exact: true });
-        await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "200px");
-        await expect(trend.locator("circle.recharts-area-dot")).toBeVisible();
+        const trend = window.getByRole("region", { name: "Audit activity", exact: true });
+        await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "250px");
+        await expect(trend.locator("svg.recharts-surface").first()).toBeVisible();
         expect(await window.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);
     } finally {
         try {

@@ -53,7 +53,8 @@ export function ReportAnalysisButton({
 
             const attachments: AgentDraftAttachment[] = [];
             const seen = new Set<string>();
-            const readFiles = rawEvidenceAllowed ? adapter.runArtifacts : undefined;
+            // Native evidence is saved by the host and never sampled into the renderer.
+            const readFiles = rawEvidenceAllowed && !adapter.nativeArtifact ? adapter.runArtifacts : undefined;
             if (readFiles && sample?.items.length) {
                 const evidence = await Promise.allSettled(
                     sample.items.map((row) =>

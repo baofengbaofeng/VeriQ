@@ -87,6 +87,7 @@ test("the native agent forms keep the private conversation and draft mounted", a
                 id: `33333333-3333-4333-8333-${String(n).padStart(12, "3")}`,
                 text: `Review ${capability}`,
                 reply: "Review the form.",
+                routing: { domains: ["TEST_DESIGN"] },
                 status: "COMPLETED",
                 createdAt,
                 workspaceForm: { type: "OPEN_WORKSPACE_FORM", workspaceId, capability },
@@ -151,6 +152,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
                     };
                 }
                 switch (input.operation) {
+                    case "listWorkspaces":
+                        return resultPage([workspace]);
                     case "getAccount":
                         return account;
                     case "getWorkspace":
@@ -252,6 +255,35 @@ test("the native agent forms keep the private conversation and draft mounted", a
         { workspaceId, sessionId, capabilities },
     );
     await page.goto("https://desktop-component.invalid/");
+    const rail = page.getByRole("complementary", { name: "Workspaces" });
+    await expect(rail.getByRole("button", { name: "Inline workspace" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".vq-header, .desktop-sidebar")).toHaveCount(0);
+    await rail.getByRole("button", { name: "Inline fixture conversation" }).click();
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("Agent draft");
+    await expect(rail.getByText("Following run")).toBeVisible();
+    await expect(rail.getByText("Test design", { exact: true })).toBeVisible();
+    await expect(rail.getByText("Succeeded", { exact: true })).toBeVisible();
+    const openPage = page.getByRole("link", { name: "Configure execution environments" });
+    await openPage.click();
+    await expect(page.getByRole("button", { name: "Close page" })).toBeVisible();
+    await expect(composer).toHaveValue("Agent draft");
+    await page.screenshot({ path: test.info().outputPath("agent-page.png") });
+    await page.getByRole("button", { name: "Expand page" }).click();
+    await expect(composer).toBeHidden();
+    await page.getByRole("button", { name: "Split view" }).click();
+    await expect(composer).toHaveValue("Agent draft");
+    await page.getByRole("button", { name: "Close page" }).click();
+    await page.getByRole("button", { name: "Web mode" }).click();
+    await expect(page.locator(".vq-header")).toBeVisible();
+    await expect(page.locator(".vq-sidebar")).toBeVisible();
+    await page.getByRole("button", { name: "Agent mode" }).click();
+    await expect(composer).toHaveValue("Agent draft");
+    await page.screenshot({ path: test.info().outputPath("agent.png") });
+    await page.getByRole("button", { name: "Desktop tools" }).click();
+    await page.evaluate(() => {
+        Reflect.get(window, "nativeFormCalls").length = 0;
+    });
     await page.getByRole("button", { name: "Agent", exact: true }).click();
     await page.getByRole("button", { name: "Choose a conversation" }).click();
     await page.getByRole("listbox").getByRole("option", { name: "Inline fixture conversation", exact: true }).click();
@@ -405,7 +437,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
                         .click();
                     break;
                 case "WORKSPACE_MEMBERS":
-                    await expect(form.getByRole("heading", { name: "Invitations", exact: true })).toBeVisible();
+                    await form.getByRole("tab", { name: "Invitations", exact: true }).click();
+                    await expect(form.getByRole("table", { name: "Invitations", exact: true })).toBeVisible();
                     break;
                 case "AI_PROVIDERS":
                     await expect(form.getByRole("button", { name: "New provider", exact: true })).toBeVisible();

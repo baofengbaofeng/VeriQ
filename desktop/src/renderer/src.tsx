@@ -1,4 +1,3 @@
-import React from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installDesktopTransport } from "./ipc/adapters";
@@ -14,15 +13,18 @@ import "./style.css";
  */
 installBrowserDiagnostics("desktop.renderer");
 installDesktopTransport();
+const theme = localStorage.getItem("veriq.theme");
+if (theme === "dark" || theme === "light") {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+}
 const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
 });
 createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
-        <QueryClientProvider client={client}>
-            <AppLocaleProvider>
-                <App />
-            </AppLocaleProvider>
-        </QueryClientProvider>
-    </React.StrictMode>,
+    <QueryClientProvider client={client}>
+        <AppLocaleProvider>
+            <App />
+        </AppLocaleProvider>
+    </QueryClientProvider>,
 );
