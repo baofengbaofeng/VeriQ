@@ -13,7 +13,7 @@ function selectedTheme() {
 /**
  * Read a bundled article or its directory without crossing the desktop host's bridge.
  */
-export function DesktopHelp({ article }: { article: string }) {
+export function DesktopHelp({ article, iconOnly = false }: { article: string; iconOnly?: boolean }) {
     const { language } = useAppLocale();
     const page = desktopGuidePages.find((item) => item.id === article);
     const trigger = useRef<HTMLButtonElement>(null);
@@ -42,6 +42,10 @@ export function DesktopHelp({ article }: { article: string }) {
         <>
             <Button
                 ref={trigger}
+                className="vq-page-guide-trigger"
+                data-vq-icon-only={iconOnly || undefined}
+                aria-label={tx("Help")}
+                {...(iconOnly ? { tooltip: tx("Help") } : {})}
                 tone="ghost"
                 aria-haspopup="dialog"
                 aria-expanded={open}
@@ -51,7 +55,7 @@ export function DesktopHelp({ article }: { article: string }) {
                 }}
             >
                 <HelpIcon />
-                {tx("Help")}
+                {!iconOnly && tx("Help")}
             </Button>
             <Sheet
                 open={open}

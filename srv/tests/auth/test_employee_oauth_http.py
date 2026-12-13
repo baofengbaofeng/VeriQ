@@ -8,6 +8,7 @@ import asyncio
 import json
 import runpy
 import time
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs
@@ -125,6 +126,26 @@ async def test_native_oauth_grant_uses_published_django_rows(oauth_deployment, s
     grant = await GrantRow.objects.using(alias).aget(user_id=employee["id"])
     session = await SessionRow.objects.using(alias).aget(business_id=grant.session_id)
     assert session.user_id == employee["id"]
+    assert grant.expires_at == session.expires_at == grant.authenticated_at + timedelta(days=90)
+    browser = (
+        await SessionRow.objects.using(alias)
+        .exclude(business_id=grant.session_id)
+        .aget(user_id=employee["id"])
+    )
+    assert browser.expires_at - browser.created_at == timedelta(days=14)
+    # Refresh rotates the short-lived access token without extending the original grant.
+    old = oauth_deployment.tokens[token]
+    refreshed = oauth_deployment.issue(
+        grant_id=old["grant_id"], auth_time=old["auth_time"], exp=old["exp"] + 60
+    )
+    rotated = await c.get("/api/v1/auth/session", headers={"Authorization": "Bearer " + refreshed})
+    assert rotated.status_code == 200
+    assert rotated.json()["data"]["expiresAt"] == second.json()["data"]["expiresAt"]
+    expired = oauth_deployment.issue(auth_time=int(time.time()) - 91 * 86400)
+    rejected = await c.get("/api/v1/account", headers={"Authorization": "Bearer " + expired})
+    assert rejected.status_code == 401
+    assert await GrantRow.objects.using(alias).acount() == 1
+    assert await SessionRow.objects.using(alias).filter(user_id=employee["id"]).acount() == 2
     assert grant.created_by == session.created_by == "USER:" + employee["id"]
     logout = await c.post("/api/v1/auth/logout", headers=headers, json={})
     assert logout.status_code == 200, logout.text

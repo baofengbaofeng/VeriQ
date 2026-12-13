@@ -36,6 +36,16 @@ In shared data tables, size sequence, timestamp, status, count and action column
 
 Across same-origin Web tabs, keep at most one inbox stream. Waiting tabs poll and re-read their authorized inbox on account-scoped invalidation signals. Verify that another tab takes over when the stream owner closes. The Web notifications list stays within the table viewport. Long summaries truncate and keep the row background and plain text on hover. Message cells are plain text. Read status uses a badge. Filter by any selected notification types before pagination, independently of the account-wide unread count. New unread messages observed after the initial authorized inbox snapshot appear in an Info Alert centered horizontally within the main content area near the bottom of the viewport, capped at 550px. Verify first-load silence, live updates, and the Go to action separately.
 
+Verify that the signed-out desktop uses the shared authentication layout, with browser OAuth, local guides and an
+offline Desktop tools entry. Check the same connection dialog from the sign-in gear and both account menus.
+Only launcher-approved loopback origins are selectable in the source build. Verify both languages, themes and the return to sign-in without exposing credentials.
+The signed-in desktop opens the assistant-ui conversation by default. Verify workspace-bound history, per-specialist SSE progress,
+subagent follow-ups, authorized links beside the draft, and switching to the shared employee console. Exercise the packaged
+desktop and browser guide catalogs on the isolated guide origin. Employee OAuth stays in the host and MCP approval
+stays in the private Web session. New native employee grants default to 2160 hours from the original sign-in.
+Verify that token rotation preserves the deadline, old grants retain their own expiry, and Web and MCP continue
+to use session_hours.
+
 Keep the Web help catalog and bilingual articles under `guides/browser` current when a page's route, fields, or action effects change. Verify the page drawer and independent index in both languages and themes, and keep public static help limited to cataloged documents and their fixed assets. Stage GitHub Pages with `python3 scripts/stage_pages.py` from the repository root. Verify the new output against the homepage file list and the shared browser catalog before upload. Keep desktop help under `guides/desktop` and ship it in the renderer bundle. Verify the local catalog, language and appearance, and the dedicated document origin's restricted resource paths and absence of host capabilities.
 
 Project-managed MySQL and SQLite tables have an auto-incrementing `id` as their first column, and their last five columns are, in order, `deleted`, `created_by`, `created_at`, `updated_by`, and `updated_at`. The first auto-increment value of a new table is 10000, and upgrades preserve old row numbers and a higher sequence watermark. `deleted` is non-null with a default of 0 and accepts only 0 and 1. All project tables and fields have English comments. MySQL `VARCHAR` uses only 10, 16, 45, 100, 200, 255, and 512; values over 512 use `TEXT` while preserving existing interface boundaries. Character columns keep the character sets and collations required by the business.

@@ -2,7 +2,8 @@
  * The top bar anchors a floating conversation panel. Only an explicit draft shortcut creates a draft session.
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { DesktopHost } from "../desktop-host";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { focusDialogOnOpen } from "@veriq/ui";
 import { Auth } from "../../features/accounts/auth-context";
@@ -18,7 +19,7 @@ import { CloudAgentAdapter } from "../../features/agent/adapters";
 import { useAgentWindow } from "../../features/agent/agent-window";
 import { useUiAudit } from "../../features/audit/audit-context";
 import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
-import { useWebFormLauncher } from "./WebAgentFormHost";
+import { useWebFormLauncher, webFormHref } from "./WebAgentFormHost";
 import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
 import { AgentModelControls } from "../../features/agent/ModelSettings";
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
@@ -30,7 +31,10 @@ const dockedAgent = "(min-width: 1920px)";
 export function AgentPanel() {
     useAppLocale();
     const { user } = useContext(Auth);
-    const { workspace } = useWorkspaceDirectory();
+    const desktop = useContext(DesktopHost);
+    const docked = desktop?.docked;
+    const navigate = useNavigate();
+    const { workspace, loading, requested } = useWorkspaceDirectory();
     const { selected, signal } = useWorkspace();
     const agentWindow = useAgentWindow();
     const request = agentWindow?.request;
@@ -42,13 +46,14 @@ export function AgentPanel() {
     const onDismiss = useSheetDismissal();
     const owner = user?.id;
     const preferenceKey = owner ? `veriq.agent-panel.open.${owner}` : undefined;
-    const [open, setOpen] = useState(() => {
+    const [floating, setOpen] = useState(() => {
         try {
             return !!preferenceKey && sessionStorage.getItem(preferenceKey) === "1";
         } catch {
             return false;
         }
     });
+    const open = !!docked || floating;
     const setPanelOpen = useCallback(
         (value: boolean) => {
             setOpen(value);
@@ -67,11 +72,19 @@ export function AgentPanel() {
     const keepOutsideFocus = useRef(false);
     // Each explicit shortcut starts with its own draft while automatic dismissal retains it.
     const conversationScope = owner && selected ? `${owner}/${selected}/${shortcut ?? "default"}` : undefined;
-    const resume = useMemo<{ current: AgentPanelResume | undefined } | undefined>(
+    const panelResume = useMemo<{ current: AgentPanelResume | undefined } | undefined>(
         () => (conversationScope && !signal?.aborted ? { current: undefined } : undefined),
         [conversationScope, signal],
     );
-    const activeWorkspace = !notification || workspace?.id === notification.workspaceId ? workspace : undefined;
+    const resume = desktop?.resume ?? panelResume;
+    // Same-space links revalidate the page. Keep the conversation mounted until that read settles.
+    const previous = useRef(workspace);
+    useEffect(() => {
+        if (workspace || !loading) previous.current = workspace;
+    }, [workspace, loading]);
+    const current =
+        docked && loading && requested === selected && previous.current?.id === selected ? previous.current : workspace;
+    const activeWorkspace = !notification || current?.id === notification.workspaceId ? current : undefined;
     const activeWorkspaceId = activeWorkspace?.id;
     useEffect(() => {
         if (request && (notification || shortcut !== undefined)) setPanelOpen(true);
@@ -84,13 +97,45 @@ export function AgentPanel() {
     }, [activeWorkspaceId, open, recordAudit]);
     const adapters = useMemo(
         () => ({
-            agent: new CloudAgentAdapter(selected),
+            agent: desktop?.conversation ?? new CloudAgentAdapter(selected),
             providers: new CloudAiAdapter(selected),
-            reports: new CloudReportAdapter(selected),
+            reports: desktop?.reports ?? new CloudReportAdapter(selected),
         }),
-        [selected],
+        [selected, desktop?.conversation, desktop?.reports],
     );
-    const formLauncher = useWebFormLauncher(selected);
+    const web = useWebFormLauncher(selected);
+    const location = useLocation();
+    const pendingForm = useRef<{ source: AbortSignal; close: () => void; trigger?: HTMLElement }>();
+    useEffect(() => {
+        const pending = pendingForm.current;
+        if (!docked || !pending) return;
+        if (location.pathname === "/agent") {
+            pendingForm.current = undefined;
+            if (!pending.source.aborted) {
+                pending.close();
+                pending.trigger?.focus();
+            }
+            return;
+        }
+        if (!location.state?.agentForm && location.pathname !== "/local-retention") return;
+        const dismiss = () => void navigate("/agent", { replace: true });
+        if (pending.source.aborted) dismiss();
+        pending.source.addEventListener("abort", dismiss);
+        return () => pending.source.removeEventListener("abort", dismiss);
+    }, [docked, location, navigate]);
+    const formLauncher: typeof web = desktop
+        ? {
+              href: (reference) =>
+                  reference.capability === "LOCAL_RETENTION" ? "/local-retention" : webFormHref(reference),
+              supports: (card) => card.capability === "LOCAL_RETENTION" || web.supports(card),
+              open(reference, source, close, trigger) {
+                  if (source.aborted || reference.workspaceId !== selected) return;
+                  if (docked) pendingForm.current = { source, close, trigger };
+                  if (reference.capability === "LOCAL_RETENTION") void navigate("/local-retention");
+                  else web.open(reference, source, close, trigger);
+              },
+          }
+        : web;
     if (!user) return null;
     const title = tx("Agent");
     const toggleLabel = tx(open ? "Close Agent window" : "Open Agent window");
@@ -107,6 +152,55 @@ export function AgentPanel() {
         setPanelOpen(false);
         if (notification) agentWindow?.clear();
     }
+    const model = activeWorkspace && (
+        <AgentModelControls
+            workspace={activeWorkspace}
+            owner={user.id}
+            adapter={adapters.agent}
+            providers={adapters.providers}
+            signal={signal}
+        />
+    );
+    const body = (
+        <div className="vq-agent-panel-body">
+            {!activeWorkspace && <WorkspaceStatus inline />}
+            {activeWorkspace && (
+                <WebAgentWorkspaceView
+                    key={conversationScope}
+                    workspace={activeWorkspace}
+                    owner={user.id}
+                    ownerName={user.displayName}
+                    adapter={adapters.agent}
+                    providers={adapters.providers}
+                    reports={adapters.reports}
+                    parentSignal={signal}
+                    target={notification}
+                    context={draft?.context}
+                    contextMessage={draft?.prompt}
+                    contextSummary={draft?.summary}
+                    shortcut={draft}
+                    resume={resume}
+                    onReplyVisible={acknowledgeAgentReply}
+                    formLauncher={formLauncher}
+                    navigate={(runId) => (
+                        <Link
+                            className="vq-btn vq-btn-ghost"
+                            to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}
+                        >
+                            {tx("Open full report")}
+                        </Link>
+                    )}
+                />
+            )}
+        </div>
+    );
+    if (docked)
+        return (
+            <section className="vq-desktop-chat" aria-label={title}>
+                <div className="vq-desktop-model">{model}</div>
+                {body}
+            </section>
+        );
     return (
         <Dialog.Root open={open} modal={false} onOpenChange={changeOpen}>
             <Dialog.Trigger asChild>
@@ -188,15 +282,7 @@ export function AgentPanel() {
                             </Dialog.Description>
                         </div>
                     </div>
-                    {activeWorkspace && (
-                        <AgentModelControls
-                            workspace={activeWorkspace}
-                            owner={user.id}
-                            adapter={adapters.agent}
-                            providers={adapters.providers}
-                            signal={signal}
-                        />
-                    )}
+                    {model}
                     <div className="vq-agent-panel-actions">
                         <Dialog.Close asChild>
                             <IconButton
@@ -214,37 +300,7 @@ export function AgentPanel() {
                         </Dialog.Close>
                     </div>
                 </div>
-                <div className="vq-agent-panel-body">
-                    <WorkspaceStatus inline />
-                    {activeWorkspace && (
-                        <WebAgentWorkspaceView
-                            key={conversationScope}
-                            workspace={activeWorkspace}
-                            owner={user.id}
-                            ownerName={user.displayName}
-                            adapter={adapters.agent}
-                            providers={adapters.providers}
-                            reports={adapters.reports}
-                            parentSignal={signal}
-                            target={notification}
-                            context={draft?.context}
-                            contextMessage={draft?.prompt}
-                            contextSummary={draft?.summary}
-                            shortcut={draft}
-                            resume={resume}
-                            onReplyVisible={acknowledgeAgentReply}
-                            formLauncher={formLauncher}
-                            navigate={(runId) => (
-                                <Link
-                                    className="vq-btn vq-btn-ghost"
-                                    to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}
-                                >
-                                    {tx("Open full report")}
-                                </Link>
-                            )}
-                        />
-                    )}
-                </div>
+                {body}
                 {panel && <AgentPanelResizeHandle panel={panel} onResize={setHeight} />}
             </Dialog.Content>
         </Dialog.Root>

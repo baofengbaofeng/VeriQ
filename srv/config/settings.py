@@ -39,6 +39,8 @@ class Settings(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(default=8888, ge=1, le=65535)
     session_hours: int = Field(default=336, ge=1, le=336)
+    # Absolute lifetime from the original native sign-in. Token refresh never restarts this clock.
+    employee_oauth_session_hours: int = Field(default=2160, ge=1, le=2160)
     reset_minutes: int = Field(default=30, ge=1, le=60)
     employee_oauth: EmployeeOAuthSettings | None = None
     mcp: McpSettings | None = None

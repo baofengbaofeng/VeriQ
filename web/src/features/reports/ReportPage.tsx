@@ -100,7 +100,8 @@ type HistoryPosition = { filters: ReportFilters; search: string; page: number; p
 export function ReportPage({
     initialAuditOpen = false,
     reportAdapter,
-}: { initialAuditOpen?: boolean; reportAdapter?: ReportAdapter } = {}) {
+    nativeAdapter,
+}: { initialAuditOpen?: boolean; reportAdapter?: ReportAdapter; nativeAdapter?: ReportAdapter } = {}) {
     useAppLocale();
     const { user } = useContext(Auth);
     const { workspace, requested } = useWorkspaceDirectory();
@@ -113,7 +114,10 @@ export function ReportPage({
         initialRunId && !reportAdapter && hasWorkspacePermission(workspace, "view")
             ? reportDiagnosticTarget(params)
             : undefined;
-    const adapter = useMemo(() => reportAdapter ?? new CloudReportAdapter(selected), [reportAdapter, selected]);
+    const adapter = useMemo(
+        () => reportAdapter ?? nativeAdapter ?? new CloudReportAdapter(selected),
+        [reportAdapter, nativeAdapter, selected],
+    );
     const navigate = useNavigate();
     const previous = useRef<{ owner: string; workspaceId: string; position: HistoryPosition }>();
     if (!user) return <Navigate to="/login" />;
@@ -976,6 +980,7 @@ function ReportArtifactsTable({
                                 <tr key={artifact.id}>
                                     <td>
                                         <Tooltip content={artifact.id} disableHoverableContent>
+                                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need the full ID tooltip. */}
                                             <span tabIndex={0}>
                                                 {artifact.filename ||
                                                     reportCode(t, "artifactKind", artifact.kind, t("evidence"))}
@@ -984,6 +989,7 @@ function ReportArtifactsTable({
                                     </td>
                                     <td>
                                         <Tooltip content={artifact.caseExecutionId} disableHoverableContent>
+                                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need the full ID tooltip. */}
                                             <span tabIndex={0}>{artifact.caseTitle?.trim() || t("unnamedCase")}</span>
                                         </Tooltip>
                                     </td>

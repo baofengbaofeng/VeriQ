@@ -172,6 +172,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
     try {
         const page = await electron.firstWindow({ timeout: 10000 });
         await page.getByLabel("语言 / Language").selectOption("zh");
+        await page.getByRole("button", { name: "本机工具", exact: true }).click();
         console.log("First window connected", page.url());
         const versions = await electron.evaluate(({ BrowserWindow }) => {
             const contents = BrowserWindow.getAllWindows()[0]!.webContents;
@@ -371,6 +372,7 @@ test("production candidate completes the real connected desktop workflow", async
         electron.process().stderr?.on("data", (data) => void appendFile(resolve(evidence, "full-electron.log"), data));
         const page = await electron.firstWindow();
         await page.getByLabel("语言 / Language").selectOption("zh");
+        await page.getByRole("button", { name: "本机工具", exact: true }).click();
         page.on(
             "pageerror",
             (error) => void appendFile(resolve(evidence, "full-electron.log"), `renderer: ${error.message}\n`),
@@ -1353,6 +1355,7 @@ test("retained historical compatibility reports remain read-only while disconnec
         const state = await page.evaluate(() => window.veriq.state());
         agentPid = state.agent!.pid;
         expect(state.agent!.workspaceId).toBe(workspaceId);
+        await page.getByRole("button", { name: "本机工具", exact: true }).click();
         const history = (await page.evaluate(
             (workspaceId) =>
                 window.veriq.local({ operation: "historyPage", workspaceId, query: { page: 1, size: 25 } }),

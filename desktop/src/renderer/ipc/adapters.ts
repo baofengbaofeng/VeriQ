@@ -60,6 +60,13 @@ function operation(path: string, method: string, data?: unknown, headers?: Recor
     throw new Error("HOST_OPERATION_UNAVAILABLE");
 }
 
+export async function saveOriginal(path: string) {
+    const command = operation(path, "GET");
+    if (command.operation !== "downloadRequirementOriginal" && command.operation !== "downloadDefectAttachment")
+        throw new Error("IPC_OPERATION_DENIED");
+    await bridge.saveDownload(command);
+}
+
 /**
  * The desktop installs the transport once before mounting shared pages, report streams are pulled chunk by chunk at the
  * renderer's consumption pace and closed when the component cancels; generated source can be read, while raw evidence

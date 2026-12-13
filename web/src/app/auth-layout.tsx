@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 import { PageBreadcrumb } from "./layout";
 import { tx, useAppLocale } from "../i18n/locale";
@@ -11,6 +12,31 @@ import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
  * authentication routes.
  */
 export function AuthLayout({ signIn = false }: { signIn?: boolean }) {
+    return (
+        <AuthFrame
+            tools={<LanguageDropdown />}
+            breadcrumb={
+                <PageBreadcrumb
+                    currentLabel={signIn ? "Sign in to VeriQ" : undefined}
+                    guideRoute={signIn ? "/login" : undefined}
+                />
+            }
+        >
+            <Outlet />
+        </AuthFrame>
+    );
+}
+
+/** Shared branding and theme controls for the browser and the native OAuth entry. */
+export function AuthFrame({
+    children,
+    tools,
+    breadcrumb,
+}: {
+    children: ReactNode;
+    tools: ReactNode;
+    breadcrumb?: ReactNode;
+}) {
     useAppLocale();
     return (
         <div className="vq-auth">
@@ -21,15 +47,10 @@ export function AuthLayout({ signIn = false }: { signIn?: boolean }) {
             <main id="main-content" className="vq-auth-main" tabIndex={-1}>
                 <div className="vq-auth-tools">
                     <ThemeToggle />
-                    <LanguageDropdown />
+                    {tools}
                 </div>
-                <PageBreadcrumb
-                    currentLabel={signIn ? "Sign in to VeriQ" : undefined}
-                    guideRoute={signIn ? "/login" : undefined}
-                />
-                <div className="vq-auth-content">
-                    <Outlet />
-                </div>
+                {breadcrumb}
+                <div className="vq-auth-content">{children}</div>
             </main>
         </div>
     );

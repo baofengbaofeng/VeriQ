@@ -1,0 +1,205 @@
+/* The desktop rail stays in view while the transcript and the linked business page scroll independently. */
+.vq-desktop-agent {
+    --vq-sidebar-width: 264px;
+    display: flex;
+    block-size: 100dvh;
+    background: var(--vq-surface);
+}
+.vq-desktop-agent .vq-desktop-rail {
+    --vq-banner-control-size: 30px;
+    --agent-border: var(--vq-border);
+    --agent-selected: var(--vq-brand-soft);
+    background: var(--vq-canvas);
+}
+.vq-desktop-brand,
+.vq-desktop-controls,
+.vq-desktop-page > header,
+.vq-desktop-online .vq-header-agent {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.vq-desktop-brand {
+    font-weight: 600;
+    padding: 18px 14px 14px;
+    gap: 9px;
+}
+.vq-desktop-brand img {
+    width: 26px;
+    height: 26px;
+}
+.vq-desktop-brand button {
+    margin-inline-start: auto;
+}
+.vq-desktop-tree {
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+    padding: 0 10px;
+}
+.vq-desktop-folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.vq-desktop-folder span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-desktop-folder svg {
+    flex: none;
+}
+.vq-desktop-folder:hover {
+    background: var(--vq-hover);
+}
+.vq-desktop-folder[aria-expanded="true"] svg {
+    color: var(--vq-brand);
+}
+.vq-desktop-sessions {
+    padding: 4px 4px 12px 12px;
+}
+.vq-desktop-sessions .vq-agent-history-search {
+    background: var(--vq-surface);
+}
+.vq-desktop-sessions .vq-agent-history-results {
+    max-height: 40dvh;
+}
+.vq-desktop-sessions .vq-agent-history-results time {
+    display: none;
+}
+.vq-desktop-controls {
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.vq-desktop-rail > .vq-desktop-controls {
+    padding: 8px 4px;
+    border-top: 1px solid var(--vq-border);
+}
+.vq-desktop-tasks {
+    border-top: 1px solid var(--vq-border);
+    padding: 12px 4px;
+    color: var(--vq-muted);
+}
+.vq-desktop-tasks > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 8px;
+}
+.vq-desktop-tasks [data-state] {
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand);
+}
+.vq-desktop-tasks [data-state="FAILED"] {
+    color: #b42318;
+    background: #fee4e2;
+}
+.vq-desktop-tasks [data-state="SUCCEEDED"],
+.vq-desktop-tasks [data-state="COMPLETED"] {
+    color: #027a48;
+    background: #d1fadf;
+}
+.vq-desktop-chat {
+    min-width: 410px;
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    padding: 12px clamp(16px, 2vw, 36px) 8px;
+}
+.vq-desktop-chat .vq-agent-panel-body {
+    width: 100%;
+    max-width: 880px;
+    margin-inline: auto;
+}
+.vq-desktop-model {
+    align-self: flex-end;
+}
+.vq-desktop-chat .vq-agent-web-toolbar {
+    border-bottom: 1px solid var(--vq-border);
+    padding-bottom: 8px;
+}
+.vq-desktop-chat .vq-agent-thread {
+    border: 0;
+    padding: 0;
+}
+.vq-desktop-chat .vq-agent-message-actions a {
+    color: var(--vq-brand);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.vq-desktop-welcome,
+.vq-desktop-retry {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+}
+.vq-desktop-welcome svg {
+    color: var(--vq-brand);
+}
+.vq-desktop-welcome p {
+    margin: 0 0 8px;
+    color: var(--vq-muted);
+}
+.vq-desktop-agent aside input {
+    margin-bottom: 0;
+}
+.vq-desktop-agent[data-wide="true"] .vq-desktop-rail,
+.vq-desktop-agent[data-wide="true"] .vq-desktop-chat {
+    display: none;
+}
+.vq-desktop-agent[data-wide="true"] .vq-desktop-page {
+    flex: 1;
+}
+.vq-desktop-page {
+    padding: 0;
+    border-radius: 0;
+    flex: 0 1 52vw;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--vq-border);
+    background: var(--vq-canvas);
+}
+.vq-desktop-page > header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--vq-border);
+    background: var(--vq-surface);
+}
+.vq-desktop-page > header > :first-child {
+    flex: 1;
+    margin: 0;
+}
+.vq-desktop-page .vq-content {
+    overflow: auto;
+}
+.vq-desktop-page .vq-content-inner {
+    min-width: 540px;
+    padding: 14px;
+}
+@media (max-width: 1150px) {
+    .vq-desktop-agent {
+        --vq-sidebar-width: 232px;
+    }
+    .vq-desktop-agent:has(.vq-desktop-page) .vq-desktop-rail {
+        display: none;
+    }
+}

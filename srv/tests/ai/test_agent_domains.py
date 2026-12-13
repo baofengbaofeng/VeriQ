@@ -71,6 +71,39 @@ def test_execution_specialist_receives_only_relevant_context_and_bounded_handoff
     assert "requirementDocument" not in result and "defect" not in result
 
 
+async def test_specialist_progress_is_scoped_to_the_live_turn(site):
+    web, _ = site
+    await setup(web)
+    await login(web)
+    scope = await workspace(web, "live-specialists")
+    async with emulator() as model:
+        path, _, _ = await conversation(web, scope, model)
+        for _ in range(2):
+            model.stream_responses.append(_stream_events("OPENAI_COMPATIBLE"))
+        body = {
+            "text": "Analyze the failed report and recommend a defect repair",
+            "requestId": str(uuid4()),
+        }
+        response = await web.post(path + "/stream", json=body)
+        assert response.status_code == 200, response.text
+        lines = response.text.splitlines()
+        frames = [
+            (line[7:], json.loads(lines[index + 1][6:]))
+            for index, line in enumerate(lines)
+            if line.startswith("event: ")
+        ]
+        assert frames[0][0] == "start" and frames[-1][0] == "done"
+        assert frames[-1][1]["status"] == "COMPLETED"
+        assert [data for event, data in frames if event == "specialist"] == [
+            {"domain": domain, "status": status}
+            for domain in ("EXECUTION_REPORT", "DEFECT_REPAIR")
+            for status in ("RUNNING", "SUCCEEDED")
+        ]
+        replay = await web.post(path + "/stream", json=body)
+        assert "event: specialist" not in replay.text and frames[0][1]["id"] in replay.text
+        assert len(model.calls) == 2
+
+
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
 async def test_routed_turn_uses_one_budgeted_conversation_across_domains(site, adapter):
     web, db = site

@@ -25,4 +25,5 @@ export async function signInDesktop(electron: Desktop, page: DesktopPage): Promi
     await expect
         .poll(async () => (await page.evaluate(() => window.veriq.state())).user?.user.email)
         .toBe("desktop-admin@example.com");
+    await page.getByRole("button", { name: /本机工具|Desktop tools/ }).click();
 }

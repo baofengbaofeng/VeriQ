@@ -28,6 +28,7 @@ export type WorkspaceFormReference = {
     capability: WorkspaceCapability;
 };
 export type FormLauncher = {
+    href?: (reference: WorkspaceFormReference) => string | undefined;
     supports: (card: WorkspaceFormCard) => boolean;
     open: (reference: WorkspaceFormReference, signal: AbortSignal, onClose: () => void, trigger?: HTMLElement) => void;
 };

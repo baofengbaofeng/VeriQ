@@ -9,6 +9,14 @@ const guidance: Record<string, readonly [string, string]> = {
         "此功能需要已安装的本机 Runtime。",
         "This feature requires an installed local Runtime.",
     ],
+    CONTROL_ORIGIN_INVALID: [
+        "请输入 HTTPS 服务端地址或本机回环地址，不含路径、账号或参数。",
+        "Use an HTTPS or loopback origin without a path, credentials or query.",
+    ],
+    PROXY_INVALID: [
+        "请输入不含账号和密码的 HTTP(S) 代理地址及端口。",
+        "Use an HTTP(S) proxy with a port and no credentials.",
+    ],
     SOURCE_WORKBENCH_LOCAL_ONLY: [
         "源码工作台只能直连开发启动器指定的本机平台。",
         "The source workbench connects only to the local platform selected by its launcher.",
