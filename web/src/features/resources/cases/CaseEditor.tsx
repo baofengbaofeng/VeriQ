@@ -1,6 +1,12 @@
+import {
+    CaseDeclarationTable,
+    FixtureBindingValue,
+    availableFixtureName,
+    BindingField as JsonField,
+} from "../BindingFields";
 import { CaseStepFlow, type CaseFlowOptions } from "./CaseStepFlow";
 import { StepFieldFlow } from "./StepFieldFlow";
-import { EditorBindingCombobox, EditorChoices, StepIndex, useNetworkDefault } from "../editor-choices";
+import { EditorChoices, StepIndex, useNetworkDefault } from "../editor-choices";
 import { VersionSelection, useVersionSource } from "../version-selection";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 /**
@@ -10,7 +16,7 @@ import { useOperationFeedback } from "../../../components/operation-feedback";
  */
 
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import {
@@ -22,24 +28,15 @@ import {
     type StepV1,
     type ObserverV1,
 } from "@veriq/contracts";
-import { Checkbox, Radio, Section } from "@veriq/ui";
-import { Field as FormField, IconButton } from "../../../components";
+import { Checkbox, Section } from "@veriq/ui";
+import { Field as FormField } from "../../../components";
 import { DetailTable } from "../../../components/DetailTable";
-import { DataTable, Table, TableStateCell, TableViewport } from "../../../components/table-view";
-import { TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { Tooltip } from "../../../components/Tooltip";
-import { parseInputJson } from "../../../components/inline-form-validation";
-import { formJson } from "../datasets/dataset-import";
-import { invalidInlineJson } from "../editor-support";
-import { usePrimitiveRows } from "../datasets/row-identity";
 import {
     DraftFieldTarget,
     Field,
-    JsonField,
     JsonTypeSelect,
-    JsonValueControl,
     List,
-    ResourceRowAction,
     TypeMap,
     StringList,
     VersionField,
@@ -56,121 +53,6 @@ import {
     newAssertion,
     type NetworkSourcePages,
 } from "../assertions/AssertionEditor";
-
-function AddDeclarationButton({
-    label,
-    disabled,
-    onClick,
-}: {
-    label: string;
-    disabled?: boolean;
-    onClick: () => void;
-}) {
-    return (
-        <IconButton
-            tone="ghost"
-            aria-label={label}
-            tooltip={label}
-            disabled={disabled}
-            onClick={(event) => {
-                const invalid = invalidInlineJson(event.currentTarget.closest("tr"));
-                if (invalid) {
-                    invalid.focus();
-                    return;
-                }
-                onClick();
-            }}
-        >
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-        </IconButton>
-    );
-}
-
-function CaseDeclarationTable<Value>({
-    title,
-    nameLabel,
-    valueLabel,
-    removeLabel,
-    emptyLabel,
-    entries,
-    renderValue,
-    onRemove,
-    typeColumn,
-    add,
-}: {
-    title: string;
-    nameLabel: string;
-    valueLabel: string;
-    removeLabel: string;
-    emptyLabel: string;
-    entries: Record<string, Value>;
-    renderValue: (name: string, value: Value) => ReactNode;
-    onRemove: (name: string) => void;
-    typeColumn?: { label: string; render: (name: string, value: Value) => ReactNode; input: ReactNode };
-    add: { name: ReactNode; value: ReactNode; label: string; disabled: boolean; onClick: () => void };
-}) {
-    const rows = Object.entries(entries);
-    return (
-        <DataTable label={title}>
-            <TableViewport>
-                <Table className="vq-case-declaration-table" aria-label={title} appearance="standard">
-                    <colgroup>
-                        <col />
-                        {typeColumn && <col className="vq-case-declaration-type-column" />}
-                        <col />
-                        <col className="vq-case-declaration-action-column" />
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th scope="col">{nameLabel}</th>
-                            {typeColumn && <th scope="col">{typeColumn.label}</th>}
-                            <th scope="col">{valueLabel}</th>
-                            <TableActionHeader />
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.length === 0 && (
-                            <tr>
-                                <TableStateCell colSpan={typeColumn ? 4 : 3}>{emptyLabel}</TableStateCell>
-                            </tr>
-                        )}
-                        {rows.map(([name, value]) => (
-                            <tr key={name}>
-                                <td>
-                                    <Tooltip content={name}>
-                                        <span className="vq-case-declaration-name">{name}</span>
-                                    </Tooltip>
-                                </td>
-                                {typeColumn && <td>{typeColumn.render(name, value)}</td>}
-                                <td>{renderValue(name, value)}</td>
-                                <TableActionCell>
-                                    <ResourceRowAction
-                                        label={`${removeLabel} · ${name}`}
-                                        icon="remove"
-                                        onClick={() => onRemove(name)}
-                                    />
-                                </TableActionCell>
-                            </tr>
-                        ))}
-                    </tbody>
-                    <tfoot>
-                        <tr>
-                            <td className="vq-table-row-number" />
-                            <td>{add.name}</td>
-                            {typeColumn && <td>{typeColumn.input}</td>}
-                            <td>{add.value}</td>
-                            <TableActionCell>
-                                <AddDeclarationButton label={add.label} disabled={add.disabled} onClick={add.onClick} />
-                            </TableActionCell>
-                        </tr>
-                    </tfoot>
-                </Table>
-            </TableViewport>
-        </DataTable>
-    );
-}
 
 /**
  * Writes aliases back as whole own keys of an object, preventing dots from being interpreted by the form as nested
@@ -313,17 +195,20 @@ function DatasetBindingsEditor() {
     );
 }
 
-function InitialVariablesEditor() {
-    const path = "content.document.initialVariables";
+export function DeclarationEditor({ parameters }: { parameters?: string }) {
+    const path = parameters ? "content.document.parameters" : "content.document.initialVariables";
     const variables = useValue<Record<string, string> | undefined>(path) ?? {};
     const set = useSet();
     const nameId = useId();
     const [name, setName] = useState("");
     const [type, setType] = useState("string");
-    const valid = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !Object.hasOwn(variables, name);
-    const title = tx("初始变量类型声明 / Initial variable declarations");
-    const typeLabel = tx("变量类型 / Variable type");
-    const typeHint = tx("Case initial variable type hint");
+    const valid =
+        (parameters ? !validateSchema("Key", name).length : /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) &&
+        !Object.hasOwn(variables, name);
+    const title = parameters ?? tx("初始变量类型声明 / Initial variable declarations");
+    const nameLabel = tx(parameters ? "Parameter name" : "变量名 / Variable name");
+    const typeLabel = tx(parameters ? "Parameter type" : "变量类型 / Variable type");
+    const typeHint = tx(parameters ? "Parameter type hint" : "Case initial variable type hint");
     const choices = types.map((option) => (
         <ResourceSelectItem key={option} value={option}>
             {option}
@@ -334,10 +219,10 @@ function InitialVariablesEditor() {
         <Section title={title}>
             <CaseDeclarationTable
                 title={title}
-                nameLabel={tx("变量名 / Variable name")}
+                nameLabel={nameLabel}
                 valueLabel={typeLabel}
-                removeLabel={tx("删除变量 / Remove variable")}
-                emptyLabel={tx("No initial variables")}
+                removeLabel={tx(parameters ? "Remove parameter" : "删除变量 / Remove variable")}
+                emptyLabel={tx(parameters ? "No parameters" : "No initial variables")}
                 entries={variables}
                 renderValue={(key, value) => (
                     <ResourceSelectField
@@ -357,9 +242,9 @@ function InitialVariablesEditor() {
                     name: (
                         <FormField
                             htmlFor={nameId}
-                            label={tx("变量名 / Variable name")}
+                            label={nameLabel}
                             hideLabel
-                            hint={tx("Case initial variable name hint")}
+                            hint={tx(parameters ? "Catalog key hint" : "Case initial variable name hint")}
                             invalid={!!name && !valid}
                         >
                             <input id={nameId} value={name} onChange={(event) => setName(event.target.value)} />
@@ -376,7 +261,7 @@ function InitialVariablesEditor() {
                             {choices}
                         </ResourceSelectField>
                     ),
-                    label: tx("添加 / Add ") + title,
+                    label: parameters ? tx("Add parameter") : tx("添加 / Add ") + title,
                     disabled: !valid,
                     onClick: () => {
                         set(path, { ...variables, [name]: type });
@@ -389,361 +274,17 @@ function InitialVariablesEditor() {
     );
 }
 
-function isJsonObject(value: JsonValue) {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function FixtureBooleanInput({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: boolean;
-    onChange: (value: boolean) => void;
-}) {
-    const id = useId();
-    return (
-        <div className="vq-case-fixture-boolean" role="radiogroup" aria-label={label}>
-            <label>
-                <Radio name={id} value="true" checked={value} onChange={() => onChange(true)} />
-                True
-            </label>
-            <label>
-                <Radio name={id} value="false" checked={!value} onChange={() => onChange(false)} />
-                False
-            </label>
-        </div>
-    );
-}
-
-function FixtureBindingValue({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: JsonValue;
-    onChange: (value: JsonValue) => void;
-}) {
-    return (
-        <JsonValueControl
-            label={label}
-            value={value}
-            onChange={onChange}
-            hideLabel
-            hideType
-            renderString={(label, value, change) => (
-                <EditorBindingCombobox label={label} value={value} onChange={change} />
-            )}
-            renderBoolean={(label, value, change) => (
-                <FixtureBooleanInput label={label} value={value} onChange={change} />
-            )}
-            renderArray={(label, value, change) => <FixtureArrayEditor label={label} value={value} onChange={change} />}
-            renderObject={(label, value, change) => (
-                <FixtureObjectEditor label={label} value={value} onChange={change} />
-            )}
-        />
-    );
-}
-
-function FixtureMemberValue({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: JsonValue;
-    onChange: (value: JsonValue) => void;
-}) {
-    return isJsonObject(value) || Array.isArray(value) ? (
-        <FixtureJsonInput label={label} value={value} onChange={onChange} />
-    ) : (
-        <FixtureBindingValue label={label} value={value} onChange={onChange} />
-    );
-}
-
-function FixtureJsonInput({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: JsonValue;
-    onChange: (value: JsonValue) => void;
-}) {
-    const id = useId();
-    const [draft, setDraft] = useState<{ text: string; invalid: boolean }>();
-
-    function update(text: string) {
-        const parsed = parseInputJson(text);
-        const compound = parsed !== null && typeof parsed === "object";
-        try {
-            if (compound && !validateSchema("BindingJsonValue", parsed).length) {
-                setDraft({ text, invalid: false });
-                onChange(formJson(parsed as JsonValue));
-                return;
-            }
-        } catch (error) {
-            if (!(error instanceof RangeError)) throw error;
-        }
-        setDraft({ text, invalid: true });
-    }
-
-    return (
-        <FormField
-            htmlFor={id}
-            label={label}
-            hideLabel
-            invalid={draft?.invalid}
-            hint={draft?.invalid ? tx("输入有效的 JSON 对象或数组 / Enter a valid JSON object or array") : undefined}
-        >
-            <input
-                id={id}
-                data-resource-inline-json
-                value={draft?.text ?? JSON.stringify(value)}
-                onChange={(event) => update(event.target.value)}
-                onBlur={() => {
-                    if (!draft?.invalid) setDraft(undefined);
-                }}
-                onKeyDown={(event) => {
-                    if (event.key !== "Escape" || !draft?.invalid) return;
-                    event.stopPropagation();
-                    setDraft(undefined);
-                }}
-            />
-        </FormField>
-    );
-}
-
-function FixtureMemberTable({
-    label,
-    nameHeading,
-    children,
-    addRow,
-}: {
-    label: string;
-    nameHeading: string;
-    children: ReactNode;
-    addRow: ReactNode;
-}) {
-    return (
-        <TableViewport pinEdges={false}>
-            <Table className="vq-fixture-member-table" aria-label={label} numberRows={false}>
-                <colgroup>
-                    <col className="vq-fixture-member-name" />
-                    <col className="vq-fixture-member-type" />
-                    <col />
-                    <col className="vq-fixture-member-action" />
-                </colgroup>
-                <thead className="vq-visually-hidden">
-                    <tr>
-                        <th scope="col">{nameHeading}</th>
-                        <th scope="col">{tx("字段类型 / Field type")}</th>
-                        <th scope="col">{tx("字段值 / Field value")}</th>
-                        <TableActionHeader />
-                    </tr>
-                </thead>
-                <tbody>{children}</tbody>
-                <tfoot>{addRow}</tfoot>
-            </Table>
-        </TableViewport>
-    );
-}
-
-function FixtureMemberRow({
-    name,
-    label,
-    value,
-    onChange,
-    action,
-}: {
-    name: ReactNode;
-    label: string;
-    value: JsonValue;
-    onChange: (value: JsonValue) => void;
-    action: ReactNode;
-}) {
-    return (
-        <tr>
-            <th scope="row">{name}</th>
-            <td>
-                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel nestedJson />
-            </td>
-            <td>
-                <FixtureMemberValue label={label} value={value} onChange={onChange} />
-            </td>
-            <TableActionCell>{action}</TableActionCell>
-        </tr>
-    );
-}
-
-function FixtureArrayEditor({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: JsonValue[];
-    onChange: (value: JsonValue[]) => void;
-}) {
-    const rows = usePrimitiveRows(value.length);
-    const [nextValue, setNextValue] = useState<JsonValue>("");
-    const valueLabel = tx("字段值 / Field value");
-    return (
-        <FixtureMemberTable
-            label={label}
-            nameHeading={tx("Line number")}
-            addRow={
-                <FixtureMemberRow
-                    name={valueLabel + "[" + value.length + "]"}
-                    label={label + "[" + value.length + "]"}
-                    value={nextValue}
-                    onChange={setNextValue}
-                    action={
-                        <AddDeclarationButton
-                            label={tx("添加值 / Add value")}
-                            onClick={() => {
-                                rows.append();
-                                onChange([...value, nextValue]);
-                                setNextValue("");
-                            }}
-                        />
-                    }
-                />
-            }
-        >
-            {value.map((item, index) => {
-                const itemLabel = label + "[" + index + "]";
-                return (
-                    <FixtureMemberRow
-                        key={rows.keys[index]}
-                        name={valueLabel + "[" + index + "]"}
-                        label={itemLabel}
-                        value={item}
-                        onChange={(next) =>
-                            onChange(value.map((entry, position) => (position === index ? next : entry)))
-                        }
-                        action={
-                            <ResourceRowAction
-                                label={tx("删除 / Remove") + " · " + itemLabel}
-                                icon="remove"
-                                onClick={() => {
-                                    rows.remove(index);
-                                    onChange(value.filter((_, position) => position !== index));
-                                }}
-                            />
-                        }
-                    />
-                );
-            })}
-        </FixtureMemberTable>
-    );
-}
-
-function availableFixtureName(entries: Record<string, JsonValue>, name: string) {
-    return Boolean(name) && !Object.hasOwn(entries, name) && !["__proto__", "constructor", "prototype"].includes(name);
-}
-
-function FixtureObjectEditor({
-    label,
-    value,
-    onChange,
-}: {
-    label: string;
-    value: Record<string, JsonValue>;
-    onChange: (value: Record<string, JsonValue>) => void;
-}) {
-    const id = useId();
-    const [name, setName] = useState("");
-    const [nextValue, setNextValue] = useState<JsonValue>("");
-    const valid = availableFixtureName(value, name);
-    const nameLabel = tx("字段名 / Field name");
-    const nextLabel = tx("{{value0}} 字段值 / Field value", { value0: label });
-    return (
-        <FixtureMemberTable
-            label={label}
-            nameHeading={nameLabel}
-            addRow={
-                <FixtureMemberRow
-                    name={
-                        <FormField
-                            htmlFor={id}
-                            label={tx("{{value0}} 字段名 / Field name", { value0: label })}
-                            invalid={!!name && !valid}
-                            hideLabel
-                        >
-                            <input
-                                id={id}
-                                placeholder={nameLabel}
-                                value={name}
-                                onChange={(event) => setName(event.target.value)}
-                            />
-                        </FormField>
-                    }
-                    label={nextLabel}
-                    value={nextValue}
-                    onChange={setNextValue}
-                    action={
-                        <AddDeclarationButton
-                            label={tx("添加属性 / Add property")}
-                            disabled={!valid}
-                            onClick={() => {
-                                onChange({ ...value, [name]: nextValue });
-                                setName("");
-                                setNextValue("");
-                            }}
-                        />
-                    }
-                />
-            }
-        >
-            {Object.entries(value).map(([key, item]) => {
-                const propertyLabel = label + "." + key;
-                return (
-                    <FixtureMemberRow
-                        key={key}
-                        name={
-                            <Tooltip content={key}>
-                                <span className="vq-case-declaration-name">{key}</span>
-                            </Tooltip>
-                        }
-                        label={propertyLabel}
-                        value={item}
-                        onChange={(next) => onChange({ ...value, [key]: next })}
-                        action={
-                            <ResourceRowAction
-                                label={tx("删除 / Remove") + " · " + propertyLabel}
-                                icon="remove"
-                                onClick={() => {
-                                    const { [key]: _removed, ...remaining } = value;
-                                    onChange(remaining);
-                                }}
-                            />
-                        }
-                    />
-                );
-            })}
-        </FixtureMemberTable>
-    );
-}
-
 function FixtureFieldValue(props: Parameters<typeof FixtureBindingValue>[0]) {
     const hintId = useId();
     const { value } = props;
     const kind = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
     return (
-        <div
-            className="vq-field vq-case-fixture-field-value"
-            role="group"
-            aria-label={props.label}
-            aria-describedby={hintId}
-        >
+        <fieldset className="vq-field vq-case-fixture-field-value" aria-label={props.label} aria-describedby={hintId}>
             <FixtureBindingValue {...props} />
             <span className="vq-field-hint" id={hintId}>
                 {tx(`Case fixture value hint ${kind}`)}
             </span>
-        </div>
+        </fieldset>
     );
 }
 
@@ -912,7 +453,11 @@ export function CaseEditor({
     );
     return (
         <EditorChoices source={source}>
-            {flow ? (
+            {flow && caseFlow ? (
+                <fieldset className="vq-case-settings-fields" disabled={caseFlow.readOnly || caseFlow.busy}>
+                    <DeclarationEditor parameters={tx("流程参数声明 / Flow parameters")} />
+                </fieldset>
+            ) : flow ? (
                 <TypeMap name="content.document.parameters" label={tx("流程参数声明 / Flow parameters")} />
             ) : (
                 <fieldset className="vq-case-settings-fields" disabled={caseFlow?.readOnly || caseFlow?.busy}>
@@ -969,7 +514,7 @@ export function CaseEditor({
                         </div>
                     </Section>
                     <DatasetBindingsEditor />
-                    <InitialVariablesEditor />
+                    <DeclarationEditor />
                     <FixtureBindingsEditor />
                     {!caseFlow && checkpoint}
                 </fieldset>
@@ -977,6 +522,7 @@ export function CaseEditor({
             {caseFlow && (
                 <CaseStepFlow
                     options={caseFlow}
+                    flow={flow}
                     checkpoint={checkpoint}
                     source={choiceSource}
                     createStep={newStep}
@@ -984,7 +530,7 @@ export function CaseEditor({
                         <StepFields
                             path={path}
                             versions={versions}
-                            scope="CASE"
+                            scope={flow ? "FLOW" : "CASE"}
                             caseStepForm={caseFlow.readOnly ? "preview" : "drawer"}
                             drawerPageKeys={pageKeys}
                         />
@@ -1042,19 +588,30 @@ const newObserver = (): ObserverV1 => ({
     path: "/",
 });
 
-function StepAssertionFlow({
+export function StepAssertionFlow({
+    scope,
+    standalone,
     name,
     phase,
     versions,
 }: {
     name: string;
-    phase: "BEFORE" | "AFTER";
+    scope: "CASE" | "FLOW" | "ASSERTION";
+    standalone?: CaseFlowOptions;
+    phase: "BEFORE" | "AFTER" | "TEMPLATE";
     versions: VersionOption[];
 }) {
     return (
         <StepFieldFlow<AssertionV1>
             name={name}
-            title={tx(phase === "BEFORE" ? "前置断言 / Before assertions" : "后置断言 / After assertions")}
+            standalone={standalone}
+            title={tx(
+                phase === "TEMPLATE"
+                    ? "断言 / Assertions"
+                    : phase === "BEFORE"
+                      ? "前置断言 / Before assertions"
+                      : "后置断言 / After assertions",
+            )}
             hint={phase === "BEFORE" && <BeforeAssertionHint />}
             schema="AssertionV1"
             create={newAssertion}
@@ -1064,8 +621,8 @@ function StepAssertionFlow({
                     versions={versions}
                     pageKeys={[]}
                     phase={phase}
-                    scope="CASE"
-                    editorChoices
+                    scope={scope}
+                    editorChoices={phase !== "TEMPLATE"}
                 />
             )}
             itemName={(item) => item.id}
@@ -1117,7 +674,7 @@ function StepFields({
         <Field
             name={`${path}.id`}
             label={tx("步骤 ID / Step ID")}
-            hint={caseStepForm ? tx("Case step ID hint") : undefined}
+            hint={caseStepForm ? tx(scope === "FLOW" ? "Flow step ID hint" : "Case step ID hint") : undefined}
         />
     );
     const action = (
@@ -1193,7 +750,7 @@ function StepFields({
                 name={`${path}.pageKey`}
                 label={tx("动作页面 / Action page")}
                 choice={!drawer && !recordingPages && scope === "CASE" ? "pages" : undefined}
-                options={drawer ? (drawerPageKeys ?? []) : scope === "CASE" ? recordingPages?.before : undefined}
+                options={scope === "CASE" ? (drawer ? (drawerPageKeys ?? []) : recordingPages?.before) : undefined}
                 showUnlistedValue={scope === "CASE"}
                 optional
                 hint={
@@ -1354,8 +911,18 @@ function StepFields({
                     </div>
                 </Section>
                 <Section title={tx("断言 / Assertions")}>
-                    <StepAssertionFlow name={`${path}.beforeAssertions`} phase="BEFORE" versions={versions} />
-                    <StepAssertionFlow name={`${path}.afterAssertions`} phase="AFTER" versions={versions} />
+                    <StepAssertionFlow
+                        scope={scope}
+                        name={`${path}.beforeAssertions`}
+                        phase="BEFORE"
+                        versions={versions}
+                    />
+                    <StepAssertionFlow
+                        scope={scope}
+                        name={`${path}.afterAssertions`}
+                        phase="AFTER"
+                        versions={versions}
+                    />
                 </Section>
                 <StepFieldFlow<ObserverV1>
                     name={`${path}.observers`}

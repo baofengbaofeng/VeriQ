@@ -47,6 +47,8 @@ import {
 import type { ReportNavigation } from "./attachments/RunCard";
 import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
+import { createPortal } from "react-dom";
+import { AgentRail } from "./sessions/AgentRail";
 import { AgentSessionHistory } from "./sessions/AgentSessionHistory";
 
 /**
@@ -217,6 +219,7 @@ type WorkspaceConversationModelProps = WorkspaceConversationProps & {
 function WorkspaceModelBoundary(props: WorkspaceConversationProps) {
     const { workspace, owner, adapter, signal, onWorkspaceReadDenied } = props;
     const presentation = useContext(AgentConversationPresentation);
+    const rail = useContext(AgentRail);
     const { settings } = useAgentSettings(workspace, owner, adapter, signal, onWorkspaceReadDenied);
     const configured = settings.data?.providerStatus !== "UNCONFIGURED";
     if (presentation && !settings.data) {
@@ -228,7 +231,7 @@ function WorkspaceModelBoundary(props: WorkspaceConversationProps) {
             <Spinner label={tx("Loading VeriQ…")} />
         );
     }
-    if (presentation && !configured) {
+    if (presentation && !rail && !configured) {
         return (
             <div className="vq-agent-unconfigured">
                 <p className="vq-agent-empty" role="status">
@@ -288,6 +291,7 @@ function WorkspaceConversation({
     const [search, setSearch] = useState("");
     const [sessionSearch, setSessionSearch] = useState("");
     const [archived, setArchived] = useState(false);
+    const rail = useContext(AgentRail);
     const [historyOpen, setHistoryOpen] = useState(false);
     const historyButton = useRef<HTMLButtonElement>(null);
     const sessionPickerId = useId();
@@ -588,6 +592,19 @@ function WorkspaceConversation({
                 void cache.invalidateQueries({ queryKey: key });
             }}
         />
+    ) : rail ? (
+        <div className="vq-desktop-welcome">
+            <svg width="34" height="34" aria-hidden="true">
+                <use href={icons + "#agent-assistant"} />
+            </svg>
+            <strong>{workspace.name}</strong>
+            <p>{tx(configured ? "Select a conversation or start a new one." : "No AI Provider configured")}</p>
+            {!workspace.archived && (
+                <Button tone="primary" disabled={creating || !configured} onClick={() => void createNew()}>
+                    {tx("Start a conversation")}
+                </Button>
+            )}
+        </div>
     ) : (
         <p className="vq-agent-empty">{tx("Choose or create a conversation.")}</p>
     );
@@ -627,33 +644,35 @@ function WorkspaceConversation({
         }
     }, [historyOpen]);
 
+    const history = (
+        <AgentSessionHistory
+            id={sessionPickerId}
+            rows={rows}
+            selected={selected?.id}
+            archived={archived}
+            onArchived={setArchived}
+            search={sessionSearch}
+            onSearch={setSessionSearch}
+            onChoose={(id) => {
+                if (id !== selected?.id) choose(id);
+                closeHistory();
+            }}
+            onBack={rail ? undefined : closeHistory}
+            busy={search !== sessionSearch.trim() || directory.isFetching}
+            error={directory.error}
+            onRetry={() => void retrySessions()}
+            onMore={canLoadMore ? () => directory.view.setPage(directory.params.page + 1) : undefined}
+            onLess={directory.params.page > 1 ? () => directory.view.setPage(directory.params.page - 1) : undefined}
+        />
+    );
     return (
         <div className="vq-agent">
             {!presentation && !configured && <p className="vq-agent-empty">{tx("No model configured yet")}</p>}
-            {presentation && historyOpen && (
-                <AgentSessionHistory
-                    id={sessionPickerId}
-                    rows={rows}
-                    selected={selected?.id}
-                    archived={archived}
-                    onArchived={setArchived}
-                    search={sessionSearch}
-                    onSearch={setSessionSearch}
-                    onChoose={(id) => {
-                        if (id !== selected?.id) choose(id);
-                        closeHistory();
-                    }}
-                    onBack={closeHistory}
-                    busy={search !== sessionSearch.trim() || directory.isFetching}
-                    error={directory.error}
-                    onRetry={() => void retrySessions()}
-                    onMore={canLoadMore ? () => directory.view.setPage(directory.params.page + 1) : undefined}
-                    onLess={
-                        directory.params.page > 1 ? () => directory.view.setPage(directory.params.page - 1) : undefined
-                    }
-                />
-            )}
-            <div className={presentation ? "vq-agent-web-chat" : "vq-agent-workspace-chat"} hidden={historyOpen}>
+            {rail ? createPortal(history, rail) : presentation && historyOpen && history}
+            <div
+                className={presentation ? "vq-agent-web-chat" : "vq-agent-workspace-chat"}
+                hidden={!rail && historyOpen}
+            >
                 {presentation ? (
                     <div className="vq-agent-web-toolbar">
                         <Tooltip content={selectedTitle || undefined}>
@@ -678,28 +697,30 @@ function WorkspaceConversation({
                                     </svg>
                                 </IconButton>
                             )}
-                            <IconButton
-                                ref={historyButton}
-                                tone="ghost"
-                                aria-label={tx("Session history")}
-                                tooltip={tx("Session history")}
-                                aria-expanded={historyOpen}
-                                aria-controls={historyOpen ? sessionPickerId : undefined}
-                                onClick={(event) => {
-                                    event.currentTarget.dataset.restoreFocus = "true";
-                                    setHistoryOpen(true);
-                                }}
-                            >
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                    <path
-                                        d="M3 12a9 9 0 1 1 2.64 6.36M3 12V6m0 6h6m3-5v5l3 2"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                </svg>
-                            </IconButton>
+                            {!rail && (
+                                <IconButton
+                                    ref={historyButton}
+                                    tone="ghost"
+                                    aria-label={tx("Session history")}
+                                    tooltip={tx("Session history")}
+                                    aria-expanded={historyOpen}
+                                    aria-controls={historyOpen ? sessionPickerId : undefined}
+                                    onClick={(event) => {
+                                        event.currentTarget.dataset.restoreFocus = "true";
+                                        setHistoryOpen(true);
+                                    }}
+                                >
+                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                        <path
+                                            d="M3 12a9 9 0 1 1 2.64 6.36M3 12V6m0 6h6m3-5v5l3 2"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                        />
+                                    </svg>
+                                </IconButton>
+                            )}
                             <div className="vq-agent-conversation-actions" ref={setConversationActions} />
                         </div>
                     </div>

@@ -1,3 +1,4 @@
+import { BindingField as JsonField } from "../BindingFields";
 import { useNetworkDefault } from "../editor-choices";
 /**
  * Assertion list editor: switches operator/expected value by type and supports template version references and
@@ -8,16 +9,7 @@ import { useNetworkDefault } from "../editor-choices";
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AssertionV1, DatasetQuery } from "@veriq/contracts";
-import {
-    Field,
-    JsonField,
-    List,
-    VersionField,
-    useValue,
-    useSet,
-    type VersionOption,
-    type PageReferenceScope,
-} from "../fields";
+import { Field, List, VersionField, useValue, useSet, type VersionOption, type PageReferenceScope } from "../fields";
 const assertionTypes = [
     "ui",
     "url",

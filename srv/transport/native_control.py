@@ -500,7 +500,7 @@ async def _authorize_request(
             raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee OAuth is not configured")
         state.oauth_identity = await services.verifier.verify(request.headers["Authorization"])
         state.oauth_session = await sync_to_async(establish_native_oauth)(
-            state.alias, services.config.session_hours, state.oauth_identity
+            state.alias, services.config.employee_oauth_session_hours, state.oauth_identity
         )
 
 

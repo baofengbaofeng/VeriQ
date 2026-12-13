@@ -12,6 +12,8 @@ type S = PlatformComponents["schemas"];
  */
 export interface DesktopState {
     sourceWorkbench?: true;
+    sourceOrigins?: string[];
+    proxy?: string;
     origin: string;
     user?: { user: S["UserDTO"]; expiresAt: string };
     workspace?: S["WorkspaceDTO"];

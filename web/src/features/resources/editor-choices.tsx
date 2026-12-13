@@ -35,7 +35,8 @@ type Reader = {
     key: readonly [string, number];
     read(filter: EditorChoiceFilter, page: PageQuery, signal: AbortSignal): Promise<TemporaryPage<string>>;
 };
-const Current = createContext<Reader | undefined>(undefined);
+// A missing provider uses a text field. A pending reader keeps the combobox mounted while choices refresh.
+const Current = createContext<Reader | undefined | null>(null);
 export const StepIndex = createContext<number | undefined>(undefined);
 const expired = (error: unknown) =>
     /TABLE_QUERY_(EXPIRED|NOT_FOUND)|STALE_TABLE_QUERY/.test(
@@ -61,6 +62,12 @@ export function EditorBindingCombobox({
         enabled: open && !!reader,
         gcTime: 0,
     });
+    if (reader === null)
+        return (
+            <Field htmlFor={id} label={label} hideLabel>
+                <input id={id} value={value} onChange={(event) => onChange(event.currentTarget.value)} />
+            </Field>
+        );
     return (
         <Field htmlFor={id} label={label} hideLabel>
             <SearchCombobox

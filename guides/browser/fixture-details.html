@@ -31,6 +31,12 @@
                     filter consumers by kind and status.
                 </dd>
             </dl>
+            <p>
+                For an object, enter a property name and type in the last row, mark it required if needed and choose
+                the plus button. For an array, select the item type. For either kind of child, choose <code>json</code>
+                to enter a nested schema such as <code>{"type":"array","items":{"type":"string"}}</code>.
+                Use <strong>Complete schema fields</strong> to edit the full definition and apply it to the form.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 The VeriQ sample fixture service uses <code>POST /prepare</code>, <code>GET /query</code> and
@@ -78,6 +84,12 @@
                     -->在版本页签查看已发布记录。在设置与引用下打开资源设置，或在引用影响中按类型和状态筛选引用方。
                 </dd>
             </dl>
+            <p>
+                根类型选 <code>object</code> 时，在表格末行填写字段名、选择类型，按需勾选必需，再点加号。
+                选 <code>array</code> 时，直接选择数组元素类型。字段或元素还要嵌套时，选 <code>json</code>
+                并填写子项的 Schema，例如 <code>{"type":"array","items":{"type":"string"}}</code>。
+                也可打开<strong>完整 Schema 高级字段</strong>，编辑完整定义后应用到表单。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 VeriQ 示例夹具服务使用 <code>POST /prepare</code>、<code>GET /query</code> 和

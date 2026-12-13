@@ -113,7 +113,7 @@ function ResourceWorkspaceContent({
     const suiteList = webConsole && fixedKind === "SUITE" && !creatingPage;
     const caseList = webConsole && fixedKind === "CASE" && !creatingPage;
     const managedList = suiteList || caseList;
-    const validateCreateFields = catalog || caseList;
+    const validateCreateFields = modernToolbar && !datasetToolbar && !suiteList;
     const heading = useRef<HTMLHeadingElement>(null);
     const newResource = useRef<HTMLButtonElement>(null);
     const copyDatasetButton = useRef<HTMLButtonElement>(null);
@@ -773,7 +773,7 @@ function ResourceWorkspaceContent({
             htmlFor={keyFieldId}
             label={tx("Key")}
             hint={
-                catalog
+                validateCreateFields
                     ? tx("Catalog key hint")
                     : datasetToolbar
                       ? t("datasetKeyHint")
@@ -791,7 +791,9 @@ function ResourceWorkspaceContent({
                 required
                 disabled={createInDialog && busy}
                 pattern={
-                    catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]{0,159}` : String.raw`[A-Za-z_][A-Za-z0-9_\-]{0,159}`
+                    validateCreateFields
+                        ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]{0,159}`
+                        : String.raw`[A-Za-z_][A-Za-z0-9_\-]{0,159}`
                 }
                 value={key}
                 onFocus={() => setInvalidCreateFields((current) => ({ ...current, key: false }))}

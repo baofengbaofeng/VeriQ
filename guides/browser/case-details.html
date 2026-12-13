@@ -30,6 +30,11 @@
                     to filter consumers by kind and status.
                 </dd>
             </dl>
+            <p>
+                Edit steps in the side drawer. Save each assertion, observer or extraction in its dialog before
+                saving the step. For fixture inputs and step values, choose <code>json</code> for a nested property
+                or item and enter an object or array such as <code>[{"id":1}]</code>. Correct invalid JSON before saving.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 For <code>employee_form_smoke</code>, use Title <strong>Employee form smoke check</strong>, Case kind
@@ -48,8 +53,8 @@
                     <code>EMP-DIR-01</code>.
                 </li>
                 <li>
-                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
-                    passes, choose <strong>Publish version</strong>. Confirm the published entry under
+                    Choose <strong>Save draft</strong>, then <strong>Publish version</strong>. Publication runs
+                    validation automatically. Confirm the published entry under
                     <strong>Versions</strong>.
                 </li>
             </ol>
@@ -78,6 +83,11 @@
                 <dt>版本和设置与引用</dt>
                 <dd>查看已发布版本并与草稿比较。在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
             </dl>
+            <p>
+                在右侧抽屉中编辑步骤。先在弹窗中保存断言、监听器或变量提取，再保存步骤。
+                夹具输入和步骤参数中的属性或数组元素需要嵌套时，选 <code>json</code>，直接输入对象或数组，
+                例如 <code>[{"id":1}]</code>。请修正无效的 JSON 后再保存。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 以 <code>employee_form_smoke</code> 为例。标题填<strong>员工表单冒烟检查</strong>，读写类型选
@@ -94,8 +104,8 @@
                     <code>visible</code>，勾选预期，严重性选 <code>BLOCK</code>，预期依据填 <code>EMP-DIR-01</code>。
                 </li>
                 <li>
-                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong
-                    >。在<strong>版本</strong>中核对新记录。
+                    点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。系统自动执行编译校验，
+                    发布成功后在<strong>版本</strong>中核对新记录。
                 </li>
             </ol>
             <h2>结果与影响</h2>

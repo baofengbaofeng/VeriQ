@@ -25,6 +25,7 @@ import { NewInboxNotices } from "../features/notifications/NewInboxNotices";
 import { catalogDetailRoute, catalogListPath } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { ThemeToggle, useThemePreference } from "./theme-toggle";
+import { DesktopHost } from "./desktop-host";
 import { PageGuide } from "./guides/PageGuide";
 import { localTimeZone, useDisplayTimeZone } from "../i18n/display-time-zone";
 
@@ -38,7 +39,7 @@ import logoIcon from "../../../assets/branding/veriq-logo.svg";
  * Menu icons reuse TailAdmin's outlines and the current text color; the readable name of a link or button always comes
  * from its text.
  */
-function Icon({ name }: { name: string }) {
+export function Icon({ name }: { name: string }) {
     return (
         <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
             <use href={`${adminIcons}#${name}`} />
@@ -302,6 +303,7 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
     const location = useLocation();
     const [collapsedGroups, setCollapsedGroups] = useState<MenuGroup[]>([]);
     const navigation = useRef<HTMLElement>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the active link changes with the route.
     useLayoutEffect(() => {
         if (!collapsed) return;
         // Keep the current link within the rail without moving focus or scrolling the page.
@@ -502,10 +504,11 @@ function AccountPreferenceMenu<Value extends string>({
 /**
  * The sidebar account menu hands off focus to the selected route.
  */
-function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
+export function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     const { language, setLanguage } = useAppLocale();
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
+    const desktop = useContext(DesktopHost);
     const unreadDescription = useId();
     const { user } = useContext(Auth);
     const { snapshot } = useInbox();
@@ -589,6 +592,19 @@ function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =>
                                 <Icon name="settings" />
                                 {tx("Account settings")}
                             </DropdownMenu.Item>
+                            {desktop && (
+                                <DropdownMenu.Item
+                                    className="vq-menu-item"
+                                    onSelect={() => {
+                                        leaving.current = true;
+                                        trigger.current?.focus({ preventScroll: true });
+                                        desktop.settings();
+                                    }}
+                                >
+                                    <Icon name="settings" />
+                                    {tx("Desktop settings")}
+                                </DropdownMenu.Item>
+                            )}
                             <DropdownMenu.Item
                                 className="vq-menu-item"
                                 aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
@@ -650,7 +666,7 @@ function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =>
                     </DropdownMenu.Portal>
                 </DropdownMenu.Root>
             </div>
-            <PageGuide iconOnly />
+            {desktop?.docked ? <desktop.guide article="test-agent" iconOnly /> : <PageGuide iconOnly />}
         </div>
     );
 }
@@ -669,6 +685,7 @@ function Header({
 }) {
     useAppLocale();
     const { user } = useContext(Auth);
+    const desktop = useContext(DesktopHost);
     return (
         <header className="vq-header" ref={headerRef}>
             {user ? (
@@ -691,6 +708,7 @@ function Header({
             {user && <WorkspaceControls visible />}
             {user ? (
                 <div className="vq-header-agent">
+                    {desktop?.controls}
                     <AgentPanel />
                 </div>
             ) : (
@@ -711,8 +729,9 @@ function Header({
  */
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
     const { user } = useContext(Auth);
+    const desktop = useContext(DesktopHost);
     const shell = <ConsoleShell onLogout={onLogout}>{children}</ConsoleShell>;
-    return user ? (
+    return user && !desktop ? (
         <AccountPreferences key={user.id} owner={user.id}>
             {shell}
         </AccountPreferences>

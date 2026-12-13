@@ -35,7 +35,11 @@ import { Proposal, ActionReceipt } from "./Proposal";
 import { CapabilityCard } from "./CapabilityCard";
 import { FormReceipts } from "../forms/FormReceipts";
 import { RunCard, type ReportNavigation, type RunReference } from "../attachments/RunCard";
-import { BackgroundTasks, useAgentTasks } from "../tasks/BackgroundTasks";
+import { Link } from "react-router-dom";
+import { resourceDetailHref } from "../../resources/resource-routes";
+import { AgentRail } from "../sessions/AgentRail";
+import { UuidText } from "@veriq/ui";
+import { BackgroundTasks, taskStates, useAgentTasks } from "../tasks/BackgroundTasks";
 import { Markdown } from "./Markdown";
 import { agentConfirmation, canConfirmAgentAction } from "./confirmations";
 import { useAgentReplyVisibility } from "./reply-visibility";
@@ -52,6 +56,46 @@ import {
 } from "../attachments/Attachments";
 
 type Turn = AgentSchemas["AgentTurnDTO"];
+const specialistNames = {
+    TEST_DESIGN: "Test design specialist",
+    EXECUTION_REPORT: "Execution report specialist",
+    DEFECT_REPAIR: "Defect repair specialist",
+} as const;
+type Specialist = keyof typeof specialistNames;
+type Progress = { domain: Specialist; status: "RUNNING" | "SUCCEEDED" | "FAILED" };
+type LiveProgress = { turnId: string; states: Partial<Record<Specialist, Progress["status"]>> };
+
+// Only this live stream has per-specialist events. A failed historical turn does not tell us which calls ran.
+function SpecialistProgress({ turn, live }: { turn?: Turn; live?: LiveProgress }) {
+    if (!turn) return null;
+    const current = turn.id === live?.turnId ? live.states : undefined;
+    return turn.routing?.domains.map((domain) => {
+        if (domain === "GENERAL" || !Object.hasOwn(specialistNames, domain)) return null;
+        const observed = current?.[domain];
+        const state =
+            turn.status === "COMPLETED"
+                ? "SUCCEEDED"
+                : turn.status === "FAILED" && observed === "RUNNING"
+                  ? undefined
+                  : observed;
+        const label =
+            state === "RUNNING"
+                ? "Running"
+                : state === "SUCCEEDED"
+                  ? "Succeeded"
+                  : state === "FAILED"
+                    ? "Failed"
+                    : turn.status === "FAILED"
+                      ? "Turn failed"
+                      : "Routed";
+        return (
+            <div key={domain}>
+                <span>{tx(specialistNames[domain])}</span>
+                <span data-state={state ?? "UNKNOWN"}>{tx(label)}</span>
+            </div>
+        );
+    });
+}
 
 // When the same page reopens a session, the query cache may still show an old proposal; the pending-review denial
 // stays in the retry scope until the new proposal actually displays.
@@ -215,6 +259,7 @@ function Thread({
     const [updates, setUpdates] = useState(() => new Map<string, Turn>());
     const [streamText, setStreamText] = useState(() => new Map<string, string>());
     const [thinkingText, setThinkingText] = useState(() => new Map<string, string>());
+    const [specialists, setSpecialists] = useState<LiveProgress>();
     const [streamSteps, setStreamSteps] = useState(() => new Map<string, Step[]>());
     const [openThinking, setOpenThinking] = useState(() => new Map<string, boolean>());
     const [completedRuns, setCompletedRuns] = useState(() => new Set<string>());
@@ -375,7 +420,9 @@ function Thread({
         messages.scrollTo({ top: messages.scrollHeight, behavior: autoScrolled.current ? "smooth" : "instant" });
         autoScrolled.current = true;
     }, [focusTurnId, lastTurnKey, sessionId, history.atLatest, presentation]);
+    const rail = useContext(AgentRail);
     const tasks = useAgentTasks({
+        pinned: !!rail,
         runIds: references.map((run) => run.id),
         owner,
         workspaceId: workspace.id,
@@ -587,6 +634,20 @@ function Thread({
                         next.set(turnId, (next.get(turnId) ?? "") + text);
                         return next;
                     });
+                } else if (value.event === "specialist" && turnId && rail) {
+                    const progress = JSON.parse(value.data) as Progress;
+                    if (
+                        !Object.hasOwn(specialistNames, progress.domain) ||
+                        !["RUNNING", "SUCCEEDED", "FAILED"].includes(progress.status)
+                    )
+                        continue;
+                    setSpecialists((previous) => ({
+                        turnId,
+                        states: {
+                            ...(previous?.turnId === turnId ? previous.states : {}),
+                            [progress.domain]: progress.status,
+                        },
+                    }));
                 } else if (value.event === "step") {
                     const step = JSON.parse(value.data) as Step;
                     setStreamSteps((previous) => {
@@ -1098,6 +1159,23 @@ function Thread({
                                 />
                             )}
                             {turn.receipt && <ActionReceipt receipt={turn.receipt} />}
+                            {rail &&
+                                turn.receipt &&
+                                (turn.receipt.type === "SAVE_RESOURCE_DRAFTS"
+                                    ? turn.receipt.items
+                                    : turn.receipt.type === "SAVE_RESOURCE_DRAFT"
+                                      ? [turn.receipt]
+                                      : []
+                                ).map((item) => (
+                                    <div key={item.resourceId} className="vq-agent-message-actions">
+                                        <Link
+                                            className="vq-btn vq-btn-ghost"
+                                            to={resourceDetailHref(item.kind, workspace.id, item.resourceId)}
+                                        >
+                                            {tx("Open resource")} · {item.kind}
+                                        </Link>
+                                    </div>
+                                ))}
                             {references
                                 .filter((run) => run.turnId === turn.id)
                                 .map((run) => (
@@ -1196,6 +1274,32 @@ function Thread({
     return (
         <Frame turns={turns} running={busy} canSend={Boolean(canSend) && !busy} send={send}>
             <article className="vq-agent-thread">
+                {rail &&
+                    tasks.enabled &&
+                    createPortal(
+                        <section className="vq-desktop-tasks" aria-label={tx("Subagents")}>
+                            <strong>{tx("Subagents")}</strong>
+                            <SpecialistProgress turn={lastTurn} live={specialists} />
+                            <AgentError error={tasks.error} retry={tasks.retry} />
+                            {!tasks.error && !tasks.loading && !tasks.items?.length && (
+                                <p>{tx("No background tasks.")}</p>
+                            )}
+                            {!tasks.error &&
+                                tasks.items?.map((task) => (
+                                    <div key={task.id}>
+                                        <UuidText>{task.runId}</UuidText>
+                                        <span data-state={task.state}>{tx(taskStates[task.state])}</span>
+                                        {navigate(task.runId)}
+                                    </div>
+                                ))}
+                            {tasks.more && (
+                                <Button tone="ghost" onClick={tasks.loadMore}>
+                                    {tx("Load more")}
+                                </Button>
+                            )}
+                        </section>,
+                        rail,
+                    )}
                 {actionsHost ? (
                     createPortal(toolbar, actionsHost)
                 ) : (

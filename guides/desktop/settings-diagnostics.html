@@ -11,15 +11,18 @@
         <article lang="en">
             <h1>Settings &amp; diagnostics</h1>
             <p>
-                Configure the platform connection and inspect the installed Runtime and the local materials it retains.
+                Before signing in, click the gear at the top right. In Agent or Web mode, open your account menu at
+                the bottom left and choose <strong>Desktop settings</strong>. The same dialog opens over your current view.
+                Save any drafts first. Changing connections ends the current desktop session and requires a new sign-in.
             </p>
             <h2>What you see</h2>
             <dl>
-                <dt>Connection &amp; storage</dt>
+                <dt>Connection</dt>
                 <dd>
-                    Set the Server origin and optional HTTP(S) Proxy, and use
+                    Set the Server origin and optional HTTP(S) proxy. In Diagnostics, use
                     <strong>Open resource directory</strong> to locate the current private profile. TLS uses the system
-                    trust store. The source workbench has a preset, read-only Origin and limited local diagnostics.
+                    trust store. The source build connects directly to the local servers specified by its launcher and
+                    returns to its default address after restart. The installed build remembers the server and proxy.
                 </dd>
                 <dt>Issuer trust and Diagnostics &amp; recovery</dt>
                 <dd>
@@ -69,13 +72,14 @@
         </article>
         <article lang="zh-CN">
             <h1>设置与诊断</h1>
-            <p>配置平台连接，检查已安装的 Runtime 和本机保留材料。</p>
+            <p>未登录时点击右上角齿轮。登录后在 Agent 或网页模式下，点击左下角用户菜单中的<strong>客户端设置</strong>。
+                两个入口都在当前界面弹出同一窗口。变更连接后需重新登录，请先保存草稿。</p>
             <h2>页面信息</h2>
             <dl>
-                <dt>连接与存储</dt>
+                <dt>连接</dt>
                 <dd>
-                    可设置服务端 Origin 和可选的 HTTP(S) 代理。点击<strong>打开资源目录</strong>可定位当前私有档案。TLS
-                    使用系统信任库。源码工作台的 Origin 预设为只读，可用的本机诊断有限。
+                    安装版保存服务端地址和可选的 HTTP(S) 代理。在「诊断」中点击<strong>打开资源目录</strong>可定位当前私有档案。TLS
+                    使用系统信任库。源码版可在启动器指定的本机服务之间切换，使用直连，重启后恢复默认地址。
                 </dd>
                 <dt>签发者信任和自检与恢复</dt>
                 <dd>

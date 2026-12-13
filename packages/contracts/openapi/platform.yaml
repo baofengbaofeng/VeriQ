@@ -6587,7 +6587,7 @@
                 "operationId": "streamAgentTurn",
                 "tags": ["agent"],
                 "summary": "Submit an employee conversation turn as a server-sent event stream",
-                "description": "Uses the same input and ownership checks as submitAgentTurn. The stream emits start, delta, thinking (provider summary only), step, and either done with the authoritative turn or error with a domain code. Replays and confirmations can complete immediately.",
+                "description": "Uses the same input and ownership checks as submitAgentTurn. The stream emits start, delta, thinking (provider summary only), step, optional specialist progress (domain TEST_DESIGN, EXECUTION_REPORT or DEFECT_REPAIR and status RUNNING, SUCCEEDED or FAILED), and either done with the authoritative turn or error with a domain code. Replays and confirmations can complete immediately.",
                 "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {

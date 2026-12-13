@@ -1,6 +1,7 @@
 import { signIn } from "../features/accounts/sign-in";
 import { DeviceManagement, useDeviceManagement } from "../features/agent/DeviceManagement";
 import { LocalHistory } from "../features/reports/LocalHistory";
+import { DesktopSettings } from "../features/settings/DesktopSettings";
 import { DesktopRolePolicy } from "../features/settings/DesktopRolePolicy";
 import { desktopEnumLabel } from "../presentation/desktop-enums";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +10,10 @@ import { Tooltip } from "@veriq/ui";
 import {
     AccountPreferences,
     useSavePreference,
+    NavigationIcon,
+    AuthCard,
+    AuthFrame,
+    DesktopConsole,
     Button,
     useOperationFeedback,
     Spinner,
@@ -32,11 +37,11 @@ import { RetentionPanel } from "../features/settings/RetentionPanel";
 import { RecordingResources } from "../features/recording/RecordingResources";
 import { RecordingWorkspace } from "../features/recording/RecordingWorkspace";
 import { desktopErrorCode, desktopErrorMessage, desktopStateLabel } from "../../shared/desktop-errors";
-import { cloudAdapters, DesktopLocalReports } from "../ipc/adapters";
+import { cloudAdapters, saveOriginal, DesktopLocalReports } from "../ipc/adapters";
 import { LocalOperationAudit } from "../features/settings/LocalOperationAudit";
 import { DesktopHelp } from "../features/help/DesktopHelp";
 
-const tabs = ["overview", "resources", "recording", "reports", "ai", "conversation", "settings"] as const;
+const tabs = ["overview", "resources", "recording", "reports", "ai", "conversation"] as const;
 type Tab = (typeof tabs)[number];
 const guides: Record<Tab, string> = {
     overview: "overview",
@@ -45,7 +50,6 @@ const guides: Record<Tab, string> = {
     reports: "reports-cloud",
     ai: "ai-assistance",
     conversation: "test-agent",
-    settings: "settings-diagnostics",
 };
 const bridge = window.veriq;
 
@@ -57,7 +61,6 @@ const labels = {
         reports: "报告与历史",
         ai: "AI 辅助",
         conversation: "Agent",
-        settings: "设置与诊断",
         loading: "正在读取…",
         signIn: "登录",
         signOut: "退出登录",
@@ -70,7 +73,6 @@ const labels = {
         connected: "已登录",
         offline: "离线 / 未登录",
         select: "选择",
-        save: "保存",
         stop: "停止后台",
         quit: "退出界面",
         tray: "收起窗口",
@@ -82,7 +84,6 @@ const labels = {
         reports: "Reports & history",
         ai: "AI assistance",
         conversation: "Agent",
-        settings: "Settings & diagnostics",
         loading: "Loading…",
         signIn: "Sign in",
         signOut: "Sign out",
@@ -95,7 +96,6 @@ const labels = {
         connected: "Signed in",
         offline: "Offline / signed out",
         select: "Select",
-        save: "Save",
         stop: "Stop Agent",
         quit: "Quit UI",
         tray: "Minimize window",
@@ -110,6 +110,8 @@ const labels = {
 export function App() {
     const [language, setLanguage] = useState<"zh" | "en">(appI18n.language.startsWith("zh") ? "zh" : "en"),
         t = labels[language];
+    const [offlineTools, setOfflineTools] = useState(false);
+    const [toolsOwner, setToolsOwner] = useState("");
     const [tab, setTab] = useState<Tab>("overview"),
         [state, setState] = useState<DesktopState>();
     const [error, setError] = useState(""),
@@ -127,17 +129,13 @@ export function App() {
             pendingAction.current?.withdraw();
         };
     }, []);
-    const [origin, setOrigin] = useState(""),
-        [proxy, setProxy] = useState("");
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [workspace, setWorkspace] = useState<Workspace>();
     const [localWorkspace, setLocalWorkspace] = useState("");
     const [runId, setRun] = useState(""),
         [reportLocal, setReportLocal] = useState(false);
     const [cloudRun, setCloudRun] = useState<{ owner: string; id: string }>();
     const deviceManagement = useDeviceManagement();
-    const [issuer, setIssuer] = useState(""),
-        [fingerprint, setFingerprint] = useState("");
-    const [diagnostics, setDiagnostics] = useState<unknown>();
     const queries = useQueryClient();
     const workspaceId = workspace?.id;
     // Online conversation and report entries are keyed by the real session identity and platform origin, so the same
@@ -160,13 +158,14 @@ export function App() {
 
     const workspacePage = useCollectionPage({
         queryKey: ["desktop-workspaces", conversationOwner],
-        enabled: !!userId,
+        enabled: !!userId && toolsOwner === conversationOwner,
         queryFn: ({ pageParam }) => bridge.workspaces(pageParam),
     });
     const refresh = useCallback(async () => {
         const value = await bridge.state();
+        if (!value.user) setToolsOwner("");
+        else setOfflineTools(false);
         setState(value);
-        setOrigin((current) => current || value.origin);
         setWorkspace(value.workspace);
         if (value.agent?.workspaceId) setLocalWorkspace(value.agent.workspaceId);
     }, []);
@@ -282,8 +281,170 @@ export function App() {
         setCloudRun(undefined);
     }
 
+    const openSettings = () => setSettingsOpen(true);
+    const settingsButton = (
+        <Button
+            tone="ghost"
+            className="vq-theme-toggle"
+            aria-haspopup="dialog"
+            aria-label={tx("Desktop settings")}
+            tooltip={tx("Desktop settings")}
+            disabled={!state || busy}
+            onClick={openSettings}
+        >
+            <NavigationIcon name="settings" />
+        </Button>
+    );
+    const workspaceSettings =
+        conversationOwner &&
+        workspace &&
+        (hasWorkspacePermission(workspace, "manage_workspace") ||
+            (workspace.permissions && hasWorkspacePermission(workspace, "manage_role_policy"))) ? (
+            <>
+                {conversationOwner && workspace && hasWorkspacePermission(workspace, "manage_workspace") && (
+                    <section className="panel desktop-task-panel" key={`evidence-${cloudScope}`}>
+                        <h2>{tx("Evidence sources")}</h2>
+                        <EvidenceConnections
+                            workspaceId={workspace.id}
+                            archived={workspace.archived}
+                            signal={scope.signal}
+                        />
+                    </section>
+                )}
+                {conversationOwner &&
+                    workspace?.permissions &&
+                    hasWorkspacePermission(workspace, "manage_role_policy") && (
+                        <DesktopRolePolicy
+                            key={cloudScope}
+                            workspace={workspace}
+                            identity={conversationOwner}
+                            signal={scope.signal}
+                            refresh={async () => {
+                                if (scope.signal.aborted) return;
+                                const current = await bridge.select(workspace.id);
+                                if (scope.signal.aborted) return;
+                                setWorkspace(current);
+                                await queries.invalidateQueries({
+                                    queryKey: ["desktop-workspaces", conversationOwner],
+                                });
+                            }}
+                        />
+                    )}
+            </>
+        ) : null;
+    const settings = settingsOpen && state && (
+        <DesktopSettings
+            state={state}
+            action={action}
+            busy={busy}
+            close={() => setSettingsOpen(false)}
+            clear={async () => {
+                setRun("");
+                setCloudRun(undefined);
+                queries.clear();
+                await refresh();
+            }}
+            workspace={workspaceSettings}
+        />
+    );
+    const languagePicker = <LanguageSelect language={language} />;
+    const login = (trigger: HTMLElement) => void action(() => signIn(trigger, feedback, language, t.connected), false);
+    const loginLabel = language === "zh" ? "使用浏览器登录" : "Sign in with browser";
+    if (!state?.user && !offlineTools) {
+        return (
+            <>
+                {settings}
+                <AuthFrame
+                    tools={
+                        <>
+                            {languagePicker}
+                            {settingsButton}
+                            <DesktopHelp article="overview" iconOnly />
+                        </>
+                    }
+                >
+                    <AuthCard title={tx("Sign in to VeriQ")}>
+                        <div className="desktop-login">
+                            <p>
+                                {language === "zh"
+                                    ? "在系统浏览器中完成授权后，桌面端会自动打开你的工作区。"
+                                    : "Authorize VeriQ in your browser. Your workspace will open here automatically."}
+                            </p>
+                            {error && <p role="alert">{desktopErrorMessage(error, language)}</p>}
+                            <Button disabled={busy || !state} onClick={(event) => login(event.currentTarget)}>
+                                {state ? loginLabel : t.loading}
+                            </Button>
+                            <Button
+                                tone="ghost"
+                                disabled={busy}
+                                onClick={() => {
+                                    setTab("overview");
+                                    setOfflineTools(true);
+                                }}
+                            >
+                                {language === "zh" ? "本机工具" : "Desktop tools"}
+                            </Button>
+                        </div>
+                    </AuthCard>
+                </AuthFrame>
+            </>
+        );
+    }
+    if (state?.user && toolsOwner !== conversationOwner) {
+        return (
+            <AccountPreferences key={conversationOwner} owner={conversationOwner}>
+                {settings}
+                <DesktopConsole
+                    settings={openSettings}
+                    key={conversationOwner}
+                    owner={conversationOwner}
+                    user={state.user.user}
+                    workspaceId={workspaceId}
+                    guide={DesktopHelp}
+                    adapters={cloudAdapters}
+                    save={saveOriginal}
+                    select={bridge.select}
+                    refresh={refresh}
+                    logout={async () => {
+                        try {
+                            await bridge.logout();
+                        } finally {
+                            await refresh();
+                        }
+                    }}
+                    tools={() => {
+                        setTab("overview");
+                        setToolsOwner(conversationOwner);
+                        void refresh();
+                    }}
+                    retention={
+                        <RetentionPanel
+                            workspaceId={agent?.workspaceId}
+                            unavailable={
+                                !!(
+                                    installedRuntimeRequired ||
+                                    busy ||
+                                    agent?.active ||
+                                    agent?.preparing ||
+                                    agent?.online ||
+                                    !workspaceId ||
+                                    workspaceId !== agent?.workspaceId
+                                )
+                            }
+                            onCompleted={async () => {
+                                setRun("");
+                                queries.clear();
+                                await refresh();
+                            }}
+                        />
+                    }
+                />
+            </AccountPreferences>
+        );
+    }
     const shell = (
         <div className="desktop-shell">
+            {settings}
             <aside className="desktop-sidebar">
                 <div className="desktop-brand">
                     <span className="brand-mark">V</span>
@@ -292,6 +453,15 @@ export function App() {
                         <small>Deterministic testing</small>
                     </div>
                 </div>
+                <button type="button" onClick={() => (state?.user ? setToolsOwner("") : setOfflineTools(false))}>
+                    {state?.user
+                        ? language === "zh"
+                            ? "返回工作区"
+                            : "Back to workspace"
+                        : language === "zh"
+                          ? "返回登录"
+                          : "Back to sign in"}
+                </button>
                 <nav aria-label="主导航 / Navigation">
                     {tabs.map((key) => (
                         <button
@@ -355,10 +525,11 @@ export function App() {
                     </div>
                     <div className="header-actions">
                         <span className="connection">{state?.user ? t.connected : t.offline}</span>
-                        <LanguageSelect language={language} />
+                        {languagePicker}
                         <button type="button" onClick={() => void action(refresh, false)}>
                             {t.refresh}
                         </button>
+                        {settingsButton}
                         <DesktopHelp article={tab === "reports" && reportLocal ? "reports-local" : guides[tab]} />
                     </div>
                 </header>
@@ -388,7 +559,7 @@ export function App() {
                             {desktopErrorMessage("RUNTIME_SCRATCH_CLEANUP_PENDING", language)}
                         </p>
                     )}
-                    {(tab === "overview" || tab === "settings") && (
+                    {tab === "overview" && (
                         <section className="panel desktop-task-panel">
                             <h2>控制平台 / Control platform</h2>
                             <p>
@@ -396,15 +567,8 @@ export function App() {
                                 view resources; device enrollment separately authorizes Agent downloads and uploads.
                             </p>
                             <div className="form-grid">
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={(event) => {
-                                        const trigger = event.currentTarget;
-                                        void action(() => signIn(trigger, feedback, language, t.connected), false);
-                                    }}
-                                >
-                                    {language === "zh" ? "使用浏览器登录" : "Sign in with browser"}
+                                <button type="button" disabled={busy} onClick={(event) => login(event.currentTarget)}>
+                                    {loginLabel}
                                 </button>
                                 {state?.user && (
                                     <button
@@ -721,242 +885,6 @@ export function App() {
                         ) : (
                             <p className="panel">AI 配置需要平台连接。 / AI requires a platform connection.</p>
                         ))}
-                    {tab === "settings" && (
-                        <>
-                            <section className="panel desktop-task-panel">
-                                <h2>连接与存储 / Connection & storage</h2>
-                                <label>
-                                    <span className="field-required" aria-hidden="true">
-                                        *
-                                    </span>
-                                    服务端 Origin / Server origin
-                                    <input
-                                        required
-                                        readOnly={installedRuntimeRequired}
-                                        value={origin}
-                                        onChange={(event) => setOrigin(event.target.value)}
-                                    />
-                                </label>
-                                <label>
-                                    HTTP(S) 代理 / Proxy
-                                    <input
-                                        disabled={installedRuntimeRequired}
-                                        value={proxy}
-                                        placeholder="http://proxy.example:8080"
-                                        onChange={(event) => setProxy(event.target.value)}
-                                    />
-                                </label>
-                                <button
-                                    type="button"
-                                    className="vq-btn vq-btn-primary"
-                                    disabled={busy || installedRuntimeRequired || !origin.trim()}
-                                    onClick={() => void action(() => bridge.configure(origin, proxy))}
-                                >
-                                    {t.save}
-                                </button>
-                                <p>
-                                    证书使用系统信任库；不接受无效 TLS 证书。 / Certificates use the system trust store;
-                                    invalid TLS is rejected.
-                                </p>
-                                <p>
-                                    联网执行默认容量为全局 4、每个工作区 2。 / Connected capacity defaults to 4 globally
-                                    and 2 per workspace.
-                                </p>
-                                <button type="button" onClick={() => void action(() => bridge.directory())}>
-                                    打开资源目录 / Open resource directory
-                                </button>
-                            </section>
-                            {!installedRuntimeRequired && (
-                                <>
-                                    <section className="panel desktop-task-panel">
-                                        <h2>签发者信任 / Issuer trust</h2>
-                                        <p>
-                                            HTTPS 绑定从认证控制平台刷新；本机开发 HTTP 必须核对管理员提供的公钥指纹。 /
-                                            Verify an administrator-provided fingerprint for local HTTP development.
-                                        </p>
-                                        <label>
-                                            <span className="field-required" aria-hidden="true">
-                                                *
-                                            </span>
-                                            公钥 JSON / Public issuer JSON
-                                            <textarea
-                                                required
-                                                value={issuer}
-                                                onChange={(event) => setIssuer(event.target.value)}
-                                            />
-                                        </label>
-                                        <label>
-                                            <span className="field-required" aria-hidden="true">
-                                                *
-                                            </span>
-                                            已核对的 SHA256 指纹 / Verified fingerprint
-                                            <input
-                                                required
-                                                value={fingerprint}
-                                                onChange={(event) => setFingerprint(event.target.value)}
-                                            />
-                                        </label>
-                                        <button
-                                            type="button"
-                                            className="vq-btn vq-btn-primary"
-                                            disabled={busy || !issuer.trim() || !fingerprint.trim()}
-                                            onClick={() =>
-                                                void action(() =>
-                                                    bridge.local({
-                                                        operation: "trust",
-                                                        issuer: JSON.parse(issuer),
-                                                        fingerprint,
-                                                    }),
-                                                )
-                                            }
-                                        >
-                                            建立信任 / Trust issuer
-                                        </button>
-                                    </section>
-                                    <section className="panel desktop-task-panel">
-                                        <h2>自检与恢复 / Diagnostics & recovery</h2>
-                                        <div className="toolbar">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    void action(async () =>
-                                                        setDiagnostics(await bridge.local({ operation: "doctor" })),
-                                                    )
-                                                }
-                                            >
-                                                运行自检 / Run diagnostics
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    void action(async () =>
-                                                        setDiagnostics(await bridge.local({ operation: "recover" })),
-                                                    )
-                                                }
-                                            >
-                                                恢复中断执行 / Recover interrupted run
-                                            </button>
-                                        </div>
-                                        <p>
-                                            {"停止本机执行和在线领取后，可显式迁移旧凭据。" +
-                                                "迁移会核验系统保险库和加密数据，再移除旧明文文件。"}{" "}
-                                            / Stop execution and online polling before explicitly migrating legacy
-                                            credentials. Migration verifies the system vault and encrypted data before
-                                            removing legacy plaintext.
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                void action(async () =>
-                                                    setDiagnostics(
-                                                        await bridge.local({
-                                                            operation: "migrateCredentials",
-                                                        }),
-                                                    ),
-                                                )
-                                            }
-                                        >
-                                            迁移本机凭据 / Migrate local credentials
-                                        </button>
-                                        <p>
-                                            {"初始化中断且尚无凭据时，可明确恢复空保险库。" +
-                                                "已激活档案缺钥不会被替换；请先停止执行与在线领取。"}{" "}
-                                            / An interrupted empty initialization can be explicitly recovered. Missing
-                                            keys in active profiles are not replaced. Stop execution and online polling
-                                            first.
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                void action(async () =>
-                                                    setDiagnostics(
-                                                        await bridge.local({
-                                                            operation: "recoverCredentialInitialization",
-                                                        }),
-                                                    ),
-                                                )
-                                            }
-                                        >
-                                            恢复空保险库初始化 / Recover empty vault initialization
-                                        </button>
-                                        {diagnostics !== undefined && (
-                                            <pre data-testid="diagnostics">{JSON.stringify(diagnostics, null, 2)}</pre>
-                                        )}
-                                        <RetentionPanel
-                                            workspaceId={agent?.workspaceId}
-                                            unavailable={
-                                                !!(
-                                                    installedRuntimeRequired ||
-                                                    busy ||
-                                                    agent?.active ||
-                                                    agent?.preparing ||
-                                                    agent?.online
-                                                )
-                                            }
-                                            onCompleted={async () => {
-                                                setRun("");
-                                                queries.clear();
-                                                await refresh();
-                                            }}
-                                        />
-                                        <button type="button" onClick={() => void action(() => bridge.installUpdate())}>
-                                            准备已验证升级或回滚 / Prepare verified update
-                                        </button>
-                                        <p>
-                                            {"更新前请停止在线领取与执行；隔离或未知进程必须先恢复。" +
-                                                "卸载默认保留本机配置、凭据与历史。"}{" "}
-                                            / Stop online polling and execution before updates; recover unknown or
-                                            quarantined processes first. Uninstall keeps local settings, credentials and
-                                            history.
-                                        </p>
-                                        {state?.diagnostics && <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>}
-                                        <p>
-                                            VeriQ {state?.version} · Node24 Agent {agent?.node ?? "unavailable"} ·{" "}
-                                            离线浏览器 / Offline browser {agent?.browser.version ?? "unknown"} ·{" "}
-                                            {agent?.browser.source}
-                                        </p>
-                                    </section>
-                                </>
-                            )}
-                            {installedRuntimeRequired && state?.diagnostics && (
-                                <section className="panel desktop-task-panel">
-                                    <h2>版本与诊断 / Versions and diagnostics</h2>
-                                    <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>
-                                </section>
-                            )}
-                            {conversationOwner &&
-                                workspace &&
-                                hasWorkspacePermission(workspace, "manage_workspace") && (
-                                    <section className="panel desktop-task-panel" key={cloudScope}>
-                                        <h2>{tx("Evidence sources")}</h2>
-                                        <EvidenceConnections
-                                            workspaceId={workspace.id}
-                                            archived={workspace.archived}
-                                            signal={scope.signal}
-                                        />
-                                    </section>
-                                )}
-                            {conversationOwner &&
-                                workspace?.permissions &&
-                                hasWorkspacePermission(workspace, "manage_role_policy") && (
-                                    <DesktopRolePolicy
-                                        key={cloudScope}
-                                        workspace={workspace}
-                                        identity={conversationOwner}
-                                        signal={scope.signal}
-                                        refresh={async () => {
-                                            if (scope.signal.aborted) return;
-                                            const current = await bridge.select(workspace.id);
-                                            if (scope.signal.aborted) return;
-                                            setWorkspace(current);
-                                            await queries.invalidateQueries({
-                                                queryKey: ["desktop-workspaces", conversationOwner],
-                                            });
-                                        }}
-                                    />
-                                )}
-                        </>
-                    )}
                 </main>
             </div>
         </div>
@@ -972,6 +900,7 @@ function LanguageSelect({ language }: { language: string }) {
     const save = useSavePreference();
     return (
         <select
+            className="vq-filter-button"
             aria-label="语言 / Language"
             value={language}
             onChange={(event) => {

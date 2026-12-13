@@ -21,6 +21,28 @@ from srv.persistence.django_orm import orm_alias
 from srv.config.settings import Settings, load_settings
 
 
+def test_native_oauth_duration_has_independent_bounds(tmp_path, monkeypatch):
+    config = tmp_path / "veriq.json"
+    config.write_text(
+        json.dumps(
+            {
+                "public_url": "https://example.com",
+                "database_url": "mysql://localhost/veriq_test",
+                "master_key": "a" * 64,
+                "signing_key": "b" * 64,
+                "session_hours": 12,
+            }
+        )
+    )
+    monkeypatch.setenv("VERIQ_EMPLOYEE_OAUTH_SESSION_HOURS", "720")
+    settings = load_settings(config)
+    assert settings.employee_oauth_session_hours == 720 and settings.session_hours == 12
+    for invalid in ("0", "2161", "1.5", "invalid"):
+        monkeypatch.setenv("VERIQ_EMPLOYEE_OAUTH_SESSION_HOURS", invalid)
+        with pytest.raises(ValidationError):
+            load_settings(config)
+
+
 def test_mysql_url_preserves_encoded_credentials_and_tls_options():
     """Confirm that the standard connection URL's escaped password, IPv6, and TLS parameters are decoded independently.
 

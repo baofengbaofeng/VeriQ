@@ -4,7 +4,7 @@ import { type NativeAuthorization, OAuthTransportUnavailable } from "./oauth";
 import { createHash } from "node:crypto";
 import { attachmentFileBytes, type PlatformComponents } from "@veriq/contracts";
 import type { CloudOperation } from "../../shared/operations.generated";
-import { parseSchema, resolveOperation, type ResolvedOperation } from "../ipc/policy";
+import { isSaveOperation, parseSchema, resolveOperation, type ResolvedOperation } from "../ipc/policy";
 import { object } from "../../shared/ipc-payload.js";
 import { isTransientGateway, isTransientNetworkError } from "../transport";
 
@@ -43,6 +43,7 @@ export class HostHttpError extends Error {
  * authentication destination.
  */
 export function controlOrigin(value: string): string {
+    if (!URL.canParse(value)) throw new Error("CONTROL_ORIGIN_INVALID");
     const url = new URL(value);
     if (
         url.username ||
@@ -230,12 +231,14 @@ export class HostSession {
      * operation, current workspace, and payload limit, so it cannot become an arbitrary download channel.
      */
     async download(operation: CloudOperation): Promise<Uint8Array> {
-        if (operation.operation !== "getCIJUnit" && operation.operation !== "downloadAgentAttachment")
-            throw new Error("IPC_OPERATION_DENIED");
+        if (!isSaveOperation(operation.operation)) throw new Error("IPC_OPERATION_DENIED");
         const lifetime = this.lifetime.signal;
         const response = await this.response(resolveOperation(operation, this.workspace?.id));
         if (!response.ok) throw new Error("DOWNLOAD_DENIED");
-        const bytes = await this.bytes(response, operation.operation === "downloadAgentAttachment" ? attachmentFileBytes : 1024 * 1024);
+        const bytes = await this.bytes(
+            response,
+            operation.operation === "getCIJUnit" ? 1024 * 1024 : attachmentFileBytes,
+        );
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         return bytes;
     }
@@ -292,6 +295,9 @@ export class HostSession {
         const workspace = this.workspace;
         const lifetime = this.lifetime.signal;
         const resolved = resolveOperation(operation, workspace?.id);
+        if (operation.operation === "downloadDefectAttachment") {
+            return this.download(operation);
+        }
         if (resolved.kind !== "json" && resolved.kind !== "source") throw new Error("IPC_OPERATION_DENIED");
         if (resolved.kind === "source" && "query" in operation && operation.query?.path) {
             const response = await this.response(resolved);

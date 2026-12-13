@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { desktopGuideAssets, desktopGuideAssetType, desktopGuidePages } from "../src/shared/help-guides";
+import browser from "../../guides/browser/catalog.json" with { type: "json" };
+import { guideSource, desktopGuideAssets, desktopGuideAssetType, desktopGuidePages } from "../src/shared/help-guides";
 
-test("the packaged guide catalog resolves all eight bilingual workbench articles", () => {
-    assert.equal(desktopGuidePages.length, 8);
+test("the packaged guide catalog resolves the desktop and Web articles in both languages", () => {
+    const web = browser.flatMap((group) => group.pages);
+    assert.equal(desktopGuidePages.length, 8 + web.length);
+    for (const page of web) assert.ok(desktopGuidePages.some((item) => item.id === "web-" + page.id));
     assert.equal(new Set(desktopGuidePages.map(({ id }) => id)).size, desktopGuidePages.length);
     for (const [path, type] of desktopGuideAssets) {
         assert.equal(desktopGuideAssetType(new URL(`veriq://guide${path}`), "GET"), type);
-        const source = readFileSync(new URL(`../../guides${path}`, import.meta.url), "utf8");
+        const source = readFileSync(new URL(`../../guides${guideSource(path)}`, import.meta.url), "utf8");
         if (path.endsWith(".html") && !path.endsWith("/index.html")) {
             assert.match(source, /<article lang="en">/);
             assert.match(source, /<article lang="zh-CN">/);

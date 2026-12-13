@@ -26,16 +26,26 @@ export async function startOAuthIssuer(
             assert.equal(req.headers.cookie, undefined);
             res.end(
                 JSON.stringify({
-                    data: {
-                        user: {
-                            id: "11111111-1111-4111-8111-111111111111",
-                            email: "employee@example.com",
-                            displayName: "Employee",
-                            disabled: false,
-                        },
-                        expiresAt: new Date(Date.now() + 3600000).toISOString(),
-                        csrfToken: "not-applicable",
-                    },
+                    data:
+                        url.pathname === "/api/v1/account"
+                            ? {
+                                  id: "11111111-1111-4111-8111-111111111111",
+                                  email: "employee@example.com",
+                                  displayName: "Employee",
+                                  disabled: false,
+                                  systemAdmin: true,
+                                  createdAt: "2026-01-01T00:00:00Z",
+                              }
+                            : {
+                                  user: {
+                                      id: "11111111-1111-4111-8111-111111111111",
+                                      email: "employee@example.com",
+                                      displayName: "Employee",
+                                      disabled: false,
+                                  },
+                                  expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                                  csrfToken: "not-applicable",
+                              },
                 }),
             );
             return;

@@ -31,7 +31,7 @@ export function AgentSessionHistory({
     search: string;
     onSearch: (value: string) => void;
     onChoose: (id: string) => void;
-    onBack: () => void;
+    onBack?: () => void;
     busy: boolean;
     error: unknown;
     onRetry: () => void;
@@ -40,7 +40,10 @@ export function AgentSessionHistory({
 }) {
     const view = useRef<HTMLElement>(null);
     const timestamp = useDisplayTimestamp();
-    useLayoutEffect(() => view.current?.focus({ preventScroll: true }), []);
+    const floating = !!onBack;
+    useLayoutEffect(() => {
+        if (floating) view.current?.focus({ preventScroll: true });
+    }, [floating]);
     return (
         <section
             id={id}
@@ -49,18 +52,20 @@ export function AgentSessionHistory({
             aria-label={tx("Session history")}
             className="vq-agent-session-history"
             onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
+                if (!onBack || event.key !== "Escape") return;
                 event.preventDefault();
                 event.stopPropagation();
                 onBack();
             }}
         >
-            <div className="vq-agent-history-heading">
-                <strong>{tx("Session history")}</strong>
-                <Button tone="ghost" onClick={onBack}>
-                    {tx("Back to conversation")}
-                </Button>
-            </div>
+            {onBack && (
+                <div className="vq-agent-history-heading">
+                    <strong>{tx("Session history")}</strong>
+                    <Button tone="ghost" onClick={onBack}>
+                        {tx("Back to conversation")}
+                    </Button>
+                </div>
+            )}
             <div className="vq-agent-history-search">
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
                     <path

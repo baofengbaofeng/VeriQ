@@ -12,9 +12,9 @@ for (const language of ["en", "zh"]) {
     test(`settings retains input and the same Dialog through failure (${language})`, async ({ page }) => {
         await page.goto(`/tests/renderer-feedback.html?lang=${language}`);
         await page
-            .getByRole("button", { name: language === "en" ? "Settings & diagnostics" : "设置与诊断", exact: true })
+            .getByRole("button", { name: language === "en" ? "Desktop settings" : "客户端设置", exact: true })
             .click();
-        const origin = page.getByRole("textbox", { name: "服务端 Origin / Server origin" });
+        const origin = page.getByRole("textbox", { name: language === "en" ? "Server origin" : "服务端地址" });
         await origin.fill("https://changed.example");
         const save = page.getByRole("button", { name: language === "en" ? "Save" : "保存", exact: true });
         await save.evaluate((node) => {
@@ -23,7 +23,7 @@ for (const language of ["en", "zh"]) {
         const backgroundSave = page.locator("[data-fixture-save]");
         const box = await backgroundSave.boundingBox();
         await save.click();
-        const dialog = page.getByRole("dialog");
+        const dialog = page.locator('[role="dialog"][data-result]');
         await expect(dialog).toHaveAttribute("data-result", "pending");
         await dialog.evaluate((node) => {
             (node as HTMLElement).dataset.sameDialog = "yes";
@@ -109,7 +109,8 @@ test("cleanup refresh failure preserves the completed outcome and warns against 
 
 test("settings unmount cannot publish a late request result", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html");
-    await page.getByRole("button", { name: "Settings & diagnostics", exact: true }).click();
+    await page.getByRole("button", { name: "Desktop settings", exact: true }).click();
+    await page.getByRole("textbox", { name: "Server origin" }).fill("https://another.example");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
     await page.evaluate(() => window.rendererControl.unmount());
@@ -120,10 +121,14 @@ test("settings unmount cannot publish a late request result", async ({ page }) =
 
 test("device enrollment is a short focused form, and failure preserves its name", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html");
+    await page.getByRole("button", { name: "Desktop tools" }).click();
     const opener = page.getByRole("button", { name: "绑定设备 / Enroll device", exact: true });
     await opener.click();
-    const form = page.getByRole("dialog", { name: "设备绑定 / Device enrollment", exact: true });
+    const form = page.getByRole("dialog", { name: "Device enrollment", exact: true });
     const name = form.getByRole("textbox", { name: "设备名称 / Device name", exact: true });
+    await expect(form).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
     await expect(name).toBeFocused();
     await expect(name).toHaveAttribute("required", "");
     await name.fill("My retryable device");
@@ -140,18 +145,17 @@ test("device enrollment is a short focused form, and failure preserves its name"
 
 test("host headings respect the font limit and connection/trust inputs expose required semantics", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html");
+    await page.getByRole("button", { name: "Desktop tools" }).click();
     for (const selector of [".desktop-header h1", ".desktop-brand strong", ".metric"]) {
         const size = await page
             .locator(selector)
             .evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
         expect(size).toBeLessThanOrEqual(16);
     }
-    await page.getByRole("button", { name: "Settings & diagnostics", exact: true }).click();
-    for (const label of [
-        "服务端 Origin / Server origin",
-        "公钥 JSON / Public issuer JSON",
-        "已核对的 SHA256 指纹 / Verified fingerprint",
-    ]) {
+    await page.getByRole("button", { name: "Desktop settings", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Server origin" })).toHaveAttribute("required", "");
+    await page.getByRole("button", { name: "Issuer trust" }).click();
+    for (const label of ["Public issuer JSON", "Verified fingerprint"]) {
         const input = page.getByRole("textbox", { name: label, exact: true });
         await expect(input).toHaveAttribute("required", "");
         await expect(input.locator("..").locator(".field-required")).toHaveAttribute("aria-hidden", "true");
@@ -161,6 +165,7 @@ test("host headings respect the font limit and connection/trust inputs expose re
 for (const language of ["en", "zh"]) {
     test(`device status and trust render in the active language (${language})`, async ({ page }) => {
         await page.goto(`/tests/renderer-feedback.html?lang=${language}`);
+        await page.getByRole("button", { name: /本机工具|Desktop tools/ }).click();
         await page.getByRole("button", { name: "检查设备权限 / Inspect device", exact: true }).click();
         await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
         await page.evaluate(() => window.rendererControl.finishDevice());

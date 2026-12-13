@@ -12,7 +12,7 @@ import { Panel } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { CloudResourceAdapter, type Resource } from "./adapters";
-import { resourcePages } from "./resource-routes";
+import { resourcePages, additionalResourceKinds } from "./resource-routes";
 import "./resources.css";
 import "./resource-console.css";
 import { DraftLoader } from "./ResourceEditorView";
@@ -128,10 +128,11 @@ function DatasetDetail({
         (error instanceof ApiError && [401, 403, 404].includes(error.status));
     const feedback = error && <ErrorState error={error} retry={() => void header.refetch()} />;
     const heading = resource && !denied ? resource.name : tx(resourcePages[kind].detail);
+    const authoring = additionalResourceKinds.some((entry) => entry === kind);
     return (
-        <section className={kind === "CASE" ? "panel vq-case-detail" : "panel"}>
+        <section className={authoring && kind !== "SUITE" ? "panel vq-case-detail" : "panel"}>
             <div className="vq-resources" data-console>
-                {kind === "CASE" || kind === "SUITE" ? (
+                {authoring ? (
                     <h1 className="vq-visually-hidden">{heading}</h1>
                 ) : (
                     <div className="vq-page-heading">

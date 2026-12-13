@@ -78,10 +78,12 @@ export function useWorkspaceDirectory() {
  */
 export function WorkspaceDirectory({
     children,
+    initialWorkspace,
     isScopedFormPath,
     resourceListPathForDetail,
 }: {
     children: ReactNode;
+    initialWorkspace?: string;
     isScopedFormPath: (pathname: string) => boolean;
     resourceListPathForDetail: (pathname: string) => string | undefined;
 }) {
@@ -91,7 +93,7 @@ export function WorkspaceDirectory({
     const location = useLocation();
     const navigate = useNavigate();
     const preferenceKey = user ? `veriq.workspace.${user.id}` : "";
-    const [remembered, setRemembered] = useState(() => readWorkspacePreference(preferenceKey));
+    const [remembered, setRemembered] = useState(() => initialWorkspace ?? readWorkspacePreference(preferenceKey));
     const superseded = useRef<string>();
     const previousPath = useRef(location.pathname);
     const params = new URLSearchParams(location.search);

@@ -16,13 +16,15 @@
     white-space: nowrap;
 }
 
-.vq-resources[data-console] .vq-resource-table-scroll :is(
-    [data-column-id="draftStepCount"],
-    [data-column-id="caseLatestVersion"],
-    [data-column-id="suiteDraftCaseCount"],
-    [data-column-id="hasUnpublishedChanges"],
-    [data-column-id="suiteLatestVersion"]
-) {
+.vq-resources[data-console]
+    .vq-resource-table-scroll
+    :is(
+        [data-column-id="draftStepCount"],
+        [data-column-id="caseLatestVersion"],
+        [data-column-id="suiteDraftCaseCount"],
+        [data-column-id="hasUnpublishedChanges"],
+        [data-column-id="suiteLatestVersion"]
+    ) {
     text-align: center;
 }
 
@@ -495,7 +497,7 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     box-shadow: none;
 }
 
-.vq-case-detail :is(.vq-case-settings-fields, .vq-case-checkpoint) {
+.vq-case-detail :is(.vq-case-settings-fields, .vq-case-checkpoint, .vq-case-fixture-field-value) {
     padding: 0;
     border: 0;
     background: transparent;
@@ -593,7 +595,7 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 :root .vq-case-fixture-bindings tfoot > tr:has(> td > .vq-field > .vq-value > .vq-case-fixture-boolean) > td {
     vertical-align: middle;
 }
-:root .vq-case-fixture-bindings .vq-case-declaration-table > tfoot > tr > .vq-table-action-column {
+:root .vq-case-declaration-table > tfoot > tr > .vq-table-action-column {
     vertical-align: middle;
 }
 .vq-fixture-member-table {
@@ -655,4 +657,108 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 }
 .vq-select-content.vq-case-checkpoint-menu {
     max-block-size: min(320px, var(--radix-select-content-available-height, 320px));
+}
+
+.vq-case-detail .vq-template-flow {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0 16px 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-template-flow > .vq-resource-list-heading {
+    margin-inline: -16px;
+    padding: 12px 16px;
+    border-block-end: 1px solid var(--vq-border);
+}
+.vq-case-step-item-fields {
+    margin: 0;
+}
+.vq-case-step-item-fields > .vq-resource-draft-field > fieldset,
+.vq-environment-fields .vq-case-basics > .vq-resource-draft-field > fieldset {
+    min-inline-size: 0;
+    grid-column: 1 / -1;
+}
+.vq-environment-fields > button,
+.vq-environment-fields .vq-section > button {
+    justify-self: end;
+}
+.vq-schema-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+    margin-block-end: 12px;
+}
+.vq-schema-tools > .vq-resource-draft-field > .vq-field {
+    width: min(40%, 280px);
+}
+.vq-schema-tools > button:last-child {
+    margin-inline-start: auto;
+}
+.vq-schema-tools .vq-check {
+    min-height: var(--vq-control-height, 36px);
+}
+.vq-schema-definition,
+.vq-schema-items {
+    display: grid;
+    grid-template-columns: minmax(0, 115px) minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+}
+.vq-schema-items {
+    align-items: center;
+}
+.vq-case-declaration-table:has(.vq-schema-definition) :is(th, td):nth-child(3) {
+    text-align: center;
+    vertical-align: middle;
+}
+.vq-schema-definition .vq-field:only-child {
+    grid-column: 1 / -1;
+}
+.vq-typed-field,
+.vq-typed-field .vq-value {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    border: 0;
+    gap: 6px;
+}
+.vq-typed-field .vq-field-hint {
+    white-space: normal;
+}
+.vq-typed-field :is(.vq-select-trigger, .vq-workspace-combobox, input:not(.vq-choice)) {
+    inline-size: 100%;
+}
+.vq-sheet .vq-typed-field .vq-fixture-member-table {
+    min-inline-size: 0;
+}
+.vq-sheet .vq-typed-field .vq-fixture-member-name {
+    inline-size: 24%;
+}
+.vq-sheet .vq-typed-field .vq-fixture-member-type {
+    inline-size: 76px;
+}
+.vq-sheet .vq-typed-field .vq-case-fixture-boolean {
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.vq-case-fixture-field-value {
+    margin: 0;
+    min-inline-size: 0;
+}
+.vq-environment-values {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+    margin-block-start: 12px;
+}
+.vq-environment-values input,
+.vq-case-declaration-table input:not(.vq-choice) {
+    inline-size: 100%;
+}
+.vq-resource-draft-field[data-invalid] > .vq-environment-values input {
+    border-color: var(--vq-field-error-color);
+}
+.vq-case-step-item-form .vq-environment-values .vq-data-table-controls {
+    flex-wrap: wrap;
 }

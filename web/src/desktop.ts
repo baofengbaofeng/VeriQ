@@ -54,6 +54,13 @@ export { TableActionCell, TableActionHeader } from "./components/TableActions";
 export { canExportWorkspaceTable, hasWorkspacePermission } from "./features/workspaces/workspace-access";
 export { RolePolicy } from "./features/workspaces/RolePolicy";
 import "./styles/style.css";
+import "./styles/admin.css";
+import "./styles/web-theme.css";
+import "./features/accounts/auth.css";
+export { Icon as NavigationIcon } from "./app/layout";
+export { AuthFrame } from "./app/auth-layout";
+export { AuthCard } from "./features/accounts/AuthCard";
+export { DesktopConsole } from "./app/DesktopConsole";
 
 /**
  * A desktop host can place the shared locale Provider and native language controls inside its own window shell and

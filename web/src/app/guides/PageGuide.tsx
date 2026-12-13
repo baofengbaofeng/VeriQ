@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { DesktopHost } from "../desktop-host";
+import { useContext, useEffect, useRef, useState } from "react";
 import { HelpIcon } from "@veriq/ui";
 import { matchPath, useLocation } from "react-router-dom";
 import catalog from "../../../../guides/browser/catalog.json";
@@ -32,6 +33,8 @@ export function PageGuide({ route, iconOnly = false }: { route?: string; iconOnl
         return () => observer.disconnect();
     }, [open]);
 
+    const desktop = useContext(DesktopHost);
+    if (desktop) return <desktop.guide article={"web-" + page.id} iconOnly={iconOnly} />;
     const preferences = new URLSearchParams({ lang: language, theme });
     const allGuides = new URLSearchParams({ page: page.id, lang: language, theme });
     return (
