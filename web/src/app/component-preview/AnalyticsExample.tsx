@@ -1,3 +1,5 @@
+import { ErrorState } from "../../components/ErrorState";
+import { useSampleState } from "./preview-state";
 import { useState } from "react";
 import { AnalyticsChart } from "../../components/AnalyticsChart";
 import type { CollectionPeriod } from "../../components/collection-periods";
@@ -5,6 +7,7 @@ import { tx } from "../../i18n/locale";
 import { usePreviewCopy } from "./copy";
 
 export function AnalyticsExample() {
+    const { state, reset } = useSampleState();
     const t = usePreviewCopy();
     const [period, setPeriod] = useState<CollectionPeriod>("30D");
     const unit = period === "24H" ? "hour" : period === "ALL" || period === "12M" ? "month" : "day";
@@ -22,7 +25,9 @@ export function AnalyticsExample() {
             period={period}
             unit={unit}
             onPeriodChange={setPeriod}
-            points={points}
+            points={state === "empty" ? [] : points}
+            loading={state === "loading"}
+            error={state === "error" ? <ErrorState error={new Error(t("queryError"))} retry={reset} /> : null}
             series={[{ field: "count", label: tx("Operations") }]}
             emptyMessage={tx("No matching audit entries.")}
         />

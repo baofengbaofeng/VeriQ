@@ -43,7 +43,7 @@
 | `/admin/audit`                           | `console/role-policy-audit.spec.ts`、`management-consistency.spec.ts`                                                                                   | `system-audit.spec.ts`                                    |
 | `/notifications`                         | `pages/notifications.spec.ts`、`management-consistency.spec.ts`                                                                                         | `notifications.spec.ts`                                   |
 | `/integrations/mcp/review`               | `mcp-review.spec.ts`                                                                                                                                    | `mcp-review.spec.ts`                                      |
-| `/component-preview`                     | `component-preview.spec.ts`（含筛选菜单完整文字及箭头布局）、`page-guides.spec.ts`                                                                      | `component-preview.spec.ts`                               |
+| `/component-preview`                     | `component-preview.spec.ts`（含两级菜单、面包屑联动、变体切换、编号、双语明暗预览、对齐、状态、筛选与 Agent 交互）、`page-guides.spec.ts`               | `component-preview.spec.ts`                               |
 | `/`、未注册路径                          | `console/breadcrumbs.spec.ts`、`00-auth.spec.ts`；旧功能路径在 `bundles.spec.ts` 中做退役边界验证                                                       | `routing.spec.ts`                                         |
 
 ## 迁移与维护

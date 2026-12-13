@@ -22,7 +22,7 @@ export function useThemePreference() {
     return { dark, changeTheme, toggle: () => changeTheme(dark ? "light" : "dark") };
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ onChange }: { onChange?: (dark: boolean) => void }) {
     const { dark, toggle } = useThemePreference();
     return (
         <button
@@ -30,7 +30,10 @@ export function ThemeToggle() {
             className="vq-theme-toggle"
             aria-label={tx("Dark mode")}
             aria-pressed={dark}
-            onClick={toggle}
+            onClick={() => {
+                toggle();
+                onChange?.(!dark);
+            }}
         >
             <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
                 <use href={`${adminIcons}#${dark ? "sun" : "moon"}`} />

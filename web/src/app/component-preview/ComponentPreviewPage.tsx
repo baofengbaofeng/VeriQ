@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button } from "../../components";
+import { Button, Tooltip } from "../../components";
+import { NavigationGroup } from "../../components/NavigationGroup";
+import { NavigationIcon } from "../../components/NavigationIcon";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { SheetLayoutProvider } from "../../components/sheet-layout";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -11,12 +13,15 @@ import logoDark from "../../../../assets/branding/verifyquality-logo-dark.svg";
 import { ThemeToggle } from "../theme-toggle";
 import { useApplicationTitle } from "../application-title";
 import { PageBreadcrumb } from "../layout";
-import { originalSource } from "./ControlExamples";
-import { getPreviewSelection, previewGroups, previewSidebar, type PreviewLeaf } from "./preview-catalog";
+import { PreviewFrame, PreviewMatrix } from "./PreviewMatrix";
+import { definitions } from "./definitions";
+import { getPreviewSelection, previewChapters } from "./preview-catalog";
 import { usePreviewCopy } from "./copy";
 import "./component-preview.css";
 
-export const componentPreviewPath = "/component-preview";
+export default function ComponentPreview({ frame }: { frame?: Element }) {
+    return frame ? <PreviewFrame frame={frame} /> : <ComponentPreviewPage />;
+}
 
 function PreviewLanguageButtons() {
     const { language, setLanguage } = useAppLocale();
@@ -65,9 +70,11 @@ function PreviewNumberLink({ id }: { id: string }) {
 
     return (
         <>
-            <Link to={`#${id}`} title={t("copyNumber")} className="vq-preview-component-id" onClick={copy}>
-                {id}
-            </Link>
+            <Tooltip content={t("copyNumber")}>
+                <Link to={`#${id}`} className="vq-preview-component-id" onClick={copy}>
+                    {id}
+                </Link>
+            </Tooltip>
             <span role="status" className="vq-preview-copy-status">
                 {result && t(result)}
             </span>
@@ -75,139 +82,173 @@ function PreviewNumberLink({ id }: { id: string }) {
     );
 }
 
-function PreviewTabs({ selected }: { selected: ReturnType<typeof getPreviewSelection> }) {
+type Selection = ReturnType<typeof getPreviewSelection>;
+
+function PreviewBreadcrumb({ selected }: { selected: Selection }) {
     const t = usePreviewCopy();
+    const { group, category, example } = selected;
+    const name = t(example.label);
+    const categoryName = t(category.label);
+    return (
+        <PageBreadcrumb
+            descendants={[
+                { label: t(group.chapter ?? "web") },
+                { label: t(group.label) },
+                ...(categoryName === name ? [] : [{ label: categoryName, to: `#${category.id}` }]),
+                { label: name },
+            ]}
+        />
+    );
+}
+
+function PreviewContent({ selected, dark }: { selected: Selection; dark: boolean }) {
+    const t = usePreviewCopy();
+    const { language } = useAppLocale();
     const navigate = useNavigate();
-    const [source, setSource] = useState(originalSource);
-    // Keep interacted-with examples mounted so switching tabs preserves drafts and sample selections.
-    const [visited, setVisited] = useState(() => new Set([selected.leaf]));
-    useEffect(() => {
-        setVisited((previous) => (previous.has(selected.leaf) ? previous : new Set(previous).add(selected.leaf)));
-    }, [selected.leaf]);
+    const { category, leaf, example } = selected;
+    const children = "children" in category ? category.children : undefined;
+    const variants = children ?? leaf.examples;
+    const variantId = children ? leaf.id : example.id;
+    const notes = definitions[example.id][language];
 
     function activate(id: string) {
-        if (selected.leaf !== id && selected.primary !== id) navigate({ hash: id });
-    }
-
-    function examples(leaf: PreviewLeaf) {
-        if (leaf.id !== selected.leaf && !visited.has(leaf.id)) return null;
-        return (
-            <div className="vq-preview-stack">
-                {leaf.examples.map(({ id, label, Demo }) => (
-                    <section key={id} id={id} className="vq-preview-example" aria-labelledby={`${id}-title`}>
-                        <div className="vq-preview-example-heading">
-                            <h2 id={`${id}-title`}>{t(label)}</h2>
-                            <PreviewNumberLink id={id} />
-                        </div>
-                        <Demo active={leaf.id === selected.leaf} source={source} setSource={setSource} />
-                    </section>
-                ))}
-            </div>
-        );
+        if (id !== variantId) navigate({ hash: id });
     }
 
     return (
-        <div className="vq-preview-section panel">
-            {previewGroups.map((group) => {
-                const prefix = `preview-${group.id}`;
-                return (
-                    <div key={group.id} hidden={selected.group !== group.id}>
-                        <SettingsTabList
-                            tabs={group.tabs.map(({ id, label, icon }) => ({ id, label: t(label), icon }))}
-                            selected={selected.group === group.id ? selected.primary : group.tabs[0].id}
-                            activate={activate}
-                            prefix={prefix}
-                            label={t("componentCategories")}
-                            className="vq-settings-tabs vq-preview-primary-tabs"
-                        />
-                        {group.tabs.map((tab) => (
-                            <SettingsPanel key={tab.id} tab={tab.id} prefix={prefix} selected={selected.primary}>
-                                {"children" in tab ? (
-                                    <div className="vq-preview-subtabs">
-                                        <SettingsTabList
-                                            tabs={tab.children.map(({ id, label }) => ({ id, label: t(label) }))}
-                                            selected={selected.primary === tab.id ? selected.leaf : tab.children[0].id}
-                                            activate={activate}
-                                            prefix={tab.id}
-                                            label={t("tableTypes")}
-                                            variant="default"
-                                        />
-                                        <div className="vq-preview-subpanels">
-                                            {tab.children.map((leaf) => (
-                                                <SettingsPanel
-                                                    key={leaf.id}
-                                                    tab={leaf.id}
-                                                    prefix={tab.id}
-                                                    selected={selected.leaf}
-                                                >
-                                                    {examples(leaf)}
-                                                </SettingsPanel>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ) : (
-                                    examples(tab)
-                                )}
-                            </SettingsPanel>
-                        ))}
+        <div className="vq-preview-section panel" id={`preview-${category.id}`}>
+            {variants.length > 1 && (
+                <SettingsTabList
+                    tabs={variants.map(({ id, label }) => ({ id, label: t(label) }))}
+                    selected={variantId}
+                    activate={activate}
+                    prefix={category.id}
+                    label={t(children ? "tableTypes" : "variants")}
+                    variant="default"
+                />
+            )}
+            {variants
+                .filter(({ id }) => id !== variantId)
+                .map(({ id }) => (
+                    <SettingsPanel key={id} tab={id} prefix={category.id} selected={variantId}>
+                        {null}
+                    </SettingsPanel>
+                ))}
+            <div
+                {...(variants.length > 1
+                    ? {
+                          role: "tabpanel",
+                          id: `${category.id}-${variantId}-panel`,
+                          "aria-labelledby": `${category.id}-${variantId}-tab`,
+                      }
+                    : {})}
+            >
+                <section
+                    id={example.id}
+                    tabIndex={-1}
+                    className="vq-preview-example"
+                    aria-labelledby="preview-example-name"
+                >
+                    <div className="vq-preview-example-heading">
+                        <h2 id="preview-example-name">{t(example.label)}</h2>
+                        <PreviewNumberLink key={example.id} id={example.id} />
                     </div>
-                );
-            })}
+                    <dl className="vq-preview-notes">
+                        {(["purpose", "behavior", "style", "alignment", "states"] as const).map((key, index) => (
+                            <div key={key}>
+                                <dt>{t(key)}</dt>
+                                <dd>{notes[index]}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                    <PreviewMatrix example={example} dark={dark} />
+                </section>
+            </div>
         </div>
     );
 }
 
-export function ComponentPreviewPage() {
+function PreviewNavigation({ selected }: { selected: Selection }) {
+    const t = usePreviewCopy();
+    const nav = useRef<HTMLElement>(null);
+    const [open, setOpen] = useState<string | null>(selected.group.id);
+    useEffect(() => {
+        setOpen(selected.group.id);
+    }, [selected]);
+    useEffect(() => {
+        if (open === selected.group.id) {
+            nav.current
+                ?.querySelector('[aria-current="location"]')
+                ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+    }, [open, selected]);
+    return (
+        <nav ref={nav} className="vq-nav vq-preview-nav" aria-label={t("navigation")}>
+            {previewChapters.map(({ chapter, groups }) => (
+                <section key={chapter} aria-labelledby={`chapter-${chapter}`}>
+                    <h2 id={`chapter-${chapter}`}>{t(chapter)}</h2>
+                    {groups.map((group) => (
+                        <NavigationGroup
+                            key={group.id}
+                            icon={group.icon}
+                            label={t(group.label)}
+                            open={open === group.id}
+                            current={selected.group === group}
+                            onToggle={() => setOpen((current) => (current === group.id ? null : group.id))}
+                        >
+                            {group.categories.map((category) => (
+                                <Link
+                                    key={category.id}
+                                    className="vq-nav-sub"
+                                    to={`#${category.id}`}
+                                    aria-current={category === selected.category ? "location" : undefined}
+                                >
+                                    <NavigationIcon name={category.icon} />
+                                    <span>{t(category.label)}</span>
+                                </Link>
+                            ))}
+                        </NavigationGroup>
+                    ))}
+                </section>
+            ))}
+        </nav>
+    );
+}
+
+function ComponentPreviewPage() {
     useApplicationTitle();
     const t = usePreviewCopy();
     const title = t("title");
+    const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
     const body = useRef<HTMLElement>(null);
     const header = useRef<HTMLElement>(null);
     const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     const { hash, state } = useLocation();
     const selected = getPreviewSelection(hash);
     useEffect(() => {
-        if (selected.fragment.startsWith("VQ-C")) {
-            document.getElementById(selected.fragment)?.scrollIntoView({ block: "nearest" });
-        } else {
-            window.scrollTo({ top: 0 });
-        }
+        window.scrollTo({ top: 0 });
         if (state?.focusPreview === true) {
-            document.getElementById(`preview-${selected.group}-${selected.primary}-panel`)?.focus();
+            document.getElementById(selected.example.id)?.focus({ preventScroll: true });
         }
-    }, [selected.fragment, selected.group, selected.primary, state]);
+    }, [selected, state]);
     return (
         <QueryClientProvider client={client}>
             <SheetLayoutProvider body={body} header={header}>
                 <div className="vq-shell vq-preview">
                     <aside className="vq-sidebar vq-preview-sidebar">
                         <div className="vq-sidebar-header">
-                            <Link className="vq-sidebar-brand" to="/" aria-label={t("home")} title={t("home")}>
+                            <Link className="vq-sidebar-brand" to="/" aria-label={t("home")}>
                                 <img className="vq-brand-light" src={logoLight} alt="" />
                                 <img className="vq-brand-dark" src={logoDark} alt="" />
                             </Link>
                         </div>
-                        <nav className="vq-nav vq-preview-nav" aria-label={t("navigation")}>
-                            {previewSidebar.map(({ id, label, icon, sidebarLabel }) => (
-                                <Link
-                                    key={id}
-                                    className="vq-nav-item"
-                                    to={`#${id}`}
-                                    aria-current={id === selected.sidebar ? "location" : undefined}
-                                >
-                                    <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
-                                        <use href={`${icons}#${icon}`} />
-                                    </svg>
-                                    <span>{t(sidebarLabel ?? label)}</span>
-                                </Link>
-                            ))}
-                        </nav>
+                        <PreviewNavigation selected={selected} />
                     </aside>
                     <div className="vq-main">
                         <header className="vq-header vq-preview-header" ref={header}>
                             <h1>{title}</h1>
                             <div className="vq-header-tools">
-                                <ThemeToggle />
+                                <ThemeToggle onChange={setDark} />
                                 <PreviewLanguageButtons />
                             </div>
                         </header>
@@ -218,9 +259,8 @@ export function ComponentPreviewPage() {
                             tabIndex={-1}
                         >
                             <div className="vq-content-inner">
-                                <PageBreadcrumb />
-                                <p className="vq-preview-context">{t("context")}</p>
-                                <PreviewTabs selected={selected} />
+                                <PreviewBreadcrumb selected={selected} />
+                                <PreviewContent selected={selected} dark={dark} />
                             </div>
                         </main>
                     </div>

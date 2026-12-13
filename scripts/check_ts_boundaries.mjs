@@ -11,7 +11,7 @@ import { isAbsolute, posix } from "node:path";
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("packages/contracts/package.json", root));
 const ts = require("typescript");
-const sourceRoots = ["web/src/", "desktop/src/", "runtime/src/", "packages/"];
+const sourceRoots = ["web/src/", "web/vendor/catalog/", "desktop/src/", "runtime/src/", "packages/"];
 const workspaceRoots = ["web", "desktop", "runtime", "packages"];
 const tracked = new Set(
     execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root })
@@ -112,7 +112,38 @@ function owner(file) {
         .join("/");
 }
 
+const catalog = "web/vendor/catalog/";
+const preview = "web/src/app/component-preview/";
+const tailAdmin = catalog + "tailadmin/";
+const sharedConversation = "web/src/features/agent/conversation/AssistantUiPresentation.tsx";
+const desktopAgent = "web/src/app/agent-forms/DesktopAgentWorkspaceView.tsx";
+
 function boundary(file, target, specifier, typeOnly) {
+    // The gallery is a consumer of both libraries, never an entry point for a product view.
+    if (target.startsWith(preview) && !file.startsWith(preview) && file !== "web/src/main.tsx")
+        return "product code imports a preview example";
+    if (target === desktopAgent && file !== "web/src/desktop.ts")
+        return "desktop Agent workspace must be reached through the desktop export";
+    if (
+        target === sharedConversation &&
+        file !== "web/src/features/agent/WebAgentWorkspaceView.tsx" &&
+        !file.startsWith(preview)
+    )
+        return "existing Web Agent adapter is restricted to the conversation";
+    if (target.startsWith(catalog)) {
+        if (file.startsWith(catalog)) {
+            if (file.startsWith(tailAdmin) !== target.startsWith(tailAdmin) && !target.startsWith(catalog + "assets/"))
+                return "TailAdmin and assistant-ui implementations must stay independent";
+        } else if (!file.startsWith(preview)) {
+            if (target.startsWith(tailAdmin)) {
+                if (!file.startsWith("web/src/app/") || file.startsWith("web/src/app/agent-forms/"))
+                    return "TailAdmin additions belong to browser views";
+            } else if (!target.startsWith(catalog + "assistant/") || file !== desktopAgent)
+                return "assistant-ui additions belong to desktop Agent mode";
+        }
+    }
+    if (file.startsWith(catalog) && !target.startsWith(catalog))
+        return "third-party presentation code must not load application code";
     if (file.startsWith("packages/") && /^(desktop|runtime|web|srv)(?:\/|$)/u.test(target))
         return "shared implementation imports an application";
     if (file.startsWith("runtime/src/") && /^(desktop|web|srv)(?:\/|$)/u.test(target))
@@ -196,6 +227,15 @@ for (const file of sources.sort()) {
         if (dependency && !dependency.exported) report("workspace package does not export this entry");
         if (dependency?.source && !tracked.has(dependency.source))
             report("workspace export points to a file outside the Git candidate");
+        if (
+            edge.name.startsWith("@assistant-ui/") &&
+            (!file.startsWith(catalog) || file.startsWith(tailAdmin)) &&
+            !file.startsWith(preview) &&
+            file !== sharedConversation &&
+            file !== desktopAgent &&
+            !file.startsWith("desktop/src/renderer/features/agent/")
+        )
+            report("assistant-ui runtime outside the Agent presentation");
         if (!target) continue;
         if (!edge.typeOnly) {
             const sourceTarget = local ?? dependency?.source;
@@ -213,6 +253,17 @@ for (const file of sources.sort()) {
             report("relative import does not resolve to a Git-visible file");
         const reason = boundary(file, target, edge.name, edge.typeOnly);
         if (reason) report(reason);
+    }
+}
+// Catch indirect imports through otherwise allowed browser assembly modules, including lazy ones.
+const desktopReachable = new Set(["web/src/desktop.ts", "desktop/src/renderer/src.tsx"]);
+for (const source of desktopReachable) {
+    for (const target of edges.get(source) ?? []) {
+        if (target.startsWith(tailAdmin) || target.startsWith(preview) || target.startsWith(catalog + "demo/")) {
+            failures.add(`${source} → ${target} — browser-only component in the desktop export graph`);
+            continue;
+        }
+        desktopReachable.add(target);
     }
 }
 for (const cycle of circularEdges(edges)) failures.add(`value import cycle: ${cycle.join(" → ")}`);

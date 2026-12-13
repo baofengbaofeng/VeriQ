@@ -17,7 +17,7 @@ function useExampleDialog(active: boolean) {
     return [active && open, setOpen] as const;
 }
 
-export function FeedbackExample({ active }: { active: boolean }) {
+export function FeedbackExample({ active, result }: { active: boolean; result?: "success" | "failure" }) {
     const t = usePreviewCopy();
     const feedback = useOperationFeedback();
     const pending = useRef<{ timer: number; operation: PendingOperation }>();
@@ -46,15 +46,19 @@ export function FeedbackExample({ active }: { active: boolean }) {
 
     return (
         <div className="vq-preview-controls">
-            <Button size="regular" onClick={() => feedback.showSuccess(t("completed"))}>
-                {t("successButton")}
-            </Button>
-            <Button size="regular" tone="danger" onClick={() => feedback.showFailure(t("failed"))}>
-                {t("failureButton")}
-            </Button>
-            <Button size="regular" tone="secondary" onClick={showWaiting}>
-                {t("waitingButton")}
-            </Button>
+            {result === "success" ? (
+                <Button size="regular" onClick={() => feedback.showSuccess(t("completed"))}>
+                    {t("successButton")}
+                </Button>
+            ) : result === "failure" ? (
+                <Button size="regular" tone="danger" onClick={() => feedback.showFailure(t("failed"))}>
+                    {t("failureButton")}
+                </Button>
+            ) : (
+                <Button size="regular" tone="secondary" onClick={showWaiting}>
+                    {t("waitingButton")}
+                </Button>
+            )}
         </div>
     );
 }
@@ -79,7 +83,6 @@ export function ConfirmationExample({ active }: { active: boolean }) {
                     {t("restore")}
                 </Button>
             )}
-            <span role="status">{t(removed ? "removed" : "available")}</span>
         </div>
     );
 }
@@ -93,21 +96,20 @@ export function ActionExample({ active }: { active: boolean }) {
             <Button size="regular" tone="secondary" onClick={() => setOpen(true)}>
                 {t("action")}
             </Button>
-            {pinned && <p role="status">{t("pinned")}</p>}
             <ActionDialog
                 open={open}
                 onOpenChange={setOpen}
                 title={t("action")}
-                description={t("actionHint")}
+                description={t(pinned ? "unpinHint" : "actionHint")}
                 action={
                     <Button
                         size="regular"
                         onClick={() => {
-                            setPinned(true);
+                            setPinned(!pinned);
                             setOpen(false);
                         }}
                     >
-                        {t("pin")}
+                        {t(pinned ? "unpin" : "pin")}
                     </Button>
                 }
             />
@@ -124,12 +126,6 @@ export function FormExample({ active }: { active: boolean }) {
             <Button size="regular" tone="secondary" onClick={() => setOpen(true)}>
                 {t("form")}
             </Button>
-            {savedName && (
-                <p role="status">
-                    {t("savedName")}
-                    {savedName}
-                </p>
-            )}
             <FormDialog
                 open={open}
                 onOpenChange={setOpen}
@@ -145,7 +141,13 @@ export function FormExample({ active }: { active: boolean }) {
                     }}
                 >
                     <Field label={t("name")} hint={t("nameHint")} required>
-                        <Input name="name" required pattern={nonBlankTextPattern(80)} maxLength={80} />
+                        <Input
+                            name="name"
+                            defaultValue={savedName}
+                            required
+                            pattern={nonBlankTextPattern(80)}
+                            maxLength={80}
+                        />
                     </Field>
                     <fieldset className="vq-preview-controls" aria-label={t("checkboxInputs")}>
                         <label className="check">

@@ -7,7 +7,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
-import { Button, Field, Input, Select, SelectItem, Textarea } from "../../../components";
+import { Button, Field, FileInput, Input, Select, SelectItem, Textarea } from "../../../components";
 import { IconButton } from "../../../components/Button";
 import { FilterDateRange, FilterMultiSelect } from "../../../components/CollectionFilterFields";
 import { DetailTable } from "../../../components/DetailTable";
@@ -555,10 +555,8 @@ function CreateDefectDrawer({
                         hint={fileError || tx("Select up to ten files, each at most 10 MiB.")}
                         invalid={Boolean(fileError)}
                     >
-                        <Input
+                        <FileInput
                             id={`${id}-attachments`}
-                            type="file"
-                            className="vq-file-input"
                             multiple
                             disabled={action.busy}
                             onChange={({ currentTarget }) => {

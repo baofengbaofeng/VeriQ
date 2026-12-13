@@ -1,3 +1,4 @@
+import tailwind from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { guideAssets } from "./guide-assets";
@@ -14,7 +15,7 @@ const controlOrigin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? 
 // service configuration or credentials into the compile environment; the release identity is written
 // separately into build metadata by the later packaging phase.
 export default defineConfig({
-    plugins: [react(), guideAssets(), traceViewerAssets()],
+    plugins: [react(), tailwind(), guideAssets(), traceViewerAssets()],
     cacheDir: process.env.VERIQ_TEST_VITE_CACHE,
     // Excel parsing still loads on demand; the development service prebundles dependencies early so the first
     // preview does not trigger an automatic reload and lose an unsaved dataset draft.

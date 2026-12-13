@@ -4,7 +4,7 @@
  * instances, and switching languages does not remount Workspace, forms, Monaco, or request controllers.
  */
 import i18next, { type i18n } from "i18next";
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { commonMessages } from "./locales/common";
 import { interactionMessages } from "./locales/interaction";
@@ -58,6 +58,9 @@ export function registerAppLocale(
 }
 
 registerAppLocale({ ...commonMessages, ...interactionMessages });
+
+// Embedded examples own a document and an i18n instance, but never participate in preference storage.
+export const PersistAppLocale = createContext(true);
 
 let consumers = 0;
 let unsubscribe: (() => void) | undefined;
@@ -128,7 +131,8 @@ export function setAppLanguage(next: string): void {
  */
 export function useAppLocale() {
     const translation = useTranslation("app", { i18n: appI18n });
-    useEffect(acquireBridge, []);
+    const persist = useContext(PersistAppLocale);
+    useEffect(() => (persist ? acquireBridge() : undefined), [persist]);
     return { language: language(translation.i18n.language), setLanguage: setAppLanguage };
 }
 

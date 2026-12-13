@@ -8,7 +8,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
 import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
-import { Button, Field, Input, Tooltip } from "../../components";
+import { Button, Field, FileInput, Input, Tooltip } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { IconButton } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
@@ -699,13 +699,11 @@ function RequirementImportDialog({
                                 "requirement (10 MiB per file).",
                     )}
                 >
-                    <Input
+                    <FileInput
                         id={`${id}-file`}
                         name="files"
                         ref={fileInput}
-                        className="vq-file-input"
                         multiple
-                        type="file"
                         accept={accept}
                         required
                         disabled={busy}

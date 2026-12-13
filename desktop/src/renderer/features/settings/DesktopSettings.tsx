@@ -1,5 +1,13 @@
-import { useId, useState, type ReactNode } from "react";
-import { Button, FormDialog, tx, useAppLocale } from "@veriq/web/desktop";
+import { useState, type ReactNode } from "react";
+import {
+    DesktopSettingsSections,
+    DesktopOriginField,
+    DesktopDiagnostics,
+    Button,
+    FormDialog,
+    tx,
+    useAppLocale,
+} from "@veriq/web/desktop";
 import type { DesktopState } from "../../../shared/bridge";
 import { DesktopHelp } from "../help/DesktopHelp";
 import { RetentionPanel } from "./RetentionPanel";
@@ -21,7 +29,6 @@ const bridge = window.veriq;
 export function DesktopSettings({ state, busy, action, close, clear, workspace }: SettingsProps) {
     const { language } = useAppLocale();
     const label = (zh: string, en: string) => (language === "zh" ? zh : en);
-    const originId = useId();
     const [origin, setOrigin] = useState(state.origin);
     const [proxy, setProxy] = useState(state.proxy ?? "");
     const [issuer, setIssuer] = useState("");
@@ -51,20 +58,9 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
             size={section === "workspace" ? "extra-wide" : "large"}
             className="desktop-settings"
         >
-            <div className="desktop-settings-sections">
-                {sections.map(([key, title]) => (
-                    <Button
-                        key={key}
-                        tone="ghost"
-                        aria-pressed={section === key}
-                        disabled={busy}
-                        onClick={() => setSection(key)}
-                    >
-                        {title}
-                    </Button>
-                ))}
+            <DesktopSettingsSections sections={sections} section={section} busy={busy} onChange={setSection}>
                 <DesktopHelp article="settings-diagnostics" iconOnly />
-            </div>
+            </DesktopSettingsSections>
             <form
                 hidden={section !== "connection"}
                 className="desktop-settings-content"
@@ -78,35 +74,11 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                     });
                 }}
             >
-                <label htmlFor={originId}>
-                    <span className="field-required" aria-hidden="true">
-                        *
-                    </span>
-                    {label("服务端地址", "Server origin")}
-                    {sourceWorkbench ? (
-                        <select
-                            id={originId}
-                            required
-                            value={origin}
-                            onChange={(event) => setOrigin(event.target.value)}
-                        >
-                            {options.map((value) => (
-                                <option key={value} value={value}>
-                                    {value}
-                                </option>
-                            ))}
-                        </select>
-                    ) : (
-                        <input
-                            id={originId}
-                            required
-                            type="url"
-                            value={origin}
-                            placeholder="https://veriq.example.com"
-                            onChange={(event) => setOrigin(event.target.value)}
-                        />
-                    )}
-                </label>
+                <DesktopOriginField
+                    value={origin}
+                    onChange={setOrigin}
+                    options={sourceWorkbench ? options : undefined}
+                />
                 {sourceWorkbench ? (
                     <p>
                         {label(
@@ -155,16 +127,7 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
             {section === "diagnostics" && (
                 <div className="desktop-settings-content">
                     <strong>VeriQ {state.version}</strong>
-                    {state.diagnostics && (
-                        <dl>
-                            {Object.entries(state.diagnostics).map(([key, value]) => (
-                                <div key={key}>
-                                    <dt>{key}</dt>
-                                    <dd>{String(value)}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    )}
+                    {state.diagnostics && <DesktopDiagnostics entries={state.diagnostics} />}
                     <Button tone="secondary" onClick={() => void action(() => bridge.directory())}>
                         {label("打开资源目录", "Open resource directory")}
                     </Button>

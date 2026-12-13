@@ -1903,7 +1903,7 @@ function ServiceAccounts({
                                         icon: "key",
                                         label: (
                                             <Tooltip content={label}>
-                                                <span className="vq-plan-account-tab-label">{label}</span>
+                                                <span>{label}</span>
                                             </Tooltip>
                                         ),
                                     };
@@ -1916,7 +1916,7 @@ function ServiceAccounts({
                                 }}
                                 prefix={tokenAccountPrefix}
                                 label={accountsLabel}
-                                className="vq-plan-account-tabs"
+                                variant="grid"
                             />
                             {tokenAccounts.more && (
                                 <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>

@@ -7,6 +7,13 @@ import "./app/register-locales";
 
 export { ResourceSelect, ResourceSelectItem } from "./features/resources/ResourceSelect";
 export { FormDialog } from "./components/FormDialog";
+export {
+    DesktopLogin,
+    DesktopLanguageSelect,
+    DesktopSettingsSections,
+    DesktopOriginField,
+    DesktopDiagnostics,
+} from "./components/DesktopControls";
 export { Button } from "./components/Button";
 export { Sheet } from "./components/Sheet";
 export { Spinner } from "./components/Spinner";

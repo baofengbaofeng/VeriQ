@@ -32,3 +32,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
     ),
 );
 Textarea.displayName = "Textarea";
+
+export const FileInput = forwardRef<
+    HTMLInputElement,
+    Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "defaultValue">
+>(({ className, ...props }, ref) => (
+    <Input ref={ref} type="file" className={joinClass("vq-file-input", className)} {...props} />
+));
+FileInput.displayName = "FileInput";

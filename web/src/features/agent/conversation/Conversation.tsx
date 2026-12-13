@@ -10,14 +10,23 @@ import { createPortal } from "react-dom";
  * A single conversation has its own read/write and report cancellation boundary. It shows the server-recorded turn
  * order first, then fills in in-progress attempts from authoritative state after a re-read.
  */
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { attachmentBatchCount } from "@veriq/contracts";
 import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
-import { Avatar, Select, SelectItem } from "../../../components";
+import {
+    AgentMessageInput,
+    AgentUserMessage,
+    AgentReply,
+    AgentReplyBody,
+    AgentContextCard,
+    AgentComposer,
+    AgentFollowUp,
+    AgentSend,
+} from "./ConversationParts";
 import { ApiError } from "../../../transport/api";
 import type { Workspace } from "../../workspaces/adapters";
 import type { FormLauncher } from "../forms/workspace-forms";
@@ -209,12 +218,7 @@ function Thread({
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
     const recordAudit = useUiAudit();
     const presentation = useContext(AgentConversationPresentation);
-    const {
-        Frame = KeepElement,
-        Viewport = KeepElement,
-        Composer = KeepElement,
-        Input = "textarea",
-    } = presentation ?? {};
+    const { Frame = KeepElement, Viewport = KeepElement } = presentation ?? {};
     const [text, setText] = useState(() => draftState?.draft?.text ?? initialMessage);
     const [editedContext, setEditedContext] = useState(() => draftState?.draft?.editedContext);
     const draftContext = editedContext === undefined ? context : editedContext;
@@ -243,8 +247,6 @@ function Thread({
     }, [draftState, signal, text, editedContext, delegationMode, attachments, sourceAttachments, reattach]);
     const [operation, setOperation] = useState<"send" | "confirm" | "archive">();
     const [archiveOpen, setArchiveOpen] = useState(false);
-    const [contextOpen, setContextOpen] = useState(false);
-    const contextDetailsId = useId();
     const [copiedKey, setCopiedKey] = useState("");
     const mutation = useRef(false);
     const recovering = useRef<{ id: string; requestId: string; stopStream?: () => void }>();
@@ -848,35 +850,29 @@ function Thread({
                             style={start === undefined ? undefined : { transform: `translateY(${start}px)` }}
                             onFocus={() => setFocusedHistoryId(turn.id)}
                         >
-                            <div className="vq-agent-user">
-                                <div className="vq-agent-user-content">
-                                    <span className="vq-agent-user-name">{ownerName}</span>
-                                    <div className="vq-agent-user-text">
-                                        {turn.text && !turn.attachmentOnly && (
-                                            <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
-                                        )}
-                                        <AgentAttachmentList
-                                            historyPath={
-                                                `/api/v1/workspaces/${workspace.id}/agent/sessions/${id}` +
-                                                `/turns/${turn.id}/attachments`
-                                            }
-                                            saveOriginal={
-                                                adapter.saveOriginal &&
-                                                ((attachmentId, trigger) => {
-                                                    void requirePresent(adapter.saveOriginal)
-                                                        .call(adapter, id, turn.id, attachmentId)
-                                                        .catch((error: unknown) => {
-                                                            if (!signal.aborted)
-                                                                showFailure(agentOperationError(error), trigger);
-                                                        });
-                                                })
-                                            }
-                                            attachments={turn.attachmentDetails ?? turn.attachments ?? []}
-                                        />
-                                    </div>
-                                </div>
-                                <Avatar name={ownerName} size={32} />
-                            </div>
+                            <AgentUserMessage ownerName={ownerName}>
+                                {turn.text && !turn.attachmentOnly && (
+                                    <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
+                                )}
+                                <AgentAttachmentList
+                                    historyPath={
+                                        `/api/v1/workspaces/${workspace.id}/agent/sessions/${id}` +
+                                        `/turns/${turn.id}/attachments`
+                                    }
+                                    saveOriginal={
+                                        adapter.saveOriginal &&
+                                        ((attachmentId, trigger) => {
+                                            void requirePresent(adapter.saveOriginal)
+                                                .call(adapter, id, turn.id, attachmentId)
+                                                .catch((error: unknown) => {
+                                                    if (!signal.aborted)
+                                                        showFailure(agentOperationError(error), trigger);
+                                                });
+                                        })
+                                    }
+                                    attachments={turn.attachmentDetails ?? turn.attachments ?? []}
+                                />
+                            </AgentUserMessage>
                             <div className="vq-agent-msg-actions vq-agent-msg-actions-user">
                                 <button
                                     type="button"
@@ -930,106 +926,80 @@ function Thread({
                                 turn.errorCode ||
                                 (turn.workspaceForm && formLauncher)) && (
                                 <>
-                                    <div className="vq-agent-reply">
-                                        <span className="vq-agent-avatar" aria-hidden="true">
-                                            <svg aria-hidden="true" width="16" height="16">
-                                                <use href={`${icons}#robot`} />
-                                            </svg>
-                                        </span>
-                                        <div className="vq-agent-reply-content">
-                                            <span className="vq-agent-reply-name">{tx("Agent")}</span>
-                                            {thinking && (
-                                                <div className="vq-agent-thinking">
-                                                    <button
-                                                        type="button"
-                                                        className="vq-agent-thinking-summary"
-                                                        aria-expanded={thinkingOpen}
-                                                        aria-controls={thinkingId}
-                                                        onClick={() =>
-                                                            setOpenThinking((previous) =>
-                                                                new Map(previous).set(turn.id, !thinkingOpen),
-                                                            )
-                                                        }
-                                                    >
-                                                        <svg
-                                                            aria-hidden="true"
-                                                            width="12"
-                                                            height="12"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            className="vq-agent-thinking-chevron"
-                                                            data-open={thinkingOpen}
-                                                        >
-                                                            <path
-                                                                d="M9 18l6-6-6-6"
-                                                                stroke="currentColor"
-                                                                strokeWidth="2"
-                                                                strokeLinecap="round"
-                                                                strokeLinejoin="round"
-                                                            />
-                                                        </svg>
-                                                        {tx("Reasoning summary")}
-                                                        {turn.status === "RUNNING" && (
-                                                            <span className="vq-agent-spinner" aria-hidden="true" />
-                                                        )}
-                                                    </button>
-                                                    <div
-                                                        id={thinkingId}
-                                                        className="vq-agent-thinking-body"
-                                                        hidden={!thinkingOpen}
-                                                    >
-                                                        {thinking}
-                                                    </div>
-                                                </div>
-                                            )}
-                                            {steps.length > 0 && <ToolActivity steps={steps} />}
-                                            {turn.reply && (
-                                                <div
-                                                    className="vq-agent-reply-body vq-agent-assistant-text"
-                                                    data-agent-reply={turn.status === "COMPLETED" ? turn.id : undefined}
-                                                    ref={turn.id === focusTurnId ? requestedReply : undefined}
-                                                    tabIndex={turn.id === focusTurnId ? -1 : undefined}
-                                                >
-                                                    <Markdown exportAllowed={exportAllowed}>{turn.reply}</Markdown>
-                                                </div>
-                                            )}
-                                            {turn.status === "RUNNING" && partial && (
-                                                <p
-                                                    className="vq-agent-reply-body vq-agent-assistant-text"
-                                                    role="status"
-                                                >
-                                                    {partial}
-                                                    <span className="vq-agent-cursor" aria-hidden="true" />
-                                                </p>
-                                            )}
-                                            {turn.status === "RUNNING" && !partial && (
-                                                <Spinner label={tx("Thinking…")} size="compact" />
-                                            )}
-                                            {turn.errorCode && (
-                                                <p className="vq-agent-reply-body" role="alert">
-                                                    {agentProblem(turn.errorCode)}
-                                                </p>
-                                            )}
-                                            {turn.workspaceForm && formLauncher && (
-                                                <CapabilityCard
-                                                    key={turn.workspaceForm.capability}
-                                                    card={turn.workspaceForm}
-                                                    sessionId={id}
-                                                    turnId={turn.id}
-                                                    workspaceId={workspace.id}
-                                                    signal={signal}
-                                                    launcher={formLauncher}
-                                                    authorize={(current) =>
-                                                        adapter.getAgentWorkspaceForm(id, turn.id, current)
+                                    <AgentReply>
+                                        {thinking && (
+                                            <div className="vq-agent-thinking">
+                                                <button
+                                                    type="button"
+                                                    className="vq-agent-thinking-summary"
+                                                    aria-expanded={thinkingOpen}
+                                                    aria-controls={thinkingId}
+                                                    onClick={() =>
+                                                        setOpenThinking((previous) =>
+                                                            new Map(previous).set(turn.id, !thinkingOpen),
+                                                        )
                                                     }
-                                                    onClose={() => {
-                                                        reconcileFormUntil.current = Date.now() + 4500;
-                                                        void history.refetch();
-                                                    }}
-                                                />
-                                            )}
-                                        </div>
-                                    </div>
+                                                >
+                                                    <svg
+                                                        aria-hidden="true"
+                                                        width="12"
+                                                        height="12"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                        className="vq-agent-thinking-chevron"
+                                                        data-open={thinkingOpen}
+                                                    >
+                                                        <path
+                                                            d="M9 18l6-6-6-6"
+                                                            stroke="currentColor"
+                                                            strokeWidth="2"
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                        />
+                                                    </svg>
+                                                    {tx("Reasoning summary")}
+                                                    {turn.status === "RUNNING" && (
+                                                        <span className="vq-agent-spinner" aria-hidden="true" />
+                                                    )}
+                                                </button>
+                                                <div
+                                                    id={thinkingId}
+                                                    className="vq-agent-thinking-body"
+                                                    hidden={!thinkingOpen}
+                                                >
+                                                    {thinking}
+                                                </div>
+                                            </div>
+                                        )}
+                                        {steps.length > 0 && <ToolActivity steps={steps} />}
+                                        <AgentReplyBody
+                                            reply={turn.reply}
+                                            partial={partial}
+                                            running={turn.status === "RUNNING"}
+                                            error={turn.errorCode ? agentProblem(turn.errorCode) : undefined}
+                                            exportAllowed={exportAllowed}
+                                            completedId={turn.status === "COMPLETED" ? turn.id : undefined}
+                                            focusRef={turn.id === focusTurnId ? requestedReply : undefined}
+                                        />
+                                        {turn.workspaceForm && formLauncher && (
+                                            <CapabilityCard
+                                                key={turn.workspaceForm.capability}
+                                                card={turn.workspaceForm}
+                                                sessionId={id}
+                                                turnId={turn.id}
+                                                workspaceId={workspace.id}
+                                                signal={signal}
+                                                launcher={formLauncher}
+                                                authorize={(current) =>
+                                                    adapter.getAgentWorkspaceForm(id, turn.id, current)
+                                                }
+                                                onClose={() => {
+                                                    reconcileFormUntil.current = Date.now() + 4500;
+                                                    void history.refetch();
+                                                }}
+                                            />
+                                        )}
+                                    </AgentReply>
                                     {(turn.reply || turn.errorCode || (plan && turn.status === "FAILED")) && (
                                         <div className="vq-agent-msg-actions vq-agent-msg-actions-agent">
                                             <button
@@ -1314,50 +1284,13 @@ function Thread({
                     <div className="vq-agent-conversation-actions">{toolbar}</div>
                 )}
                 {presentation && !isConfirmation && contextLabel && contextId && (
-                    <div className="vq-agent-context-card">
-                        <div className="vq-agent-context-heading">
-                            <span className="vq-agent-context-icon">
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                    <path
-                                        d="M8 5h11v15H5V5h3m0 0V3h8v4H8V5m0 6h8m-8 4h8"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                </svg>
-                            </span>
-                            <div>
-                                <strong>
-                                    {editedContext === undefined && contextSummary
-                                        ? contextSummary.title
-                                        : tx(contextLabel)}
-                                </strong>
-                                {editedContext === undefined && contextSummary && (
-                                    <small>{contextSummary.subtitle}</small>
-                                )}
-                            </div>
-                            <Button
-                                tone="ghost"
-                                aria-controls={contextDetailsId}
-                                aria-expanded={contextOpen}
-                                onClick={() => setContextOpen((open) => !open)}
-                            >
-                                {tx(contextOpen ? "Hide context" : "View context")}
-                            </Button>
-                        </div>
-                        <dl id={contextDetailsId} hidden={!contextOpen}>
-                            {(editedContext === undefined && contextSummary
-                                ? contextSummary.details
-                                : [[tx(contextLabel), contextId]]
-                            ).map(([name, value]) => (
-                                <div key={name}>
-                                    <dt>{name}</dt>
-                                    <dd>{value}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </div>
+                    <AgentContextCard
+                        summary={
+                            editedContext === undefined && contextSummary
+                                ? contextSummary
+                                : { title: tx(contextLabel), subtitle: "", details: [[tx(contextLabel), contextId]] }
+                        }
+                    />
                 )}
                 <Viewport follow={followLatest}>
                     <section
@@ -1388,91 +1321,53 @@ function Thread({
                     </section>
                 </Viewport>
                 {execute && (plan || canStageDraft || initialSourceAttachments !== undefined || canReviewProposal) && (
-                    <Composer>
-                        <form
-                            className="vq-agent-composer"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                send();
-                            }}
-                        >
-                            <div className="vq-agent-composer-fields">
-                                {!presentation && !isConfirmation && contextLabel && contextId && (
-                                    <p className="vq-agent-shortcut-context">
-                                        {tx(contextLabel)} · <code>{contextId}</code>
-                                    </p>
-                                )}
-                                {presentation && draftAttachments}
-                                <Input
-                                    ref={inputRef}
-                                    className="vq-agent-composer-input"
-                                    value={text}
-                                    rows={presentation ? 3 : 4}
-                                    maxLength={8_000}
-                                    placeholder={tx("Type your message…")}
-                                    aria-label={tx("Message")}
-                                    onChange={(event) => setText(event.target.value)}
-                                    disabled={!!operation}
+                    <AgentComposer
+                        onSend={send}
+                        attachments={
+                            (plan || canStageDraft) && (
+                                <AgentAttachmentPicker
+                                    disabled={busy || !modelConfigured}
+                                    reattach={reattach}
+                                    onAdd={addFiles}
+                                    labeled={!!presentation}
                                 />
-                                {!presentation && draftAttachments}
-                                {isConfirmation && !canSend && (
-                                    <p>
-                                        {tx(
-                                            attachmentCount
-                                                ? "Remove attachments before confirming."
-                                                : "Review a matching proposal before confirming it.",
-                                        )}
-                                    </p>
+                            )
+                        }
+                        actions={
+                            <>
+                                <AgentFollowUp
+                                    value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
+                                    disabled={busy || isConfirmation || !modelConfigured}
+                                    onChange={setDelegationMode}
+                                />
+                                <AgentSend disabled={busy || !canSend} labeled={!!presentation} />
+                            </>
+                        }
+                    >
+                        {!presentation && !isConfirmation && contextLabel && contextId && (
+                            <p className="vq-agent-shortcut-context">
+                                {tx(contextLabel)} · <code>{contextId}</code>
+                            </p>
+                        )}
+                        {presentation && draftAttachments}
+                        <AgentMessageInput
+                            ref={inputRef}
+                            value={text}
+                            onChange={(event) => setText(event.target.value)}
+                            disabled={!!operation}
+                        />
+                        {!presentation && draftAttachments}
+                        {isConfirmation && !canSend && (
+                            <p>
+                                {tx(
+                                    attachmentCount
+                                        ? "Remove attachments before confirming."
+                                        : "Review a matching proposal before confirming it.",
                                 )}
-                                {!plan && canReviewProposal && <p>{tx("You can confirm a run proposal here.")}</p>}
-                            </div>
-                            <div className="vq-agent-composer-footer">
-                                {(plan || canStageDraft) && (
-                                    <AgentAttachmentPicker
-                                        disabled={busy || !modelConfigured}
-                                        reattach={reattach}
-                                        onAdd={addFiles}
-                                        labeled={!!presentation}
-                                    />
-                                )}
-                                <div className="vq-agent-composer-actions">
-                                    <Select
-                                        aria-label={tx("Run follow-up")}
-                                        appearance="default-dropdown"
-                                        contentClassName="vq-agent-followup-menu"
-                                        escapeClosesSelectOnly
-                                        value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
-                                        disabled={busy || isConfirmation || !modelConfigured}
-                                        onValueChange={(mode) => {
-                                            if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
-                                                setDelegationMode(mode);
-                                        }}
-                                    >
-                                        <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
-                                        <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
-                                        <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
-                                    </Select>
-                                    <button
-                                        type="submit"
-                                        className="vq-agent-send"
-                                        disabled={busy || !canSend}
-                                        aria-label={tx("Send")}
-                                    >
-                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                            <path
-                                                d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                        {presentation && tx("Send")}
-                                    </button>
-                                </div>
-                            </div>
-                        </form>
-                    </Composer>
+                            </p>
+                        )}
+                        {!plan && canReviewProposal && <p>{tx("You can confirm a run proposal here.")}</p>}
+                    </AgentComposer>
                 )}
                 <ActionDialog
                     open={archiveOpen}

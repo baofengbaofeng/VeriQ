@@ -1,42 +1,54 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
+        if (location.protocol === "about:") return;
         if (!localStorage.getItem("veriq.language")) localStorage.setItem("veriq.language", "en");
         if (!localStorage.getItem("veriq.theme")) localStorage.setItem("veriq.theme", "light");
     });
 });
 
-test("the component index uses nested keyboard tabs and stable numbered links", async ({ page }) => {
+async function selectSection(page: Page, id: string) {
+    const link = page.locator(`.vq-preview-nav .vq-nav-sub[href$="#${id}"]`);
+    const parent = page
+        .locator(".vq-preview-nav .vq-nav-group")
+        .filter({ has: page.locator(`[href$="#${id}"]`) })
+        .getByRole("button");
+    await expect(parent).toBeVisible();
+    if ((await parent.getAttribute("aria-expanded")) === "false") await parent.click();
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "location");
+}
+
+test("the component index uses sidebar links, keyboard variant tabs and stable numbered links", async ({ page }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/component-preview");
     const nav = page.getByRole("navigation", { name: "Preview sections" });
-    const links = nav.getByRole("link");
-    await expect(links).toHaveCount(8);
-    const symbols = await links.locator("use").evaluateAll((icons) => icons.map((icon) => icon.getAttribute("href")));
-    expect(new Set(symbols).size).toBe(8);
+    await expect(nav.getByRole("heading")).toHaveText(["Browser", "Desktop"]);
+    await expect(nav.getByRole("link")).toHaveText(["Dialogs", "Confirmation", "Drawers"]);
+    await expect(nav.locator('[aria-expanded="true"]')).toHaveCount(1);
     const header = page.getByRole("banner");
     await expect(header.getByRole("button", { name: "English", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(header.getByRole("button", { name: "中文", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(header.locator('button use[href$="#locale-zh"]')).toBeVisible();
     await expect(header.locator('button use[href$="#locale-en"]')).toBeVisible();
 
-    const primary = page.getByRole("tablist", { name: "Component categories" });
-    await expect(primary.getByRole("tab")).toHaveText(["Dialogs", "Confirmation", "Drawers", "Tables"]);
-    const dialogs = primary.getByRole("tab", { name: "Dialogs", exact: true });
-    await expect(dialogs).toHaveCSS("border-bottom-width", "2px");
+    await expect(page.getByRole("tablist", { name: "Component categories" })).toHaveCount(0);
+    const dialogs = nav.getByRole("link", { name: "Dialogs", exact: true });
     await dialogs.focus();
-    await dialogs.press("ArrowRight");
-    const confirmation = primary.getByRole("tab", { name: "Confirmation", exact: true });
+    await dialogs.press("Tab");
+    const confirmation = nav.getByRole("link", { name: "Confirmation", exact: true });
     await expect(confirmation).toBeFocused();
-    await expect(dialogs).toHaveAttribute("aria-selected", "true");
+    await expect(dialogs).toHaveAttribute("aria-current", "location");
     await confirmation.press("Enter");
+    await expect(confirmation).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("main").getByRole("tablist")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Remove example", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Form dialog", exact: true })).toBeHidden();
 
-    await primary.getByRole("tab", { name: "Tables", exact: true }).click();
+    await selectSection(page, "tables");
     const secondary = page.getByRole("tablist", { name: "Table types" });
     await expect(secondary).toHaveAttribute("aria-orientation", "horizontal");
     await expect(secondary.getByRole("tab")).toHaveText(["Simple table", "Details table", "Searchable table"]);
@@ -105,22 +117,77 @@ test("operation spinner is centered and honors reduced motion", async ({ page })
 });
 
 test("every preview example has its own direct numbered link", async ({ page }) => {
-    const numbers = Array.from({ length: 21 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
+    test.setTimeout(240_000);
+    const numbers = Array.from({ length: 200 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
     for (const number of numbers) {
         await page.goto(`/component-preview#${number}`);
         const link = page.getByRole("link", { name: number, exact: true });
         await expect(link).toBeVisible();
         await expect(link).toHaveAttribute("href", `/component-preview#${number}`);
+        const example = page.locator(`#${number}`);
+        const current = page.locator('.vq-preview-nav [aria-current="location"]');
+        await expect(current).toBeVisible();
+        const category = requirePresent(await page.locator(".vq-preview-section").getAttribute("id")).slice(
+            "preview-".length,
+        );
+        await expect(current).toHaveAttribute("href", "/component-preview#" + category);
+        const path = await page
+            .locator(".vq-preview-nav")
+            .evaluate((nav) =>
+                ["section:has([aria-current]) h2", ".vq-nav-group:has([aria-current]) button", "[aria-current]"].map(
+                    (selector) => nav.querySelector(selector)?.textContent?.trim() ?? "",
+                ),
+            );
+        const name = requirePresent(await example.locator("h2").textContent());
+        if (path.at(-1) !== name) path.push(name);
+        await expect(page.locator(".vq-breadcrumb-row li")).toHaveText(["Home", "Component preview", ...path]);
+        await expect(page.locator('.vq-breadcrumb-row [aria-current="page"]')).toHaveText(name);
+        await expect(page.locator(".vq-preview-section > .vq-settings-tabs")).toHaveCount(0);
+        await expect(example.locator(".vq-preview-notes dt")).toHaveText([
+            "Purpose",
+            "Interaction",
+            "Style",
+            "Alignment",
+            "States",
+        ]);
+        await expect(example.locator(".vq-preview-notes dd")).toHaveText([/\S/, /\S/, /\S/, /\S/, /\S/]);
+        await expect(example.locator(".vq-preview-caption")).toHaveText([
+            "English · Light",
+            "English · Dark",
+            "中文 · Light",
+            "中文 · Dark",
+        ]);
+        await expect
+            .poll(() =>
+                example.locator(".vq-preview-tile").evaluateAll((tiles) =>
+                    tiles.every((tile) => {
+                        const frame = tile.querySelector("iframe");
+                        const doc = frame ? frame.contentDocument : document;
+                        const number = Number(tile.closest("section[id]")?.id.slice(4));
+                        return (
+                            doc?.documentElement.lang.startsWith(tile.getAttribute("data-locale") ?? "") &&
+                            doc?.documentElement.dataset.theme === tile.getAttribute("data-mode") &&
+                            !!(frame ? doc : tile).querySelector(".vq-preview-demo:not([hidden]) > *") &&
+                            (number < 72 ||
+                                number > 194 ||
+                                !!(frame ? doc : tile)
+                                    .querySelector(".vq-preview-demo:not([hidden]) .vq-library-sample")
+                                    ?.shadowRoot?.querySelector(".library > *")) &&
+                            (frame ? doc : tile)
+                                .querySelector(".vq-preview-demo:not([hidden])")
+                                ?.getAttribute("data-number") === tile.closest("section[id]")?.id
+                        );
+                    }),
+                ),
+            )
+            .toBe(true);
     }
-    await expect(page.locator(".vq-preview-component-id")).toHaveCount(numbers.length);
+    await expect(page.locator(".vq-preview-component-id")).toHaveCount(1);
     await page.goBack();
-    await expect(page.getByRole("link", { name: "VQ-C020", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "VQ-C199", exact: true })).toBeVisible();
     await page.goto("/component-preview#VQ-C018");
     await expect(page.getByRole("link", { name: "VQ-C018", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Compare changes", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true",
-    );
+    await expect(page.locator('.vq-preview-nav [aria-current="location"]')).toHaveText("Compare changes");
 });
 
 test("the preview help drawer and guide index explain tabs and numbered links in both languages", async ({ page }) => {
@@ -161,7 +228,7 @@ test("the source editor preview edits and compares JSON in 12px monospace", asyn
     await editor.press("ControlOrMeta+a");
     await page.keyboard.insertText('{"name":"Updated example"}');
     await expect(lines).toContainText("Updated example");
-    await page.getByRole("tab", { name: "Compare changes", exact: true }).click();
+    await selectSection(page, "source-diff");
     const diff = page.getByRole("region", { name: "Compare changes", exact: true }).locator(".monaco-diff-editor");
     await expect(diff).toBeVisible();
     await expect(diff).toContainText("Updated example");
@@ -175,7 +242,7 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     const reference = await page.locator("body").evaluate((body) => getComputedStyle(body).fontFamily);
     const combobox = page.getByRole("combobox", { name: "Open example choices" });
     const sidebarLink = page.getByRole("navigation", { name: "Preview sections" }).getByRole("link").first();
-    await expect(sidebarLink).toHaveCSS("font-size", "14px");
+    await expect(sidebarLink).toHaveCSS("font-size", "12px");
     await expect(sidebarLink).toHaveCSS("font-family", reference);
     for (const sample of [
         page.getByRole("heading", { level: 1 }),
@@ -189,16 +256,18 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     await expect(search.locator("..")).toHaveCSS("height", "36px");
     await expect(search.locator("..")).toHaveCSS("padding-left", "5px");
     await expect(search.locator("..")).toHaveCSS("padding-right", "5px");
-    await page.getByRole("link", { name: "Form controls", exact: true }).click();
+    await selectSection(page, "controls");
+    await page.getByRole("tab", { name: "Searchable combobox" }).click();
     await expect(combobox).toHaveCSS("font-size", "12px");
     await expect(combobox).toHaveCSS("font-family", reference);
     const select = page.getByRole("combobox", { name: "Select status" });
-    for (const control of [select, combobox.locator("..")]) {
+    for (const control of [combobox.locator(".."), select]) {
+        if (control === select) await page.getByRole("tab", { name: "Select", exact: true }).click();
         await expect(control).toHaveCSS("height", "36px");
         await expect(control).toHaveCSS("padding-left", "5px");
         await expect(control).toHaveCSS("padding-right", "5px");
     }
-    await page.getByRole("link", { name: "Tables", exact: true }).click();
+    await selectSection(page, "tables");
     await page.getByRole("tab", { name: "Details table", exact: true }).click();
     const info = page.getByRole("table", { name: "Details table", exact: true });
     const label = info.getByRole("rowheader").first();
@@ -206,7 +275,7 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     await label.hover();
     await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(info.getByRole("cell").first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await page.getByRole("tab", { name: "Confirmation", exact: true }).click();
+    await selectSection(page, "confirmation");
     await page.getByRole("button", { name: "Remove example", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Remove example", exact: true });
     await expect(dialog.getByRole("heading")).toHaveCSS("font-size", "12px");
@@ -229,7 +298,7 @@ test("the standalone preview switches language and theme at the supported minimu
     const sidebar = page.getByRole("complementary");
     const nav = sidebar.getByRole("navigation", { name: "Preview sections" });
     const header = page.getByRole("banner");
-    await expect(nav.getByRole("link")).toHaveCount(8);
+    await expect(nav.getByRole("link")).toHaveCount(3);
     await expect(header.getByRole("button", { name: "Dark mode", exact: true })).toBeVisible();
     await expect(header.getByRole("button", { name: "English", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1920, height: 900 });
@@ -244,14 +313,14 @@ test("the standalone preview switches language and theme at the supported minimu
     expect(headerBox.x).toBe(sidebarBox.width);
     expect(mainBox.x + mainBox.width).toBeCloseTo(1920, 0);
     const tables = nav.getByRole("link", { name: "Tables", exact: true });
-    await tables.click();
+    await selectSection(page, "tables");
     await expect(page).toHaveURL(/#tables$/);
     await expect(tables).toHaveAttribute("aria-current", "location");
-    await expect(page.getByRole("tab", { name: "Tables", exact: true })).toBeInViewport();
-    await expect(page.getByRole("tab", { name: "Tables", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(tables).toBeInViewport();
+    await expect(page.getByRole("tab", { name: "Tables", exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await nav.getByRole("link", { name: "Buttons", exact: true }).click();
-    await page.getByRole("tab", { name: "Icon action", exact: true }).click();
+    await selectSection(page, "buttons");
+    await selectSection(page, "icon-button");
     const icon = page.getByRole("button", { name: "Icon action", exact: true });
     const themeToggle = header.getByRole("button", { name: /^(Dark mode|Light mode)$/ });
     await expect(icon).toHaveCSS("border-top-width", "0px");
@@ -265,20 +334,22 @@ test("the standalone preview switches language and theme at the supported minimu
     await expect(icon).toHaveCSS("box-shadow", "none");
     await expect(themeToggle).toHaveCSS("box-shadow", "none");
     await expect(icon).toHaveCSS("color", "rgb(227, 235, 255)");
-    await page.getByRole("tab", { name: "Buttons", exact: true }).click();
+    await selectSection(page, "buttons");
+    await page.getByRole("tab", { name: "Disabled button" }).click();
     const disabled = page.getByRole("button", { name: "Disabled button", exact: true });
     await expect(disabled).toBeDisabled();
     await expect(disabled).toHaveCSS("cursor", "default");
-    await tables.click();
+    await selectSection(page, "tables");
     const loading = page.getByRole("table", { name: "Loading state", exact: true }).getByRole("status");
     await expect(loading).toHaveAccessibleName("Loading…");
     await expect(loading).toHaveText("");
     await expect(loading.locator("svg")).toBeVisible();
     await header.getByRole("button", { name: "中文", exact: true }).click();
     await expect(page.getByRole("heading", { name: "组件预览", level: 1 })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "表格", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(sidebar.getByRole("link", { name: "表格", exact: true })).toHaveAttribute("aria-current", "location");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await page.getByRole("tab", { name: "弹窗", exact: true }).click();
+    await selectSection(page, "dialogs");
+    await page.getByRole("tab", { name: "失败提示", exact: true }).click();
     await page.getByRole("button", { name: "失败提示", exact: true }).click();
     const failure = page.getByRole("dialog", { name: "操作失败", exact: true });
     await expect(failure.locator(".vq-operation-message")).toHaveText("请填写样例名称后重试");
@@ -316,6 +387,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await success.getByRole("button", { name: "OK" }).click();
     await expect(feedback).toBeFocused();
 
+    await page.getByRole("tab", { name: "Failure feedback", exact: true }).click();
     await page.getByRole("button", { name: "Failure feedback", exact: true }).click();
     const failure = page.getByRole("dialog", { name: "Operation failed" });
     await expect(failure).toBeVisible();
@@ -324,25 +396,31 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expectDescriptionAlignment(failure);
     await failure.getByRole("button", { name: "OK" }).click();
 
-    await page.getByRole("tab", { name: "Confirmation", exact: true }).click();
+    await selectSection(page, "confirmation");
     await page.getByRole("button", { name: "Remove example", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "Remove example", exact: true });
     await expect(confirmation).toBeFocused();
     await expectDescriptionAlignment(confirmation);
     await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
-    await expect(page.getByText("Example removed", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove example", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Restore example" })).toBeVisible();
 
-    await page.getByRole("tab", { name: "Dialogs", exact: true }).click();
+    await selectSection(page, "dialogs");
+    await page.getByRole("tab", { name: "Action dialog", exact: true }).click();
     const action = page.getByRole("button", { name: "Action dialog", exact: true });
     await action.click();
     const actionDialog = page.getByRole("dialog", { name: "Action dialog" });
     await expectDescriptionAlignment(actionDialog);
     await actionDialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByText("Example added to favorites", { exact: true })).toHaveCount(0);
+    await expect(actionDialog).toBeHidden();
     await action.click();
     await page.getByRole("dialog", { name: "Action dialog" }).getByRole("button", { name: "Add to favorites" }).click();
-    await expect(page.getByText("Example added to favorites", { exact: true })).toBeVisible();
+    await expect(actionDialog).toBeHidden();
+    await action.click();
+    await expect(actionDialog.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
+    await actionDialog.getByRole("button", { name: "Cancel" }).click();
 
+    await page.getByRole("tab", { name: "Form dialog", exact: true }).click();
     await page.getByRole("button", { name: "Form dialog", exact: true }).click();
     const form = page.getByRole("dialog", { name: "Form dialog", exact: true });
     await form.getByRole("button", { name: "Save", exact: true }).click();
@@ -352,9 +430,11 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await name.fill("Preview draft");
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form).toBeHidden();
-    await expect(page.getByText("Saved name: Preview draft", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Form dialog", exact: true }).click();
+    await expect(name).toHaveValue("Preview draft");
+    await form.getByRole("button", { name: "Cancel" }).click();
 
-    await page.getByRole("tab", { name: "Drawers", exact: true }).click();
+    await selectSection(page, "drawers");
     const opener = page.getByRole("button", { name: "Open drawer", exact: true });
     await opener.click();
     const drawer = page.getByRole("dialog", { name: "Drawer preview", exact: true });
@@ -370,13 +450,13 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
-    await page.getByRole("tab", { name: "Dialogs", exact: true }).click();
-    await page.getByRole("tab", { name: "Drawers", exact: true }).click();
+    await selectSection(page, "dialogs");
+    await selectSection(page, "drawers");
     await opener.click();
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.goBack();
     await expect(drawer).toBeHidden();
-    await expect(action).toBeVisible();
+    await expect(feedback).toBeVisible();
     await page.goForward();
     await expect(drawer).toBeHidden();
     await opener.click();
@@ -518,10 +598,10 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     const download = page.waitForEvent("download");
     await area.getByRole("button", { name: "Download", exact: true }).click();
     expect((await download).suggestedFilename()).toMatch(/\.csv$/u);
-    await page.getByRole("link", { name: "Buttons", exact: true }).click();
-    await page.getByRole("tab", { name: "Icon action", exact: true }).click();
+    await selectSection(page, "buttons");
+    await selectSection(page, "icon-button");
     await page.getByRole("button", { name: "Icon action", exact: true }).click();
-    await expect(page.getByText("Last action: Icon action", { exact: true })).toBeVisible();
+    await expect(page.getByText("Last action: Icon action", { exact: true })).toHaveCount(0);
 });
 
 test("table filter menus fit their longest labels and reposition wide submenus", async ({ page }) => {
@@ -678,11 +758,12 @@ test("sample queries stay read-only and form controls can be operated", async ({
     ).toBe(true);
 
     await page.goto("/component-preview#controls");
+    await page.getByRole("tab", { name: "Searchable combobox" }).click();
     const combo = page.getByRole("combobox", { name: "Open example choices", exact: true });
     await combo.fill("DEMO-08");
     await page.getByRole("option", { name: "Synchronization 08", exact: true }).click();
-    await expect(page.getByText("Selected example: DEMO-08", { exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "Tabs", exact: true }).click();
+    await expect(combo).toHaveValue("Synchronization 08");
+    await selectSection(page, "tab-controls");
     const overview = page.getByRole("tab", { name: "Overview", exact: true });
     await overview.focus();
     await overview.press("ArrowRight");
@@ -694,22 +775,31 @@ test("sample queries stay read-only and form controls can be operated", async ({
 
 test("shared status, row actions and paged choices work across preview preferences", async ({ page }) => {
     await page.goto("/component-preview#status-labels");
-    const status = page.getByRole("region", { name: "Status labels", exact: true });
+    const status = page.getByRole("region", { name: "Success tag", exact: true });
     await expect(status.getByText("Ready", { exact: true })).toHaveAttribute("data-tone", "success");
-    await expect(status.getByText("Active", { exact: true })).toHaveAttribute("data-tone", "accent");
+    await page.getByRole("tab", { name: "Accent tag" }).click();
+    await expect(page.getByText("Active", { exact: true })).toHaveAttribute("data-tone", "accent");
+    await page.getByRole("tab", { name: "Success tag" }).click();
     await status.getByRole("button", { name: "Change status", exact: true }).click();
-    await expect(status.getByText("Paused", { exact: true })).toHaveAttribute("data-tone", "warning");
+    await expect(status.getByText("Paused", { exact: true }).filter({ visible: true })).toHaveAttribute(
+        "data-tone",
+        "warning",
+    );
 
-    await page.getByRole("link", { name: "Tables", exact: true }).click();
+    await selectSection(page, "tables");
     await page.getByRole("tab", { name: "Searchable table", exact: true }).click();
     const area = page.getByRole("region", { name: "Searchable table", exact: true });
     const row = area.getByRole("row").filter({ hasText: "DEMO-01" });
     await row.getByRole("link", { name: "Open example DEMO-01", exact: true }).press("Enter");
     await expect(page).toHaveURL(/#status-labels$/u);
-    await expect(page.getByRole("tabpanel", { name: "Status labels", exact: true })).toBeFocused();
-    await expect(status.getByText("Paused", { exact: true })).toHaveAttribute("data-tone", "warning");
+    await expect(status).toBeFocused();
+    await expect(status.getByText("Paused", { exact: true }).filter({ visible: true })).toHaveAttribute(
+        "data-tone",
+        "warning",
+    );
 
-    await page.getByRole("link", { name: "Form controls", exact: true }).click();
+    await selectSection(page, "controls");
+    await page.getByRole("tab", { name: "Searchable combobox" }).click();
     const combo = page.getByRole("combobox", { name: "Open example choices", exact: true });
     await combo.click();
     await page.getByRole("button", { name: "Load more", exact: true }).click();
@@ -726,12 +816,14 @@ test("shared status, row actions and paged choices work across preview preferenc
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
     await page.getByRole("button", { name: "中文", exact: true }).click();
     await expect(page.getByRole("combobox", { name: "打开样例选项", exact: true })).toHaveValue("消息投递 06");
-    await page.getByRole("link", { name: "状态标签", exact: true }).click();
-    await expect(page.getByRole("region", { name: "状态标签", exact: true }).getByText("暂停")).toHaveCSS(
-        "background-color",
-        "rgb(66, 51, 25)",
-    );
-    await page.getByRole("link", { name: "表格", exact: true }).click();
+    await selectSection(page, "status-labels");
+    await expect(
+        page
+            .getByRole("region", { name: "成功标签", exact: true })
+            .getByText("暂停", { exact: true })
+            .filter({ visible: true }),
+    ).toHaveCSS("background-color", "rgb(66, 51, 25)");
+    await selectSection(page, "tables");
     await page.getByRole("tab", { name: "可搜索的表格", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
     const localizedRow = page
@@ -744,4 +836,386 @@ test("shared status, row actions and paged choices work across preview preferenc
     ]);
     if (!linkBox || !buttonBox) throw new Error("Missing table row actions");
     expect(linkBox.y + linkBox.height / 2).toBeCloseTo(buttonBox.y + buttonBox.height / 2, 0);
+});
+
+test("button variants have distinct references and four independently interactive examples", async ({ page }) => {
+    await page.goto("/component-preview#buttons");
+    for (const [label, number] of [
+        ["Primary button", "022"],
+        ["Secondary button", "023"],
+        ["Danger button", "024"],
+        ["Ghost button", "010"],
+        ["Disabled button", "025"],
+    ]) {
+        await page.getByRole("tab", { name: label, exact: true }).click();
+        await expect(page.locator(".vq-preview-component-id")).toHaveText("VQ-C" + number);
+    }
+    await page.getByRole("tab", { name: "Primary button", exact: true }).click();
+    const dark = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await dark.getByRole("button", { name: "主要按钮" }).click();
+    await expect(dark.getByText("最近操作：主要按钮")).toHaveCount(0);
+    await expect(page.getByText("Last action: Primary button")).toHaveCount(0);
+    await expect
+        .poll(() => page.evaluate(() => [localStorage.getItem("veriq.language"), localStorage.getItem("veriq.theme")]))
+        .toEqual(["en", "light"]);
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(page.locator(".vq-preview-notes dt")).toHaveText([
+        "组件说明",
+        "交互说明",
+        "样式定义",
+        "文字与对齐",
+        "状态说明",
+    ]);
+    await expect(page.locator(".vq-preview-component-id")).toHaveText("VQ-C022");
+    await expect(page.locator(".vq-preview-matrix .vq-btn-primary:visible")).toHaveText("主要按钮");
+});
+
+test("desktop controls only update samples and never contact the host", async ({ page }) => {
+    const external: string[] = [];
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith("/api/") || url.hostname === "veriq.example.com") external.push(url.href);
+    });
+    await page.goto("/component-preview#VQ-C041");
+    const nav = page.getByRole("navigation", { name: "Preview sections" });
+    await expect(nav.getByRole("heading")).toHaveText(["Browser", "Desktop"]);
+    await page.getByRole("button", { name: "Sign in with browser" }).click();
+    await expect(page.getByText(/No external applications/)).toHaveCount(0);
+    await page.getByRole("tab", { name: "Language selector" }).click();
+    await page.getByRole("combobox").selectOption("zh");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await nav.getByRole("link", { name: "Desktop settings" }).click();
+    await page.getByRole("button", { name: "Diagnostics", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Diagnostics", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await page.getByRole("tab", { name: "Server URL input" }).click();
+    await page.getByRole("textbox", { name: "Server origin" }).fill("https://veriq.example.com");
+    await page.getByRole("tab", { name: "Local server selector" }).click();
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await page.getByRole("combobox").selectOption({ index: 1 });
+    await page.getByRole("tab", { name: "Diagnostic details" }).click();
+    await expect(page.getByText("arm64")).toBeVisible();
+    expect(external).toEqual([]);
+});
+
+test("embedded examples keep their own dialog, option and choice state", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C003");
+    const variant = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await variant.getByRole("button", { name: "表单弹窗" }).click();
+    const dialog = variant.getByRole("dialog");
+    await expect(dialog).toBeInViewport();
+    await dialog.getByRole("textbox").fill("独立样例");
+    await dialog.getByRole("button", { name: "保存" }).click();
+    await expect(dialog).toBeHidden();
+    await variant.getByRole("button", { name: "表单弹窗" }).click();
+    await expect(dialog.getByRole("textbox")).toHaveValue("独立样例");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(page.locator("iframe[data-modal]")).toHaveCount(0);
+    await selectSection(page, "controls");
+    const select = variant.getByRole("combobox", { name: "选择状态" });
+    await expect(select).toBeVisible();
+    // Bring the entire sample into view so its portaled option is clickable at 1280 × 800.
+    await page.locator('iframe[data-language="zh"][data-mode="dark"]').scrollIntoViewIfNeeded();
+    await select.click();
+    await variant.getByRole("option", { name: "暂停" }).click();
+    await expect(variant.getByRole("combobox")).toContainText("暂停");
+    await expect(page.getByRole("combobox")).toContainText("Ready");
+    await selectSection(page, "choices");
+    const first = variant.getByRole("checkbox").first();
+    await first.press("Space");
+    await expect(first).not.toBeChecked();
+    await expect(page.getByRole("checkbox").first()).toBeChecked();
+    await page.getByRole("tab", { name: "Radio buttons" }).click();
+    await variant.getByRole("radio").first().press("ArrowRight");
+    await expect(variant.getByRole("radio").last()).toBeChecked();
+    await page.getByRole("tab", { name: "Switch", exact: true }).click();
+    await variant.getByRole("switch").press("Space");
+    await expect(variant.getByRole("switch")).not.toBeChecked();
+    await expect(page.getByRole("switch")).toBeChecked();
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await expect(page.locator('.vq-preview-tile[data-mode="light"]').first()).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+    );
+});
+
+test("shared breadcrumbs and tab labels align across languages and themes", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C047");
+    const crumb = page.locator(".vq-preview-demo:not([hidden]) .vq-breadcrumb");
+    await expect(crumb.locator('[aria-current="page"]')).toHaveText("Breadcrumb");
+    await crumb.getByRole("link", { name: "Navigation", exact: true }).click();
+    await expect(page).toHaveURL(/#navigation$/);
+    await expect(page.locator('.vq-preview-nav [aria-current="location"]')).toHaveText("Breadcrumb");
+    await selectSection(page, "tab-controls");
+    await expect(page.locator(".vq-preview-component-id")).toHaveText("VQ-C014");
+    for (const number of ["014", "038", "048", "049", "050", "051"]) {
+        await page.goto("/component-preview#VQ-C" + number);
+        await expect
+            .poll(() =>
+                page.evaluate((id) => {
+                    const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe[data-preview]"));
+                    const docs = [document, ...frames.map((frame) => frame.contentDocument)];
+                    return (
+                        docs.length === 4 &&
+                        docs.every((doc) => {
+                            const active = doc?.querySelector(".vq-preview-demo:not([hidden])");
+                            if (
+                                !doc ||
+                                active?.getAttribute("data-number") !== id ||
+                                !active.querySelector('[role="tab"]')
+                            )
+                                return false;
+                            const tabs = Array.from(doc.querySelectorAll<HTMLElement>('button[role="tab"]')).filter(
+                                (el) => el.offsetWidth,
+                            );
+                            const middle = (rect: DOMRect) => rect.top + rect.height / 2;
+                            return tabs.every((tab) => {
+                                const label = tab.querySelector(".vq-tab-label")?.getBoundingClientRect();
+                                const icon = tab.querySelector("svg")?.getBoundingClientRect();
+                                const b = tab.getBoundingClientRect();
+                                return (
+                                    !!label &&
+                                    Math.abs(middle(label) - middle(b)) < 0.51 &&
+                                    (!icon || Math.abs(middle(icon) - middle(b)) < 0.51) &&
+                                    Math.abs((icon ?? label).left - b.left - (b.right - label.right)) < 1 &&
+                                    (!icon ||
+                                        Math.abs(label.left - icon.right - (tab.closest(".vq-grid-tabs") ? 8 : 6)) <
+                                            0.51)
+                                );
+                            });
+                        })
+                    );
+                }, "VQ-C" + number),
+            )
+            .toBe(true);
+    }
+});
+
+test("preview state is synchronized while drafts and host operations stay local", async ({ page }) => {
+    const requests: string[] = [];
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.url());
+    });
+    await page.goto("/component-preview#VQ-C019");
+    const state = page.getByRole("group", { name: "Preview state" });
+    await state.getByRole("button", { name: "Loading" }).click();
+    await expect(page.locator(".vq-analytics-plot .vq-spinner")).toBeVisible();
+    const mirror = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await expect(mirror.locator(".vq-analytics-plot .vq-spinner")).toBeVisible();
+    await state.getByRole("button", { name: "No data" }).click();
+    await expect(page.locator('.vq-analytics-message[role="status"]')).toBeVisible();
+    await state.getByRole("button", { name: "Error" }).click();
+    await mirror.getByRole("alert").getByRole("button").click();
+    await expect(page.locator(".recharts-area-curve")).toBeVisible();
+    await page.goto("/component-preview#VQ-C030");
+    await state.getByRole("button", { name: "Invalid" }).click();
+    await expect(mirror.locator(".vq-preview-demo:not([hidden]) input")).toHaveAttribute("aria-invalid", "true");
+    await page.goto("/component-preview#VQ-C068");
+    const sample = page.locator(".vq-preview-demo:not([hidden])");
+    await expect(sample.locator(".vq-agent-send")).toBeDisabled();
+    await sample.locator("textarea").fill("Demo only");
+    await sample.locator(".vq-agent-send").click();
+    await expect(sample.locator("textarea")).toHaveValue("");
+    await expect(sample.locator(".vq-agent-send")).toBeDisabled();
+    await state.getByRole("button", { name: "No data" }).click();
+    await expect(sample.getByText("No messages yet.")).toBeVisible();
+    await page.goto("/component-preview#VQ-C066");
+    await sample.locator(".vq-agent-message-actions button").click();
+    await expect(sample.getByRole("button", { name: "Restore example" })).toBeVisible();
+    expect(requests).toEqual([]);
+});
+
+test("isolated library examples stay in the intended chapters", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C072");
+    const sections = page.locator(".vq-preview-nav section");
+    await expect(sections.first().getByRole("button", { name: "TailAdmin" })).toHaveAttribute("aria-expanded", "true");
+    await expect(sections.last().getByRole("button", { name: /^Agent/ })).toHaveCount(3);
+    const sample = page.locator(".vq-preview-demo:not([hidden])");
+    await sample.getByRole("button", { name: "Details" }).click();
+    await expect(sample.getByText("11 of 12 test cases passed.")).toBeVisible();
+    await page.goto("/component-preview#VQ-C093");
+    const mirror = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await expect(sample.getByText("Draft persistence design")).toBeVisible();
+    await expect(mirror.getByText("草稿持久化设计")).toBeVisible();
+    await page.getByRole("group", { name: "Preview state" }).getByRole("button", { name: "Empty" }).click();
+    await expect(sample.getByText("Draft persistence design")).toBeHidden();
+    await expect(sections.last().locator('[aria-current="location"]')).toHaveText("History");
+});
+
+test("navigation, lookup, pagination and validation previews use local state", async ({ page }) => {
+    const demo = page.locator(".vq-preview-demo:not([hidden])");
+    await page.goto("/component-preview#VQ-C195");
+    const toggle = demo.getByRole("button", { name: "Navigation" });
+    await toggle.click();
+    await expect(demo.getByRole("link")).toHaveCount(0);
+    await toggle.click();
+    await demo.getByRole("link", { name: "Tabs" }).click();
+    await expect(page).toHaveURL(/#VQ-C014$/);
+    await page.goto("/component-preview#VQ-C196");
+    await demo.getByRole("button", { name: "Dropdown menu" }).click();
+    await page.getByRole("menuitem", { name: "Details" }).click();
+    await expect(page.getByRole("menuitem", { name: "Details" })).toBeHidden();
+    await expect(demo.getByRole("status")).toHaveCount(0);
+    await page.goto("/component-preview#VQ-C197");
+    await demo.getByRole("searchbox").fill("tab");
+    await expect(demo.getByRole("searchbox")).toHaveValue("tab");
+    await expect(demo.getByRole("status")).toHaveCount(0);
+    const states = page.getByRole("group", { name: "Preview state" });
+    for (const id of [198, 199]) {
+        await page.goto("/component-preview#VQ-C" + id);
+        await expect(demo).toHaveAttribute("data-number", "VQ-C" + id);
+        await demo.getByRole("button", { name: "2", exact: true }).click();
+        await expect(demo.locator('[aria-current="page"]')).toHaveText("2");
+        await states.getByRole("button", { name: "In progress" }).click();
+        await expect(demo.locator("button:enabled")).toHaveCount(0);
+    }
+    await page.goto("/component-preview#VQ-C200");
+    await states.getByRole("button", { name: "Invalid" }).click();
+    await expect(demo.getByRole("textbox")).toHaveAccessibleDescription("Enter an example name.");
+});
+
+test("the Agent map uses local tiles and lets users select a stop", async ({ page, baseURL }) => {
+    const origin = new URL(requirePresent(baseURL)).origin;
+    const outside: string[] = [];
+    page.on("request", (request) => {
+        const target = new URL(request.url());
+        if (target.protocol.startsWith("http") && target.origin !== origin) outside.push(target.href);
+    });
+    await page.goto("/component-preview#VQ-C194");
+    const map = page.locator('[data-slot="geo-map"]');
+    await expect(map.locator(".leaflet-tile-loaded").first()).toBeVisible();
+    const stop = map.locator("ol").getByRole("button", { name: /University Museum/ });
+    await stop.click();
+    await expect(stop).toHaveAttribute("aria-current", "true");
+    await page.getByRole("group", { name: "Preview state" }).getByRole("button", { name: "No places" }).click();
+    await expect(map.locator("ol li")).toHaveCount(0);
+    expect(outside).toEqual([]);
+});
+
+test("two-level navigation replaces category tabs and separates table filters from breadcrumbs", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C047");
+    const nav = page.locator(".vq-preview-nav");
+    const main = page.getByRole("main");
+    await expect(nav.locator('[aria-current="location"]')).toHaveText("Breadcrumb");
+    await expect(nav.getByRole("link")).toHaveText(["Breadcrumb", "Sidebar group", "Dropdown menu", "Tabs"]);
+    await expect(main.getByRole("tablist")).toHaveCount(0);
+    const section = nav.getByRole("button", { name: "Navigation", exact: true });
+    await expect(section).toHaveCSS("font-size", "12px");
+    await section.click();
+    await expect(section).toHaveAttribute("aria-expanded", "false");
+    await expect(nav.getByRole("link")).toHaveCount(0);
+    await page.getByRole("banner").getByRole("button", { name: "中文" }).click();
+    await expect(nav.getByRole("heading")).toHaveText(["浏览器", "桌面端"]);
+    await selectSection(page, "filters");
+    await expect(nav.getByRole("link")).toHaveText(["表格", "表格筛选", "表格搜索", "标准分页"]);
+    await expect(main.getByRole("tablist")).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "表格筛选" })).toHaveCSS("font-size", "12px");
+    await expect(page.locator(".vq-preview-component-id")).toHaveText("VQ-C055");
+    const sample = page.locator(".vq-preview-demo:not([hidden])");
+    await expect(sample.getByRole("button")).toHaveCount(2);
+    await expect(sample.getByRole("status")).toHaveCount(0);
+    await expect(page.frameLocator('iframe[data-language="en"][data-mode="dark"]').getByRole("status")).toHaveCount(0);
+    await page.getByRole("group", { name: "预览状态" }).getByRole("button", { name: "没有数据" }).click();
+    await expect(sample.getByRole("status")).toBeVisible();
+    await sample.getByRole("button", { name: "查看全部" }).click();
+    await expect(sample.getByRole("status")).toHaveCount(0);
+    await page.goBack();
+    await expect(nav.locator('[aria-current="location"]')).toHaveText("面包屑");
+    await expect(nav.locator('[aria-current="location"]')).toBeVisible();
+});
+
+test("translated demos preserve Chinese search, mentions, runtime messages and language switches", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C094");
+    const demo = page.locator(".vq-preview-demo:not([hidden])");
+    const zh = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await expect(demo.getByText("63 candidates, graded")).toBeVisible();
+    await zh.locator('input[placeholder="搜索会话"]').fill("草稿");
+    await expect(zh.getByText("跨会话恢复草稿", { exact: true })).toBeVisible();
+    await expect(zh.getByText("已评估 63 个候选项")).toHaveCount(0);
+    await page.getByRole("banner").getByRole("button", { name: "中文" }).click();
+    await expect(demo.getByText("已评估 63 个候选项")).toBeVisible();
+    await page.goto("/component-preview#VQ-C109");
+    await demo.getByRole("textbox").fill("请 @马");
+    await demo.getByText("马拉", { exact: true }).click();
+    await expect(demo.getByRole("textbox")).toHaveValue("请 @马拉 ");
+    await page.goto("/component-preview#VQ-C096");
+    await expect(demo).toHaveAttribute("data-number", "VQ-C096");
+    const states = page.locator(".vq-preview-states button");
+    await states.nth(1).click();
+    await expect(demo).toContainText("夜间导出任务为什么失败了？");
+    await expect(
+        page
+            .frameLocator('iframe[data-language="en"][data-mode="light"]')
+            .getByText("Why did the nightly export job fail?"),
+    ).toBeVisible();
+    await page.goto("/component-preview#VQ-C120");
+    await expect(demo).toHaveAttribute("data-number", "VQ-C120");
+    await states.last().click();
+    await expect(demo).toContainText("最新版本包含以下变化");
+    await page.goto("/component-preview#VQ-C189");
+    await expect(demo).toHaveAttribute("data-number", "VQ-C189");
+    await states.nth(3).click();
+    await expect(demo.frameLocator("iframe").getByText("注册表单")).toBeVisible();
+});
+
+test("four search samples omit result summaries and file controls follow each sample language", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C197");
+    const visible = ".vq-preview-demo:not([hidden])";
+    const examples = [
+        page.locator(visible),
+        ...["en-dark", "zh-light", "zh-dark"].map((pair) => {
+            const [language, mode] = pair.split("-");
+            return page.frameLocator(`iframe[data-language="${language}"][data-mode="${mode}"]`).locator(visible);
+        }),
+    ];
+    for (const sample of examples) {
+        await expect(sample.getByRole("searchbox")).toBeVisible();
+        await expect(sample.getByRole("status")).toHaveCount(0);
+        await expect(sample).not.toContainText(/Tables|表格/);
+    }
+    await page.getByRole("group", { name: "Preview state" }).getByRole("button", { name: "No data" }).click();
+    for (const sample of examples) await expect(sample.getByRole("status")).toBeVisible();
+    await page.goto("/component-preview#VQ-C054");
+    for (const [i, sample] of examples.entries()) {
+        await expect(sample.locator(".vq-preview-file")).toContainText(i < 2 ? "No file chosen" : "未选择文件");
+        await expect(sample.locator(".vq-preview-file")).toContainText(i < 2 ? "Choose files" : "选择文件");
+    }
+    await examples[2]
+        .locator("input[type=file]")
+        .setInputFiles({ name: "草稿.txt", mimeType: "text/plain", buffer: Buffer.from("test") });
+    await expect(examples[2]).toContainText("草稿.txt");
+    await expect(examples[3]).toContainText("未选择文件");
+});
+
+test("the top breadcrumb follows the sidebar, variants, language and history", async ({ page }) => {
+    const trail = page.locator(".vq-breadcrumb-row .vq-breadcrumb");
+    const items = trail.locator("li");
+    const current = page.locator('.vq-preview-nav [aria-current="location"]');
+    await page.goto("/component-preview#VQ-C047");
+    await expect(items).toHaveText(["Home", "Component preview", "Browser", "Navigation", "Breadcrumb"]);
+    await expect(trail.locator('[aria-current="page"]')).toHaveText("Breadcrumb");
+    await selectSection(page, "buttons");
+    await page.getByRole("tab", { name: "Secondary button", exact: true }).click();
+    await expect(items).toHaveText(["Home", "Component preview", "Browser", "Actions", "Buttons", "Secondary button"]);
+    await trail.getByRole("link", { name: "Buttons", exact: true }).click();
+    await expect(items.last()).toHaveText("Primary button");
+    await page.goBack();
+    await expect(items.last()).toHaveText("Secondary button");
+    await page.getByRole("banner").getByRole("button", { name: "中文" }).click();
+    await expect(items).toHaveText(["首页", "组件预览", "浏览器", "操作按钮", "按钮", "次要按钮"]);
+    await page.goto("/component-preview#VQ-C093");
+    await expect(items).toHaveText(["首页", "组件预览", "桌面端", "Agent · 对话", "会话浏览", "会话列表"]);
+    await expect(current).toHaveText("会话浏览");
+    await page.goBack();
+    await expect(current).toHaveText("按钮");
+    await expect(items.last()).toHaveText("次要按钮");
+    await page.goForward();
+    await expect(items.last()).toHaveText("会话列表");
+    await page.reload();
+    await expect(items.last()).toHaveText("会话列表");
+    await trail.getByRole("link", { name: "组件预览" }).click();
+    await expect(page).toHaveURL(/\/component-preview$/);
+    await expect(current).toHaveText("弹窗");
 });

@@ -29,24 +29,15 @@ import { DesktopHost } from "./desktop-host";
 import { PageGuide } from "./guides/PageGuide";
 import { localTimeZone, useDisplayTimeZone } from "../i18n/display-time-zone";
 
-import adminIcons from "../styles/admin-icons.svg?no-inline";
+import { NavigationGroup } from "../components/NavigationGroup";
+import { NavigationIcon as Icon } from "../components/NavigationIcon";
+import { Breadcrumb } from "../components/Breadcrumb";
 import { PageLoadingArea } from "../components/PageLoading";
 import logoLight from "../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
 import logoIcon from "../../../assets/branding/veriq-logo.svg";
 
-/**
- * Menu icons reuse TailAdmin's outlines and the current text color; the readable name of a link or button always comes
- * from its text.
- */
-export function Icon({ name }: { name: string }) {
-    return (
-        <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
-            <use href={`${adminIcons}#${name}`} />
-        </svg>
-    );
-}
-
+export { Icon };
 /**
  * Reuse TailAdmin's single-link and submenu data structure, saving expansion preferences under stable identifiers;
  * translation is resolved only at render time.
@@ -134,7 +125,7 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
     ["/setup", [{ label: "Set up VeriQ" }]],
     ["/reset", [{ label: "Reset your password" }]],
     ["/reset/confirm", [{ label: "Reset your password", to: "/reset" }, { label: "Choose a new password" }]],
-    ["/component-preview", [{ label: "Component preview" }]],
+    ["/component-preview", [{ label: "Component preview", to: "/component-preview" }]],
     ...[authoring, execution, quality, aiNavigation, administration].flatMap((group) =>
         group.items.map(
             (item) => [item.path, [{ label: group.label }, { label: item.breadcrumbLabel ?? item.label }]] as const,
@@ -150,10 +141,13 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
  */
 export function PageBreadcrumb({
     currentLabel,
+    descendants = [],
     guideRoute,
     showGuide = !currentLabel || !!guideRoute,
 }: {
     currentLabel?: string;
+    /** Localized entries from the page's own navigation model. */
+    descendants?: readonly BreadcrumbItem[];
     guideRoute?: string;
     showGuide?: boolean;
 }) {
@@ -197,34 +191,21 @@ export function PageBreadcrumb({
     const trail: BreadcrumbItem[] =
         path === "/" && !currentLabel ? [{ label: "Home" }] : [{ label: "Home", to: "/" }, ...items];
     const breadcrumb = (
-        <nav className="vq-breadcrumb" aria-label={tx("Breadcrumb")}>
-            <ol>
-                {trail.map(({ label, to }, index) => (
-                    <li key={label}>
-                        {index > 0 && <Icon name="chevron-right" />}
-                        {to ? (
-                            <Link
-                                to={to}
-                                state={
-                                    datasetTrail &&
-                                    (to === datasetListPath || to === catalogListPath || to === resourceDetail?.path)
-                                        ? state
-                                        : undefined
-                                }
-                            >
-                                {index === 0 && <Icon name="home" />}
-                                {tx(label)}
-                            </Link>
-                        ) : (
-                            <span aria-current={index === trail.length - 1 ? "page" : undefined}>
-                                {index === 0 && <Icon name="home" />}
-                                {tx(label)}
-                            </span>
-                        )}
-                    </li>
-                ))}
-            </ol>
-        </nav>
+        <Breadcrumb
+            label={tx("Breadcrumb")}
+            items={[
+                ...trail.map(({ label, to }) => ({
+                    label: tx(label),
+                    to,
+                    state:
+                        datasetTrail &&
+                        (to === datasetListPath || to === catalogListPath || to === resourceDetail?.path)
+                            ? state
+                            : undefined,
+                })),
+                ...descendants,
+            ]}
+        />
     );
     if (!showGuide) return breadcrumb;
     return (
@@ -252,38 +233,27 @@ function SidebarGroup({
     collapsed: boolean;
     onToggle: () => void;
 }) {
-    const id = useId();
     return (
-        <div className="vq-nav-group">
-            {!collapsed && (
-                <button
-                    type="button"
-                    className="vq-nav-item"
-                    data-current={current || undefined}
-                    aria-label={tx(group.label)}
-                    aria-expanded={open}
-                    aria-controls={id}
-                    onClick={onToggle}
-                >
-                    <Icon name={group.icon} />
-                    <span>{tx(group.label)}</span>
-                    <Icon name="chevron" />
-                </button>
-            )}
-            <div className="vq-nav-children" id={id} hidden={!open && !collapsed}>
-                {group.items.map((item) => {
-                    const label = tx(item.label);
-                    return (
-                        <Tooltip key={item.path} content={collapsed ? label : null} side="right">
-                            <NavLink className="vq-nav-sub" aria-label={collapsed ? label : undefined} to={item.path}>
-                                <Icon name={item.icon} />
-                                {!collapsed && <span>{label}</span>}
-                            </NavLink>
-                        </Tooltip>
-                    );
-                })}
-            </div>
-        </div>
+        <NavigationGroup
+            label={tx(group.label)}
+            icon={group.icon}
+            current={current}
+            collapsed={collapsed}
+            open={open}
+            onToggle={onToggle}
+        >
+            {group.items.map((item) => {
+                const label = tx(item.label);
+                return (
+                    <Tooltip key={item.path} content={collapsed ? label : null} side="right">
+                        <NavLink className="vq-nav-sub" aria-label={collapsed ? label : undefined} to={item.path}>
+                            <Icon name={item.icon} />
+                            {!collapsed && <span>{label}</span>}
+                        </NavLink>
+                    </Tooltip>
+                );
+            })}
+        </NavigationGroup>
     );
 }
 

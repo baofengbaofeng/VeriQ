@@ -588,24 +588,24 @@
     gap: 6px;
     margin: 0 0 -1px;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-block: 2px solid transparent;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
     color: var(--vq-profile-muted);
     font-weight: 500;
-    line-height: 18px;
+    line-height: 20px;
 }
 .vq-settings-tabs button[role="tab"]:hover {
     color: var(--vq-profile-body);
 }
 .vq-settings-tabs button[aria-selected="true"] {
-    border-color: var(--vq-tab-active);
+    border-bottom-color: var(--vq-tab-active);
     color: var(--vq-tab-active);
 }
 @media (forced-colors: active) {
     .vq-settings-tabs button[aria-selected="true"] {
-        border-color: LinkText;
+        border-bottom-color: LinkText;
         color: LinkText;
         forced-color-adjust: none;
     }

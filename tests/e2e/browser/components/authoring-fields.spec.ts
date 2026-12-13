@@ -108,7 +108,7 @@ async function openEditor(page: Page, kind: Kind, zh = false, archived = false) 
     });
     await serveFormPages(page);
     await page.goto(resourcePages[kind].path + "/" + id + "?workspaceId=" + ws);
-    await expect(page.locator(".vq-dataset-tabs > button")).toHaveCount(4);
+    await expect(page.locator(".vq-scroll-tabs > button")).toHaveCount(4);
     await expect(page.locator(".vq-editor-fields").first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
     expect(errors).toEqual([]);

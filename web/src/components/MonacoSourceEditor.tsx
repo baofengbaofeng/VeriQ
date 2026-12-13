@@ -252,8 +252,9 @@ export function SourceDiff({ original, modified }: { original: string; modified:
     useEffect(() => {
         const container = host.current;
         if (!container) return;
-        const left = monaco.editor.createModel(original, "json"),
-            right = monaco.editor.createModel(modified, "json");
+        // Keep both models alive while the worker computes differences across rapid changes.
+        const left = monaco.editor.createModel("", "json"),
+            right = monaco.editor.createModel("", "json");
         const editor = monaco.editor.createDiffEditor(container, {
             fontSize: sourceFontSize,
             readOnly: true,
@@ -271,6 +272,12 @@ export function SourceDiff({ original, modified }: { original: string; modified:
             right.dispose();
             instance.current = undefined;
         };
+    }, []);
+    useEffect(() => {
+        const models = instance.current?.getModel();
+        if (!models) return;
+        if (models.original.getValue() !== original) models.original.setValue(original);
+        if (models.modified.getValue() !== modified) models.modified.setValue(modified);
     }, [original, modified]);
     useEffect(() => {
         instance.current?.updateOptions({ ariaLabel: localizedLabel });

@@ -1,50 +1,42 @@
 import { useId, useState } from "react";
 import { Avatar, Button, Field, IconButton, Select, SelectItem, Tooltip } from "../../components";
-import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { Spinner } from "../../components/Spinner";
+import { useSampleState } from "./preview-state";
 import { SourceDiff, SourceEditor } from "../../components/SourceEditor";
 import { StatusTag } from "../../components/StatusTag";
-import { Notice } from "../../components/ui";
 import icons from "../../styles/admin-icons.svg?no-inline";
-import { type PreviewCopy, usePreviewCopy } from "./copy";
+import { usePreviewCopy } from "./copy";
 
-const buttonStyles = [
-    { label: "primary", tone: "primary" },
-    { label: "secondary", tone: "secondary" },
-    { label: "danger", tone: "danger" },
-    { label: "ghost", tone: "ghost" },
-] as const;
+type ButtonTone = "primary" | "secondary" | "danger" | "ghost" | "disabled";
 
-export function ButtonExample() {
+export function ButtonExample({ tone }: { tone: ButtonTone }) {
     const t = usePreviewCopy();
-    const [last, setLast] = useState<PreviewCopy>();
+    const { state } = useSampleState();
     return (
         <div className="vq-preview-stack">
-            <div className="vq-preview-controls">
-                {buttonStyles.map(({ label, tone }) => (
-                    <Button key={label} tone={tone} size="regular" onClick={() => setLast(label)}>
-                        {t(label)}
-                    </Button>
-                ))}
-                <Button size="regular" disabled>
-                    {t("disabled")}
-                </Button>
-            </div>
-            {last && <Notice message={t("lastAction") + t(last)} />}
+            <Button
+                tone={tone === "disabled" ? "primary" : tone}
+                disabled={tone === "disabled" || state !== "normal"}
+                aria-busy={state === "busy" || undefined}
+                size="regular"
+            >
+                {state === "busy" && <Spinner size="compact" />}
+                {t(tone)}
+            </Button>
         </div>
     );
 }
 
 export function IconButtonExample() {
     const t = usePreviewCopy();
-    const [clicked, setClicked] = useState(false);
+    const { state } = useSampleState();
     return (
         <div className="vq-preview-stack">
-            <IconButton aria-label={t("icon")} tooltip={t("icon")} onClick={() => setClicked(true)}>
+            <IconButton disabled={state === "disabled"} aria-label={t("icon")} tooltip={t("icon")}>
                 <svg aria-hidden="true" width="16" height="16">
                     <use href={`${icons}#settings`} />
                 </svg>
             </IconButton>
-            {clicked && <Notice message={t("lastAction") + t("icon")} />}
         </div>
     );
 }
@@ -57,10 +49,6 @@ export function StatusExample() {
             <span aria-live="polite">
                 <StatusTag tone={ready ? "success" : "warning"}>{t(ready ? "ready" : "paused")}</StatusTag>
             </span>
-            <StatusTag tone="neutral">{t("neutral")}</StatusTag>
-            <StatusTag tone="accent">{t("activeStatus")}</StatusTag>
-            <StatusTag tone="warning">{t("warning")}</StatusTag>
-            <StatusTag tone="danger">{t("failedStatus")}</StatusTag>
             <Button tone="secondary" onClick={() => setReady((current) => !current)}>
                 {t("changeStatus")}
             </Button>
@@ -70,11 +58,18 @@ export function StatusExample() {
 
 export function SelectExample() {
     const t = usePreviewCopy();
+    const { state } = useSampleState();
     const id = useId();
     const [status, setStatus] = useState("ready");
     return (
         <Field label={t("select")} htmlFor={id}>
-            <Select id={id} value={status} onValueChange={setStatus}>
+            <Select
+                disabled={state === "disabled"}
+                placeholder={t("select")}
+                id={id}
+                value={state === "empty" ? "" : status}
+                onValueChange={setStatus}
+            >
                 <SelectItem value="ready">{t("ready")}</SelectItem>
                 <SelectItem value="paused">{t("paused")}</SelectItem>
             </Select>
@@ -82,35 +77,10 @@ export function SelectExample() {
     );
 }
 
-export function TabsExample() {
-    const t = usePreviewCopy();
-    const id = useId();
-    const [tab, setTab] = useState<"overview" | "details">("overview");
-    return (
-        <>
-            <SettingsTabList
-                tabs={[
-                    { id: "overview", label: t("overview") },
-                    { id: "details", label: t("details") },
-                ]}
-                selected={tab}
-                activate={setTab}
-                prefix={id}
-                label={t("tabs")}
-                className="vq-settings-tabs"
-            />
-            <SettingsPanel prefix={id} selected={tab} tab="overview">
-                {t("aboutOverview")}
-            </SettingsPanel>
-            <SettingsPanel prefix={id} selected={tab} tab="details">
-                {t("aboutDetails")}
-            </SettingsPanel>
-        </>
-    );
-}
-
 export function AvatarExample() {
-    return <Avatar name="VeriQ" />;
+    const t = usePreviewCopy();
+    const { state } = useSampleState();
+    return <Avatar name={state === "empty" ? "" : t("person")} />;
 }
 
 export function TooltipExample() {
@@ -122,12 +92,23 @@ export function TooltipExample() {
     );
 }
 
-export const originalSource = '{\n  "name": "Example",\n  "enabled": true\n}';
+export function useOriginalSource() {
+    const t = usePreviewCopy();
+    return JSON.stringify({ name: t("exampleName"), enabled: true }, null, 2);
+}
 
 export function SourceEditorExample({ source, setSource }: { source: string; setSource: (source: string) => void }) {
-    return <SourceEditor value={source} onChange={setSource} automaticTabNavigation />;
+    const { state } = useSampleState();
+    return <SourceEditor readOnly={state === "readOnly"} value={source} onChange={setSource} automaticTabNavigation />;
 }
 
 export function SourceDiffExample({ source }: { source: string }) {
-    return <SourceDiff original={originalSource} modified={source} />;
+    const originalSource = useOriginalSource();
+    const { state } = useSampleState();
+    return (
+        <SourceDiff
+            original={originalSource}
+            modified={state === "changed" ? originalSource.replace("true", "false") : source}
+        />
+    );
 }

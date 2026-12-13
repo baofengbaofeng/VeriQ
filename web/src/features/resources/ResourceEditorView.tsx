@@ -1222,7 +1222,7 @@ function ScopedResourceEditor({
                                   ? "Dataset editor"
                                   : "Resource editor",
                         )}
-                        className="vq-settings-tabs vq-dataset-tabs"
+                        variant="scroll"
                     />
                     <div className="vq-dataset-panels">
                         <SettingsPanel tab="form" prefix={tabsId} selected={selectedDatasetTab}>

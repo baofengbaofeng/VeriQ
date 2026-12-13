@@ -1,3 +1,5 @@
+import { Spinner } from "../../components/Spinner";
+import { useSampleState } from "./preview-state";
 import { useLocalSort } from "../../components/table-sort";
 import { StatusTag } from "../../components/StatusTag";
 import { IconLink, RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -145,7 +147,9 @@ function ExampleTable({
 }
 
 export function SimpleTableExample() {
+    const { state, reset } = useSampleState();
     const t = usePreviewCopy();
+    if (state === "error") return <ErrorState error={new Error(t("queryError"))} retry={reset} />;
     return (
         <div className="vq-preview-stack">
             {(
@@ -167,8 +171,12 @@ export function SimpleTableExample() {
 }
 
 export function DetailsTableExample() {
+    const { state, reset } = useSampleState();
     const t = usePreviewCopy();
     const labels = useExampleLabels();
+    if (state === "loading") return <Spinner label={t("loadingState")} />;
+    if (state === "empty") return <p role="status">{t("empty")}</p>;
+    if (state === "error") return <ErrorState error={new Error(t("queryError"))} retry={reset} />;
     return (
         <DetailTable
             label={t("detailTable")}
@@ -182,28 +190,35 @@ export function DetailsTableExample() {
 }
 
 export function SearchableTableExample() {
+    const { state, reset } = useSampleState();
     const t = usePreviewCopy();
     const labels = useExampleLabels();
     const feedback = useOperationFeedback();
     const [status, setStatus] = useState<Status>("");
     const query = useCollectionPage({
         sorting: { table: "preview", fields: { status: tx("Status") } },
-        queryKey: ["component-preview", status],
+        queryKey: ["component-preview", status, state],
+        enabled: state === "normal",
         queryFn: ({ pageParam, signal }) => readExamples(pageParam, signal, status),
         refetchOnWindowFocus: false,
     });
+    const loading = state === "loading" || (state === "normal" && query.isPending);
     const rows = query.data?.items ?? [];
     const view = { ...query.view, rows };
     const title = t("dataTable");
     return (
         <div className="vq-preview-stack">
-            <p>{t("tableScrollHint")}</p>
-            {query.isError && <ErrorState error={new Error(t("queryError"))} retry={() => void query.refetch()} />}
+            {(query.isError || state === "error") && (
+                <ErrorState
+                    error={new Error(t("queryError"))}
+                    retry={state === "error" ? reset : () => void query.refetch()}
+                />
+            )}
             <DataTable
                 label={title}
                 view={view}
                 searchLabel={t("search")}
-                busy={query.isPending}
+                busy={loading}
                 beforeDownload={
                     <TableFilters
                         filters={[
@@ -235,8 +250,8 @@ export function SearchableTableExample() {
                 <ExampleTable
                     label={title}
                     rows={rows}
-                    loading={query.isPending}
-                    empty={t("noMatch")}
+                    loading={loading}
+                    empty={state === "error" || query.isError ? "—" : t("noMatch")}
                     onOpen={(row) => feedback.showSuccess(labels.name(row))}
                 />
             </DataTable>
@@ -245,6 +260,7 @@ export function SearchableTableExample() {
 }
 
 export function ExampleCombobox() {
+    const { state, reset } = useSampleState();
     const t = usePreviewCopy();
     const labels = useExampleLabels();
     const id = useId();
@@ -254,7 +270,12 @@ export function ExampleCombobox() {
             <Field label={t("combo")} htmlFor={id}>
                 <PagedSearchCombobox
                     id={id}
-                    queryKey={["component-preview-options"]}
+                    queryKey={["component-preview-options", state]}
+                    enabled={state === "normal"}
+                    disabled={state === "disabled"}
+                    sourceLoading={state === "loading"}
+                    sourceError={state === "error" ? new Error(t("queryError")) : null}
+                    retrySource={reset}
                     pageSize={5}
                     read={readExamples}
                     readSelected={async (value, signal) => {
@@ -272,12 +293,6 @@ export function ExampleCombobox() {
                     loadingLabel={tx("Loading VeriQ…")}
                 />
             </Field>
-            {selection && (
-                <p role="status">
-                    {t("selected")}
-                    {selection}
-                </p>
-            )}
         </div>
     );
 }

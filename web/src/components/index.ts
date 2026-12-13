@@ -6,7 +6,7 @@
 
 export { Button, IconButton, type ButtonProps } from "./Button";
 export { Avatar } from "./Avatar";
-export { Input, Textarea } from "./Input";
+export { FileInput, Input, Textarea } from "./Input";
 export { Select, SelectItem } from "./Select";
 export { Field } from "./Field";
 export { Tooltip } from "./Tooltip";

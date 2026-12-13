@@ -783,10 +783,13 @@ td > small {
     font-weight: 500;
     line-height: 20px;
 }
-.vq-default-tabs > button > svg {
+:is(.vq-settings-tabs, .vq-default-tabs, .vq-grid-tabs) > button > svg {
     flex: none;
 }
-.vq-default-tab-label {
+.vq-tab-label {
+    min-inline-size: 0;
+    line-height: 20px;
+    text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -799,6 +802,62 @@ td > small {
     background: #fff;
     box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
 }
+.vq-scroll-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+.vq-scroll-tabs > button[role="tab"] {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.vq-grid-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: 1px;
+    min-inline-size: 0;
+    overflow: hidden;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+
+.vq-grid-tabs > button[role="tab"] {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: 8px;
+    margin: 0;
+    justify-content: center;
+    border: 0;
+    border-radius: 0;
+    background: var(--vq-surface);
+    color: var(--vq-muted);
+    box-shadow: 0 0 0 1px var(--vq-border);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.vq-grid-tabs > button[role="tab"] > svg {
+    flex: none;
+    color: var(--vq-brand-text);
+}
+
+.vq-grid-tabs > button[role="tab"]:hover {
+    background: var(--vq-hover);
+}
+
+.vq-grid-tabs > button[aria-selected="true"] {
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand-text);
+}
+
+.vq-grid-tabs > button[role="tab"]:focus-visible {
+    outline: 2px solid var(--vq-brand-text);
+    outline-offset: -2px;
+}
+
 [data-theme="dark"] .vq-default-tabs {
     background: #101828;
 }

@@ -35,7 +35,7 @@ export function SettingsTabList<T extends string>({
     activate: (tab: T) => void;
     label: string;
     className?: string;
-    variant?: "line" | "default";
+    variant?: "line" | "default" | "grid" | "scroll";
 }) {
     const list = useRef<HTMLDivElement>(null);
     const [focused, setFocused] = useState<T>();
@@ -53,7 +53,15 @@ export function SettingsTabList<T extends string>({
     }
     return (
         <div
-            className={variant === "default" ? "vq-default-tabs" : (className ?? "vq-settings-tabs")}
+            className={
+                variant === "default"
+                    ? "vq-default-tabs"
+                    : variant === "grid"
+                      ? "vq-grid-tabs"
+                      : variant === "scroll"
+                        ? "vq-settings-tabs vq-scroll-tabs"
+                        : (className ?? "vq-settings-tabs")
+            }
             role="tablist"
             aria-label={label}
             aria-orientation="horizontal"
@@ -80,7 +88,7 @@ export function SettingsTabList<T extends string>({
                             <use href={`${icons}#${icon}`} />
                         </svg>
                     )}
-                    {variant === "default" ? <span className="vq-default-tab-label">{label}</span> : label}
+                    <span className="vq-tab-label">{label}</span>
                 </button>
             ))}
         </div>

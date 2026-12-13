@@ -13,6 +13,8 @@ import {
     useSavePreference,
     NavigationIcon,
     AuthCard,
+    DesktopLogin,
+    DesktopLanguageSelect,
     AuthFrame,
     DesktopConsole,
     Button,
@@ -366,27 +368,17 @@ export function App() {
                     }
                 >
                     <AuthCard title={tx("Sign in to VeriQ")}>
-                        <div className="desktop-login">
-                            <p>
-                                {language === "zh"
-                                    ? "在系统浏览器中完成授权后，桌面端会自动打开你的工作区。"
-                                    : "Authorize VeriQ in your browser. Your workspace will open here automatically."}
-                            </p>
-                            {error && <p role="alert">{desktopErrorMessage(error, language)}</p>}
-                            <Button disabled={busy || !state} onClick={(event) => login(event.currentTarget)}>
-                                {state ? loginLabel : t.loading}
-                            </Button>
-                            <Button
-                                tone="ghost"
-                                disabled={busy}
-                                onClick={() => {
-                                    setTab("overview");
-                                    setOfflineTools(true);
-                                }}
-                            >
-                                {language === "zh" ? "本机工具" : "Desktop tools"}
-                            </Button>
-                        </div>
+                        <DesktopLogin
+                            ready={!!state}
+                            busy={busy}
+                            error={error ? desktopErrorMessage(error, language) : undefined}
+                            loading={t.loading}
+                            onLogin={login}
+                            onTools={() => {
+                                setTab("overview");
+                                setOfflineTools(true);
+                            }}
+                        />
                     </AuthCard>
                 </AuthFrame>
             </>
@@ -901,20 +893,12 @@ export function App() {
 function LanguageSelect({ language }: { language: string }) {
     const save = useSavePreference();
     return (
-        <select
-            className="vq-filter-button"
-            aria-label="语言 / Language"
-            value={language}
-            onChange={(event) => {
-                const next = event.target.value;
-                if (next === "zh" || next === "en") {
-                    setAppLanguage(next);
-                    save({ language: next });
-                }
+        <DesktopLanguageSelect
+            language={language}
+            onChange={(next) => {
+                setAppLanguage(next);
+                save({ language: next });
             }}
-        >
-            <option value="zh">简体中文</option>
-            <option value="en">English</option>
-        </select>
+        />
     );
 }

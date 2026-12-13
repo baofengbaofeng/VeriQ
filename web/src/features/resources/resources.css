@@ -96,15 +96,6 @@ fieldset.vq-dataset-control-lock {
     padding: 0;
     border: 0;
 }
-.vq-dataset-tabs {
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-}
-.vq-dataset-tabs > button[role="tab"] {
-    flex: 0 0 auto;
-    white-space: nowrap;
-}
 /*
  * * Data records use a native table; the header and column definitions constrain widths together, and
  * * oversized content scrolls horizontally only within its own table.
