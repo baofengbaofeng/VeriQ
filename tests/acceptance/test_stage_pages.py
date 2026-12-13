@@ -14,6 +14,13 @@ PUBLIC = {
     "assets/branding/veriq-logo.svg",
     "assets/site/home.css",
     "assets/site/home.js",
+    "assets/site/copy.js",
+    "assets/screenshots/dashboard-en-light.svg",
+    "assets/screenshots/dashboard-en-dark.svg",
+    "assets/screenshots/dashboard-zh-light.svg",
+    "assets/screenshots/dashboard-zh-dark.svg",
+    "web/src/styles/fonts/outfit-latin.woff2",
+    "web/src/styles/fonts/OFL.txt",
     "assets/site/theme.js",
     "index.html",
     "guides/index.html",
@@ -28,7 +35,8 @@ PUBLIC = {
 @pytest.fixture(name="checkout")
 def checkout_fixture(tmp_path):
     """Use distinct bytes for every file so swaps are observable after copying."""
-    for name in PUBLIC | {"guides/browser/draft.html", "guides/desktop/index.html"}:
+    private = {"guides/browser/draft.html", "guides/desktop/index.html", "assets/screenshots/private.svg"}
+    for name in PUBLIC | private:
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(name.encode())
@@ -67,7 +75,17 @@ def test_rejects_invalid_or_missing_article(checkout, identifiers):
     assert not (checkout / "_site").exists()
 
 
-@pytest.mark.parametrize("name", [CATALOG, ARTICLE, "guides/browser", "assets/site/home.css"])
+def test_requires_all_dashboard_variants(checkout):
+    """Do not publish a homepage with a broken language or theme switch."""
+    (checkout / "assets/screenshots/dashboard-zh-dark.svg").unlink()
+    assert stage(checkout).returncode != 0
+    assert not (checkout / "_site").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [CATALOG, ARTICLE, "guides/browser", "assets/site/home.css", "assets/screenshots", "web/src/styles/fonts"],
+)
 def test_rejects_linked_inputs(checkout, name):
     """Valid file content cannot make a linked source file or parent directory publishable."""
     path = checkout / name

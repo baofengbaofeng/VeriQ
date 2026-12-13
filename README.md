@@ -1,138 +1,125 @@
 <p align="center">
-    <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/branding/verifyquality-logo-dark.svg">
-        <img src="assets/branding/verifyquality-logo-light.svg" alt="VerifyQuality (VeriQ project logo)" width="360">
-    </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/verifyquality-logo-dark.svg">
+    <img src="assets/branding/verifyquality-logo-light.svg" alt="VerifyQuality" width="320">
+  </picture>
+</p>
+
+<p align="center">
+  <strong><a href="README.md">English</a></strong> · <a href="README.zh.md">简体中文</a> · <a href="README.jp.md">日本語</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a>
 </p>
 
 # VeriQ
 
-VeriQ can be read as Veri (verification) and Q (quality), expressing the use of reproducible verification to support software quality.
+VeriQ helps teams run smoke and regression tests for web applications. Trace a requirement to a published test case, run it manually or in Chromium, and investigate a failure using the exact versions and evidence from that run.
 
-## 0. Table of Contents
+**Development status** · The project is under active development. The web console and desktop workbench support English and Simplified Chinese.
 
-1. [Project Background and Goals](#1-project-background-and-goals)
-2. [Architecture](#2-architecture)
-3. [Technology Stack and Choices](#3-technology-stack-and-choices)
-4. [Repository Structure](#4-repository-structure)
-5. [License](#5-license)
-6. [Product Feature White Paper](#6-product-feature-white-paper)
+## Quality dashboard
 
-## 1. Project Background and Goals
+The same example workspace is shown in both themes. Select an image to see the full dashboard.
 
-VeriQ targets automated smoke and regression testing for enterprise desktop web systems. Such tests span the interface, business APIs, identity, and data. After script or environment changes, teams need to confirm the input versions used by tests and locate failures based on step evidence.
+| Light theme | Dark theme |
+| :---: | :---: |
+| [![Light dashboard with a 30-day run trend and breakdowns for automated runs, manual tests, defects and requirements](assets/screenshots/dashboard-en-light.svg)](assets/screenshots/dashboard-en-light.svg) | [![Dark dashboard with the same 30-day trend and quality metrics](assets/screenshots/dashboard-en-dark.svg)](assets/screenshots/dashboard-en-dark.svg) |
 
-VeriQ's goal is to make tests reproducible and results traceable. Teams can organize page elements, operations, assertions, data, and environments into reviewable, publishable assets. Execution freezes asset versions and environment snapshots, uses a fixed browser toolchain, and records step results.
+In this sample, 132 of 150 current requirement revisions are linked to test cases. That gives **88%** requirement coverage. The **Automated runs** card separately shows that 1,452 of 1,695 runs passed.
 
-**Under development, not yet officially released.** Employee accounts and workspaces, asset compilation and publishing, and networked execution and reporting already have implementations. Official server release, native desktop installation, and the repository-wide quality gate remain to be completed. The following knowledge base links require access to VeriQ-Knowledge. [Document Index](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/README.md) · [Development Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%9C%AC%E5%9C%B0%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83%E4%B8%8E%E9%A1%B9%E7%9B%AE%E9%AA%8C%E8%AF%81%E6%8C%87%E5%8D%97.md) · [First-version Verification Handover](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/%E9%A6%96%E7%89%88%E5%8F%91%E5%B8%83%E9%AA%8C%E8%AF%81%E4%BA%A4%E6%8E%A5%E4%B8%8E%E5%8E%86%E5%8F%B2%E8%AE%B0%E5%BD%95.md)
+## What you can do
 
-macOS dual-architecture already has some targeted evidence, covering official asset handling, production dependency layout collection, and private credential storage. Native release and targeted installation still have separate acceptance items. [Runtime Assembly Acceptance](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/%E5%88%86%E9%A1%B9%E9%AA%8C%E6%94%B6%E4%BB%BB%E5%8A%A1%E4%B8%8E%E8%AF%81%E6%8D%AE/%E8%BF%90%E8%A1%8C%E6%97%B6%E5%8F%91%E8%A1%8C%E7%BB%84%E8%A3%85%E4%B8%8E%E5%8E%9F%E7%94%9F%E8%83%BD%E5%8A%9B%E9%AA%8C%E6%94%B6.md) · [macOS Credential Storage Acceptance](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/%E4%B8%93%E9%A1%B9%E9%AA%8C%E8%AF%81%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C/macOS%E9%92%A5%E5%8C%99%E4%B8%B2%E9%AA%8C%E6%94%B6%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C.md)
+| Module | Workflow |
+| --- | --- |
+| Accounts and workspaces | Invite teammates, assign workspace permissions, revoke sessions and manage business credentials separately from employee sign-in. |
+| Requirements | Import Markdown, Excel, Word or XMind. Review the parsed text and link a source location in a specific revision to a published case version. |
+| Test design | Define page elements using stable IDs, accessible roles or locators. Combine reusable flows and assertions into cases, then group cases into suites. |
+| Data and environments | Bind datasets, temporary tables, setup and cleanup fixtures, roles and credential references to the environment under test. |
+| Validation and publishing | Check dependencies and compile drafts with an approved engine. Publish immutable versions after validation succeeds. |
+| Plans and devices | Select a plan and an authorized local or cloud device. Follow queued jobs, execution attempts and cleanup. Rerun with the original inputs after an authorization check. |
+| Manual testing | Assign a case, record observations and outcomes step by step, and keep the manual result alongside browser evidence for the same case version. |
+| Defects and retests | Register a defect from a failed execution, attach evidence, track the fix and link a retest to the original failure. |
+| Reports and diagnostics | Inspect assertion differences, screenshots and Playwright traces. Correlate requests with authorized system logs, source excerpts and read-only database evidence. |
+| Quality dashboard | Compare run trends, manual outcomes, defect states and coverage of the latest requirement revisions over a selected period. |
+| AI assistance | Ask the Test Agent to draft cases or investigate a failure. Review proposed changes before confirmation. Configure model access and budgets, then inspect usage and call history. |
+| Desktop and integrations | Record browser actions, inspect local reports and diagnose devices. Use the CLI or MCP for authorized tasks. External schedulers and CI can trigger plans and collect gate outcomes and JUnit results. |
+| Notifications and audit | Filter the inbox, open related records and review workspace or system operations. Set a preferred language, theme and display time zone. |
 
-## 2. Architecture
+## Architecture and technology
 
-[System Architecture and First-version Scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E9%A1%B9%E7%9B%AE%E8%83%8C%E6%99%AF%E4%B8%8E%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84/%E9%A1%B9%E7%9B%AE%E8%83%8C%E6%99%AF%E4%B8%8E%E9%A6%96%E7%89%88%E6%9E%B6%E6%9E%84%E6%80%BB%E8%A7%88.md)
+For example, when testing an online store’s checkout, the control service records the published case, dataset and environment versions. A Runtime claims the job under a lease and drives Chromium against the application. The report ties each step to the recorded inputs. An authorized rerun creates a separate run and preserves the original evidence.
 
-- **Control Service** is started by Django ASGI and Uvicorn, and public HTTP operations are received by DRF. Routine persistence uses Django ORM, and cross-domain job processing reuses shared transactions. The Python wheel distributes the built React admin console from the same origin. MySQL stores platform state and persistent queues, multiple nodes use shared artifact storage, and browser tasks are executed by an independent Runtime.
-- **Compilation Worker** claims asset validation jobs from shared MySQL and uses approved engines and an independent Node toolchain to generate publish receipts.
-- **Execution Runtime** claims TEST and CLEANUP jobs through an independent Agent in the cloud or on user devices, maintains leases, and reports results back. The Runner uses a fixed Node.js and Playwright toolchain to access the system under test directly. After losing contact with the platform, it stops execution and cleans up according to the lease.
-- **Desktop Workbench** uses the shared Web sign-in layout and opens an assistant-ui conversation after browser OAuth. Use the gear before signing in or the account menu after signing in for Desktop settings. Desktop tools remain available offline. It shares the employee console with Web mode and keeps recording, device binding, local reports, and diagnostics in Desktop tools. The interface interacts with the host through restricted IPC, and the test engine is independent of Electron's bundled Node.js and Chromium. [Desktop Workbench Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%A1%8C%E9%9D%A2%E5%B7%A5%E4%BD%9C%E5%8F%B0%E5%AE%89%E8%A3%85%E4%B8%8E%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.md)
-- **External Scheduling and Continuous Integration** use restricted service tokens to call idempotent HTTP endpoints, trigger execution plans, check gates, and run bounded maintenance. Plan timing is the responsibility of the external scheduler. [External Scheduling Integration](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%A4%96%E9%83%A8%E8%B0%83%E5%BA%A6%E4%B8%8E%E6%8C%81%E7%BB%AD%E9%9B%86%E6%88%90%E6%8E%A5%E5%85%A5%E8%A7%84%E8%8C%83.md)
-
-The server targets Linux x64. Desktop and Runtime prioritize macOS 15 and above on Intel x64 and Apple Silicon arm64, and also cover Windows 11 x64 and Ubuntu 24.04 x64. All four platforms must pass automated acceptance of installed artifacts and business browser sandbox checks. [Runtime Release and Native Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-021-%E8%BF%90%E8%A1%8C%E6%97%B6%E5%8F%91%E8%A1%8C%E4%B8%8E%E5%8E%9F%E7%94%9F%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C.md) · [Server Release Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E9%83%A8%E7%BD%B2%E5%8F%91%E5%B8%83%E4%B8%8E%E8%BF%90%E7%BB%B4%E6%81%A2%E5%A4%8D/%E6%9C%8D%E5%8A%A1%E7%AB%AF%E5%8F%91%E8%A1%8C%E6%9E%84%E5%BB%BA%E4%B8%8E%E5%AE%89%E8%A3%85%E6%89%8B%E5%86%8C.md)
-
-## 3. Technology Stack and Choices
-
-| Layer | Technology | Rationale |
+| Source | Core technologies | Responsibility |
 | --- | --- | --- |
-| Control Service | Python 3.12, Django 5.2, DRF, django-filter, mysqlclient, Uvicorn | Django receives all public HTTP operations. Workspaces use DRF nested routes and verify contracts with drf-spectacular. Business transactions, schema migrations, readiness checks, and backup and restore access the database through Django's MySQL backend. |
-| Platform Database | MySQL 8.4 LTS | Uses InnoDB transactions and concurrency control to store member authorization, immutable versions, leases, and execution state. |
-| Web Admin Console | React 18, TypeScript, Vite 6, Tailwind CSS 3, React Router 7.18.5, TanStack Query, Radix, CVA | Uses a fixed-version frontend toolchain, reuses request caching, accessible controls, and style variants, and supports development hot reload and same-origin static publishing. |
-| Browser Execution | Independent Node.js 24, Playwright 1.65.0, shared compiler and Runner SDK | The cloud and local environments use the same compilation and execution protocols. A fixed browser toolchain makes tests reproducible and preserves Traces. |
-| Desktop and Local State | Electron 45.3.1, React, Node.js built-in SQLite | Reuses web components, constrains host capabilities through the main process and preload layer, and supports run recovery and report reading through local persistence. |
-| Public Contracts | JSON Schema, OpenAPI, Pydantic, jsonschema, Ajv | Shares resource and protocol definitions, validates Python and TypeScript callers, and generates frontend types. |
-| Model Assistance | OpenAI and Anthropic SDKs, called through server-side adapters | Controls model service authorization, budgets, context, and review per workspace. Deterministic execution can run independently. |
-| Build and Test | pnpm, uv, Hatchling, pytest, Vitest, Playwright | Freezes dependencies, verifies by contract, application, and platform scenario, then assembles the Python wheel and target release candidates. |
+| [`srv/`](srv/pyproject.toml) | Python 3.12 · Django 5.2 · Django REST Framework · Uvicorn | Serve the ASGI API, enforce workspace access and persist state through Django ORM. |
+| [`web/`](web/package.json) · [`ui`](packages/ui/) | TypeScript 5.9 · React 18 · Vite 6 · React Router 7 · TanStack Query & Table · Radix UI · Recharts | Build the browser console, resource editors, reports and shared controls. |
+| [`desktop/`](desktop/package.json) | Electron 45 · React · assistant-ui · SQLite | Open the Agent conversation after browser OAuth. The host manages recording, device access and local diagnostics through restricted IPC. |
+| [`runtime/`](runtime/package.json) · [`compiler`](packages/compiler/) · [`runner-sdk`](packages/runner-sdk/) | Node.js 24 · Playwright 1.65 · Chromium | Compile tests and execute them with a pinned browser toolchain independent of Electron. |
+| [`contracts`](packages/contracts/) · [OpenAPI](packages/contracts/openapi/platform.yaml) | JSON Schema · Pydantic · jsonschema · Ajv | Validate requests, resources and execution messages in Python and TypeScript. |
+| [`ai`](srv/ai/) · [`agent`](srv/agent/) · [`mcp_api`](srv/mcp_api/) | OpenAI SDK · Anthropic SDK · MCP · SSE | Stream responses, authorize tools and record model usage on the server. |
+| [`deploy/`](deploy/) · [`build.sh`](build.sh) | MySQL 8.4 LTS · S3 · Hatchling · systemd | Store platform data and job queues in MySQL. The production target uses shared S3 storage for artifacts. Local evaluation can use a file directory. |
 
-For engineering constraints, native runtime boundaries, and component choices, see [ADR-003](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-003-%E5%B7%A5%E7%A8%8B%E5%B7%A5%E5%85%B7%E9%93%BE%E4%B8%8E%E5%85%B1%E4%BA%AB%E5%A5%91%E7%BA%A6%E5%9F%BA%E7%BA%BF.md), [ADR-021](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-021-%E8%BF%90%E8%A1%8C%E6%97%B6%E5%8F%91%E8%A1%8C%E4%B8%8E%E5%8E%9F%E7%94%9F%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C.md), and [ADR-024](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-024-%E7%BD%91%E9%A1%B5%E7%AE%A1%E7%90%86%E5%8F%B0%E7%95%8C%E9%9D%A2%E4%BE%9D%E8%B5%96%E9%80%89%E5%9E%8B.md). Exact versions and distribution digests are in the [pnpm lock file](pnpm-lock.yaml) and [Python lock file](srv/uv.lock).
+The application uses Tailwind CSS 3. The isolated [component gallery](web/vendor/README.md) also builds examples with Tailwind CSS 4. Existing VeriQ controls take precedence. New TailAdmin controls target the browser and new assistant-ui components target desktop Agent mode.
 
-## 4. Repository Structure
+<a id="quickstart"></a>
 
-```text
-VeriQ/
-├── srv/              # Python control service, database migrations, and static asset packaging
-├── web/              # React web admin console
-├── runtime/          # Networked Agent, Runner, CLI, and native platform adapters
-├── desktop/          # Electron main process, preload layer, and desktop interface
-├── packages/
-│   ├── contracts/        # Shared schemas, OpenAPI, and contract samples
-│   ├── compiler/         # Test asset validation and deterministic compilation
-│   ├── runner-sdk/       # Playwright execution and run events
-│   └── ui/               # Components shared by web and desktop
-├── assets/               # Project logos and architecture diagrams
-├── fixtures/             # Sample business, workspace assets, and test fixtures
-├── tests/                # End-to-end and acceptance suites
-├── scripts/              # Build, engine, validation, and CI tools
-├── deploy/               # Deployment scripts and service configuration
-└── build.sh              # Server build and release check entry point
-```
+## Run the web console locally
 
-The server assembles Django ASGI in `srv/config/`, and each business domain is registered independently through `AppConfig`. Installation commands create the empty database structure through Django migrations in `srv/migrations/`. Project tables, foreign keys, and triggers use the frozen definitions in the release package. MySQL configuration uses `mysql://`.
+Use a POSIX shell at the repository root with Python 3.12, uv, Node.js 24, pnpm 11.25.0 and MySQL 8.4. Prepare an empty **development** database with InnoDB and `utf8mb4`, a user allowed to run migrations and the native client headers needed by `mysqlclient`.
 
-Cross-domain Web pages are composed in `web/src/app/`. Electron is divided into main process, preload, and renderer processes, and organized by feature within each process. Runtime owns the independent Agent and CLI, and the desktop uses local capabilities through its declared package entry points. Run `pnpm check:boundaries` to check whether source code is within the Git candidate scope and whether references comply with domain and process boundaries.
-
-Prepare the toolchain, database, and locked dependencies for local development according to the development guide. Contributors submit code and actual verification evidence according to repository conventions. [Development Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%9C%AC%E5%9C%B0%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83%E4%B8%8E%E9%A1%B9%E7%9B%AE%E9%AA%8C%E8%AF%81%E6%8C%87%E5%8D%97.md) · [Engineering Baseline](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-003-%E5%B7%A5%E7%A8%8B%E5%B7%A5%E5%85%B7%E9%93%BE%E4%B8%8E%E5%85%B1%E4%BA%AB%E5%A5%91%E7%BA%A6%E5%9F%BA%E7%BA%BF.md)
-
-### Development Verification Entry Points
-
-At the repository root, `pnpm check` checks workspace types and contract artifacts, and `pnpm lint` checks line width, comment formatting, and Biome.
-`pnpm test` runs the contract, compiler, Runner SDK, and Runtime platform-independent suites; browser cases require the browsers matching the locked Playwright version.
-The default Runtime entry point does not build the Linux launcher; other validations run separately according to the actual host:
+### 1. Install the locked dependencies
 
 ```sh
-pnpm --filter @veriq/runtime test:posix
-pnpm --filter @veriq/runtime test:linux
+pnpm install --frozen-lockfile
+uv sync --project srv --frozen --all-groups
 ```
 
-`test:posix` verifies actual POSIX file permissions, links, archives, and controlled subprocess fixtures; `test:linux` builds the launcher and retains the full root test suite, and the normal server release gate explicitly runs the latter. The default entry point checks the grouping of every test file; a pass must not be manufactured by omitting files or defaulting to skips.
-The above source tests do not replace native credentials, stop proofs, browser sandboxes, and installed-candidate acceptance on the four target platforms.
-Server, Web, and desktop end-to-end checks are still run separately according to the root `AGENTS.md`, and repository-wide comment coverage is additionally run with `scripts/comment_audit.py`.
+### 2. Initialize a new instance
 
-## 5. License
+Run this once. At the private prompt, enter a connection URL in the form `mysql://USER:PASSWORD@HOST:3306/DATABASE`. The command applies migrations and writes the configuration and one-time setup secret outside the checkout.
 
-VeriQ uses the **GNU Affero General Public License, version 3 (AGPL-3.0)**. If a modified version supports remote interaction over a computer network, Section 13 of the license requires offering all users who interact with that version remotely a prominent opportunity to obtain the corresponding source code, and providing free access through a network server. [License Text](LICENSE)
+```sh
+veriq_dir="${XDG_DATA_HOME:-$HOME/.local/share}/veriq-dev"
+install -d -m 0700 "$veriq_dir" "$veriq_dir/artifacts"
+VERIQ_ARTIFACT_DIRECTORY="$veriq_dir/artifacts" \
+  uv run --project srv --frozen --no-sync veriq_server \
+  --config "$veriq_dir/veriq.json" \
+  --public-url http://127.0.0.1:5173 --environment development init
+```
 
-Third-party components are governed by their respective upstream licenses. During release, third-party licenses, copyright attribution, and accompanying notices must be verified according to the actual delivered content, and a corresponding software bill of materials must be provided. [Third-Party Notices](THIRD_PARTY_NOTICES.md) · [Dependency Inventory and Audit Records](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E4%BE%9D%E8%B5%96%E6%B8%85%E5%8D%95%E4%B8%8E%E5%90%88%E8%A7%84%E5%AE%A1%E8%AE%A1/README.md)
+### 3. Start the API and web console
 
-## 6. Product Feature White Paper
+In the same terminal, start the API on `127.0.0.1:8888`.
 
-The following features are in the first-version delivery scope and apply to the corresponding scenarios of the web admin console, desktop client, and standalone runtime. First-version execution must connect to the platform; historical signed package metadata and existing historical reports retain compatible reading. Feature implementation and acceptance status are recorded by task. [Public Contracts](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md) · [Requirements Acceptance Matrix](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/%E9%A6%96%E7%89%88%E5%8A%9F%E8%83%BD%E9%9C%80%E6%B1%82%E4%B8%8E%E9%AA%8C%E6%94%B6%E8%8C%83%E5%9B%B4%E7%9F%A9%E9%98%B5.md)
+```sh
+uv run --project srv --frozen --no-sync veriq_server --config "$veriq_dir/veriq.json" serve
+```
 
-### Accounts and Workspaces
+In a second terminal at the repository root, start Vite.
 
-Supports employee account login, logout, invitation or administrator creation, password reset, deactivation, and session revocation. Workspaces are divided by project, and members can switch between authorized workspaces. The first version requires the desktop client to use an OAuth session to call all user operations authorized for that user. Resources, credentials, evidence, and device dispatch are authorized by the server according to the workspace and current role, and key changes can be audited. [User and Operations Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E5%B9%B3%E5%8F%B0%E7%94%A8%E6%88%B7%E4%B8%8E%E8%BF%90%E7%BB%B4%E4%BA%BA%E5%91%98%E6%93%8D%E4%BD%9C%E6%8C%87%E5%8D%97.md)
+```sh
+pnpm --filter @veriq/web dev
+```
 
-### Test Assets and Business Assertions
+Open [first-time setup](http://127.0.0.1:5173/setup) and use the secret in `$veriq_dir/veriq.installation-secret` to create the first administrator. Keep the configuration and keys private. On subsequent starts, set `veriq_dir` again and use [Sign in](http://127.0.0.1:5173/login). You can also explore the [component gallery](http://127.0.0.1:5173/component-preview) without signing in.
 
-Organizes locators by page, element, and directory, supporting stable markers (`veriqId`), accessible roles, CSS, text, Label, Placeholder, and XPath locators, as well as recording keys, scopes, and version reference checks. Test cases support step and JSON editing, variables, common flows, and data-driven execution, publish immutable versions after validation, and can compare differences or archive. Assertions cover the interface, URL, requests and responses, JSON fields and schemas, persistence, and eventual consistency. When reusing assertion templates, retain their version and expectation basis. [Resource Documents and DSL](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md#resource-documents-and-dsl)
+Publishing requires a configured compilation worker and an approved engine. Automated runs also require an enrolled Runtime with access to the service and the application under test. Desktop tools can open offline. Keep the Runtime connected during tests.
 
-### Environments, Business Identities, and Test Data
+For a first end-to-end test, follow the [sample workspace walkthrough](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/开发使用与接入指南/示例工作区导入与执行入门指南.md) with the [demo application](fixtures/demo-app/). Importing the example creates the resources and plan. Start the run separately when the device is ready.
 
-An environment version fixes the front-end and back-end addresses, access domains, language, time zone, business roles, credential references, and target build. Datasets provide versioned static input, and named reference data can also be read through approved HTTP data sources. Fixtures support isolated preparation, result queries, idempotent cleanup, and crash compensation. [System Integration Specification](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/README.md)
+## Development checks
 
-### Devices, Queues, and Runs
+```sh
+pnpm check
+pnpm test
+pnpm --filter @veriq/web check
+pnpm --filter @veriq/web test:unit
+```
 
-Supports cloud and local device registration, self-check, private use, explicit sharing, and revocation; native deployment checks real process names according to the target system. Execution can be triggered manually or over HTTP, with unified management of queues, capacity, job claiming, leases, heartbeats, and cancellation. The first version requires support for manual full reruns that generate a new Run associated with the original run. Eligible whole-case retries are orchestrated by VeriQ. When a retry passes, the summary counts it as `UNSTABLE`, and each attempt retains its actual result. [Execution Protocol](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md#claim-leases-and-job-manifests)
+The root commands check the workspace and test the contracts, compiler, Runner SDK and Runtime. The two web commands check the console and run its unit tests. Browser tests require a browser matching the pinned Playwright version. [Server tests](srv/tests/), [browser and desktop journeys](tests/e2e/) and native installation checks run separately.
 
-### Reports, Evidence, and CI Gates
+## Guides and licensing
 
-View real-time progress, step and assertion differences, request correlation, screenshots, Traces, and history. Raw evidence is downloaded with restrictions based on current permissions, and Traces can be viewed locally. Continuous integration reads terminal states, gate conclusions, and JUnit results. [Reports, Evidence, and Diagnostics](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md)
+[Browser guides](guides/browser/) · [Desktop guides](guides/desktop/) · [CI client](scripts/veriq_ci.py) · [Contribution guide](AGENTS.md)
 
-### Model Assistance
+The [knowledge base](https://github.com/baofengbaofeng/VeriQ-Knowledge) requires separate access. It covers [local development](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/开发使用与接入指南/本地开发环境与项目验证指南.md), [server deployment](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/部署发布与运维恢复/服务端发行构建与安装手册.md) and [external scheduling and CI](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/对外接口与集成契约/外部调度与持续集成接入规范.md).
 
-Configure model services and budgets per workspace, supporting connection validation, structured drafts, boundary suggestions, failure analysis, and call records. Model output must be validated and manually reviewed, and assets are still published by authorized personnel through the normal process. [Model Assistance Usage Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%A8%A1%E5%9E%8B%E8%BE%85%E5%8A%A9%E5%8A%9F%E8%83%BD%E9%85%8D%E7%BD%AE%E4%B8%8E%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.md)
-
-### Installation, Release, and Operations
-
-The installation flow covers database migration, the first administrator, configuration validation, health checks, and sample resources. Release and daily operations cover same-origin deployment, upgrade and rollback, backup and restore, evidence retention, logs and metrics, third-party notices, operation manuals, and acceptance records. [Server Release Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E9%83%A8%E7%BD%B2%E5%8F%91%E5%B8%83%E4%B8%8E%E8%BF%90%E7%BB%B4%E6%81%A2%E5%A4%8D/%E6%9C%8D%E5%8A%A1%E7%AB%AF%E5%8F%91%E8%A1%8C%E6%9E%84%E5%BB%BA%E4%B8%8E%E5%AE%89%E8%A3%85%E6%89%8B%E5%86%8C.md) · [Verification and Acceptance Index](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/README.md)
-
-Multiple nodes must share the same read-write FILE artifact volume or the same S3 namespace. A new installation automatically registers the volume identifier the first time FILE is used. During recovery, apply the current release's migrations to an empty database, then restore data, volume identifier, and artifacts from the same complete backup. Run `doctor` on each node before admitting traffic. Before switching the artifact backend, preserve and verify the original storage; the backend configuration only determines where new artifacts are written.
+VeriQ is licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled dependencies.

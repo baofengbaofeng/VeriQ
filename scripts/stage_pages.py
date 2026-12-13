@@ -14,6 +14,13 @@ HOMEPAGE_FILES = {
     "index.html",
     "assets/site/theme.js",
     "assets/site/home.js",
+    "assets/site/copy.js",
+    "assets/screenshots/dashboard-en-light.svg",
+    "assets/screenshots/dashboard-en-dark.svg",
+    "assets/screenshots/dashboard-zh-light.svg",
+    "assets/screenshots/dashboard-zh-dark.svg",
+    "web/src/styles/fonts/outfit-latin.woff2",
+    "web/src/styles/fonts/OFL.txt",
     "assets/site/home.css",
     "assets/branding/veriq-logo.svg",
 }
