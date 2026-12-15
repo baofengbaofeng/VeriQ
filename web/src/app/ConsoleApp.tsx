@@ -21,6 +21,7 @@ import { ReportPage } from "../features/reports/ReportPage";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { DesktopAuthorization } from "../features/accounts/DesktopAuthorization";
 import { accountApi, type User } from "../features/accounts/adapters";
 import { ApiError } from "../transport/api";
 import { Auth } from "../features/accounts/auth-context";
@@ -198,7 +199,15 @@ function ConsoleSession({ onWorkspaceName }: TitleProps) {
                 <Route path="/setup" element={<Setup />} />
                 <Route
                     path="/login"
-                    element={user ? <Navigate to="/account" /> : initialized ? <SignIn /> : <Navigate to="/setup" />}
+                    element={
+                        user ? (
+                            <DesktopAuthorization email={user.email} />
+                        ) : initialized ? (
+                            <SignIn />
+                        ) : (
+                            <Navigate to="/setup" />
+                        )
+                    }
                 />
                 <Route path="/reset" element={<ResetRequest />} />
                 <Route path="/reset/confirm" element={<ResetConfirm />} />

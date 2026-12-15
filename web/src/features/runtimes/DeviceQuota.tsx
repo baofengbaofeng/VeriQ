@@ -1,0 +1,84 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Button, Field, Input } from "../../components";
+import { Notice, useAction } from "../../components/ui";
+import { tx } from "../../i18n/locale";
+import { deviceQuota, type Quota } from "./adapters";
+
+export function DeviceQuota({ workspace, device }: { workspace: string; device: string }) {
+    const [saved, setSaved] = useState<Quota>();
+    const [draft, setDraft] = useState("");
+    const [failed, setFailed] = useState(false);
+    const pending = useRef<AbortController>();
+    const action = useAction();
+
+    const load = useCallback(() => {
+        pending.current?.abort();
+        const request = new AbortController();
+        pending.current = request;
+        setFailed(false);
+        setSaved(undefined);
+        void deviceQuota(workspace, device, request.signal).then(
+            (current) => {
+                if (request.signal.aborted) return;
+                setSaved(current);
+                setDraft(String(current.quota));
+            },
+            () => {
+                if (!request.signal.aborted) setFailed(true);
+            },
+        );
+    }, [workspace, device]);
+    useEffect(() => {
+        load();
+        return () => pending.current?.abort();
+    }, [load]);
+    const quota = Number(draft);
+    return (
+        <form
+            className="vq-runtime-form"
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (!saved || action.busy || !Number.isInteger(quota) || quota < 1 || quota > 8) return;
+                if (!pending.current) return;
+                const { signal } = pending.current;
+                void action.submit(
+                    async (complete) => {
+                        const result = await deviceQuota(workspace, device, signal, {
+                            revision: saved.revision,
+                            quota,
+                        });
+                        if (!signal.aborted) {
+                            setSaved(result);
+                            setDraft(String(result.quota));
+                            complete("Concurrency quota saved");
+                        }
+                    },
+                    { waitingFrom: (event.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
+                );
+            }}
+        >
+            <Field required label={tx("Concurrency quota")} hint={tx("Lower quotas let active tasks finish.")}>
+                <Input
+                    required
+                    type="number"
+                    min={1}
+                    max={8}
+                    step={1}
+                    disabled={action.busy || !saved}
+                    value={draft}
+                    onChange={(event) => setDraft(event.currentTarget.value)}
+                />
+            </Field>
+            {failed && <p role="alert">{tx("Could not read the quota.")}</p>}
+            <Notice error={action.error} />
+            <div className="vq-runtime-delivery-actions">
+                <Button type="button" tone="secondary" disabled={action.busy} onClick={load}>
+                    {tx("Refresh")}
+                </Button>
+                <Button type="submit" disabled={action.busy || !saved || quota === saved.quota}>
+                    {tx("Save")}
+                </Button>
+            </div>
+        </form>
+    );
+}

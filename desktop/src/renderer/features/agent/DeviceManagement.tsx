@@ -1,3 +1,4 @@
+import { Concurrency } from "./Concurrency";
 import { Checkbox } from "@veriq/ui";
 import { useState } from "react";
 import { FormDialog, type Workspace } from "@veriq/web/desktop";
@@ -40,6 +41,7 @@ interface DeviceManagementProps {
     userId: string | undefined;
     language: "zh" | "en";
     busy: boolean;
+    openReport: (id: string) => void;
     action(work: () => Promise<unknown>, showResult?: boolean): Promise<void>;
 }
 
@@ -55,7 +57,14 @@ export function DeviceManagement({
     language,
     busy,
     action,
+    openReport,
 }: DeviceManagementProps) {
+    const [monitor, setMonitor] = useState(false);
+    const scope =
+        userId && workspace && agent?.device?.workspaceId === workspace.id
+            ? { user: userId, workspace: workspace.id, device: agent.device.id }
+            : undefined;
+    const title = language === "zh" ? "并发" : "Concurrency";
     const {
         deviceName,
         setDeviceName,
@@ -213,7 +222,22 @@ export function DeviceManagement({
                 >
                     检查设备权限 / Inspect device
                 </button>
+                <button type="button" aria-haspopup="dialog" onClick={() => setMonitor(true)}>
+                    {title}
+                </button>
             </div>
+            <FormDialog
+                open={monitor}
+                title={title}
+                description={
+                    language === "zh" ? "暂停接单不会终止正在执行的任务。" : "Pausing intake lets active tasks finish."
+                }
+                size="extra-wide"
+                className="desktop-settings"
+                onOpenChange={setMonitor}
+            >
+                {monitor && <Concurrency scope={scope} report={openReport} />}
+            </FormDialog>
             {device && (
                 <p>
                     {device.name} · {desktopEnumLabel(device.status, language)} ·{" "}

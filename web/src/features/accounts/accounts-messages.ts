@@ -4,6 +4,13 @@
  * not enter entries, and switching language never resubmits the form.
  */
 export const accountsMessages: Record<string, readonly [string, string]> = {
+    "Sign in to VeriQ Desktop": ["登录 VeriQ 桌面端", "Sign in to VeriQ Desktop"],
+    "Only continue if you started sign-in on this computer.": [
+        "仅在您本人从此电脑发起登录时才继续。",
+        "Only continue if you started sign-in on this computer.",
+    ],
+    "Authorize desktop": ["授权桌面端", "Authorize desktop"],
+    "Desktop authorization failed.": ["桌面端授权失败。", "Desktop authorization failed."],
     Disabled: ["已禁用", "Disabled"],
     Enabled: ["已启用", "Enabled"],
     Email: ["邮箱", "Email"],

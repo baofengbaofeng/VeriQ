@@ -91,3 +91,15 @@ export const runtimeApi = {
     disableAccount: (ws: string, id: string, signal?: AbortSignal) =>
         request<Schemas["ServiceAccountDTO"]>(`/workspaces/${ws}/service-accounts/${id}/disable`, "POST", {}, signal),
 };
+
+export type Quota = { revision: number; quota: number };
+
+export function deviceQuota(workspace: string, device: string, signal?: AbortSignal, update?: Quota) {
+    const path = `/workspaces/${encodeURIComponent(workspace)}/devices/${encodeURIComponent(device)}/quota`;
+    return request<Quota>(
+        path,
+        update ? "PUT" : "GET",
+        update && { expectedRevision: update.revision, quota: update.quota },
+        signal,
+    );
+}

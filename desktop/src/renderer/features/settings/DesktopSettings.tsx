@@ -1,3 +1,4 @@
+import { Concurrency } from "../agent/Concurrency";
 import { useState, type ReactNode } from "react";
 import {
     DesktopSettingsSections,
@@ -42,6 +43,11 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
     ];
     if (!sourceWorkbench) sections.push(["trust", label("签发者信任", "Issuer trust")]);
     if (workspace) sections.push(["workspace", label("工作区", "Workspace")]);
+    sections.push(["concurrency", label("并发与资源", "Concurrency & resources")]);
+    const scope =
+        state.user && state.workspace && agent?.device?.workspaceId === state.workspace.id
+            ? { user: state.user.user.id, workspace: state.workspace.id, device: agent.device.id }
+            : undefined;
     const changed = origin.trim() !== state.origin || proxy.trim() !== (state.proxy ?? "");
     const options = state.sourceOrigins ?? [state.origin];
     const run = (operation: "doctor" | "recover" | "migrateCredentials" | "recoverCredentialInitialization") =>
@@ -225,6 +231,7 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                 </div>
             )}
             {section === "workspace" && workspace}
+            {section === "concurrency" && <Concurrency scope={scope} settings />}
         </FormDialog>
     );
 }

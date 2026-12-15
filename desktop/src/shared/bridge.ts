@@ -124,6 +124,15 @@ export type LocalOperation =
  * Cookies, device tokens, or plaintext vault contents.
  */
 export interface DesktopBridge {
+    attemptReport?(
+        scope: import("./concurrency").Scope,
+        attempt: string,
+        generation: number,
+    ): Promise<import("./concurrency").AttemptReport>;
+    concurrency?(
+        scope: import("./concurrency").Scope,
+        command: import("./concurrency").AgentRequest,
+    ): Promise<import("./concurrency").Snapshot>;
     /**
      * Recording authorizes network access only through a published environment in the workspace, and the target page
      * and trusted editing workspace are isolated by a separate process and temporary session.

@@ -4,6 +4,14 @@
  * permission. Device-reported facts, raw technical identifiers, and secret values are not translated.
  */
 export const runtimesMessages: Record<string, readonly [string, string]> = {
+    "Concurrency quota": ["并发配额", "Concurrency quota"],
+    "Lower quotas let active tasks finish.": [
+        "调低配额不会终止正在执行的任务。",
+        "Lower quotas let active tasks finish.",
+    ],
+    "Could not read the quota.": ["无法读取配额。", "Could not read the quota."],
+    "Concurrency quota saved": ["已保存并发配额", "Concurrency quota saved"],
+    "Workspace device": ["工作区设备", "Workspace device"],
     "Device sharing": ["设备共享", "Device sharing"],
     "Device details": ["设备详情", "Device details"],
     "Device ID": ["设备 ID", "Device ID"],

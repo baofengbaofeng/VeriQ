@@ -7,6 +7,7 @@
  */
 
 import { agentFormRequestHeader } from "./agent-form-origin";
+import { controlRoute, controlView } from "./control";
 import { tracedFetch } from "./traced-fetch";
 export { inheritAgentFormSignal, scopeAgentFormSignal } from "./agent-form-origin";
 let csrfToken = "";
@@ -183,14 +184,16 @@ export async function request<T>(
         : undefined;
     if (sessionEnd) pendingSessionEnd = sessionEnd;
     try {
-        const response = await tracedFetch("web.api.json", path, {
+        const route = controlRoute(path, method);
+        const csrf = typeof document === "undefined" ? "" : /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(document.cookie)?.[1];
+        const response = await tracedFetch("web.api.json", route, {
             method,
             credentials: "same-origin",
             signal: retainCreate ? AbortSignal.timeout(60_000) : active,
             headers: {
                 ...requestHeaders,
                 "Content-Type": "application/json",
-                ...(method !== "GET" ? { "X-CSRF-Token": csrfToken } : {}),
+                ...(method !== "GET" ? { "X-CSRF-Token": csrf || csrfToken } : {}),
             },
             ...(data === undefined
                 ? {}
@@ -216,7 +219,7 @@ export async function request<T>(
         if (!response.ok) throw new ApiError(body.code, body.message, response.status, body.requestId);
         if (ownsSession(owner, active) && typeof body.data?.csrfToken === "string") csrfToken = body.data.csrfToken;
         if (changesCookie && path !== "/auth/login" && ownsSession(owner, active)) sessionOwner += 1;
-        return body.data as T;
+        return controlView(path, method, body) as T;
     } finally {
         if (sessionEnd && pendingSessionEnd === sessionEnd) {
             pendingSessionEnd = undefined;

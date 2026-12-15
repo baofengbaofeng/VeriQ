@@ -2,6 +2,7 @@
     "name": "@veriq/desktop",
     "dependencies": {
         "@electron/fuses": "1.8.0",
+        "@tauri-apps/api": "2.9.1",
         "react": "18.3.1",
         "react-dom": "18.3.1",
         "@tanstack/react-query": "5.107.1",
@@ -46,6 +47,10 @@
     "license": "AGPL-3.0-only",
     "main": "out/main/index.js",
     "scripts": {
+        "build:renderer": "pnpm --filter @veriq/web build:desktop && vite build",
+        "build:tauri": "pnpm build:renderer && cargo build --locked --manifest-path ../apps/desktop/src-tauri/Cargo.toml --release",
+        "dev:tauri": "pnpm build:renderer && cargo run --locked --manifest-path ../apps/desktop/src-tauri/Cargo.toml",
+        "test:tauri": "node --import tsx --test tests/concurrency.test.ts ../web/tests/unit/control.test.ts && cargo test --locked --manifest-path ../apps/desktop/src-tauri/Cargo.toml",
         "dev": "pnpm --filter @veriq/web build:desktop && electron-vite build --mode source-workbench && electron ./out-source/main/index.js",
         "build": "pnpm --filter @veriq/web build:desktop && node scripts/prepare-launcher.mjs && electron-vite build && node scripts/stage-runtime.mjs",
         "check": "node scripts/generate-operations.mjs --check && pnpm --filter @veriq/web build:desktop:types && tsc -p tsconfig.host.json && tsc -p tsconfig.renderer.json && tsc -p tsconfig.packaging.json",

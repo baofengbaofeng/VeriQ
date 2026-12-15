@@ -649,6 +649,11 @@ export function App() {
                             <section className="panel desktop-task-panel">
                                 <h2>设备与独立后台 / Device & Agent</h2>
                                 <DeviceManagement
+                                    openReport={(id) => {
+                                        setCloudRun({ owner: cloudScope, id });
+                                        setReportLocal(false);
+                                        setTab("reports");
+                                    }}
                                     management={deviceManagement}
                                     agent={agent}
                                     workspace={workspace}

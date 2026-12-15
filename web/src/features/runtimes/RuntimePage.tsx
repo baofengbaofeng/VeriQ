@@ -1,3 +1,4 @@
+import { DeviceQuota } from "./DeviceQuota";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { Checkbox, Radio, DialogActions } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
@@ -263,6 +264,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 writable={writable}
                 archived={workspace.archived}
                 canDeliver={canDeliver}
+                canSetQuota={workspace.role === "ADMIN" && !workspace.archived}
             />
         );
         if (form)
@@ -444,6 +446,7 @@ function RuntimeEntry({
     writable,
     archived,
     canDeliver,
+    canSetQuota,
     accessControls,
     direct,
 }: {
@@ -453,6 +456,7 @@ function RuntimeEntry({
     writable: boolean;
     archived: boolean;
     canDeliver: boolean;
+    canSetQuota: boolean;
     accessControls: boolean;
     direct: boolean;
 }) {
@@ -743,6 +747,13 @@ function RuntimeEntry({
                 description={tx("Review the registration, sharing and trust details for this device.")}
             >
                 {details}
+                {detailsOpen && active && canSetQuota && (
+                    <DeviceQuota
+                        key={runtime.workspaceId + runtime.id}
+                        workspace={runtime.workspaceId}
+                        device={runtime.id}
+                    />
+                )}
             </FormDialog>
             <FormDialog
                 open={!!selectedSetting}
@@ -799,7 +810,11 @@ const runtimeTrustTones = { MANAGED: "success", USER_REGISTERED: "neutral", REVO
 
 function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
     const location = tx(`Device location: ${runtime.location}`);
-    const owner = runtime.ownerType === "USER" ? tx("Personal device") : tx("Service account device");
+    const owner = !runtime.ownerType
+        ? tx("Workspace device")
+        : runtime.ownerType === "USER"
+          ? tx("Personal device")
+          : tx("Service account device");
     const status = tx(`Device status: ${runtime.status}`);
     const trust = tx(`Trust: ${runtime.trustStatus}`);
     const lastSeen = runtime.lastSeenAt && <time dateTime={runtime.lastSeenAt}>{timestamp(runtime.lastSeenAt)}</time>;
@@ -829,7 +844,7 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
                 },
                 {
                     label: tx("Operating system and architecture"),
-                    value: `${runtime.capabilities.os} / ${runtime.capabilities.arch}`,
+                    value: runtime.capabilities.os && `${runtime.capabilities.os} / ${runtime.capabilities.arch}`,
                 },
                 { label: tx("Reported engine version"), value: runtime.capabilities.engineVersion },
                 {

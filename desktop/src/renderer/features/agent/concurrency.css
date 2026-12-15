@@ -1,0 +1,57 @@
+.agent-panel,
+.agent-slots,
+.agent-options,
+.agent-metrics {
+    display: grid;
+    gap: 16px;
+}
+.agent-panel {
+    margin-top: 16px;
+}
+.agent-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+    margin: 0;
+}
+.agent-metrics dd {
+    margin: 4px 0 0;
+    font-weight: 600;
+}
+.agent-options,
+.agent-slots {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.agent-slot,
+.agent-options {
+    border: 1px solid var(--desktop-border, #d5dce7);
+    padding: 16px;
+    border-radius: 8px;
+}
+.agent-slot {
+    overflow-wrap: anywhere;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+}
+.agent-actions,
+.agent-slot header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+}
+.agent-slot summary {
+    cursor: pointer;
+}
+.agent-slot[data-state="quarantined"] header {
+    color: var(--color-error-600, #cf3737);
+}
+.agent-slot[data-state="running"] header {
+    color: var(--color-success-600, #00835c);
+}
+.agent-options input[type="number"] {
+    display: block;
+    width: 100%;
+}
+.agent-metrics code {
+    overflow-wrap: anywhere;
+}

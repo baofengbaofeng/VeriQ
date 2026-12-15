@@ -1,0 +1,78 @@
+/** Map the control service's public DTOs to the existing React views at the transport boundary. */
+export function controlRoute(path: string, method: string) {
+    if (method === "POST" && path === "/auth/login") return "/login";
+    if (method === "POST" && path === "/auth/logout") return "/logout";
+    if (method === "GET") {
+        if (path === "/auth/session" || path === "/account") return "/me";
+        return path.replace(/^(\/workspaces\/[^/]+)\/runtimes(?=\?|$)/, "$1/devices");
+    }
+    return path;
+}
+
+type Membership = { workspaceId: string; name: string; role: string; createdAt?: string };
+type Device = { runtimeId: string; name: string; online: boolean; engineId: string; lastSeenAt?: string };
+type Identity = { accountId: string; email: string; expiresAt: string; createdAt?: string };
+
+function workspace(item: Membership) {
+    return {
+        id: item.workspaceId,
+        name: item.name,
+        key: item.workspaceId,
+        role: item.role,
+        archived: false,
+        createdAt: item.createdAt,
+    };
+}
+
+function device(item: Device, workspaceId: string) {
+    return {
+        workspaceId,
+        id: item.runtimeId,
+        name: item.name,
+        status: item.online ? "ONLINE" : "OFFLINE",
+        location: "CONNECTED_LOCAL",
+        sharedWithWorkspace: true,
+        sharedWithUserIds: [],
+        trustStatus: "USER_REGISTERED",
+        lastSeenAt: item.lastSeenAt,
+        capabilities: { engineVersion: item.engineId, browsers: [] },
+        allowCredentialDelivery: false,
+        canManage: false,
+    };
+}
+
+export function controlView(path: string, method: string, body: unknown) {
+    const route = path.split("?")[0] ?? "";
+    if (
+        route === "/desktop/authorize" ||
+        route === "/setup" ||
+        route === "/auth/logout" ||
+        /^\/workspaces\/[^/]+\/devices\/[^/]+\/quota$/.test(route)
+    )
+        return body;
+    if (route === "/auth/login" || (method === "GET" && ["/account", "/auth/session"].includes(route))) {
+        const identity = body as Identity;
+        const user = {
+            id: identity.accountId,
+            email: identity.email,
+            displayName: identity.email,
+            disabled: false,
+            systemAdmin: false,
+            createdAt: identity.createdAt,
+        };
+        return route === "/account" ? user : { user, expiresAt: identity.expiresAt };
+    }
+    if (method === "GET") {
+        const match = /^\/workspaces\/([^/]+)\/runtimes$/.exec(route);
+        if (match || route === "/workspaces") {
+            const page = body as { page: number; size: number; total: number; items: unknown[] };
+            const workspaceId = match?.[1];
+            const items = workspaceId
+                ? page.items.map((item) => device(item as Device, workspaceId))
+                : page.items.map((item) => workspace(item as Membership));
+            return { ...page, items, totalPages: Math.ceil(page.total / page.size) };
+        }
+        if (/^\/workspaces\/[^/]+$/.test(route)) return workspace(body as Membership);
+    }
+    return (body as { data?: unknown })?.data;
+}
