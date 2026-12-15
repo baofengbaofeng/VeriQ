@@ -105,14 +105,19 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
             "online reconciliation required"
         );
     }
-    let metrics = Metrics::read(&rt.root, Metrics::default())?;
+    ensure!(!paused, "admission denied: paused");
     ensure!(
-        !paused
-            && rt.db.pending().await?.is_none()
-            && metrics.memory * 100 < metrics.total * 85
-            && Pressure::default().effective(&policy, 1, metrics, 0, 0).0 > 0,
-        "admission denied"
+        rt.db.pending().await?.is_none(),
+        "admission denied: unresolved claim"
     );
+    let metrics = Metrics::read(&rt.root, Metrics::default())?;
+    if let Some(reason) = Pressure::offline_denial(&policy, metrics) {
+        tracing::warn!(target:"veriq.runtime",source="agent",event="offline.admission_denied",
+            reason, total_mib=metrics.total, available_mib=metrics.total.saturating_sub(metrics.memory),
+            disk_mib=metrics.disk, memory_reserve_mib=policy.memory, disk_reserve_mib=policy.disk,
+            cores=metrics.cores);
+        anyhow::bail!("admission denied: {reason}");
+    }
     let id = Uuid::new_v4();
     let a = Assignment {
         attempt_id: id,

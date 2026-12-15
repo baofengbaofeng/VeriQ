@@ -139,6 +139,16 @@ fn sustained(since: &mut Option<Instant>, now: Instant, on: bool, seconds: u64) 
     now.duration_since(*since.get_or_insert(now)) >= Duration::from_secs(seconds)
 }
 impl Pressure {
+    /// An offline launch has no running observation window. Preserve the
+    /// pre-start high water mark as well as the normal per-browser budget.
+    pub fn offline_denial(settings: &Settings, metrics: Metrics) -> Option<&'static str> {
+        if metrics.memory * 100 >= metrics.total * 85 {
+            return Some("memory_pressure");
+        }
+        let (limit, reason) = Self::default().effective(settings, 1, metrics, 0, 0);
+        (limit == 0).then_some(reason)
+    }
+
     pub fn observe(&mut self, m: Metrics, now: Instant, settings: &Settings, occupied: u32) {
         let percent = m.memory * 100 / m.total.max(1);
         let cpu = sustained(&mut self.cpu, now, m.cpu > 90, 60);
@@ -199,6 +209,36 @@ impl Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offline_reports_the_budget_that_blocks_start() {
+        let settings = Settings {
+            revision: 1,
+            limit: 1,
+            dynamic: true,
+            memory: 1024,
+            disk: 512,
+            transfers: 1,
+        };
+        let mut m = Metrics {
+            total: 8192,
+            memory: 5120,
+            disk: 1024,
+            cores: 1,
+            ..Default::default()
+        };
+        assert_eq!(Pressure::offline_denial(&settings, m), None);
+        m.memory += 1;
+        assert_eq!(Pressure::offline_denial(&settings, m), Some("memory"));
+        m.memory = 7000;
+        assert_eq!(
+            Pressure::offline_denial(&settings, m),
+            Some("memory_pressure")
+        );
+        m.memory = 0;
+        m.disk -= 1;
+        assert_eq!(Pressure::offline_denial(&settings, m), Some("disk"));
+    }
+
     #[test]
     fn soft_pressure_preserves_serial_progress_but_cannot_undo_a_hard_stop() {
         let settings = Settings {

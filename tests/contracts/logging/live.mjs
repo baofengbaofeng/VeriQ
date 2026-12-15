@@ -58,11 +58,15 @@ await isolatedApi(
                     Array.from({ length: 12 }, async (_, i) => {
                         const path = i % 2 ? "/me" : "/setup";
                         const trace = (i + 1).toString(16).padStart(32, "0");
-                        const response = await tracedFetch("web.api.json", path + "?token=hidden", {
+                        // Exercise success, missing authorization, and a rejected
+                        // query without allowing the query to enter either log.
+                        const probe = i % 3 !== 0;
+                        const response = await tracedFetch("web.api.json", path + (probe ? "?token=hidden" : ""), {
                             headers: { "x-trace-id": trace.toUpperCase(), "x-request-id": "hidden" },
                         });
                         return {
                             path,
+                            probe,
                             trace,
                             status: response.status,
                             echo: response.headers.get("x-trace-id"),
@@ -93,16 +97,16 @@ assert.equal(lines.length, 19);
 assert.equal(normalize(lines.at(-1)), baseline.web.at(-1));
 const distinct = (key) => new Set(observations.map((r) => r[key])).size;
 for (const name of ["trace", "span", "id"]) assert.equal(distinct(name), 12);
-for (const { path, trace, status, echo, span, id } of observations) {
+for (const { path, probe, trace, status, echo, span, id } of observations) {
     assert.equal(echo, trace);
     assert.match(id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
-    assert.equal(status, path === "/setup" ? 200 : 401);
+    assert.equal(status, path === "/setup" ? (probe ? 422 : 200) : 401);
     const [client] = lines.filter((line) => line.includes("||traceid=" + trace + "||"));
     assert.ok(client.includes("||cspanid=" + span + "||"));
     const expected = baseline.web[status === 200 ? 2 : 3]
         .replace(/\|\|response_spanid=d{16}/, "")
         .replace("status=204", "status=200")
-        .replace("errno=429", "errno=401");
+        .replace("errno=429", "errno=" + status);
     assert.equal(normalize(client), expected);
     const rows = stderr
         .split("\n")
