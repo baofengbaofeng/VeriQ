@@ -49,6 +49,10 @@ pub async fn execute(
         "VERIQ_TRUSTED_TESTS",
         "VERIQ_RECORD_VIDEO",
         "VERIQ_RECORD_DOWNLOADS",
+        "VERIQ_CGROUP_ROOT",
+        "VERIQ_CGROUP_CPU_MILLI",
+        "VERIQ_CGROUP_MEMORY_MIB",
+        "VERIQ_CGROUP_PIDS",
         "VERIQ_WORKER",
         "PLAYWRIGHT_BROWSERS_PATH",
     ] {
@@ -74,6 +78,10 @@ pub async fn execute(
         ready["type"] == "READY" && ready["supervisor_pid"] == json!(child.id()),
         "invalid supervisor identity"
     );
+    #[cfg(target_os = "linux")]
+    if env::var_os("VERIQ_CGROUP_ROOT").is_some() {
+        ensure!(ready["isolation"] == "L2", "worker limits not confirmed");
+    }
     rt.db.identity(id, &ready).await?;
     let start = boot_ms();
     let grant = if let Some(deadline) = offline_deadline {

@@ -421,6 +421,12 @@ function stageProduct(product, stage) {
         tree(join(root, "desktop/recorder"), recorder);
         run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], {cwd:root});
     }
+    if (product === "runtime") {
+        copy(join(root, "deploy/linux/veriq-agent-delegated"), join(stage, "bin/veriq-agent-delegated"), 0o755);
+        for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
+            copy(join(root, "deploy/linux/systemd", unit), join(stage, "deploy/linux/systemd", unit));
+        }
+    }
     if (product === "runtime" || product === "desktop") {
         browsers(stage, components, product === "desktop");
         tree(join(root, "database/sqlite/runtime"), join(stage, "migrations/runtime"));

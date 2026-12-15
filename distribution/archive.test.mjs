@@ -43,6 +43,10 @@ test("CLI is browser independent and modified payloads cannot pass signature ver
 
 test("relocated Runtime loads bundled Node, compiler and browser from a clean environment", async (t) => {
     const { root } = unpack(t, "runtime");
+    fs.accessSync(join(root, "bin/veriq-agent-delegated"), fs.constants.X_OK);
+    for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
+        fs.accessSync(join(root, "deploy/linux/systemd", unit), fs.constants.R_OK);
+    }
     const source = `export default async function test({page,data,expect}) {
         await page.setContent("<h1>OK</h1>");
         await expect(page.locator("h1")).toHaveText(data.title);

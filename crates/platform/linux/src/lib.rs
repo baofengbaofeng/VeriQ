@@ -1,6 +1,8 @@
 //! Linux primitives for a dedicated, single-attempt supervisor.
 #![cfg(target_os = "linux")]
 
+mod cgroup;
+pub use cgroup::{Leaf, isolation};
 use std::{
     fs, io,
     os::{
@@ -64,20 +66,34 @@ pub fn prepare() -> io::Result<()> {
 }
 
 /// FD 3 is the private full-duplex worker channel. Never reuse the Command.
-pub fn spawn(mut command: Command) -> io::Result<(Child, UnixStream)> {
+pub fn spawn(mut command: Command) -> io::Result<(Child, UnixStream, Option<Leaf>)> {
+    let leaf = Leaf::create()?;
+    let destination = leaf.as_ref().map(Leaf::migration).transpose()?;
+    let migration_fd = destination.as_ref().map(AsRawFd::as_raw_fd);
     let (control, worker) = UnixStream::pair()?;
     let fd = worker.as_raw_fd();
     // SAFETY: worker is live across spawn. All code after fork uses only
     // async-signal-safe operations. Other socket ends retain CLOEXEC.
     unsafe {
         command.process_group(0).pre_exec(move || {
+            // Move only the forked child before exec or descriptor 3 setup.
+            // A zero PID means the calling process. Denied migration aborts spawn.
+            if let Some(target) = migration_fd {
+                let n = libc::write(target, c"0".as_ptr().cast(), 1);
+                if n < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if n != 1 {
+                    return Err(io::Error::from_raw_os_error(libc::EIO));
+                }
+            }
             if libc::dup2(fd, 3) == -1 || libc::fcntl(3, libc::F_SETFD, 0) == -1 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
         });
     }
-    Ok((command.spawn()?, control))
+    Ok((command.spawn()?, control, leaf))
 }
 
 /// Only use in the isolated supervisor. All children belong to this attempt.

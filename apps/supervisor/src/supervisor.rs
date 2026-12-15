@@ -352,6 +352,10 @@ impl Attempt<'_> {
                     deadline = boot_ms()? + MAX_GRANT;
                     let mut response = self.identity.clone();
                     response["type"] = json!("READY");
+                    #[cfg(target_os = "linux")]
+                    if self.guard.has_limits() {
+                        response["isolation"] = json!("L2");
+                    }
                     publish(&response)?;
                 }
                 Event::StepStarted {} if self.started && !step => {

@@ -239,6 +239,7 @@ fn health(snapshot: &Value) -> Value {
         "engineId",
         "node",
         "nodeCompatible",
+        "isolation",
         "agentVersion",
         "historyCount",
         "headlessBinary",

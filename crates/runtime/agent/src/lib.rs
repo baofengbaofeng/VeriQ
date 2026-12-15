@@ -344,6 +344,10 @@ impl Coordinator {
                 body["sessionEpoch"] == self.rt.epoch && body["runtimeId"] == json!(self.rt.device),
                 "pending session mismatch"
             );
+            ensure!(
+                body["capabilities"]["isolation"] == self.inventory["isolation"],
+                "pending isolation mismatch"
+            );
             request
         } else {
             let (effective, available, _) = self.capacity(&records, false);
@@ -356,7 +360,7 @@ impl Coordinator {
             let request = json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
             "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
                 "os":env::consts::OS,"arch":env::consts::ARCH,"engineId":ENGINE,
-                "headless":true,"isolation":"L1","editorProtocol":2
+                "headless":true,"isolation":self.inventory["isolation"],"editorProtocol":2
             }})
             .to_string();
             self.rt.db.reserve(slot, &request).await?;
@@ -428,6 +432,10 @@ impl Coordinator {
 pub async fn run() -> Result<()> {
     let root = PathBuf::from(env::var("VERIQ_PROFILE")?);
     let _guard = profile::lock(&root)?;
+    #[cfg(target_os = "linux")]
+    let isolation = tokio::task::spawn_blocking(veriq_platform_native::isolation).await??;
+    #[cfg(not(target_os = "linux"))]
+    let isolation = "L1";
     let db = Journal::open(&root).await?;
     if let Some(path) = env::var_os("VERIQ_OFFLINE_PACKAGE") {
         return offline::run(root, db, PathBuf::from(path)).await;
@@ -488,7 +496,8 @@ pub async fn run() -> Result<()> {
         db,
         supervisor,
     };
-    let inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
+    let mut inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
+    inventory["isolation"] = json!(isolation);
     let now = Instant::now();
     let mut agent = Coordinator {
         inventory,

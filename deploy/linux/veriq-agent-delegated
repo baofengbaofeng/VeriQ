@@ -1,0 +1,13 @@
+#!/bin/sh
+# Linux system service entry point. Do not alter the system manager's root.
+set -eu
+IFS= read -r membership < /proc/self/cgroup
+case "$membership" in
+    0::/*/veriq-agent.service/coordinator) ;;
+    *) echo 'Expected veriq-agent.service with DelegateSubgroup=coordinator' >&2; exit 1 ;;
+esac
+unit=${membership#0::}
+VERIQ_CGROUP_ROOT=/sys/fs/cgroup${unit%/coordinator}
+export VERIQ_CGROUP_ROOT
+printf '%s\n' '+cpu +memory +pids' > "$VERIQ_CGROUP_ROOT/cgroup.subtree_control"
+exec /opt/veriq/current/bin/veriq-agent

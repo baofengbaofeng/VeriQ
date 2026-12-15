@@ -299,3 +299,70 @@ test("F22 cancellation of a running browser closes the worker and preserves the 
     assert.equal(result.outcome, "CANCELLED");
     assert.equal(result.started, true);
 });
+
+test(
+    "Linux quotas cannot silently fall back to an ordinary directory",
+    { skip: process.platform !== "linux" },
+    async () => {
+        for (const delegation of [undefined, root]) {
+            const id = randomUUID();
+            const dir = join(root, id);
+            const child = spawn(binary, [], {
+                env: { ...process.env, VERIQ_CGROUP_ROOT: delegation, VERIQ_CGROUP_PIDS: "128" },
+                stdio: ["pipe", "pipe", "pipe"],
+            });
+            const done = once(child, "exit");
+            const output = [];
+            child.stdout.on("data", (chunk) => output.push(chunk));
+            child.stdin.end(
+                JSON.stringify({
+                    type: "PREPARE",
+                    attempt_id: id,
+                    device_id: "device",
+                    nonce: randomUUID(),
+                    fence: 7,
+                    dir,
+                    script: "export default async function() {}",
+                    data: {},
+                }) + "\n",
+            );
+            assert.deepEqual(await done, [1, null]);
+            assert.equal(Buffer.concat(output).length, 0);
+            assert.equal(existsSync(join(dir, "prepared.json")), false);
+            assert.equal(existsSync(join(dir, "activation.json")), false);
+        }
+    },
+);
+
+test(
+    "delegated cgroup v2 applies quotas before READY and disappears after shutdown",
+    {
+        skip: process.platform !== "linux" || !process.env.VERIQ_TEST_CGROUP_ROOT,
+    },
+    async (t) => {
+        const parent = process.env.VERIQ_TEST_CGROUP_ROOT;
+        const task = await prepare(t, "export default async function() {}", {
+            VERIQ_CGROUP_ROOT: parent,
+            VERIQ_CGROUP_CPU_MILLI: "500",
+            VERIQ_CGROUP_MEMORY_MIB: "1024",
+            VERIQ_CGROUP_PIDS: "256",
+        });
+        assert.equal(task.ready.isolation, "L2");
+        const controller = readFileSync("/proc/" + task.ready.worker_pid + "/cgroup", "utf8")
+            .split("\n")
+            .find((line) => line.startsWith("0::"));
+        const name = controller.split("/").at(-1);
+        assert.match(name, /^veriq-\d+-\d+-\d+$/);
+        const leaf = join(parent, name);
+        const value = (file) => readFileSync(join(leaf, file), "utf8").trim();
+        assert.equal(value("cpu.max"), "50000 100000");
+        assert.equal(value("memory.max"), "1073741824");
+        assert.equal(value("memory.oom.group"), "1");
+        assert.equal(value("pids.max"), "256");
+        assert.ok(value("cgroup.procs").split("\n").includes(String(task.ready.worker_pid)));
+        task.send({ type: "CANCEL" });
+        const terminal = await task.finish();
+        assert.equal(terminal.proof.drained, true);
+        assert.equal(existsSync(leaf), false);
+    },
+);
