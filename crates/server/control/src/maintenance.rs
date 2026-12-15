@@ -99,6 +99,25 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
                 .sum::<usize>(),
         "Table inventory mismatch"
     );
+    // Hash the live column definitions as well as the migration ledger. Recreate
+    // the reference only on a freshly migrated MySQL 8.4 instance with:
+    // mysql -N -r <schema> < database/mysql/column-inventory.sql | sha256sum
+    // Compare against the upgrade path before accepting a new reference.
+    let columns: Vec<String> = query_scalar(include_str!(
+        "../../../../database/mysql/column-inventory.sql"
+    ))
+    .fetch_all(&app.pool)
+    .await?;
+    let mut hasher = Sha256::new();
+    for column in columns {
+        hasher.update(column.as_bytes());
+        hasher.update(b"\n");
+    }
+    ensure!(
+        hex::encode(hasher.finalize())
+            == "209c67123120fad3fa1e8e5580a90104c6e4002ddf1cea1722dc65de550ef19e",
+        "Column inventory mismatch"
+    );
     app.store.ready().await?;
     Ok(())
 }

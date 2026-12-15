@@ -73,6 +73,17 @@ jobs:
           target/debug/veriq-admin migrate
           cargo test --locked --workspace --features veriq-server/s3 -- --ignored --test-threads=1
 
+      - name: Detect drift outside the migration ledger
+        env:
+          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_drift_ci_test
+          MYSQL_PWD: local-ci-only
+        run: |
+          umask 077
+          export MYSQL_DEFAULTS="$RUNNER_TEMP/drift.cnf"
+          printf '[client]\nuser=root\n' > "$MYSQL_DEFAULTS"
+          mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_drift_ci_test COLLATE utf8mb4_0900_as_cs'
+          tests/integration/distributed/schema.sh
+
   native-supervisor:
     strategy:
       fail-fast: false
