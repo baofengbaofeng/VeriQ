@@ -82,7 +82,7 @@ pub(super) async fn ingest(
         ));
         let workspace: Option<i64> = if let Some(wid) = scope {
             query_scalar(
-                "SELECT w.id FROM workspaces w JOIN memberships m ON m.workspace_id=w.id
+                "SELECT w.id FROM workspaces w JOIN effective_memberships m ON m.workspace_id=w.id
                 WHERE w.public_id=? AND m.account_id=? AND w.deleted=0 AND m.deleted=0 FOR SHARE",
             )
             .bind(wid)

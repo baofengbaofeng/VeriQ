@@ -20,8 +20,12 @@ pub(super) async fn workspace(
     let actor = a.uid.to_string();
     checked(
         r.method == "GET"
-            || a.edit
-            || (a.execute && matches!(p, ["runs"] | ["attempts", _, "cancel" | "retry"])),
+            || match p {
+                ["runs"] | ["attempts", _, "cancel" | "retry"] => a.execute,
+                ["attempts", _, "verify-shutdown"] => a.environment,
+                ["compilations", _, "review"] => a.publish,
+                _ => a.edit,
+            },
         FORBIDDEN,
     )?;
     match (r.method, p) {
@@ -133,7 +137,7 @@ pub(super) async fn report(
     let after = cursor.after.unwrap_or(0);
     let limit = cursor.limit.unwrap_or(100);
     checked(after >= 0 && (1..=100).contains(&limit), INVALID)?;
-    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND a.deleted=0 AND j.deleted=0 AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
+    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN effective_memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND a.deleted=0 AND j.deleted=0 AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
     let count: i64 = row.get("sequence_no");
     let pk: i64 = row.get("id");
     checked(after <= count, INVALID)?;

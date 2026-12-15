@@ -36,7 +36,9 @@ const NOTIFICATIONS: &str =
 const EMPLOYEES: &str = include_str!("../../../../database/mysql/migrations/0011_employees/up.sql");
 const MEMBER_ROLES: &str =
     include_str!("../../../../database/mysql/migrations/0012_member_roles/up.sql");
-const MIGRATIONS: [(i64, &str); 12] = [
+const ROLE_POLICY: &str =
+    include_str!("../../../../database/mysql/migrations/0013_role_policy/up.sql");
+const MIGRATIONS: [(i64, &str); 13] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -49,6 +51,7 @@ const MIGRATIONS: [(i64, &str); 12] = [
     (10, NOTIFICATIONS),
     (11, EMPLOYEES),
     (12, MEMBER_ROLES),
+    (13, ROLE_POLICY),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -66,9 +69,10 @@ pub async fn migrate(app: &App) -> anyhow::Result<()> {
     .await?;
     for t in &tables {
         ensure!(
-            MIGRATIONS
-                .iter()
-                .any(|(_, sql)| sql.contains(&format!("CREATE TABLE IF NOT EXISTS {t} ("))),
+            t == "effective_memberships"
+                || MIGRATIONS
+                    .iter()
+                    .any(|(_, sql)| sql.contains(&format!("CREATE TABLE IF NOT EXISTS {t} ("))),
             "Unrecognized table, use an isolated empty database"
         );
     }
@@ -115,12 +119,19 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     .await?;
     ensure!(
         n as usize
-            == MIGRATIONS
+            == 1 + MIGRATIONS
                 .iter()
                 .map(|(_, sql)| sql.matches("CREATE TABLE IF NOT EXISTS").count())
                 .sum::<usize>(),
         "Table inventory mismatch"
     );
+    // Verify the grants projection, including its predicate. Column inspection
+    // alone would not detect replacing the view with a more permissive one.
+    let valid_view:i64=query_scalar("SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
+        AND table_name='effective_memberships' AND security_type='INVOKER'
+        AND SHA2(REPLACE(view_definition,CONCAT(CHAR(96),DATABASE(),CHAR(96),'.'),''),256)='30615baf4cd43ddbadd69f3e86af57eff6f356368b7fb8197600eb6d98827429'")
+        .fetch_one(&app.pool).await?;
+    ensure!(valid_view == 1, "Authorization view mismatch");
     // Hash the live column definitions as well as the migration ledger. Recreate
     // the reference only on a freshly migrated MySQL 8.4 instance with:
     // mysql -N -r <schema> < database/mysql/column-inventory.sql | sha256sum
@@ -137,7 +148,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "67654bcb74972bc7e931e2cf7ac92f0b0316522142ca62b3233d324f6a8acab1",
+            == "44e9f0160c74d58cdc309a4cf81e0e66a26cc12fb19efc04c47c8ea87f779aa6",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -194,7 +205,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
     let mut tx = app.pool.begin().await?;
-    let allowed=query("SELECT m.id FROM memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('OWNER','ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
+    let allowed=query("SELECT m.id FROM effective_memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let current=query("SELECT * FROM compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
@@ -355,7 +366,7 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
         });
     let mut tx = app.pool.begin().await?;
     let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
-    query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
+    query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
     query("UPDATE outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))
         .execute(&mut *tx)
@@ -365,7 +376,7 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
 }
 pub(super) async fn metrics(db: &mut Db, uid: i64) -> Result<Response> {
     // Never grant global installation metrics to an administrator of only one workspace.
-    let count:i64=query_scalar("SELECT COUNT(*) FROM workspaces w WHERE w.deleted=0 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.workspace_id=w.id AND account_id=? AND role IN ('OWNER','ADMIN') AND m.deleted=0)").bind(uid).fetch_one(&mut *db).await?;
+    let count:i64=query_scalar("SELECT COUNT(*) FROM workspaces w WHERE w.deleted=0 AND NOT EXISTS(SELECT 1 FROM effective_memberships m WHERE m.workspace_id=w.id AND account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace')) AND m.deleted=0)").bind(uid).fetch_one(&mut *db).await?;
     checked(count == 0, FORBIDDEN)?;
     let mut output = String::new();
     for (name, sql) in [

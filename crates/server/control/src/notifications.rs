@@ -9,12 +9,12 @@ const DUE:&str="WITH due AS (
  WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
  UNION ALL
  SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,t.updated_at
- FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
+ FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0 AND c.deleted=0 AND m.deleted=0
  UNION ALL
  SELECT r.workspace_id,k.kind,NULL,NULL,r.id,
  IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM jobs j WHERE j.run_id=r.id))
- FROM plan_runs pr JOIN runs r ON r.id=pr.run_id JOIN memberships m ON m.workspace_id=r.workspace_id
+ FROM plan_runs pr JOIN runs r ON r.id=pr.run_id JOIN effective_memberships m ON m.workspace_id=r.workspace_id
  CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
  WHERE m.account_id=? AND m.deleted=0 AND pr.deleted=0 AND r.deleted=0 AND m.created_at<=r.created_at
  AND EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
@@ -74,9 +74,9 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
 const JOINS: &str = "
  JOIN accounts a ON a.id=n.account_id AND a.deleted=0
  JOIN workspaces w ON w.id=n.workspace_id AND w.deleted=0
- LEFT JOIN memberships m ON m.workspace_id=n.workspace_id AND m.account_id=a.id AND m.deleted=0
+ LEFT JOIN effective_memberships m ON m.workspace_id=n.workspace_id AND m.account_id=a.id AND m.deleted=0
  LEFT JOIN access_links l ON l.id=n.link_id AND l.email=a.email AND l.purpose='INVITE'
- LEFT JOIN memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
+ LEFT JOIN effective_memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
  LEFT JOIN account_profiles profile ON profile.account_id=l.created_by AND profile.deleted=0
  LEFT JOIN turns t ON t.id=n.turn_id AND t.created_by=a.id AND t.deleted=0 AND t.state='COMPLETED'
  LEFT JOIN conversations c ON c.id=t.conversation_id AND c.created_by=a.id AND c.deleted=0
@@ -85,7 +85,7 @@ const JOINS: &str = "
  LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
 const SCOPE: &str = " WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))";
 pub(super) const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
- WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR issuer.role NOT IN ('OWNER','ADMIN') OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
+ WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR NOT JSON_CONTAINS(issuer.permissions,JSON_QUOTE('manage_members')) OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
  WHEN l.expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE 'PENDING' END";
 fn projection() -> String {
     format!("SELECT n.public_id,n.kind,n.sequence_no,n.occurred_at,n.read_at,w.public_id AS wid,w.name,n.link_id,

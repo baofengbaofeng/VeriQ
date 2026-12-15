@@ -26,3 +26,18 @@ db -e 'ALTER TABLE runtimes RENAME COLUMN drift_probe TO owner_hash'
 trap - EXIT
 "$admin" doctor
 echo "PASS doctor refused column drift and accepted the repaired schema"
+# Keep all result columns intact while changing the authorization predicate.
+v13=database/mysql/migrations/0013_role_policy/up.sql
+restore_grants() {
+    sed -n '/^CREATE OR REPLACE ALGORITHM=MERGE/,$p' "$v13" | db
+}
+trap restore_grants EXIT
+sed -n '/^CREATE OR REPLACE ALGORITHM=MERGE/,$p' "$v13" | sed 's/WHERE m.deleted=0/WHERE m.deleted=1/' | db
+if "$admin" doctor; then
+    echo 'doctor accepted a changed authorization predicate' >&2
+    exit 1
+fi
+restore_grants
+trap - EXIT
+"$admin" doctor
+echo "PASS doctor detected an altered policy view even with unchanged columns"

@@ -231,7 +231,9 @@ pub(super) async fn read(
     let mut f: Filters = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     let mut security = true;
     let scope = if let Some(id) = wid {
-        security = auth::access(db, uid, id).await?.owner;
+        let access = auth::access(db, uid, id).await?;
+        checked(access.audit, FORBIDDEN)?;
+        security = access.security_audit;
         checked(f.workspace_id.is_none(), INVALID)?;
         Some(id.to_string())
     } else {

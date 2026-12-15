@@ -55,6 +55,7 @@ ts += "export const uploadSchema = " + JSON.stringify(upload, null, 4) + " as co
 ts += "export const uploadCursorSchema = " + JSON.stringify(uploadCursor, null, 4) + " as const;\n";
 writeFileSync("packages/contracts/src/generated/control-v1.ts", ts);
 const paths = {};
+const policySchemas = {};
 const api = "/api/v1/",
     ws = api + "workspaces/{wid}/",
     rt = api + "runtime/",
@@ -396,6 +397,63 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             }),
         },
     });
+    const policy = ws + "role-policy";
+    const permissions = [
+        "auto_database_evidence",
+        "download",
+        "edit",
+        "execute",
+        "manage_environment",
+        "manage_members",
+        "manage_role_policy",
+        "manage_workspace",
+        "ownership",
+        "publish",
+        "query_database_evidence",
+        "read_audit",
+        "read_security_audit",
+        "view",
+        "view_database_evidence",
+    ];
+    const fixed = ["manage_role_policy", "ownership", "view"];
+    const grants = { $ref: "#/components/schemas/WorkspaceRoleGrants" };
+    policySchemas.WorkspaceRoleGrants = object(
+        Object.fromEntries(
+            roles.map((role) => [
+                role,
+                {
+                    type: "array",
+                    uniqueItems: true,
+                    items: {
+                        type: "string",
+                        enum:
+                            role === "OWNER"
+                                ? permissions
+                                : permissions.filter((p) => !["manage_role_policy", "ownership"].includes(p)),
+                    },
+                    ...(role === "OWNER" ? { allOf: fixed.map((p) => ({ contains: { const: p } })) } : {}),
+                },
+            ]),
+        ),
+    );
+    const version = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+    path("get", policy);
+    path("put", policy, "session", object({ version, roles: grants }));
+    for (const op of Object.values(paths[policy])) {
+        op.responses["200"].content = {
+            "application/json": {
+                schema: object({
+                    version,
+                    roles: grants,
+                    defaults: grants,
+                    permissions: { const: permissions },
+                    ownerFixed: { const: fixed },
+                }),
+            },
+        };
+    }
+    paths[policy].put.description =
+        "Only an active owner may replace the full policy at the observed version. Changed grants advance membership revisions. Stale revisions return POLICY_VERSION_CONFLICT.";
     const members = ws + "members";
     const memberPath = members + "/{id}";
     const expectedRevision = { type: "integer", minimum: 1 };
@@ -944,6 +1002,7 @@ const securitySchemes = {
     csrf: { type: "apiKey", in: "header", name: "x-csrf-token" },
 };
 const schemas = {
+    ...policySchemas,
     Error: {
         type: "object",
         required: ["code", "requestId", "message", "details", "retryAfterMs"],

@@ -14,7 +14,7 @@ const SCOPE:&str=" FROM runtimes d
 
 fn project(v: &MySqlRow, a: &Access) -> Value {
     let own = v.get::<i64, _>("owner_id") == a.uid;
-    let grants = if own || a.admin {
+    let grants = if own || a.environment {
         v.get::<Value, _>("member_ids")
     } else {
         json!([])
@@ -35,7 +35,7 @@ async fn one(db: &mut Db, a: &Access, did: &str) -> Result<Response> {
     let v = query(&format!("{FIELDS}{SCOPE} AND d.public_id=?"))
         .bind(a.uid)
         .bind(a.w)
-        .bind(a.admin)
+        .bind(a.environment)
         .bind(did)
         .fetch_optional(db)
         .await?
@@ -103,7 +103,7 @@ pub(super) async fn handle(
         let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
             .bind(a.uid)
             .bind(a.w)
-            .bind(a.admin)
+            .bind(a.environment)
             .bind(&search)
             .bind(excl)
             .fetch_one(&mut *db)
@@ -111,7 +111,7 @@ pub(super) async fn handle(
         let rows = query(&format!("{FIELDS}{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
             .bind(a.uid)
             .bind(a.w)
-            .bind(a.admin)
+            .bind(a.environment)
             .bind(&search)
             .bind(excl)
             .bind(size)
@@ -155,7 +155,7 @@ pub(super) async fn handle(
             checked(g.user_ids.len() <= 100, INVALID)?;
             let mut members = std::collections::BTreeSet::new();
             for id in g.user_ids {
-                let uid:i64=query_scalar("SELECT m.account_id FROM memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
+                let uid:i64=query_scalar("SELECT m.account_id FROM effective_memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                     .bind(a.w).bind(&id).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
                 if uid != owner {
                     checked(!g.shared_with_workspace && members.insert(id), INVALID)?;
@@ -191,7 +191,7 @@ pub(super) async fn handle(
                 .bind(t.trust_status=="MANAGED").bind(a.uid).bind(pk).execute(&mut *db).await?;
         }
         "credential-delivery" => {
-            checked(a.admin, FORBIDDEN)?;
+            checked(a.environment, FORBIDDEN)?;
             let d: Delivery = parse(r.body)?;
             checked(
                 !d.allow_credential_delivery || (shared && row.get::<bool, _>("managed")),

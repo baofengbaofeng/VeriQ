@@ -105,7 +105,7 @@ impl Employee {
     pub async fn bind(&self, db: &mut Db) -> Result<i64> {
         let uid: i64 = query_scalar(
             "SELECT a.id FROM accounts a
-            JOIN memberships m ON m.account_id=a.id AND m.deleted=0
+            JOIN effective_memberships m ON m.account_id=a.id AND m.deleted=0
             JOIN workspaces w ON w.id=m.workspace_id AND w.deleted=0
             WHERE w.public_id=? AND a.public_id=? AND a.deleted=0 AND UTC_TIMESTAMP(6)<FROM_UNIXTIME(?)
             AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id

@@ -27,6 +27,7 @@ type Membership = {
     workspaceId: string;
     name: string;
     role: string;
+    permissions?: string[];
     createdAt?: string;
 };
 type Device = {
@@ -60,6 +61,7 @@ function workspace(item: Membership) {
         key: item.key ?? item.workspaceId,
         revision: item.revision,
         role: item.role,
+        ...(item.permissions && { permissions: item.permissions }),
         archived: false,
         createdAt: item.createdAt,
     };
@@ -88,6 +90,7 @@ export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
         /^\/workspaces\/[^/]+\/(?:members|invitations)(?:\/[^/]+)?$/.test(route) ||
+        /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
         route === "/auth/invitations/accept" ||
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||

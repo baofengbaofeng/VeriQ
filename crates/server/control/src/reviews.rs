@@ -114,7 +114,11 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
     let cid = uuid::Builder::from_random_bytes(bytes[..16].try_into().unwrap())
         .into_uuid()
         .to_string();
-    let state = if a.admin { "QUEUED" } else { "PENDING_REVIEW" };
+    let state = if a.publish {
+        "QUEUED"
+    } else {
+        "PENDING_REVIEW"
+    };
     query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,resource_key,timeout_ms,state,engine,created_by)
         VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(a.w).bind(&cid).bind(data.title).bind(data.source).bind(json!(data.dependencies))
@@ -134,13 +138,13 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
         veriq_assets::validate_dependencies(db, a.w, a.uid, &data.dependencies).await?;
         query("INSERT INTO publication_reviews(workspace_id,compilation_id,request_key,input_hash,decision,reviewer_id,decision_key,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?,?)")
-            .bind(a.w).bind(pk).bind(&key).bind(hash).bind(if a.admin {"APPROVED"} else {"PENDING"})
-            .bind(a.admin.then_some(a.uid)).bind(a.admin.then_some(&key)).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+            .bind(a.w).bind(pk).bind(&key).bind(hash).bind(if a.publish {"APPROVED"} else {"PENDING"})
+            .bind(a.publish.then_some(a.uid)).bind(a.publish.then_some(&key)).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
         audit(
             db,
             a.w,
             &a.uid.to_string(),
-            if a.admin {
+            if a.publish {
                 "compile.submit"
             } else {
                 "compile.request-review"
@@ -154,7 +158,7 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
 }
 
 pub(super) async fn pending(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
-    checked(a.admin, FORBIDDEN)?;
+    checked(a.publish, FORBIDDEN)?;
     let (page, size) = r.page()?;
     let total:i64=query_scalar("SELECT COUNT(*) FROM publication_reviews WHERE workspace_id=? AND decision='PENDING' AND deleted=0").bind(a.w).fetch_one(&mut *db).await?;
     let items:Vec<Value>=query_scalar("SELECT JSON_OBJECT('compilationId',c.public_id,'title',c.title,'authorId',u.public_id,'inputSha256',LOWER(HEX(r.input_hash)))
@@ -178,7 +182,7 @@ pub(super) async fn detail(db: &mut Db, a: &Access, cid: &str) -> Result<Respons
         "inventory":row.get::<Option<Value>,_>("inventory"),"decision":row.get::<Option<String>,_>("decision"),
         "inputSha256":row.get::<Option<Vec<u8>>,_>("input_hash").map(hex::encode),
         "authorId":row.get::<String,_>("author"),"reviewerId":row.get::<Option<String>,_>("reviewer")});
-    if a.admin || a.uid == row.get::<i64, _>("created_by") {
+    if a.publish || a.uid == row.get::<i64, _>("created_by") {
         for (name, value) in input(&row).as_object().unwrap() {
             body[name] = value.clone();
         }
@@ -192,7 +196,7 @@ pub(super) async fn decide(
     a: &Access,
     cid: &str,
 ) -> Result<Response> {
-    checked(a.admin, FORBIDDEN)?;
+    checked(a.publish, FORBIDDEN)?;
     let d: Decision = parse(r.body)?;
     checked(
         !d.request_id.is_nil()
@@ -219,8 +223,8 @@ pub(super) async fn decide(
         checked(row.get::<String, _>("state") == "PENDING_REVIEW", CONFLICT)?;
         let state = if d.decision == "APPROVED" {
             checked(author != a.uid, FORBIDDEN)?;
-            checked(query("SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND m.account_id=?
-                AND m.role IN ('OWNER','ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
+            checked(query("SELECT m.id FROM effective_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND m.account_id=?
+                AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                 .bind(a.w).bind(author).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
             "QUEUED"
         } else {
@@ -270,10 +274,10 @@ pub(super) async fn verified_digest(
     let uid = current.get::<i64, _>("created_by");
     let approved: Option<Vec<u8>> = query_scalar(
         "SELECT r.input_hash FROM publication_reviews r
-        JOIN memberships m ON m.workspace_id=r.workspace_id AND m.account_id=r.reviewer_id
+        JOIN effective_memberships m ON m.workspace_id=r.workspace_id AND m.account_id=r.reviewer_id
         JOIN accounts a ON a.id=r.reviewer_id
         WHERE r.workspace_id=? AND r.compilation_id=? AND r.created_by=? AND r.decision='APPROVED'
-        AND m.role IN ('OWNER','ADMIN') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
+        AND JSON_CONTAINS(m.permissions,JSON_QUOTE('publish')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
     )
     .bind(w)
     .bind(current.get::<i64, _>("id"))

@@ -62,7 +62,7 @@ pub(super) async fn handle(
     a: &auth::Access,
     action: &str,
 ) -> Result<Response> {
-    checked(a.edit, FORBIDDEN)?;
+    checked(a.edit && a.database_query, FORBIDDEN)?;
     let capture = match action {
         "capture-evidence" => Some(parse::<Capture>(r.body)?),
         "check-evidence" => None,
@@ -74,7 +74,7 @@ pub(super) async fn handle(
     };
     let authorize = |current: &auth::Access| {
         checked(
-            current.w == a.w && current.uid == a.uid && current.edit,
+            current.w == a.w && current.uid == a.uid && current.edit && current.database_query,
             FORBIDDEN,
         )
     };

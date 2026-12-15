@@ -1,0 +1,115 @@
+// Two API instances with independent sessions on a disposable installation.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+const { VERIQ_A: a, VERIQ_B: b, VERIQ_ADMIN_PASSWORD: password } = process.env;
+for (const base of [a, b]) assert.equal(new URL(base).hostname, "127.0.0.1");
+async function call(base, path, token, body, status = 200, method = body ? "POST" : "GET") {
+    const reply = await fetch(base + "/api/v1/" + path, {
+        method,
+        headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) },
+        body: JSON.stringify(body),
+    });
+    assert.equal(reply.status, status, method + " " + path.split("?")[0] + " status " + reply.status);
+    return reply.json();
+}
+const admin = await call(a, "login", null, { email: "admin@example.test", password });
+const space = await call(a, "workspaces", admin.token, { name: "Policies " + randomUUID(), requestId: randomUUID() });
+const path = "workspaces/" + space.workspaceId;
+const route = path + "/role-policy";
+const manager = admin.token;
+const original = await call(a, route, manager);
+assert.deepEqual(original.roles, original.defaults);
+assert.deepEqual(original.ownerFixed, ["manage_role_policy", "ownership", "view"]);
+assert.equal(original.version, 1);
+const issue = async (role) => {
+    const email = randomUUID() + "@example.test";
+    const invite = await call(a, path + "/identity/invite", manager, { email, role });
+    const password = randomUUID();
+    await call(b, "identity/accept-invite", null, { token: invite.token, password });
+    return call(b, "login", null, { email, password });
+};
+const viewer = await issue("VIEWER");
+const staff = await issue("ADMIN");
+const editor = await issue("EDITOR");
+const executor = await issue("EXECUTOR");
+for (const [role, actor] of Object.entries({
+    OWNER: admin,
+    ADMIN: staff,
+    EDITOR: editor,
+    EXECUTOR: executor,
+    VIEWER: viewer,
+})) {
+    const scope = await call(a, path, actor.token);
+    assert.deepEqual(scope.permissions, original.defaults[role]);
+}
+const resource = { id: randomUUID(), parentId: randomUUID() };
+await call(a, path + "/assets/get-source", editor.token, resource, 404);
+await call(b, path + "/assets/get-source", viewer.token, resource, 403);
+const save = (roles, version = 1, status = 422, auth = manager) =>
+    call(b, route, auth, { version, roles }, status, "PUT");
+for (const role of ["ADMIN", "VIEWER", "EXECUTOR", "EDITOR"])
+    await save({ ...original.roles, [role]: ["view", "ownership"] });
+for (const remove of original.ownerFixed)
+    await save({ ...original.roles, OWNER: original.roles.OWNER.filter((p) => p !== remove) });
+for (const invalid of [[], ["view", "view"], ["private_dispatch"], ["unknown"]]) {
+    if (!invalid.length) await save({ OWNER: original.roles.OWNER });
+    else await save({ ...original.roles, ADMIN: invalid });
+}
+assert.deepEqual(await call(b, route, manager), original);
+await call(a, route, staff.token, undefined, 403);
+await save(original.roles, 1, 403, staff.token);
+const staged = await call(a, path + "/identity/invite", staff.token, {
+    email: randomUUID() + "@example.test",
+    role: "VIEWER",
+});
+const replacement = {
+    ...original.roles,
+    ADMIN: ["view"],
+    VIEWER: ["view", "execute"],
+    EDITOR: [],
+    EXECUTOR: ["view", "manage_members"],
+};
+const events = a + "/api/v1/events?workspaceId=" + space.workspaceId;
+const headers = { authorization: "Bearer " + editor.token, accept: "text/event-stream" };
+const stream = await fetch(events, { headers, signal: AbortSignal.timeout(15000) });
+assert.equal(stream.status, 200);
+const races = await Promise.all(
+    [a, b].map(async (base) => {
+        const result = await fetch(base + "/api/v1/" + route, {
+            method: "PUT",
+            headers: { authorization: "Bearer " + manager, "content-type": "application/json" },
+            body: JSON.stringify({ version: 1, roles: replacement }),
+        });
+        return result.status;
+    }),
+);
+assert.deepEqual(races.sort(), [200, 409]);
+await stream.arrayBuffer();
+assert.equal((await fetch(events, { headers, signal: AbortSignal.timeout(5000) })).status, 403);
+const current = await call(b, route, manager);
+assert.equal(current.version, 2);
+assert.deepEqual(current.roles.EDITOR, []);
+await call(a, path + "/assets/get-source", executor.token, resource, 403);
+await call(b, path + "/invitations", executor.token);
+await call(b, path + "/identity/invite", executor.token, { email: randomUUID() + "@example.test", role: "VIEWER" });
+await call(a, route, executor.token, undefined, 403);
+const workspaces = await call(a, "workspaces", editor.token);
+assert.ok(!workspaces.items.some((w) => w.workspaceId === space.workspaceId));
+await call(a, path, editor.token, undefined, 403);
+await call(b, path + "/invitations", staff.token, undefined, 403);
+await call(b, path + "/identity/invite", staff.token, { email: randomUUID() + "@example.test", role: "VIEWER" }, 403);
+await call(a, "identity/accept-invite", null, { token: staged.token, password: randomUUID() }, 403);
+await call(b, path + "/audit", viewer.token, undefined, 403);
+const launch = { requestId: randomUUID(), publicationId: randomUUID(), matrix: [{}] };
+await call(b, path + "/runs", viewer.token, launch, 404);
+await call(b, path + "/assets/create-requirement", viewer.token, {}, 403);
+assert.deepEqual((await call(b, path, viewer.token)).permissions, ["execute", "view"]);
+await save(original.roles, 1, 409);
+const restored = await save(original.roles, 2, 200);
+assert.deepEqual(restored.roles, original.roles);
+await call(a, path + "/runs", viewer.token, launch, 403);
+await call(a, path, editor.token);
+await call(a, "identity/accept-invite", null, { token: staged.token, password: randomUUID() }, 403);
+console.log(
+    "PASS owner fixed recovery, policy compare-and-swap, cross-node grants and revocation, no stale invitation resurrection",
+);

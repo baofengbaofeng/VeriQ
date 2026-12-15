@@ -164,6 +164,26 @@ try {
     } finally {
         await guest.close();
     }
+    await first.goto("/workspaces?tab=role-policy");
+    const matrix = first.locator(".vq-role-policy");
+    await expect(matrix.locator("input:disabled")).toHaveCount(3);
+    await matrix.getByRole("tab", { name: /^(?:Viewer|查看者)$/ }).click();
+    const execute = matrix.locator('input[id$="-execute"]');
+    await expect(execute).not.toBeChecked();
+    await matrix
+        .locator("label")
+        .filter({ hasText: /执行工作区作业|Execute Workspace runs/ })
+        .click();
+    const saved = first.waitForResponse((r) => r.url() === endpoint + "/role-policy" && r.request().method() === "PUT");
+    await button(matrix, /^(?:保存权限|Save permissions)$/).click();
+    const policy = await saved;
+    assert.equal(policy.status(), 200);
+    assert.equal(policy.request().postDataJSON().version, 1);
+    await success(first);
+    await first.reload();
+    await matrix.getByRole("tab", { name: /^(?:Viewer|查看者)$/ }).click();
+    await expect(execute).toBeChecked();
+    console.log("PASS React role policy owner recovery controls, save and reload");
     await first.goto("/notifications");
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);

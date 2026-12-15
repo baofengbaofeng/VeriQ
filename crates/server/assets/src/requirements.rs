@@ -124,6 +124,23 @@ impl Context<'_> {
             .fetch_one(&mut *self.tx)
             .await?;
         if let Some(hash) = expected {
+            // Receipts bind captured external evidence to the attachment.
+            // Ordinary uploaded attachments only require the download grant.
+            if sqlx::query(
+                "SELECT id FROM effective_memberships WHERE workspace_id=? AND account_id=?
+                 AND JSON_CONTAINS(permissions,JSON_QUOTE('view_database_evidence')) FOR SHARE",
+            )
+            .bind(self.workspace)
+            .bind(self.actor)
+            .fetch_optional(&mut *self.tx)
+            .await?
+            .is_none()
+            {
+                return Err(AssetError {
+                    status: 403,
+                    code: "EVIDENCE_DENIED",
+                });
+            }
             use sha2::{Digest, Sha256};
             if Sha256::digest(&bytes).as_slice() != hash.as_slice() {
                 return Err(AssetError {

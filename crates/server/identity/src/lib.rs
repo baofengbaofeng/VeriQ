@@ -166,9 +166,9 @@ fn digest(value: &str) -> Vec<u8> {
 
 async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
-        "SELECT m.revision FROM memberships m JOIN accounts a ON a.id=m.account_id
+        "SELECT m.revision FROM effective_memberships m JOIN accounts a ON a.id=m.account_id
         JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
-        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role IN ('OWNER','ADMIN') AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_members')) AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
     )
     .bind(w)
     .bind(actor)
@@ -509,7 +509,7 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
     }
     let row = query(
         "SELECT m.account_id,c.scopes FROM ci_tokens c JOIN workspaces w ON w.id=c.workspace_id
-        JOIN memberships m ON m.id=c.membership_id AND m.workspace_id=c.workspace_id
+        JOIN effective_memberships m ON m.id=c.membership_id AND m.workspace_id=c.workspace_id
         JOIN accounts a ON a.id=m.account_id WHERE w.public_id=? AND c.token_hash=? AND c.deleted=0
         AND c.expires_at>UTC_TIMESTAMP(6) AND w.deleted=0 AND m.deleted=0 AND m.role='EDITOR'
         AND a.deleted=0 AND a.password_hash='SERVICE_DISABLED' FOR SHARE",

@@ -124,7 +124,7 @@ async fn list(db: &mut Db, w: i64, args: &str) -> Result<Response> {
     // Count and page the same snapshot even when another node redeems a link.
     let rows=query(&format!("WITH candidates AS (
       SELECT l.id,l.public_id,l.email,l.role,l.created_at,l.expires_at,{status} AS state
-      FROM access_links l LEFT JOIN memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
+      FROM access_links l LEFT JOIN effective_memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
       WHERE l.workspace_id=? AND l.purpose='INVITE' AND (?='' OR FIND_IN_SET(l.role,?)>0)
     ), matching AS (SELECT * FROM candidates WHERE ?='' OR state=?),
     windowed AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order}) AS position_no FROM matching ORDER BY {order} LIMIT ? OFFSET ?)
@@ -152,7 +152,7 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
             .ok_or(FORBIDDEN)?;
     }
     let a = auth::access(&mut tx, uid, wid).await?;
-    checked(a.admin, FORBIDDEN)?;
+    checked(a.members, FORBIDDEN)?;
     if r.method == "GET" && rest.is_empty() {
         let page = list(&mut tx, a.w, r.query).await?;
         tx.commit().await?;

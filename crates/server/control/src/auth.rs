@@ -115,11 +115,11 @@ async fn workspaces(
     scope: Option<&str>,
     q: &str,
 ) -> Result<Value> {
-    let filter=" FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
+    let filter=" FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id
         LEFT JOIN workspace_keys k ON k.workspace_id=w.id
         WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)
         AND (LOCATE(LOWER(?),LOWER(w.name))>0 OR LOCATE(LOWER(?),LOWER(COALESCE(k.workspace_key,w.public_id)))>0)";
-    let rows=query(&format!("SELECT w.public_id,w.name,m.role,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
+    let rows=query(&format!("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
         IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision
         {filter} ORDER BY w.id LIMIT ? OFFSET ?"))
         .bind(uid).bind(scope).bind(scope).bind(q).bind(q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
@@ -135,7 +135,7 @@ async fn workspaces(
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
 fn workspace(row: &MySqlRow) -> Value {
-    json!({"workspaceId":row.get::<String,_>("public_id"),"key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at")),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"revision":row.get::<i64,_>("revision")})
+    json!({"workspaceId":row.get::<String,_>("public_id"),"key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at")),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"permissions":row.get::<Value,_>("permissions"),"revision":row.get::<i64,_>("revision")})
 }
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
@@ -148,19 +148,39 @@ pub(super) struct Access {
     pub w: i64,
     pub owner: bool,
     pub execute: bool,
-    pub admin: bool,
+    pub members: bool,
+    pub environment: bool,
+    pub publish: bool,
+    pub workspace: bool,
+    pub audit: bool,
+    pub security_audit: bool,
+    pub database_query: bool,
+    pub download: bool,
+
     pub edit: bool,
 }
 pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
-    let m=query("SELECT w.id,m.role FROM workspaces w JOIN memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
-    let role: String = m.get("role");
+    let m=query("SELECT w.id,m.role,m.permissions FROM workspaces w JOIN effective_memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+    let rights: Value = m.try_get("permissions")?;
+    let has = |name: &str| {
+        rights
+            .as_array()
+            .is_some_and(|values| values.iter().any(|v| v == name))
+    };
     Ok(Access {
         uid,
         w: m.get("id"),
-        owner: role == "OWNER",
-        admin: matches!(role.as_str(), "OWNER" | "ADMIN"),
-        execute: matches!(role.as_str(), "OWNER" | "ADMIN" | "EDITOR" | "EXECUTOR"),
-        edit: matches!(role.as_str(), "OWNER" | "ADMIN" | "EDITOR"),
+        owner: m.get::<&str, _>("role") == "OWNER" && has("manage_role_policy"),
+        members: has("manage_members"),
+        environment: has("manage_environment"),
+        publish: has("publish"),
+        workspace: has("manage_workspace"),
+        execute: has("execute"),
+        edit: has("edit"),
+        audit: has("read_audit"),
+        security_audit: has("read_security_audit"),
+        database_query: has("query_database_evidence"),
+        download: has("download"),
     })
 }
 pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) -> Result<()> {
@@ -311,6 +331,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             if matches!(
                 (r.method, rest),
                 ("PUT" | "DELETE", ["members", _])
+                    | ("PUT", ["role-policy"])
                     | (
                         "POST",
                         ["identity", "invite" | "update-member" | "remove-member"]
@@ -324,15 +345,16 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             }
             let mut a = access(&mut tx, uid, wid).await?;
             match (r.method,rest){
- ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("GET"|"PUT",["role-policy"])=>policy::handle(&mut tx,r,&a,wid).await?,
+ ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
  ("POST",["plans",action])=>{
- checked(a.edit,FORBIDDEN)?;
+ checked(a.edit && a.execute,FORBIDDEN)?;
  let result=veriq_plans::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await.map_err(|e|Fault(e.status,e.code))?;
  audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;
  response(result)
  },
  ("POST",["identity",action])=>{
- checked(a.admin,FORBIDDEN)?;
+ checked(a.members,FORBIDDEN)?;
  let result=veriq_identity::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await?;
  audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;
  response(result)
@@ -355,7 +377,12 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  },
  ("POST",["assets",action])=>{
  let write=!action.starts_with("get-")&&!action.starts_with("list-");
- checked(!write||a.edit,FORBIDDEN)?;
+ let allowed=|grant:&Access|match *action{
+    "get-source"|"get-attachment"=>grant.download,
+    "rotate-credential"=>grant.environment && grant.edit,
+    _=>!write||grant.edit,
+ };
+ checked(allowed(&a),FORBIDDEN)?;
  tx.commit().await?;
  let input=veriq_assets::prepare(a.w,action,parse(r.body)?).await?;
  r.recheck().await?;
@@ -363,13 +390,13 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  checked(actor(&mut tx,r).await?==uid,FORBIDDEN)?;
  let original=a.w;
  a=access(&mut tx,uid,wid).await?;
- checked(a.w==original&&(!write||a.edit),FORBIDDEN)?;
+ checked(a.w==original&&allowed(&a),FORBIDDEN)?;
  let output=veriq_assets::dispatch(&mut tx,a.w,a.uid,action,input).await?;
  if write{audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;}
  response(output)
  },
  ("PUT"|"DELETE",["members",target])=>{
-    checked(a.admin && r.query.is_empty(),FORBIDDEN)?;
+    checked(a.members && r.query.is_empty(),FORBIDDEN)?;
     let data=veriq_identity::change_membership(&mut tx,a.w,uid,Uuid::parse_str(target).map_err(|_|INVALID)?,r.method=="DELETE",parse(r.body)?).await?;
     audit(&mut tx,a.w,&uid.to_string(),if r.method=="DELETE"{"member.remove"}else{"member.change"},target,r.rid).await?;
     response(data)
@@ -402,7 +429,7 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
     ) {
         return device_access::handle(db, r, a, p).await;
     }
-    checked(a.admin, FORBIDDEN)?;
+    checked(a.environment, FORBIDDEN)?;
     let actor = a.uid.to_string();
     match (r.method, p) {
         ("POST", []) => {

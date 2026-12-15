@@ -89,6 +89,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", _] => "/api/v1/notifications/{id}",
         ["notifications", _, "read"] => "/api/v1/notifications/{id}/read",
         ["notifications", _, "accept"] => "/api/v1/notifications/{id}/accept",
+        ["workspaces", _, "role-policy"] => "/api/v1/workspaces/{id}/role-policy",
         ["workspaces", _, "invitations"] => "/api/v1/workspaces/{id}/invitations",
         ["admin", "users", _] => "/api/v1/admin/users/{id}",
         ["admin", "users", _, "reset-link"] => "/api/v1/admin/users/{id}/reset-link",

@@ -2768,6 +2768,215 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/role-policy": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_role_policy",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "roles": {
+                      "$ref": "#/components/schemas/WorkspaceRoleGrants"
+                    },
+                    "defaults": {
+                      "$ref": "#/components/schemas/WorkspaceRoleGrants"
+                    },
+                    "permissions": {
+                      "const": [
+                        "auto_database_evidence",
+                        "download",
+                        "edit",
+                        "execute",
+                        "manage_environment",
+                        "manage_members",
+                        "manage_role_policy",
+                        "manage_workspace",
+                        "ownership",
+                        "publish",
+                        "query_database_evidence",
+                        "read_audit",
+                        "read_security_audit",
+                        "view",
+                        "view_database_evidence"
+                      ]
+                    },
+                    "ownerFixed": {
+                      "const": [
+                        "manage_role_policy",
+                        "ownership",
+                        "view"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "roles",
+                    "defaults",
+                    "permissions",
+                    "ownerFixed"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put__api_v1_workspaces_wid_role_policy",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "roles": {
+                    "$ref": "#/components/schemas/WorkspaceRoleGrants"
+                  }
+                },
+                "required": [
+                  "version",
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "roles": {
+                      "$ref": "#/components/schemas/WorkspaceRoleGrants"
+                    },
+                    "defaults": {
+                      "$ref": "#/components/schemas/WorkspaceRoleGrants"
+                    },
+                    "permissions": {
+                      "const": [
+                        "auto_database_evidence",
+                        "download",
+                        "edit",
+                        "execute",
+                        "manage_environment",
+                        "manage_members",
+                        "manage_role_policy",
+                        "manage_workspace",
+                        "ownership",
+                        "publish",
+                        "query_database_evidence",
+                        "read_audit",
+                        "read_security_audit",
+                        "view",
+                        "view_database_evidence"
+                      ]
+                    },
+                    "ownerFixed": {
+                      "const": [
+                        "manage_role_policy",
+                        "ownership",
+                        "view"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "roles",
+                    "defaults",
+                    "permissions",
+                    "ownerFixed"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only an active owner may replace the full policy at the observed version. Changed grants advance membership revisions. Stale revisions return POLICY_VERSION_CONFLICT."
+      }
+    },
     "/api/v1/workspaces/{wid}/members/{id}": {
       "put": {
         "operationId": "put__api_v1_workspaces_wid_members_id_",
@@ -6908,6 +7117,148 @@
   },
   "components": {
     "schemas": {
+      "WorkspaceRoleGrants": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "OWNER": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto_database_evidence",
+                "download",
+                "edit",
+                "execute",
+                "manage_environment",
+                "manage_members",
+                "manage_role_policy",
+                "manage_workspace",
+                "ownership",
+                "publish",
+                "query_database_evidence",
+                "read_audit",
+                "read_security_audit",
+                "view",
+                "view_database_evidence"
+              ]
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "const": "manage_role_policy"
+                }
+              },
+              {
+                "contains": {
+                  "const": "ownership"
+                }
+              },
+              {
+                "contains": {
+                  "const": "view"
+                }
+              }
+            ]
+          },
+          "ADMIN": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto_database_evidence",
+                "download",
+                "edit",
+                "execute",
+                "manage_environment",
+                "manage_members",
+                "manage_workspace",
+                "publish",
+                "query_database_evidence",
+                "read_audit",
+                "read_security_audit",
+                "view",
+                "view_database_evidence"
+              ]
+            }
+          },
+          "EDITOR": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto_database_evidence",
+                "download",
+                "edit",
+                "execute",
+                "manage_environment",
+                "manage_members",
+                "manage_workspace",
+                "publish",
+                "query_database_evidence",
+                "read_audit",
+                "read_security_audit",
+                "view",
+                "view_database_evidence"
+              ]
+            }
+          },
+          "EXECUTOR": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto_database_evidence",
+                "download",
+                "edit",
+                "execute",
+                "manage_environment",
+                "manage_members",
+                "manage_workspace",
+                "publish",
+                "query_database_evidence",
+                "read_audit",
+                "read_security_audit",
+                "view",
+                "view_database_evidence"
+              ]
+            }
+          },
+          "VIEWER": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "auto_database_evidence",
+                "download",
+                "edit",
+                "execute",
+                "manage_environment",
+                "manage_members",
+                "manage_workspace",
+                "publish",
+                "query_database_evidence",
+                "read_audit",
+                "read_security_audit",
+                "view",
+                "view_database_evidence"
+              ]
+            }
+          }
+        },
+        "required": [
+          "OWNER",
+          "ADMIN",
+          "EDITOR",
+          "EXECUTOR",
+          "VIEWER"
+        ]
+      },
       "Error": {
         "type": "object",
         "required": [

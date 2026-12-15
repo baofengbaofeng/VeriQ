@@ -28,14 +28,14 @@ fn canonical(name: &str) -> Result<&str> {
 
 async fn receipt(db: &mut Db, uid: i64, wid: &str, name: &str, revision: i64) -> Result<Response> {
     let row = query(
-        "SELECT m.role,COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
-        FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.account_id=? AND m.deleted=0 LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
+        "SELECT m.role,m.permissions,COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
+        FROM workspaces w JOIN effective_memberships m ON m.workspace_id=w.id AND m.account_id=? AND m.deleted=0 LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
     )
     .bind(uid).bind(wid)
     .fetch_one(db)
     .await?;
     Ok(response(
-        json!({"workspaceId":wid,"name":name,"role":row.get::<String,_>("role"),"revision":revision,
+        json!({"workspaceId":wid,"name":name,"role":row.get::<String,_>("role"),"permissions":row.get::<Value,_>("permissions"),"revision":revision,
         "key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at"))}),
     ))
 }
@@ -96,7 +96,7 @@ pub(super) async fn change(
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(FORBIDDEN)?;
-        checked(auth::access(db, uid, wid).await?.admin, FORBIDDEN)?;
+        checked(auth::access(db, uid, wid).await?.workspace, FORBIDDEN)?;
         Some(w)
     } else {
         checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR UPDATE")
@@ -115,7 +115,7 @@ pub(super) async fn change(
     {
         checked(prior.get::<Vec<u8>, _>("request_hash") == hash, CONFLICT)?;
         let wid = prior.get::<String, _>("public_id");
-        checked(auth::access(db, uid, &wid).await?.admin, FORBIDDEN)?;
+        checked(auth::access(db, uid, &wid).await?.workspace, FORBIDDEN)?;
         return receipt(db, uid, &wid, prior.get("name"), prior.get("revision")).await;
     }
 

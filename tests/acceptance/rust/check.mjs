@@ -220,6 +220,16 @@ const memberApi = spec.paths["/api/v1/workspaces/{wid}/members/{id}"];
 for (const verb of ["put", "delete"])
     assert.ok(memberApi[verb].requestBody.content["application/json"].schema.required.includes("expectedRevision"));
 for (const path of [matrix.memberRoles.source, matrix.memberRoles.test]) assert.ok(existsSync(join(root, path)));
+for (const key of ["source", "test", "browser"]) assert.ok(existsSync(join(root, matrix.rolePolicy[key])));
+const policy = spec.paths["/api/v1/workspaces/{wid}/role-policy"];
+assert.deepEqual(policy.put.requestBody.content["application/json"].schema.required, ["version", "roles"]);
+const roles = spec.components.schemas.WorkspaceRoleGrants.properties;
+assert.deepEqual(
+    roles.OWNER.allOf.map((item) => item.contains.const),
+    ["manage_role_policy", "ownership", "view"],
+);
+for (const role of ["ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])
+    for (const reserved of ["manage_role_policy", "ownership"]) assert.ok(!roles[role].items.enum.includes(reserved));
 const employeesApi = spec.paths["/api/v1/admin/users"];
 assert.ok(employeesApi.post.responses["201"]);
 assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);
@@ -245,6 +255,7 @@ for (const path of [
     schema.auditMigration,
     schema.notificationsMigration,
     schema.employeesMigration,
+    schema.memberRolesMigration,
     schema.migration,
     schema.organization,
     schema.clientAudit,
@@ -259,8 +270,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 12);
-assert.equal(schema.columns, 755);
+assert.equal(schema.version, 13);
+assert.equal(schema.columns, 775);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -271,6 +282,7 @@ for (const migration of [
     schema.auditMigration,
     schema.notificationsMigration,
     schema.employeesMigration,
+    schema.memberRolesMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
