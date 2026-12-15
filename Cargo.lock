@@ -3660,6 +3660,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "regex",
+ "reqwest",
  "ryu-js",
  "serde",
  "serde_json",

@@ -76,3 +76,51 @@ fn extended_levels_and_broken_sink_do_not_recurse() {
     assert!(records[0].starts_with("[STRACE]"));
     assert!(records[1].starts_with("[FATAL]"));
 }
+
+#[cfg(feature = "control-http")]
+#[tokio::test]
+async fn cancelled_and_disconnected_control_requests_are_logged_once_without_secrets() {
+    use tokio::net::TcpListener;
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    let subscriber = tracing_subscriber::registry().with(Diagnostics {
+        minimum: rank("NOTICE"),
+        write: move |line: &str| {
+            sink.lock().unwrap().push(line.to_owned());
+            Ok(())
+        },
+    });
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let trace = TraceContext::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/?token=hidden", listener.local_addr().unwrap());
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let send = || {
+        crate::control_request(
+            &trace,
+            "runtime.control_json",
+            client.get(&url).bearer_auth("hidden"),
+        )
+    };
+    tokio::select! {
+        _=listener.accept()=>{},
+        _=send()=>panic!("request finished before fixture accepted it"),
+    }
+    drop(listener);
+    assert!(send().await.is_err());
+    let lines = lines.lock().unwrap();
+    assert_eq!(lines.len(), 2);
+    for (line, code) in lines.iter().zip(["REQUEST_ABORTED", "NETWORK_ERROR"]) {
+        assert!(line.starts_with("[ERROR]"));
+        assert!(line.contains(&format!(
+            " _com_http_failure||traceid={}||spanid={}||cspanid=",
+            trace.trace_id(),
+            trace.span_id()
+        )));
+        assert!(line.contains("||uri=runtime.control_json||method=GET||proc_time="));
+        assert!(line.ends_with(&format!(
+            "||errno={code}||errmsg=Control request failed before response"
+        )));
+        assert!(!line.contains("hidden"));
+    }
+}

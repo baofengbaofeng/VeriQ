@@ -45,7 +45,7 @@ async function gate(port) {
         },
     };
 }
-export async function isolatedApi(run) {
+export async function isolatedApi(run, captureStderr) {
     const db = new URL(env.VERIQ_DATABASE_URL);
     const s3 = env.VERIQ_S3_BUCKET ? new URL(env.AWS_ENDPOINT) : null;
     assert.equal(db.protocol, "mysql:");
@@ -73,9 +73,10 @@ export async function isolatedApi(run) {
     await new Promise((done) => reservation.close(done));
     const app = spawn(binary, ["--listen", "127.0.0.1:" + port], {
         env: childEnv,
-        stdio: ["ignore", "ignore", "inherit"],
+        stdio: ["ignore", "ignore", captureStderr ? "pipe" : "inherit"],
     });
-    const exit = once(app, "exit");
+    if (captureStderr) app.stderr.setEncoding("utf8").on("data", captureStderr);
+    const exit = once(app, "close");
     const request = (path, headers = {}, body) =>
         fetch(api + path, {
             headers,

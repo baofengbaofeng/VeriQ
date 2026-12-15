@@ -206,17 +206,21 @@ async fn environment(host: &Host, workspace: &str) -> Result<(String, Value)> {
     {
         return Err(DENIED);
     }
-    let result = host
+    let request = host
         .client
         .post(format!(
             "{}/api/v1/workspaces/{workspace}/assets/get-version",
             host.origin
         ))
         .bearer_auth(host.token.as_ref().ok_or(DENIED)?)
-        .json(&json!({"id":id}))
-        .send()
-        .await
-        .map_err(|_| FAILED)?;
+        .json(&json!({"id":id}));
+    let result = veriq_telemetry::control_request(
+        &veriq_telemetry::TraceContext::new(),
+        "desktop.control",
+        request,
+    )
+    .await
+    .map_err(|_| FAILED)?;
     if !result.status().is_success() || result.content_length().is_none_or(|n| n > 1024 * 1024) {
         return Err(DENIED);
     }
@@ -459,7 +463,7 @@ pub async fn recording_data(
                 }
                 (Uuid::new_v4().to_string(), 1)
             } else {
-                if !state.tables.get(id).is_some_and(|(r, _)| *r == revision) {
+                if state.tables.get(id).is_none_or(|(r, _)| *r != revision) {
                     return Err(DENIED);
                 }
                 (id.into(), revision + 1)

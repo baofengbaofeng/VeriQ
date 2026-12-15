@@ -1,0 +1,31 @@
+//! Only linked in the test executable. The shipped host has no log export IPC command.
+use tauri::{AppHandle, plugin::Builder};
+
+#[tauri::command]
+pub(super) fn collect_diagnostics(app: AppHandle, lines: Vec<String>) {
+    println!("RENDERER {}", serde_json::to_string(&lines).unwrap());
+    app.exit(0);
+}
+
+#[test]
+#[ignore = "requires a compiled renderer, test token, isolated loopback API and virtual display"]
+fn native_console() {
+    assert_eq!(std::env::var("VERIQ_LOG_PROBE").unwrap(), "1");
+    assert!(
+        std::env::var("VERIQ_ORIGIN")
+            .unwrap()
+            .starts_with("http://127.0.0.1:")
+    );
+    veriq_telemetry::init();
+    let init = include_str!("../../../../tests/contracts/logging/renderer-probe.js");
+    let app = super::desktop()
+        .any_thread()
+        .plugin(
+            Builder::<tauri::Wry>::new("logprobe")
+                .js_init_script(init)
+                .build(),
+        )
+        .build(tauri::generate_context!())
+        .unwrap();
+    assert_eq!(app.run_return(|_, _| {}), 0);
+}

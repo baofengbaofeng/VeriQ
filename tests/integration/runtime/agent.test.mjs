@@ -1,6 +1,7 @@
 // Linux. Build veriq-agent and veriq-supervisor first and provision the pinned browser.
 // A local HTTP fixture injects response loss. The Agent, Supervisor and Worker are real.
 import assert from "node:assert/strict";
+import { checkControl } from "../../contracts/logging/verify.mjs";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
@@ -48,6 +49,8 @@ test(
         const profile = join(root, "profile");
         const pending = [];
         const assigned = new Map();
+        const diagnostics = [];
+        const activationTraces = new Set();
         const complete = new Map();
         const heartbeats = new Set();
         const proofs = new Map();
@@ -66,6 +69,19 @@ test(
             const parts = req.url.split("/");
             const op = parts.at(-1);
             const instance = req.headers["x-veriq-instance"];
+            const trace = req.headers["x-trace-id"];
+            const child = req.headers["x-cspanid"];
+            if (op === "activate") activationTraces.add(trace);
+            if (["presence", "activate", "offline"].includes(op)) {
+                res.on("finish", () =>
+                    diagnostics.push({
+                        method: req.method,
+                        status: res.statusCode,
+                        op,
+                        headers: { "x-trace-id": trace, "x-cspanid": child },
+                    }),
+                );
+            }
             assert.match(instance, /^[0-9a-f-]{36}$/);
             if (!owner) {
                 assert.equal(op, "presence");
@@ -334,5 +350,14 @@ test(
         agent.kill("SIGTERM");
         assert.equal((await lastExit)[0], 0);
         assert.ok(!logs.join("").includes(token));
+        assert.equal(activationTraces.size, 3, "Distinct attempts must not reuse trace contexts");
+        const lines = logs.join("").split("\n");
+        assert.ok(diagnostics.some((r) => r.status === 409));
+        assert.ok(diagnostics.some((r) => r.op === "offline"));
+        for (const item of diagnostics) {
+            const records = lines.filter((l) => l.includes("||cspanid=" + item.headers["x-cspanid"] + "||"));
+            assert.equal(records.length, 1, item.op);
+            checkControl(records[0], item, item.op === "offline" ? "runtime.offline_upload" : "runtime.control_json");
+        }
     },
 );

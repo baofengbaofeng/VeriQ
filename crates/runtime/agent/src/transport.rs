@@ -8,7 +8,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 use uuid::Uuid;
 use veriq_telemetry::TraceContext;
@@ -134,21 +134,13 @@ impl Api {
     fn path(&self, op: &str) -> String {
         format!("{}/api/v1/runtime/{op}", self.server)
     }
-    async fn send(&self, mut req: RequestBuilder, op: &str, method: &str) -> Result<Option<Value>> {
-        let ctx = self.trace.child();
-        for (key, value) in ctx.headers() {
-            req = req.header(key, value);
-        }
-        let start = Instant::now();
-        let res = req
+    async fn send(&self, req: RequestBuilder, operation: &'static str) -> Result<Option<Value>> {
+        let req = req
             .header("x-veriq-instance", self.instance.to_string())
-            .bearer_auth(self.token.as_str())
-            .send()
-            .await;
+            .bearer_auth(self.token.as_str());
+        let res = veriq_telemetry::control_request(&self.trace, operation, req).await;
         let status = res.as_ref().map_or(0, |r| r.status().as_u16());
         if !(200..300).contains(&status) {
-            self.trace.span().in_scope(||tracing::error!(target:"veriq.runtime",tag="_com_http_failure",cspanid=ctx.span_id(),
-                uri=op,method=method,proc_time=start.elapsed().as_secs_f64(),errno=status,errmsg="runtime API unavailable"));
             if status == 401 || status == 403 {
                 self.revoked.store(true, Ordering::Release);
             }
@@ -165,10 +157,6 @@ impl Api {
                 retry.map(|s| Duration::from_secs(s.clamp(1, 3600)))
             ));
         }
-        self.trace.span().in_scope(|| {
-            tracing::info!(target:"veriq.runtime",tag="_com_http_success",cspanid=ctx.span_id(),
-            uri=op,method=method,proc_time=start.elapsed().as_secs_f64(),errno=status)
-        });
         if status == 204 {
             return Ok(None);
         }
@@ -203,8 +191,7 @@ impl Api {
         let result = self
             .send(
                 self.control.post(self.path("presence")).json(&json!({})),
-                "presence",
-                "POST",
+                "runtime.control_json",
             )
             .await?;
         let value = result.unwrap_or_default();
@@ -219,7 +206,10 @@ impl Api {
             .post(self.path("offline"))
             .header("content-type", "application/json")
             .body(report);
-        let result = self.send(req, "offline", "POST").await?.unwrap_or_default();
+        let result = self
+            .send(req, "runtime.offline_upload")
+            .await?
+            .unwrap_or_default();
         let receipt = result["receipt"]
             .as_str()
             .filter(|v| !v.is_empty())
@@ -233,7 +223,7 @@ impl Api {
             .header("content-type", "application/json")
             .body(body);
         Ok(self
-            .send(req, "claims", "POST")
+            .send(req, "runtime.control_json")
             .await?
             .map(serde_json::from_value)
             .transpose()?)
@@ -255,7 +245,16 @@ impl Api {
             .post(self.path(&format!("attempts/{}/{op}", a.attempt_id)))
             .json(&body);
         Ok(serde_json::from_value(
-            self.send(req, op, "POST").await?.unwrap_or_default(),
+            self.send(
+                req,
+                if op == "credentials" {
+                    "runtime.credential_resolve"
+                } else {
+                    "runtime.control_json"
+                },
+            )
+            .await?
+            .unwrap_or_default(),
         )?)
     }
     pub async fn transfer(
@@ -286,7 +285,16 @@ impl Api {
             .header("x-lease-token", &a.lease_token)
             .header("x-fencing-token", &a.fencing_token);
         Ok(serde_json::from_value(
-            self.send(req, "uploads", method).await?.unwrap_or_default(),
+            self.send(
+                req,
+                if method == "PUT" {
+                    "runtime.control_binary"
+                } else {
+                    "runtime.control_json"
+                },
+            )
+            .await?
+            .unwrap_or_default(),
         )?)
     }
 }

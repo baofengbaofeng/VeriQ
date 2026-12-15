@@ -4,30 +4,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import baseline from "./baseline.json" with { type: "json" };
 
-function normalize(line) {
-    const header = line.match(/^(\[[A-Z]+\])\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000)\]\[([^\]]*)\] /);
-    assert.ok(header, line);
-    assert.ok(Number.isFinite(Date.parse(header[2])));
-    if (header[3]) assert.match(header[3], /^[\w.-]+:[1-9]\d*$/);
-    return line
-        .replace(header[0], `${header[1]} `)
-        .replace(/\|\|(traceid|spanid|cspanid|response_spanid)=([^|]*)/g, (_, key, value) => {
-            assert.match(value, /^[0-9a-f]+$/);
-            assert.doesNotMatch(value, /^0+$/);
-            assert.equal(value.length, key === "traceid" ? 32 : 16);
-            return (
-                "||" +
-                key +
-                "=" +
-                { traceid: "a", spanid: "b", cspanid: "c", response_spanid: "d" }[key].repeat(value.length)
-            );
-        })
-        .replace(/\|\|proc_time=([^|]*)/, (_, seconds) => {
-            assert.match(seconds, /^\d+(\.\d+)?(e-\d+)?$/);
-            assert.ok(Number(seconds) < 10);
-            return "||proc_time=0.25";
-        });
-}
+import { normalize } from "./verify.mjs";
 
 function capture(script, channel) {
     const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {

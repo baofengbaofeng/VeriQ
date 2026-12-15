@@ -16,7 +16,7 @@ uuid = { workspace = true, features = ["v4"] }
 tracing = "0.1"
 ring = "0.17"
 hex.workspace = true
-veriq-telemetry = { path = "../../foundation/telemetry" }
+veriq-telemetry = { path = "../../foundation/telemetry", features = ["control-http"] }
 veriq-platform-native = {path="../../platform/native"}
 
 [target.'cfg(unix)'.dependencies]

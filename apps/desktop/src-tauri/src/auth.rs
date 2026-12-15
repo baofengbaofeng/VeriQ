@@ -79,13 +79,12 @@ pub async fn authorize(origin: String, client: Client) -> Result<String> {
     };
     drop(listener);
     let trace = veriq_telemetry::TraceContext::new();
-    let mut request = client
+    let request = client
         .post(format!("{origin}/api/v1/desktop/exchange"))
         .json(&json!({"code":code,"verifier":verifier}));
-    for (key, value) in trace.headers() {
-        request = request.header(key, value);
-    }
-    let mut response = request.send().await.map_err(|_| "LOGIN_UNAVAILABLE")?;
+    let mut response = veriq_telemetry::control_request(&trace, "desktop.oauth", request)
+        .await
+        .map_err(|_| "LOGIN_UNAVAILABLE")?;
     if !response.status().is_success() {
         return Err("LOGIN_DENIED");
     }

@@ -253,3 +253,20 @@ writeFileSync(
         2,
     ) + "\n",
 );
+
+// Log only contract-owned strings. Malformed IDs, unknown actions, queries and
+// arbitrary paths can carry sensitive values even when they are short.
+const labels = Object.keys(paths)
+    .filter((p) => p.startsWith(api) || p === "/metrics")
+    .map((p) => {
+        const segments = (p.startsWith(api) ? p.slice(api.length) : p).split("/");
+        const pattern = segments.map((s) => (s.startsWith("{") ? "_" : JSON.stringify(s)));
+        const label = p.replaceAll("{wid}", "{id}").replaceAll("{hash}", "{value}");
+        return "[" + pattern.join(",") + "]=>" + JSON.stringify(label) + ",";
+    });
+const routes =
+    generated +
+    "pub(super) fn route_label(parts:&[&str])-> &'static str {match parts {\n" +
+    labels.join("\n") +
+    '\n_=>"unknown",\n}}\n';
+writeFileSync(dir + "routes.rs", execFileSync("rustfmt", ["--edition", "2024"], { input: routes }));

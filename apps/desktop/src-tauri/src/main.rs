@@ -124,16 +124,14 @@ impl Host {
         self.send(request).await
     }
 
-    async fn send(&self, mut request: reqwest::RequestBuilder) -> Result<Value> {
-        let trace = veriq_telemetry::TraceContext::new();
-        for (name, value) in trace.headers() {
-            request = request.header(name, value);
-        }
-        let mut reply = request
-            .bearer_auth(self.token.as_ref().ok_or("SIGNED_OUT")?)
-            .send()
-            .await
-            .map_err(|_| "HOST_UNAVAILABLE")?;
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Value> {
+        let mut reply = veriq_telemetry::control_request(
+            &veriq_telemetry::TraceContext::new(),
+            "desktop.control",
+            request.bearer_auth(self.token.as_ref().ok_or("SIGNED_OUT")?),
+        )
+        .await
+        .map_err(|_| "HOST_UNAVAILABLE")?;
         if !reply.status().is_success() {
             return Err("HOST_DENIED");
         }
@@ -418,9 +416,8 @@ async fn lifecycle(window: WebviewWindow, session: Session<'_>, action: String) 
     }
 }
 
-fn main() {
-    veriq_telemetry::init();
-    let builder = tauri::Builder::default()
+fn desktop() -> tauri::Builder<tauri::Wry> {
+    tauri::Builder::default()
         .register_uri_scheme_protocol("veriq", guides::guide)
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "VeriQ", true, None::<&str>)?;
@@ -470,8 +467,18 @@ fn main() {
             login,
             login_cancel,
             logout,
-            lifecycle
-        ]);
+            lifecycle,
+            #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
+            log_probe::collect_diagnostics
+        ])
+}
+
+#[cfg(all(test, target_os = "linux", feature = "log-probe"))]
+mod log_probe;
+
+fn main() {
+    veriq_telemetry::init();
+    let builder = desktop();
     #[cfg(test)]
     drop(builder);
     #[cfg(not(test))]

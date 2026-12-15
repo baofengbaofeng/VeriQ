@@ -5,6 +5,7 @@ mod jobs;
 mod maintenance;
 mod preferences;
 mod protocol;
+mod routes;
 mod runtime;
 mod storage;
 mod uploads;
@@ -223,18 +224,17 @@ async fn http(
     );
     let start = std::time::Instant::now();
     async{
- let path=uri.path();
- let label=path.split('/').map(|s|if Uuid::parse_str(s).is_ok(){"{id}"}else if s.len()>=40{"{value}"}else{s}).collect::<Vec<_>>().join("/");
- tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label.as_str(),method=method.as_str());
+ let parts:Vec<_>=uri.path().trim_start_matches("/api/v1/").split('/').collect();
+ let label=routes::route_label(&parts);
+ tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label,method=method.as_str());
  let req=Request{app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
- let parts:Vec<_>=path.trim_start_matches("/api/v1/").split('/').collect();
  let mut res=dispatch(&req,&parts).await.unwrap_or_else(|e| e.render(&rid));
  let h=res.headers_mut();
  h.insert("x-request-id",rid.parse().unwrap());
  h.insert("x-cspanid",ctx.span_id().parse().unwrap());
  h.insert("x-trace-id",ctx.trace_id().parse().unwrap());
  h.insert("cache-control","no-store".parse().unwrap());
- tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label.as_str(),errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
+ tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label,errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
  res
  }.instrument(ctx.span()).await
 }

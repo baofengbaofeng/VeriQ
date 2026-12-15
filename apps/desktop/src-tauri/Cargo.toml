@@ -22,12 +22,14 @@ base64 = "0.22"
 tokio = { version = "1", features = ["net","time","io-util","sync","macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json"] }
 tracing = "0.1"
-veriq-telemetry = { path = "../../../crates/foundation/telemetry" }
+veriq-telemetry = { path = "../../../crates/foundation/telemetry", features = ["control-http"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
 
 [features]
+# Only the ignored Linux test compiles the WebView log collector.
+log-probe = []
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 

@@ -29,7 +29,7 @@ jobs:
       - name: Install native build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf xvfb xauth dbus-x11
       - name: Build and verify all four products with a disposable key
         run: |
           umask 077
@@ -37,6 +37,7 @@ jobs:
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/test.pem"
           openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -out "$RUNNER_TEMP/packages/test.pub"
           distribution/build-linux.sh all "$RUNNER_TEMP/packages" "$RUNNER_TEMP/test.pem"
+          xvfb-run -a tests/contracts/logging/native.sh --release
           for archive in "$RUNNER_TEMP"/packages/*.tar.gz; do
             node distribution/release.mjs verify --archive "$archive" --key "$RUNNER_TEMP/packages/test.pub"
           done
