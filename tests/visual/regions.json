@@ -1,0 +1,32 @@
+{
+    "reference": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
+    "masks": [],
+    "review": [
+        {
+            "id": "UI02",
+            "referenceView": "desktop/device",
+            "entry": "Device & Agent toolbar, Concurrency button immediately after Inspect device",
+            "surface": "Concurrency dialog .agent-panel",
+            "preserve": ["Inspect device", "Enroll device", "Start online worker"]
+        },
+        {
+            "id": "UI03",
+            "surface": "Concurrency dialog .agent-slots > .agent-slot and its task cancellation confirmation",
+            "preserve": ["Pause intake", "Concurrency & resources"]
+        },
+        {
+            "id": "UI04",
+            "referenceView": "desktop/connection",
+            "entry": "Desktop settings .desktop-settings-sections last section before Help",
+            "surface": "Concurrency & resources section .agent-panel",
+            "preserve": ["Connection", "Diagnostics", "Help"]
+        },
+        {
+            "id": "UI04",
+            "referenceView": "web/device-detail",
+            "entry": "Registered devices, View device details, administrator only",
+            "surface": "Quota form after the Device details table",
+            "preserve": ["Device details table", "Close", "Registered devices row actions"]
+        }
+    ]
+}

@@ -1,0 +1,24 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1280,"fonts":["Outfit"],"focus":-1,"title":"VeriQ · Reproducible verification, reliable software quality.","path":"/index.html"}
+["aside",null,-1,false,0,0,640,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["main",null,-1,false,640,0,640,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,1043,22,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["select",null,0,false,1087,20,81,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","8px"]
+["button",null,0,false,1180,20,32,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1224,22,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["h1",null,-1,false,760,289.90625,400,33.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","26px","600","33.8px","0px"]
+["button",null,0,false,760,394.078125,400,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","400","21px","8px"]
+["button",null,0,false,768,442.078125,392,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+- complementary:
+  - img "VeriQ"
+  - paragraph: Reproducible verification, reliable software quality.
+- main:
+  - button "Dark mode"
+  - combobox "语言 / Language":
+    - option "简体中文"
+    - option "English" [selected]
+  - button "Desktop settings"
+  - button "Help"
+  - heading "Sign in to VeriQ" [level=1]
+  - paragraph: Authorize VeriQ in your browser. Your workspace will open here automatically.
+  - button "Sign in with browser"
+  - button "Desktop tools"

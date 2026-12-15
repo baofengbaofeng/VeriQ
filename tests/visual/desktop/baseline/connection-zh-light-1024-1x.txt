@@ -1,0 +1,34 @@
+{"language":"zh-CN","theme":"light","width":1024,"height":800,"scale":1,"contentWidth":1024,"fonts":["Outfit"],"focus":10,"title":"VeriQ · 用可复现的验证，支撑软件质量。","path":"/index.html"}
+["span",null,0,false,0,0,0,0,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["aside",null,-1,false,0,0,512,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["main",null,-1,false,512,0,512,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,787,22,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["select",null,0,false,831,20,81,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","8px"]
+["button",null,0,false,924,20,32,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,968,22,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["h1",null,-1,false,568,299.5,400,33.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","26px","600","33.8px","0px"]
+["button",null,0,false,568,384.484375,400,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","400","21px","8px"]
+["button",null,0,false,576,432.484375,392,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["div","dialog",-1,false,232,226.8046875,560,346.390625,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","16px"]
+["h2",null,-1,false,272,257.3984375,444,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["button",null,0,false,724,251.8046875,28,28,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","12px","50%"]
+["button",null,0,false,272,335.8046875,50.015625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,338.015625,335.8046875,50.015625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,720,337.8046875,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["select",null,0,false,272,426.8046875,480,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","normal","8px"]
+["button",null,0,false,635.96875,512.1953125,50.015625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,true,701.984375,512.1953125,50.015625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["span",null,0,false,0,800,0,0,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+- dialog "客户端设置":
+  - heading "客户端设置" [level=2]
+  - button "关闭"
+  - text: 管理服务端连接和本机诊断。
+  - button "连接" [pressed]
+  - button "诊断"
+  - button "帮助"
+  - text: 服务端地址
+  - combobox "服务端地址":
+    - option "http://127.0.0.1:5173" [selected]
+  - paragraph: 源码版仅直连启动器指定的本机服务，重启后恢复默认地址。
+  - button "取消"
+  - button "保存" [disabled]

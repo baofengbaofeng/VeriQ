@@ -1,0 +1,279 @@
+{
+    "environment": {
+        "reference": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
+        "system": "\"Debian GNU/Linux 13 (trixie)\"",
+        "architecture": "x64",
+        "playwright": "1.65.0",
+        "clock": "2026-12-02T12:30:00.000Z",
+        "timezone": "UTC",
+        "fonts": {
+            "outfit": "92684e4acde79ef07758cd09380b7e01e9824d8b061eddeda046f78c166d7b12",
+            "cjk": "6b99d0284d5ed15733ea855fdacc8503d1f5e1b3945b02317d27773daa21d9dc",
+            "latin": "6b99d0284d5ed15733ea855fdacc8503d1f5e1b3945b02317d27773daa21d9dc",
+            "mono": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8"
+        },
+        "browser": "156.0.8078.79"
+    },
+    "inventory": {
+        "login-en-light-1280-1x": {
+            "interaction": "Navigate /login",
+            "png": "17b7b4d4a5d493e6796041bb832dce98cd6cbf9465742430685431ae00b89829",
+            "structure": "7edc7e5a923ff3247c9a040523045169497ea2f8e32662acd0059a055fa6189a"
+        },
+        "language-menu-en-light-1280-1x": {
+            "interaction": "Skip to main and open language menu",
+            "png": "bbab713b3ad1d821884c793c0e92b96c4e6515123f7b77f38b0db28f1b6952a7",
+            "structure": "1f1734edb15021781223ec40bd95304ac764da2ef40d983bd3e4b6c513d1a52a"
+        },
+        "runtimes-en-light-1280-1x": {
+            "interaction": "Navigate /runtimes",
+            "png": "17aabdedf3d5fddf8952e7bddc232dd6b7a03ecbbdca631c9d0d1adac7eabe7b",
+            "structure": "3bc757c49e590a07b2b05102f3f9f6970732ff09e66bf0bb024f76891d43b871"
+        },
+        "device-detail-en-light-1280-1x": {
+            "interaction": "Open QA Linux details with Enter",
+            "png": "42eea2a67b850e5d6f3e0c90af20573322138112868ae81ea3aec867ecb9a545",
+            "structure": "515d2f3e634ec17711efacda60fabc63ad6c65af3461b7922b9bf6f5ba6e4312"
+        },
+        "device-sharing-en-light-1280-1x": {
+            "interaction": "Open Device sharing",
+            "png": "493a33446088f0342dfad531276a09400b72af3c228cd11e504b1938b6aabc2b",
+            "structure": "da94bb52b0433ba8c2b14e58788839ccfa8892f33506174cfd82753b4d820427"
+        },
+        "device-confirm-en-light-1280-1x": {
+            "interaction": "Open revoke confirmation without submitting",
+            "png": "3efae3f337877498686833e07e747bfdd0ca1905bd3846b18dc4f38331500d18",
+            "structure": "943ac4121e1183a9d42a567cf22a77fdf9ee8aea8ce395c4593df5ad43770369"
+        },
+        "device-loading-en-light-1280-1x": {
+            "interaction": "Hold filtered page response",
+            "png": "6c48f2b4a068a4b8b796692985c5fba5705f8749d1343f388e322f2e923a57a1",
+            "structure": "07bc7c1f2e58c5e43ad4bbf64b622068818a7a4abc23b1217ef83ada93c631f4"
+        },
+        "device-empty-en-light-1280-1x": {
+            "interaction": "Release empty filtered page",
+            "png": "366ad68bd7526f508fc626db797361e495a541b5d2cd6dfc5d93b76876144cf1",
+            "structure": "f030d30863df90391de003437c78f29a07eb48a346a1eac0f12146db31172430"
+        },
+        "setup-en-light-1280-1x": {
+            "interaction": "Navigate /setup",
+            "png": "87cf0d3d473a995e18f0bb05b2be53722d34e81f084ac9bf509109d3095095e6",
+            "structure": "a0e1ca218fc39b96c61a2a3c4ba29224adb867737ed7c70ef1d38c70daf93361"
+        },
+        "reset-en-light-1280-1x": {
+            "interaction": "Navigate /reset",
+            "png": "666ef090ca69a77f3b6d34b330a58dcb57d2f840bb3e5e983b27fc3ee8e1a19b",
+            "structure": "4e190c5c5af429e878cca3732df78bba01fb8d15dfdf7e90d72e05c8b7b2e99f"
+        },
+        "reset-confirm-en-light-1280-1x": {
+            "interaction": "Navigate /reset/confirm",
+            "png": "9e34bd0d0f9198f8b1d1032ea441e61af1efaa45d9345ef866df1a899170d041",
+            "structure": "da7ddb5009019c0ddb418febc8078847e890d3d2f39d82c67df08ecefe28e09d"
+        },
+        "invitations-accept-en-light-1280-1x": {
+            "interaction": "Navigate /invitations/accept",
+            "png": "3d2ba00e9bb42e9e167aaa6e5aa87869daa9aba49ec6c300ed2b0a61b37ea5c2",
+            "structure": "8b5216993d964171d36be242adceb2c01cbd498e48a846ac2dd66c67fe745dea"
+        },
+        "account-en-light-1280-1x": {
+            "interaction": "Navigate /account",
+            "png": "62d79eceaaa959a626859b0cd2f684d78bcfc5f7cade8a9af9301ab7f11e7f58",
+            "structure": "e9f2c5d1f39142e2af200e5662597b326625a7c2ab23102007efb8c93e9deb35"
+        },
+        "workspaces-en-light-1280-1x": {
+            "interaction": "Navigate /workspaces",
+            "png": "5febaa2aea4c5aef7fa5036414fca59370c7eb5b081be70110b92c3f70c1a944",
+            "structure": "34c87854547095e74fbc5fb2faa013c206e560729d270c8b28292a6e78f8b1ab"
+        },
+        "resources-element-catalogs-en-light-1280-1x": {
+            "interaction": "Navigate /resources/element-catalogs",
+            "png": "19e0d311ef91ec93be595005e82f7de86a18e3daf2050ee8bb61e165c1effc70",
+            "structure": "ba82ee17d2b68d57836f0edd4fbdace3e9f68f1308fcd3626767f1f83b23ddbe"
+        },
+        "resources-element-catalogs-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/element-catalogs/:catalogId",
+            "png": "91d109eafb484434cec95ea04a0edc6d741e45bc05175ef35d19ee59e8cdb627",
+            "structure": "e60aabe69d4805d30eb8f2418be3b09a1d92bfb9c38266b9a69b588c097bd068"
+        },
+        "resources-datasets-en-light-1280-1x": {
+            "interaction": "Navigate /resources/datasets",
+            "png": "2cb66ee4208fc05a061068ba18035bb496ee9d35dd5b79ec286be441ce822be9",
+            "structure": "72279f9f4bd625610c4dacc3f7d2727c6d36a0d181667d5aefcf4a3a89be32af"
+        },
+        "resources-datasets-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/datasets/:datasetId",
+            "png": "a80d4a439d3427646d190942070817006332a96d2b434194043ccf2d5bde0d95",
+            "structure": "ded67e06ebcd7fd888d9fc443fed81fc01507c5f9a457922cb216db83cc2257f"
+        },
+        "resources-fixtures-en-light-1280-1x": {
+            "interaction": "Navigate /resources/fixtures",
+            "png": "1fccde6c1c70570ceaeecb49130f1dbf1f67e92a3d03761e41bd94c28e65a5b0",
+            "structure": "c2dfd20cb40196af45d6cbfd3e371e506699e5b306cb7d9a2f79c3d1bb169e33"
+        },
+        "resources-fixtures-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/fixtures/:resourceId",
+            "png": "b05670d6eeccd8d9ba7eeb1f68d38204d4a8b9d2a8af01c32c7827bb3d52fe5f",
+            "structure": "1e954cd5c1c3e30648473ab7c401377358e73d418c9ef00978aa711c3287d15f"
+        },
+        "resources-assertion-en-light-1280-1x": {
+            "interaction": "Navigate /resources/assertion",
+            "png": "7ee07b0bdb00288908b19d93a18ada3c6aa7da57d6ca03d7c240753d7bae7982",
+            "structure": "4307ec84998270392c3cc0acc7aec4905bc288c19b03817b64ba8acfb7ddf953"
+        },
+        "resources-assertion-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/assertion/:resourceId",
+            "png": "a1b565e5635a03d62fd51e3afcf7f1d66e2df5a610003e3c1b5210b457781eec",
+            "structure": "790317133dcf2eefb6de830de19b29472ef77314bfac14fafde3f5cee372b98e"
+        },
+        "resources-environments-en-light-1280-1x": {
+            "interaction": "Navigate /resources/environments",
+            "png": "3b225259babc2099fd49606f5313297de37ec1f44a5d2a42f59f4173105cb4f4",
+            "structure": "726aa604632b4cbae4e3019ee2a8c450b8ccbf4dc6e3c0ca5038f71937aca8da"
+        },
+        "resources-environments-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/environments/:resourceId",
+            "png": "f71a31e4ed144fbc8f2ad2a7cf1698669c559b4d0194960645562ac0c9ed7b8a",
+            "structure": "c8aaf8ce79012913c8392f97e0efd4bbf63a0e8612bcb24a130dcf1169caa2e7"
+        },
+        "resources-flows-en-light-1280-1x": {
+            "interaction": "Navigate /resources/flows",
+            "png": "06dc527d7ce9218d50f66b64c21714ed6c80187aa9942cd869673e37424f2c09",
+            "structure": "9dc80033c5734b8fcd479b27197ae0ba0dba5a4a079c9d5258138f662ccbb31c"
+        },
+        "resources-flows-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/flows/:resourceId",
+            "png": "8b9dc479e463f0fdd151867e02d9cb06f152aceaee001ac553ba32db9efeba00",
+            "structure": "754b63d15a081bd7a81064c6c91653c7bde0423e31d870f3e925d7fccbb0c74d"
+        },
+        "resources-cases-en-light-1280-1x": {
+            "interaction": "Navigate /resources/cases",
+            "png": "a16a8077f9552e7349fb3cc36970c3d903907b8455084d112593228204c69993",
+            "structure": "c0051e78be33c27cf55754a041b85c839c463ead762063477bbe15bf71c5b53c"
+        },
+        "resources-cases-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/cases/:resourceId",
+            "png": "886c90f93858d97eea37f73c5d7c5c5c082f516762e85e88ac73fd0ccacd009e",
+            "structure": "a8221ad93df514b5a29123f4fdf84d142676c4a61b4794e32ff2a19a1e05f086"
+        },
+        "resources-suites-en-light-1280-1x": {
+            "interaction": "Navigate /resources/suites",
+            "png": "a644116827d5b9a61a7bf0a9cc19832262ba71e1c0d9409e6523bd8d3c28f1cd",
+            "structure": "3da77166447e89bb3c346e42f23bf9b535091a8c139e5c6f3646e6d3ffd53206"
+        },
+        "resources-suites-missing-en-light-1280-1x": {
+            "interaction": "Navigate /resources/suites/:resourceId",
+            "png": "3d5036479e2cf2d46606974e38d1fc5adb9e60819e52bf89de7d4b0dabdc31f6",
+            "structure": "41748bbbe7fd13ea0053da4c6d9bad21f2735f418f7e4f61663e30d41555dd43"
+        },
+        "resources-requirements-en-light-1280-1x": {
+            "interaction": "Navigate /resources/requirements",
+            "png": "bdce12927f601c51d7ef36d3411c685f2b17f9ad17eca7cf4bd7673020dc4559",
+            "structure": "ff4abc84cfeb4c72686a172e776779ee7ad7d2ca2b88a559bb3e872b5cb889f3"
+        },
+        "quality-dashboard-en-light-1280-1x": {
+            "interaction": "Navigate /quality/dashboard",
+            "png": "07a6ef5ba2252ec0e261889089cab6befc4b1750743a5b6f976688caf71d4bfa",
+            "structure": "6aa3fa5dcaab0f48a94028740eb88bf1e9b54586183c959e5e8048c96e5a522c"
+        },
+        "quality-manual-tests-en-light-1280-1x": {
+            "interaction": "Navigate /quality/manual-tests",
+            "png": "60d2f36c2c53b6dead578fdd07be6927925e638501df3956c45585ea59c2ba60",
+            "structure": "bdc875ed82408ecfe552d9f95f093b2810c01a58d9d03d9ca59c16e92325e800"
+        },
+        "quality-test-defects-en-light-1280-1x": {
+            "interaction": "Navigate /quality/test-defects",
+            "png": "f742ec0feed08b78a0ba02ad53c397251180c57a2ccc8e5e81983fecdf45bfab",
+            "structure": "88166e846bfb1615ad896fb18bb63c45f75dc62eb7e5437f67e7e47a06c72a2c"
+        },
+        "execution-plans-en-light-1280-1x": {
+            "interaction": "Navigate /execution-plans",
+            "png": "ff7d34022f0cba3f02b6309561d83d6ed65e67e60dfe4a3ce33aae3b0eba52ed",
+            "structure": "0beb5384824c3ae5121049e864c673435a377d378d876ae683bd48f38942ba8f"
+        },
+        "reports-en-light-1280-1x": {
+            "interaction": "Navigate /reports",
+            "png": "b401fc9e680ba0ce6191fdd92a307935e89515079be4de3a4a380a54d62f1a57",
+            "structure": "773b671b1ae1d595c10fb05e7188a359c8d839f764a58cdd11139f1579d5c174"
+        },
+        "reports-audit-en-light-1280-1x": {
+            "interaction": "Navigate /reports/audit",
+            "png": "01fcc7b223136efe45038fa8f85edc6dc8ee9709e718ac7a459699bb0bcc1fa5",
+            "structure": "b3f0d44291ec1c725027967bff949123d12569e509203aad227fb0ecf4f9bfc0"
+        },
+        "ai-generation-analysis-en-light-1280-1x": {
+            "interaction": "Navigate /ai/generation-analysis",
+            "png": "47b54dd8aebbae5fe713cf759eacccf681755e9a959215a311a0b7e967529ce1",
+            "structure": "79c7287968dd7887f3a746670f2d4aa789386e4ac1222db77fe0bbebc5cc3ac2"
+        },
+        "ai-history-en-light-1280-1x": {
+            "interaction": "Navigate /ai/history",
+            "png": "a5c3f17f6e924f871e1b9be4fcf09f8685f4988d0410ef119d698850a5068d96",
+            "structure": "62bb1d8c62f3cbe833112a971d4ce871b453741e4829acf536e507d50d965c92"
+        },
+        "admin-users-en-light-1280-1x": {
+            "interaction": "Navigate /admin/users",
+            "png": "8cc8f05976b43b142c185ccf3396f2b135cfaf36252595269944e4dde333aa48",
+            "structure": "dafb3477221a3721892e21a5204211695667fbb274f20b878fc7d2b947ff6ec7"
+        },
+        "admin-audit-en-light-1280-1x": {
+            "interaction": "Navigate /admin/audit",
+            "png": "db035ecad2d2d4c3de8d435c5835fe14cc92c76f90353a8c61c9a10f4f10f97e",
+            "structure": "9d878a3a3ba549edabd309ebaf347f9e3859fa24bf2de274f3a6a33ea11676c1"
+        },
+        "notifications-en-light-1280-1x": {
+            "interaction": "Navigate /notifications",
+            "png": "6b3b12f6ccc03ae293bcda3c818a8df94d73c2bea38992317a001323b202a89a",
+            "structure": "87d0c135d09c86507a938f924af6ba0851a6a28123be0e467323f246c9764c62"
+        },
+        "integrations-mcp-review-en-light-1280-1x": {
+            "interaction": "Navigate /integrations/mcp/review",
+            "png": "5d1879440e1c3848c8f0d33d3f9d352064817eb9c4286bf509834ef6734a08a0",
+            "structure": "4d16364e2f6505e58108c78dd36492ebae4b2621e9394e766f6619424a79af90"
+        },
+        "component-preview-en-light-1280-1x": {
+            "interaction": "Navigate /component-preview",
+            "png": "29dd15f97ea1327872c666e00cfa3a950731d5fc3a326b619f330bc789304aa5",
+            "structure": "8a83c66f1319521fefb35da01fb61fa25ecd4f5108c21fb7034a294ca86d91fa"
+        },
+        "root-en-light-1280-1x": {
+            "interaction": "Navigate /",
+            "png": "9300ba942e49394703e2ebff2249110dcbeebc3766daa54b84e382839449a0fb",
+            "structure": "f43663df9421d1e1937419cca3d51170eee120f6c11839fcb0f62dd05bb679e3"
+        },
+        "unregistered-en-light-1280-1x": {
+            "interaction": "Navigate /unregistered",
+            "png": "df1cc367eff1d65c22f065eed25ea5b26839f3f89e1bf8e291faf022d7fa8904",
+            "structure": "07b53622629ab1a6cc5970c0e1d67450afbad67a58ba11f0dab1e4e5dbe60338"
+        },
+        "login-zh-dark-1440-1x": {
+            "interaction": "Navigate /login",
+            "png": "dc3e1067ac3d75a3a3a3228a7720c91e8568f7a6f8c56b3d956655a1954fbb5c",
+            "structure": "aa818d7a2c6cf2ced2e820168fbae404be1fdd46f0ac847c8eb1928db52f16ad"
+        },
+        "runtimes-zh-dark-1440-1x": {
+            "interaction": "Navigate /runtimes",
+            "png": "ce3935e901e8b1d05a9bee570be88773c948c2da084ca2650b805fa05df62781",
+            "structure": "c7d251314a2ca37988fb01d7a72246931189ce3ed221efca213d1d0e30e9793b"
+        },
+        "login-zh-light-1024-1x": {
+            "interaction": "Navigate /login",
+            "png": "3442dbc00c17e6a692d11b82ea3ec8488e2d8ef64741334a5e8a1c2485f15b7b",
+            "structure": "6415869bc9f11476b1339ade33315ee5c4ca68f457f674806ffaf01c54133d2d"
+        },
+        "runtimes-zh-light-1024-1x": {
+            "interaction": "Navigate /runtimes",
+            "png": "c58f98ede0a927e7cb714c8ff84bbbf66c9ce9a8c5c44a713495ca6373c15d44",
+            "structure": "d599cd993e5e4aef217010aba4d6cbb400eb8d6fcc3a68749400212eb46226c2"
+        },
+        "login-en-dark-1280-2x": {
+            "interaction": "Navigate /login",
+            "png": "0ff8353fbf27e769fb3952ed62c97728bbf787dc6d28b7ca2d741e367d027cda",
+            "structure": "3517b523e7d5e0d6a81454c2795374202c989119a1d1c6998c2bdc221637aba7"
+        },
+        "runtimes-en-dark-1280-2x": {
+            "interaction": "Navigate /runtimes",
+            "png": "43af4ebbab5c85f498d332c081d0f1e111329ff4d2562f4d8cdbab64e1f314d5",
+            "structure": "5c55b85d3e55d2d1396337e96a26d13675b5edc71d64f9e1cbf8ffa3b68bb9cb"
+        }
+    }
+}

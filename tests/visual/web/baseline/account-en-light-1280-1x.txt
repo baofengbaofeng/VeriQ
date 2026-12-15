@@ -1,0 +1,170 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1280,"fonts":["Outfit"],"focus":-1,"title":"VeriQ · Release checks · Reproducible verification, reliable software quality.","path":"/account"}
+["a",null,0,false,8,-84,147.75,46,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["aside",null,-1,false,0,0,220,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["a",null,0,false,26.34375,20,166.3125,40,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["nav",null,-1,false,0,92,219,639,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","400","21px","0px"]
+["button",null,0,false,12,104,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,144,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,184,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,224,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,264,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,304,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,344,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,384,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,424,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,464,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,504,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,544,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,584,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,624,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,664,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,704,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,744,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,784,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,824,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,864,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,904,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,944,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,984,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,1024,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,28,748,127,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,163,752,28,28,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,220,0,1060,69,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,244,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["input","combobox",0,false,294,17,143.1875,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","0px"]
+["button",null,0,false,437.1875,22,24,24,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","5px"]
+["button",null,0,false,479.1875,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["a",null,0,false,523.1875,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1102.75,16,153.25,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+["main",null,-1,false,220,69,1060,749.59375,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["nav",null,-1,false,244,93,1012,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["a",null,0,false,244,93,51.96875,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["h1",null,-1,false,243,122,1,1,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["button",null,0,false,1083.265625,170,147.734375,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","999px"]
+["button","combobox",0,false,318.875,584.59375,36.15625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","20px","8px"]
+["input",null,0,false,639.484375,585.59375,190,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","normal","8px"]
+["button",null,0,false,843.484375,584.59375,56.59375,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+["button",null,0,true,908.078125,584.59375,102.515625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1026.59375,584.59375,191.40625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+["table",null,-1,false,270,631.59375,960,80,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["th",null,-1,false,270,631.59375,44,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,314,631.59375,230.890625,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,544.890625,631.59375,430.71875,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,975.609375,631.59375,100.953125,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,1076.5625,631.59375,70.1875,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,1146.75,631.59375,61.25,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["th",null,-1,false,1208,631.59375,22,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","0px"]
+["td",null,-1,false,270,663.59375,960,48,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["nav",null,-1,false,900.71875,722.59375,317.28125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,true,900.71875,722.59375,77.703125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,982.421875,722.59375,69.328125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,false,1055.75,722.59375,28.265625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,1088.015625,722.59375,49.28125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,1141.296875,722.59375,76.703125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary:
+  - link "VeriQ":
+    - /url: /
+    - img "VeriQ"
+  - navigation "Main navigation":
+    - button "Test design" [expanded]
+    - link "Requirement docs":
+      - /url: /resources/requirements
+    - link "Element catalogs":
+      - /url: /resources/element-catalogs
+    - link "Datasets":
+      - /url: /resources/datasets
+    - link "Fixtures":
+      - /url: /resources/fixtures
+    - link "Assertion":
+      - /url: /resources/assertion
+    - link "Environments":
+      - /url: /resources/environments
+    - link "Flows":
+      - /url: /resources/flows
+    - link "Cases":
+      - /url: /resources/cases
+    - link "Suites":
+      - /url: /resources/suites
+    - button "Execution" [expanded]
+    - link "Plans":
+      - /url: /execution-plans
+    - link "Runtimes":
+      - /url: /runtimes
+    - link "Reports":
+      - /url: /reports
+    - button "Quality management" [expanded]
+    - link "Quality dashboard":
+      - /url: /quality/dashboard
+    - link "Manual tests":
+      - /url: /quality/manual-tests
+    - link "Test defects":
+      - /url: /quality/test-defects
+    - button "AI" [expanded]
+    - link "Generation & Analysis":
+      - /url: /ai/generation-analysis
+    - link "Call history":
+      - /url: /ai/history
+    - button "Administration" [expanded]
+    - link "Users":
+      - /url: /admin/users
+    - link "Operation audit":
+      - /url: /admin/audit
+  - button "Test employee"
+  - button "Help"
+- banner:
+  - button "Toggle sidebar" [expanded]
+  - group "Select Workspace":
+    - 'combobox "Workspace: Release checks"': Release checks
+    - button "Select Workspace"
+  - button "Add workspace"
+  - link "Workspace settings":
+    - /url: /workspaces
+  - button "Open Agent window"
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Home":
+          - /url: /
+      - listitem: Profile
+  - heading "Profile" [level=1]
+  - heading "Test employee" [level=3]
+  - paragraph: System administrator
+  - button "Change password"
+  - heading "Personal information" [level=3]
+  - term: Display name
+  - definition: Test employee
+  - term: Email
+  - definition: employee@example.test
+  - term: Permission
+  - definition: System administrator
+  - heading "Active sessions" [level=3]
+  - text: Show
+  - combobox "Sessions per page": "10"
+  - text: entries
+  - searchbox "Search sessions"
+  - button "Sort"
+  - button "Download" [disabled]
+  - button "Revoke all sessions and sign out"
+  - table "Active sessions":
+    - rowgroup:
+      - row "Line number Session Browser / System Recent activity Signed in Expires Actions":
+        - columnheader "Line number": "#"
+        - columnheader "Session"
+        - columnheader "Browser / System"
+        - columnheader "Recent activity"
+        - columnheader "Signed in"
+        - columnheader "Expires"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "No active sessions":
+        - cell "No active sessions"
+  - text: Showing 0 to 0 of 0 entries
+  - navigation "Session table pagination":
+    - button "First page" [disabled]
+    - button "Previous" [disabled]
+    - button "1"
+    - button "Next" [disabled]
+    - button "Last page" [disabled]

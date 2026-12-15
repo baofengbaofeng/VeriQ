@@ -1,0 +1,161 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1280,"fonts":["Outfit"],"focus":42,"title":"VeriQ · Reproducible verification, reliable software quality.","path":"/index.html"}
+["span",null,0,false,0,0,0,0,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["div","alert",-1,false,0,-214,1280,42,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["aside",null,-1,false,0,0,220,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,18,132,184,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["nav",null,-1,false,18,178,184,246,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,18,178,184,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","4px"]
+["button",null,0,false,26,220,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,26,262,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,26,304,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,26,346,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,26,388,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,18,690,184,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,26,736,176,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["header",null,-1,false,220,-172,1060,101.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["h1",null,-1,false,254,-121,146.390625,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["select",null,0,false,908.625,-139.609375,110,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","10px"]
+["button",null,0,false,1032.625,-139.609375,66.8125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,1121.4375,-139.609375,40,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1175.4375,-139.609375,70.5625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["main",null,-1,false,220,-70.203125,1060,870.375,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["h2",null,-1,false,279,-19.203125,942,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","700","16.8px","0px"]
+["button",null,0,false,279,63.1875,459,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,758,63.1875,451,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,279,139.1875,187.796875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["select",null,0,false,476.796875,149.984375,203,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","550","normal","6px"]
+["input",null,0,false,719.796875,114.1875,240,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","normal","6px"]
+["nav",null,-1,false,689.796875,165.1875,341.28125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,true,689.796875,165.1875,77.703125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,777.5,165.1875,69.328125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,false,856.828125,165.1875,28.265625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,895.09375,165.1875,49.28125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["button",null,0,true,954.375,165.1875,76.703125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["h2",null,-1,false,279,482.78125,942,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","700","16.8px","0px"]
+["button",null,0,false,279,545.375,150.90625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["input",null,0,false,279,605.375,16,16,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","550","21.6px","6px"]
+["button",null,0,false,510.234375,595.375,175.78125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,704.015625,595.375,182.921875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,904.9375,595.375,94.015625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,279,645.375,209.046875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,506.046875,645.375,206.609375,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,730.65625,645.375,85.125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,833.78125,645.375,121.6875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["div","dialog",-1,false,200,56,880,688,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","16px"]
+["h2",null,-1,false,240,-609.40625,764,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["button",null,0,false,1012,-615,28,28,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","12px","50%"]
+["div","status",-1,false,240,-543,800,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,240,-341,92.671875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,882.421875,-341,157.578125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,257,-272,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,303.390625,-181,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["button",null,0,false,257,-53,358,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,665,-272,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,711.390625,-217,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["button",null,0,false,665,-89,358,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,257,33,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["header",null,-1,false,665,33,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,711.390625,88,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["header",null,-1,false,257,258,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,303.390625,313,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["button",null,0,false,257,441,358,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,665,258,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,711.390625,313,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["header",null,-1,false,257,527,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,303.390625,582,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["header",null,-1,false,665,527,358,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["span",null,0,false,711.390625,582,86.421875,14,"ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace","12px","400","18px","0px"]
+["span",null,0,false,0,1014.171875,0,0,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+- dialog "Concurrency":
+  - heading "Concurrency" [level=2]
+  - button "Close"
+  - text: Pausing intake lets active tasks finish.
+  - status:
+    - text: Online · Last refresh
+    - time: 2026-12-02 12:30:00
+  - term: Admin quota
+  - definition: "4"
+  - term: Local limit
+  - definition: "6"
+  - term: Effective limit
+  - definition: "3"
+  - term: Limit reason
+  - definition: Memory
+  - term: Running
+  - definition: "2"
+  - term: Available
+  - definition: "1"
+  - term: Quarantined
+  - definition: "1"
+  - term: Pending uploads
+  - definition: "0"
+  - term: CPU
+  - definition: 44%
+  - term: Used memory
+  - definition: 2400 MiB
+  - term: Free disk
+  - definition: 50000 MiB
+  - button "Pause intake"
+  - button "Concurrency & resources"
+  - article:
+    - strong: Slot 1
+    - text: Running
+    - strong: Release candidate browser regression · navigation navigation navigation navigation navigation navigation navigation navigation navigation navigation
+    - text: Attempt 000000000010 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+    - button "Cancel task"
+  - article:
+    - strong: Slot 2
+    - text: Running
+    - strong: Run 2
+    - text: Attempt 000000000011 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+    - button "Cancel task"
+  - article:
+    - strong: Slot 3
+    - text: Idle
+  - article:
+    - strong: Slot 4
+    - text: Quarantined
+    - strong: Run 4
+    - text: Attempt 000000000013 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+  - article:
+    - strong: Slot 5
+    - text: Preparing
+    - strong: Run 5
+    - text: Attempt 000000000014 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+    - button "Cancel task"
+  - article:
+    - strong: Slot 6
+    - text: Stopping
+    - strong: Run 6
+    - text: Attempt 000000000015 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+  - article:
+    - strong: Slot 7
+    - text: Reconciling
+    - strong: Run 7
+    - text: Attempt 000000000016 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details
+  - article:
+    - strong: Slot 8
+    - text: Draining
+    - strong: Run 8
+    - text: Attempt 000000000017 Duration 17s Last heartbeat
+    - time: 2026-12-02 12:30:00
+    - text: CPU 18% · Memory 484 MiB
+    - group: View details

@@ -1,0 +1,146 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1280,"fonts":["Outfit"],"focus":-1,"title":"VeriQ · Release checks · Reproducible verification, reliable software quality.","path":"/ai/generation-analysis"}
+["a",null,0,false,8,-84,147.75,46,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["aside",null,-1,false,0,0,220,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["a",null,0,false,26.34375,20,166.3125,40,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["nav",null,-1,false,0,92,219,639,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","400","21px","0px"]
+["button",null,0,false,12,104,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,144,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,184,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,224,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,264,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,304,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,344,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,384,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,424,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,464,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,504,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,544,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,584,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,624,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,664,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,704,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,744,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,784,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,824,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,864,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,904,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,12,944,195,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","14px","500","21px","8px"]
+["a",null,0,false,34,984,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["a",null,0,false,34,1024,173,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","450","18px","8px"]
+["button",null,0,false,28,748,127,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,163,752,28,28,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["header",null,-1,false,220,0,1060,69,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,244,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["input","combobox",0,false,294,17,143.1875,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","0px"]
+["button",null,0,false,437.1875,22,24,24,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","5px"]
+["button",null,0,false,479.1875,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["a",null,0,false,523.1875,18,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1102.75,16,153.25,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+["main",null,-1,false,220,69,1060,871.59375,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["nav",null,-1,false,240,89,1020,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["a",null,0,false,240,89,51.96875,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["h1",null,-1,false,239,118,1,1,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["button","combobox",0,true,257,205.796875,487,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","20px","10px"]
+["select",null,-1,true,256,182.796875,1,1,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","normal","8px"]
+["button","combobox",0,false,756,205.796875,487,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","20px","10px"]
+["select",null,-1,false,755,182.796875,1,1,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","normal","8px"]
+["textarea",null,0,false,257,297.796875,986,104,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["input","combobox",0,false,263,544.59375,280.65625,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","0px"]
+["button",null,0,false,547.65625,544.59375,24,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","5px"]
+["input","combobox",0,false,595.65625,544.59375,284.671875,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","0px"]
+["button",null,0,false,880.328125,549.59375,24,24,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","5px"]
+["input","combobox",0,false,928.328125,544.59375,284.65625,34,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","normal","0px"]
+["button",null,0,false,1212.984375,549.59375,24,24,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","16px","5px"]
+["button",null,0,true,1035.34375,884.59375,224.65625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary:
+  - link "VeriQ":
+    - /url: /
+    - img "VeriQ"
+  - navigation "Main navigation":
+    - button "Test design" [expanded]
+    - link "Requirement docs":
+      - /url: /resources/requirements
+    - link "Element catalogs":
+      - /url: /resources/element-catalogs
+    - link "Datasets":
+      - /url: /resources/datasets
+    - link "Fixtures":
+      - /url: /resources/fixtures
+    - link "Assertion":
+      - /url: /resources/assertion
+    - link "Environments":
+      - /url: /resources/environments
+    - link "Flows":
+      - /url: /resources/flows
+    - link "Cases":
+      - /url: /resources/cases
+    - link "Suites":
+      - /url: /resources/suites
+    - button "Execution" [expanded]
+    - link "Plans":
+      - /url: /execution-plans
+    - link "Runtimes":
+      - /url: /runtimes
+    - link "Reports":
+      - /url: /reports
+    - button "Quality management" [expanded]
+    - link "Quality dashboard":
+      - /url: /quality/dashboard
+    - link "Manual tests":
+      - /url: /quality/manual-tests
+    - link "Test defects":
+      - /url: /quality/test-defects
+    - button "AI" [expanded]
+    - link "Generation & Analysis":
+      - /url: /ai/generation-analysis
+    - link "Call history":
+      - /url: /ai/history
+    - button "Administration" [expanded]
+    - link "Users":
+      - /url: /admin/users
+    - link "Operation audit":
+      - /url: /admin/audit
+  - button "Test employee"
+  - button "Help"
+- banner:
+  - button "Toggle sidebar" [expanded]
+  - group "Select Workspace":
+    - 'combobox "Workspace: Release checks"': Release checks
+    - button "Select Workspace"
+  - button "Add workspace"
+  - link "Workspace settings":
+    - /url: /workspaces
+  - button "Open Agent window"
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Home":
+          - /url: /
+      - listitem: AI
+      - listitem: Generation & Analysis
+  - heading "Generation & Analysis" [level=1]
+  - group "Request basics":
+    - heading "Request basics" [level=3]
+    - text: Provider
+    - combobox "Provider" [disabled]: —
+    - text: Choose an enabled provider to review context and generate output. Purpose
+    - combobox "Purpose": Case draft
+    - text: Choose a case draft, boundary suggestions, or a failure analysis. Requirement / expected-result basis
+    - textbox "Requirement / expected-result basis"
+    - text: Describe the request and the expected outcome to use as the review basis.
+  - group "Reference material":
+    - heading "Reference material" [level=3]
+    - text: Reference versions
+    - combobox "Reference versions"
+    - button "Reference versions"
+    - text: Select up to 20 published versions from the current workspace. Existing case
+    - combobox "Existing case"
+    - button "Existing case"
+    - text: Leave blank to let the reviewed case draft become a new resource. Run report
+    - combobox "Run report"
+    - button "Run report"
+    - text: Select the report to review. Required for failure analysis. Supplied OpenAPI JSON Optional. Paste a JSON object with only the API details needed for this request. Supplied nonsecret test data JSON Optional. Include only nonsecret test data in valid JSON.
+  - button "Review selected context and estimate" [disabled]

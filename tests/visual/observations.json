@@ -1,0 +1,32 @@
+{
+    "reference": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
+    "releaseStatus": "pending",
+    "web": {
+        "scope": "Production bundle in Debian Chromium. Fixed HTTP responses, empty collections, missing workspace links for resource details, and one offline device.",
+        "inventory": "All 39 documented route templates and an unknown route. Login and devices also exercised at three additional viewport, scale, language and theme combinations.",
+        "repeat": "The eight login and device snapshots matched on structure and focus. Six matched on PNG bytes. Two repeated captures changed pixels and still fail strict comparison.",
+        "unresolved": [
+            {
+                "snapshot": "language-menu-en-light-1280-1x",
+                "repeatPNG": "86901cf73b5b51151281ef81e188844c50e736029f45b3db06a8305262c5ce63",
+                "changedPixels": 34,
+                "boundsXYWH": [1193, 20, 63, 36]
+            },
+            {
+                "snapshot": "runtimes-en-light-1280-1x",
+                "repeatPNG": "7a27dc12336abdb938c6e01fe686b307d7ff38bbe29584b0e1df3be46f49762f",
+                "changedPixels": 25,
+                "boundsXYWH": [205, 106, 37, 592]
+            }
+        ]
+    },
+    "desktop": {
+        "scope": "Electron 45.3.1 source workbench in Xvfb. Tray creation and hide then menu restore exercised with KDE selected. Browser OAuth uses the local issuer and an isolated keyring.",
+        "deviceAndEnroll": "Chromium renderer with a fixed offline state projection for controls hidden in source mode.",
+        "pending": "Installed desktop, tray icon click, native close policy, native WebViews, signed releases and platform-specific dialogs."
+    },
+    "panel": {
+        "scope": "Staged Tauri frontend with original Web desktop library and simulated commands in Chromium. Nine overlapping states matched on repeat. Four additional captures exercise stale data, draining, scrolling and cancellation after slot reuse.",
+        "pending": "Read-only policy, final coupled build, native IPC and real task outcomes."
+    }
+}

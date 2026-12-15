@@ -1,0 +1,85 @@
+{
+    "environment": {
+        "reference": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
+        "system": "\"Debian GNU/Linux 13 (trixie)\"",
+        "architecture": "x64",
+        "playwright": "1.65.0",
+        "clock": "2026-12-02T12:30:00.000Z",
+        "timezone": "UTC",
+        "fonts": {
+            "outfit": "92684e4acde79ef07758cd09380b7e01e9824d8b061eddeda046f78c166d7b12",
+            "cjk": "6b99d0284d5ed15733ea855fdacc8503d1f5e1b3945b02317d27773daa21d9dc",
+            "latin": "6b99d0284d5ed15733ea855fdacc8503d1f5e1b3945b02317d27773daa21d9dc",
+            "mono": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8"
+        },
+        "browser": "156.0.8078.79",
+        "surface": "Tauri renderer, simulated commands"
+    },
+    "inventory": {
+        "slots-0-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "f0b87d92a4b33cba389bc26cbe5439f9de627e6dd020f35d8b24fc4d8fe8729f",
+            "structure": "54e1422a0e84669a996640bd7f32be35f5762cd18e39d24e5f0b016c996c300b"
+        },
+        "slots-1-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "1a75a005dbb86f5517a8c954d6092edb1f96bdf7e5a4c1567773b28090c1d253",
+            "structure": "8c3c3cd958145f4b313ff3078552c2c10e51ad29cfba7405431a5f7c9271849b"
+        },
+        "slot-reused-en-light-1280-1x": {
+            "interaction": "Change generation while cancellation is open",
+            "png": "28d6d23569caa6b6c3a56933732c19986b2d72a011af75d9f60a71693e76b64c",
+            "structure": "e3fd7d62e04043ea187cebfbae3dc3c887663f570351ca0703d035277c2e4f4e"
+        },
+        "slots-2-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "ad3e6c4fb6fb71a9b89348343211d895fdb4ba621be4ec3cd5f468e030d766df",
+            "structure": "67476529b82e2f5e8e7b47e0eda4e7a85b32a1135655bf1b2d1569015204503d"
+        },
+        "draining-en-light-1280-1x": {
+            "interaction": "Lower effective limit below active count",
+            "png": "054f46d832fa28b826253079ca91e7bbcbbe81944d10fc10e022bb6abdba2bfc",
+            "structure": "7a1a8c4c6d61047bfd4c760c98a557e36f57d6a2995f385ef3e5e9bc8cceba27"
+        },
+        "slots-4-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "b0b5b2d1872e6ee48c2ed310821948db2a79bfc7a44ef3664704942bb6e26b7e",
+            "structure": "cd8c7710e8d596b88f637e603e9b1f5142577157b0f24953e290c7fd25c67bef"
+        },
+        "settings-en-light-1280-1x": {
+            "interaction": "Open resource settings from live panel",
+            "png": "0a73668c6e3e2089ad796054a4951fc07cf595aefc9f95d95e33a7cd946edae1",
+            "structure": "7745bad8e2e9a1f73482fb84df1a42c48a3f228cdbc4aec076cf12709150217b"
+        },
+        "slots-8-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "b0b5b2d1872e6ee48c2ed310821948db2a79bfc7a44ef3664704942bb6e26b7e",
+            "structure": "05e6068b54734eb057484412f0a0d121011aa2e8df8ad2096dee278671c504a1"
+        },
+        "slots-end-en-light-1280-1x": {
+            "interaction": "Scroll to the final slot",
+            "png": "8a6cc0203cabe7de44af98893da3e992e74b468614dd744ccb1833d78ba31858",
+            "structure": "70b68d2576fdbf184f51f341060fb0b607283a51b199934ac7cadc7fd8337c5f"
+        },
+        "stale-en-light-1280-1x": {
+            "interaction": "Expire the last refresh",
+            "png": "46a4896a7d0b204668fa4151854581d222e5c313870dc729db9d1792ce5a43d0",
+            "structure": "d172f2078a482129d94098f37e7fb9bc33047e2845d9c70c07f648a23d8fc291"
+        },
+        "offline-en-light-1280-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "f2f9f904834d83b9492043bfa1239d10156189b8b3154fd71ac19d0cfbefe184",
+            "structure": "90a316aff5b4f90e1b42259c1d53b968c456edddaa834529d40b8294d3048e5a"
+        },
+        "slots-4-zh-dark-1440-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "962ade067192f4880bd5f831d71a15d93f020a86a044840ab2ee70c281e193ab",
+            "structure": "c283c5e9cc66d1d1d528d6924823157ae3d3dfdfb48823649613c6b29e6d94f8"
+        },
+        "settings-zh-dark-1440-1x": {
+            "interaction": "Open resource settings from live panel",
+            "png": "6fb0ac3f4d8a15b687ac34c7acb54389489a219609f0df00e65fa11a61eabb3c",
+            "structure": "a494181b7fabc6fe9b67d4e567b1a1ef164151a949493e7109a32c61f3e24a7b"
+        }
+    }
+}

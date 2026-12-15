@@ -1,0 +1,36 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1280,"fonts":["Outfit"],"focus":-1,"title":"VeriQ · Reproducible verification, reliable software quality.","path":"/reset"}
+["a",null,0,false,8,-84,147.75,46,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["aside",null,-1,false,0,0,640,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["main",null,-1,false,640,0,640,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,1136.03125,22,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1188.03125,20,67.96875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","18px","8px"]
+["nav",null,-1,false,664,72,189.734375,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["a",null,0,false,664,81,51.96875,18,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,1185.4375,72,70.5625,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["h1",null,-1,false,760,321.203125,400,16.796875,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","16.8px","0px"]
+["input",null,0,false,760,418.78125,400,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,760,486.78125,400,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","15px","8px"]
+["a",null,0,false,760,537.78125,75.421875,15,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+- link "Skip to main content":
+  - /url: "#main-content"
+- complementary:
+  - img "VeriQ"
+  - paragraph: Reproducible verification, reliable software quality.
+- main:
+  - button "Dark mode"
+  - button "English"
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Home":
+          - /url: /
+      - listitem: Reset your password
+  - button "Help"
+  - heading "Reset your password" [level=1]
+  - paragraph: Ask your system administrator for a short-lived reset link. If email delivery is available, reset instructions will be sent to eligible accounts.
+  - text: Email
+  - textbox "Email"
+  - text: Enter the email address used to sign in to VeriQ.
+  - button "Request password reset"
+  - link "Back to sign in":
+    - /url: /login

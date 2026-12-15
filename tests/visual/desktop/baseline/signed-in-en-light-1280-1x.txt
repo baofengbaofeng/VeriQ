@@ -1,0 +1,44 @@
+{"language":"en","theme":"light","width":1280,"height":800,"scale":1,"contentWidth":1265,"fonts":["Outfit"],"focus":-1,"title":"VeriQ · Reproducible verification, reliable software quality.","path":"/index.html"}
+["div","alert",-1,false,0,0,1265,42,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["aside",null,-1,false,0,42,264,800,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,180,60,30,30,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","18px","8px"]
+["a",null,0,false,219,60,30,30,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","18px","8px"]
+["button",null,0,false,10,104,243,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","600","18px","8px"]
+["section",null,-1,false,22,144,227,191.390625,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["input",null,0,false,53,145,187,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["div","tablist",-1,false,22,202,227,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button","tab",0,false,22,202,36.828125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","20px","0px"]
+["button","tab",-1,false,90.828125,202,124.296875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","500","20px","0px"]
+["div","tabpanel",0,false,22,262,227,73.390625,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","0px"]
+["button",null,0,false,33.796875,729,83.28125,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,131.078125,729,98.109375,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,28,790,171,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","6px"]
+["button",null,0,false,207,794,28,28,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,false,1117.40625,54,122,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,true,1172.5,98,32,32,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+["button",null,0,true,697.59375,519.390625,133.796875,36,"Outfit, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif","12px","400","18px","8px"]
+- alert: Could not sync preferences. Check your connection and retry.
+- complementary "Workspaces":
+  - text: VeriQ
+  - button "Add workspace"
+  - link "Workspace settings":
+    - /url: /workspaces
+  - button "Release checks" [expanded]
+  - region "Session history":
+    - searchbox "Search conversations"
+    - tablist "Session history":
+      - tab "Recent" [selected]
+      - tab "Archived conversations"
+    - tabpanel "Recent":
+      - paragraph: No conversations found
+  - button "Web mode"
+  - button "Desktop tools"
+  - button "Employee"
+  - button "Help"
+- region "Agent":
+  - button "Model settings": Unconfigured
+  - strong: Conversation
+  - button "New conversation" [disabled]
+  - strong: Release checks
+  - paragraph: No AI Provider configured
+  - button "Start a conversation" [disabled]
