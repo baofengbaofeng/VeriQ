@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS deliveries (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal row number',
+    workspace_id BIGINT NOT NULL COMMENT 'Authorized workspace',
+    event_id BIGINT NOT NULL COMMENT 'Original committed business event',
+    channel VARCHAR(16) NOT NULL COMMENT 'Delivery protocol',
+    recipient_hash BINARY(32) NOT NULL COMMENT 'Exact destination fingerprint without credentials',
+    state VARCHAR(16) NOT NULL COMMENT 'Delivery status',
+    attempts INT NOT NULL COMMENT 'Monotonic dispatch fence',
+    next_at DATETIME(6) NOT NULL COMMENT 'Retry time or in-flight expiry',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL DEFAULT 0 COMMENT 'Creating principal or system zero',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Created at',
+    updated_by BIGINT NOT NULL DEFAULT 0 COMMENT 'Updating principal or system zero',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Updated at',
+    UNIQUE(workspace_id,id),
+    UNIQUE(event_id,channel,recipient_hash),
+    INDEX(state,next_at),
+    CHECK(state IN ('SENDING','SENT','RETRY','DEAD','UNKNOWN')),
+    CHECK(channel IN ('SMTP','WEBHOOK')),
+    CHECK(attempts BETWEEN 1 AND 5),
+    CONSTRAINT fk_deliveries_workspace FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+    CONSTRAINT fk_deliveries_event FOREIGN KEY(workspace_id,event_id) REFERENCES audit_events(workspace_id,id)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='External notification delivery ledger';

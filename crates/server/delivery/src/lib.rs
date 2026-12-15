@@ -1,0 +1,347 @@
+//! Opt-in external delivery. Uncertain attempts never re-enter the automatic retry queue.
+mod smtp;
+
+use anyhow::{Result, anyhow, ensure};
+use chrono::{DateTime, Utc};
+use hmac::{Hmac, Mac};
+use reqwest::{Client, Url, redirect::Policy};
+use serde::Deserialize;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::{MySqlConnection, MySqlPool, Row, query};
+use std::{
+    env,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "channel",
+    rename_all = "UPPERCASE",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Target {
+    Webhook {
+        workspace_id: Uuid,
+        since: DateTime<Utc>,
+        url: String,
+        secret: String,
+    },
+    Smtp {
+        workspace_id: Uuid,
+        since: DateTime<Utc>,
+        host: String,
+        port: u16,
+        from: String,
+        to: String,
+    },
+}
+
+struct Route {
+    workspace: Uuid,
+    since: DateTime<Utc>,
+    channel: &'static str,
+    fingerprint: Vec<u8>,
+}
+
+impl Target {
+    fn route(&self) -> Result<Route> {
+        let invalid = "Invalid notification target";
+        let (workspace, since, channel, recipient) = match self {
+            Self::Webhook {
+                workspace_id,
+                since,
+                url,
+                secret,
+            } => {
+                let url = Url::parse(url).map_err(|_| anyhow!(invalid))?;
+                ensure!(
+                    (url.scheme() == "https"
+                        || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")))
+                        && url.host_str().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.fragment().is_none()
+                        && url.query().is_none()
+                        && (32..=512).contains(&secret.len()),
+                    invalid
+                );
+                (*workspace_id, *since, "WEBHOOK", url.to_string())
+            }
+            Self::Smtp {
+                workspace_id,
+                since,
+                host,
+                port,
+                from,
+                to,
+            } => {
+                ensure!(
+                    *port > 0 && smtp::valid_host(host) && smtp::mailbox(from) && smtp::mailbox(to),
+                    invalid
+                );
+                (*workspace_id, *since, "SMTP", to.to_owned())
+            }
+        };
+        Ok(Route {
+            workspace,
+            since,
+            channel,
+            fingerprint: Sha256::digest(recipient).to_vec(),
+        })
+    }
+
+    async fn send(&self, event: &Notice) -> Outcome {
+        let started = std::time::Instant::now();
+        let (kind, result) = match self {
+            Target::Webhook { url, secret, .. } => ("http", webhook(url, secret, event).await),
+            Target::Smtp {
+                host,
+                port,
+                from,
+                to,
+                ..
+            } => ("smtp", smtp::send(host, *port, from, to, event).await),
+        };
+        let proc_time = started.elapsed().as_secs_f64();
+        if result == Outcome::Sent {
+            let tag = if kind == "http" {
+                "_com_http_success"
+            } else {
+                "_com_smtp_success"
+            };
+            tracing::info!(target:"veriq",tag,event="notification.sent",uri="workspace.notification",proc_time);
+        } else {
+            let tag = if kind == "http" {
+                "_com_http_failure"
+            } else {
+                "_com_smtp_failure"
+            };
+            tracing::error!(target:"veriq",tag,event="notification.failed",uri="workspace.notification",
+                proc_time,errno=result.name(),errmsg="Notification delivery was not acknowledged");
+        }
+        result
+    }
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Outcome {
+    Sent,
+    Retry,
+    Dead,
+    Unknown,
+}
+impl Outcome {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Sent => "SENT",
+            Self::Retry => "RETRY",
+            Self::Dead => "DEAD",
+            Self::Unknown => "UNKNOWN",
+        }
+    }
+}
+
+struct Notice {
+    id: i64,
+    workspace: i64,
+    attempt: i32,
+    event_id: String,
+    body: String,
+}
+
+async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
+    let Ok(client) = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+    else {
+        return Outcome::Retry;
+    };
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC supports any key length");
+    mac.update(event.body.as_bytes());
+    let signature = hex::encode(mac.finalize().into_bytes());
+    let response = client
+        .post(url)
+        .header("content-type", "application/json")
+        .header("idempotency-key", &event.event_id)
+        .header("x-veriq-signature", format!("sha256={signature}"))
+        .body(event.body.clone())
+        .send()
+        .await;
+    match response {
+        Ok(r) if r.status().is_success() => Outcome::Sent,
+        Ok(r) if r.status().is_server_error() || r.status().as_u16() == 429 => Outcome::Retry,
+        Ok(_) => Outcome::Dead,
+        Err(e) if e.is_connect() => Outcome::Retry,
+        Err(_) => Outcome::Unknown,
+    }
+}
+
+async fn audit(
+    db: &mut MySqlConnection,
+    workspace: i64,
+    id: i64,
+    attempt: i32,
+    state: &str,
+) -> Result<()> {
+    query(
+        "INSERT INTO audit_events(workspace_id,public_id,actor,operation,request_key,target)
+        VALUES(?,UUID(),'delivery-worker',?,?,?)",
+    )
+    .bind(workspace)
+    .bind(format!("delivery.{state}"))
+    .bind(format!("{id}:{attempt}"))
+    .bind(id.to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn expire(pool: &MySqlPool) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let Some(row) = query(
+        "SELECT id,workspace_id,attempts FROM deliveries WHERE state='SENDING'
+        AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let id: i64 = row.get("id");
+    query("UPDATE deliveries SET state='UNKNOWN' WHERE id=?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit(
+        &mut tx,
+        row.get("workspace_id"),
+        id,
+        row.get("attempts"),
+        "UNKNOWN",
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
+    // The read-only candidate query does not lock historical events. Recheck eligibility after locking.
+    let Some(candidate)=query("SELECT o.id FROM outbox o JOIN workspaces w ON w.id=o.workspace_id
+        JOIN audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
+        LEFT JOIN deliveries d ON d.event_id=o.event_id AND d.channel=? AND d.recipient_hash=?
+        WHERE w.public_id=? AND w.deleted=0 AND o.deleted=0 AND e.deleted=0 AND o.topic='workspace' AND o.state='SENT'
+        AND o.created_at>=? AND (d.id IS NULL OR (d.state='RETRY' AND d.next_at<=UTC_TIMESTAMP(6) AND d.deleted=0))
+        ORDER BY o.id LIMIT 1")
+        .bind(route.channel).bind(&route.fingerprint).bind(route.workspace.to_string())
+        .bind(route.since.naive_utc()).fetch_optional(pool).await? else {return Ok(None)};
+    let mut tx = pool.begin().await?;
+    let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM outbox o
+        JOIN workspaces w ON w.id=o.workspace_id JOIN audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
+        WHERE o.id=? AND w.public_id=? AND w.deleted=0 AND e.deleted=0 AND o.deleted=0 AND o.topic='workspace'
+        AND o.state='SENT' AND o.created_at>=? FOR UPDATE SKIP LOCKED")
+        .bind(candidate.get::<i64,_>("id")).bind(route.workspace.to_string()).bind(route.since.naive_utc())
+        .fetch_optional(&mut *tx).await? else{return Ok(None)};
+    let key: i64 = event.get("id");
+    let workspace: i64 = event.get("workspace_id");
+    let prior=query("SELECT id,attempts FROM deliveries WHERE event_id=? AND channel=? AND recipient_hash=? FOR UPDATE")
+        .bind(key).bind(route.channel).bind(&route.fingerprint).fetch_optional(&mut *tx).await?;
+    let (id, attempt) = if let Some(row) = prior {
+        let id: i64 = row.get("id");
+        let count=query("UPDATE deliveries SET attempts=attempts+1,state='SENDING',next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
+            WHERE id=? AND deleted=0 AND state='RETRY' AND attempts<5 AND next_at<=UTC_TIMESTAMP(6)")
+            .bind(id).execute(&mut *tx).await?.rows_affected();
+        if count != 1 {
+            return Ok(None);
+        }
+        (id, row.get::<i32, _>("attempts") + 1)
+    } else {
+        let id=query("INSERT INTO deliveries(workspace_id,event_id,channel,recipient_hash,state,attempts,next_at)
+            VALUES(?,?,?,?,'SENDING',1,UTC_TIMESTAMP(6)+INTERVAL 45 SECOND)")
+            .bind(workspace).bind(key).bind(route.channel).bind(&route.fingerprint).execute(&mut *tx).await?.last_insert_id();
+        (id as i64, 1)
+    };
+    let event_id = Uuid::parse_str(event.get::<&str, _>("public_id"))?.to_string();
+    let operation: String = event.get("operation");
+    let body =
+        json!({"workspaceId":route.workspace,"eventId":event_id,"operation":operation}).to_string();
+    audit(&mut tx, workspace, id, attempt, "SENDING").await?;
+    tx.commit().await?;
+    Ok(Some(Notice {
+        id,
+        workspace,
+        attempt,
+        event_id,
+        body,
+    }))
+}
+
+async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let state = if outcome == Outcome::Retry && n.attempt >= 5 {
+        Outcome::Dead
+    } else {
+        outcome
+    }
+    .name();
+    let seconds = 5_i64 << (n.attempt - 1);
+    let updated = query(
+        "UPDATE deliveries SET state=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6))
+        WHERE id=? AND attempts=? AND state='SENDING' AND next_at>UTC_TIMESTAMP(6)",
+    )
+    .bind(state)
+    .bind(seconds)
+    .bind(n.id)
+    .bind(n.attempt)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if updated == 1 {
+        audit(&mut tx, n.workspace, n.id, n.attempt, state).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Drain at most one committed event/recipient pair or mark a lost attempt uncertain.
+/// No network operation runs inside a database transaction.
+pub async fn deliver(pool: &MySqlPool) -> Result<bool> {
+    let raw = env::var("VERIQ_DELIVERY_TARGETS").unwrap_or_else(|_| "[]".to_owned());
+    let targets: Vec<Target> =
+        serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid notification configuration"))?;
+    process(pool, &targets).await
+}
+
+async fn process(pool: &MySqlPool, targets: &[Target]) -> Result<bool> {
+    ensure!(targets.len() <= 64, "Too many delivery targets");
+    let routes = targets
+        .iter()
+        .map(Target::route)
+        .collect::<Result<Vec<_>>>()?;
+    if expire(pool).await? {
+        return Ok(true);
+    }
+    // Rotate the first candidate so a slow, backlogged workspace cannot starve other recipients.
+    static START: AtomicUsize = AtomicUsize::new(0);
+    let start = START.fetch_add(1, Ordering::Relaxed);
+    for offset in 0..targets.len() {
+        let i = start.wrapping_add(offset) % targets.len();
+        if let Some(event) = claim(pool, &routes[i]).await? {
+            let outcome = targets[i].send(&event).await;
+            finish(pool, &event, outcome).await?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests;
