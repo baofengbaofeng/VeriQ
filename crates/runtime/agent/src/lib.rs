@@ -436,6 +436,16 @@ pub async fn run() -> Result<()> {
     let isolation = tokio::task::spawn_blocking(veriq_platform_native::isolation).await??;
     #[cfg(not(target_os = "linux"))]
     let isolation = "L1";
+    let managed = env::var_os("VERIQ_ISOLATION").is_some()
+        || env::var_os("VERIQ_DOCKER_SOCKET").is_some()
+        || env::var_os("VERIQ_EXECUTOR_IMAGE").is_some();
+    ensure!(
+        !managed
+            || (cfg!(target_os = "linux")
+                && isolation == "L1"
+                && env::var_os("VERIQ_OFFLINE_PACKAGE").is_none()),
+        "managed execution requires an online Linux profile"
+    );
     let db = Journal::open(&root).await?;
     if let Some(path) = env::var_os("VERIQ_OFFLINE_PACKAGE") {
         return offline::run(root, db, PathBuf::from(path)).await;
@@ -495,6 +505,29 @@ pub async fn run() -> Result<()> {
         root,
         db,
         supervisor,
+    };
+    let isolation = if managed {
+        let level = env::var("VERIQ_ISOLATION")?;
+        ensure!(
+            matches!(level.as_str(), "L3" | "L4"),
+            "unsupported isolation"
+        );
+        let mut probe = tokio::process::Command::new(&rt.supervisor);
+        probe
+            .env_clear()
+            .arg("--probe-isolation")
+            .kill_on_drop(true);
+        executor::sandbox_env(&mut probe);
+        let response = tokio::time::timeout(Duration::from_secs(10), probe.output()).await??;
+        ensure!(
+            response.status.success()
+                && serde_json::from_slice::<serde_json::Value>(&response.stdout)?["isolation"]
+                    == level,
+            "isolation provider unavailable"
+        );
+        level
+    } else {
+        isolation.to_owned()
     };
     let mut inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
     inventory["isolation"] = json!(isolation);

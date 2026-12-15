@@ -366,3 +366,48 @@ test(
         assert.equal(existsSync(leaf), false);
     },
 );
+
+test(
+    "managed provider rejects incomplete settings and mutable images before launch",
+    { skip: process.platform !== "linux" },
+    async () => {
+        for (const env of [
+            { VERIQ_ISOLATION: "L4" },
+            { VERIQ_EXECUTOR_IMAGE: "sha256:" + "1".repeat(64) },
+            { VERIQ_ISOLATION: "L3", VERIQ_EXECUTOR_IMAGE: "guest:latest", VERIQ_DOCKER_SOCKET: "/nonexistent" },
+            { VERIQ_ISOLATION: "L2", VERIQ_EXECUTOR_IMAGE: "sha256:" + "1".repeat(64) },
+        ]) {
+            const child = spawn(binary, ["--probe-isolation"], { env, stdio: ["ignore", "pipe", "ignore"] });
+            const output = [];
+            child.stdout.on("data", (chunk) => output.push(chunk));
+            assert.deepEqual(await once(child, "exit"), [1, null]);
+            assert.equal(Buffer.concat(output).length, 0);
+        }
+    },
+);
+test(
+    "managed execution requires a matching provider and confirmed destruction",
+    {
+        skip: process.platform !== "linux" || !process.env.VERIQ_TEST_MANAGED_LEVEL,
+        timeout: 60000,
+    },
+    async (t) => {
+        const level = process.env.VERIQ_TEST_MANAGED_LEVEL;
+        assert.ok(["L3", "L4"].includes(level));
+        const task = await prepare(t, "export default async ({page})=>{await page.setContent('<p>guest</p>')}", {
+            VERIQ_ISOLATION: level,
+            VERIQ_EXECUTOR_IMAGE: process.env.VERIQ_TEST_MANAGED_IMAGE,
+            VERIQ_DOCKER_SOCKET: process.env.VERIQ_TEST_MANAGED_SOCKET,
+        });
+        assert.equal(task.ready.isolation, level);
+        assert.equal(task.ready.sandbox.destroyed, false);
+        const metadata = read(join(task.dir, "sandbox.json"));
+        assert.equal(metadata.id, task.ready.sandbox.id);
+        assert.equal(metadata.runtime, level === "L3" ? "runsc" : "io.containerd.kata.v2");
+        task.start();
+        const result = await task.finish();
+        assert.equal(result.outcome, "PASSED");
+        assert.deepEqual(result.proof.sandbox, { ...task.ready.sandbox, destroyed: true });
+        assert.ok(result.artifacts.some((item) => item.name === "trace.zip"));
+    },
+);

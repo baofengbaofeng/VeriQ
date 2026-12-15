@@ -277,8 +277,10 @@
     "reattachScope": "In the Linux virtual display pass VERIQ_REATTACH_HOST_TEST pointing to the desktop log-probe test executable to agent.test.mjs. The test uses a viewer, forces host exit with SIGKILL and compares both WebView snapshots against the private device socket.",
     "sampler": "crates/runtime/agent/src/usage.rs",
     "cgroup": "crates/platform/linux/src/cgroup.rs",
+    "sandbox": "apps/supervisor/src/sandbox.rs",
+    "guest": "deploy/linux/isolation/guest.mjs",
     "isolationPolicy": "tests/integration/server/isolation.mjs",
-    "isolationEvidence": "Tested L3 and L4 with synthetic device messages on two APIs. An unmanaged claimant and every lower level got no job. Cross-node replay rotated the grant, and a missing, mismatched or unconfirmed destruction record could not release capacity.",
+    "isolationEvidence": "Tested L3 and L4 with synthetic device messages on two APIs. An unmanaged claimant and every lower level got no job. Cross-node replay rotated the grant, and a missing, mismatched or unconfirmed destruction record could not release capacity. Separately ran Chromium in a rootless runsc guest three times, including screenshot, trace and verified removal. Production admission correctly refused missing quota delegation and an unavailable Kata driver. No claim of an admitted L3/L4 end-to-end run.",
     "delegation": "deploy/linux/systemd/worker-limits.conf",
     "launcher": "deploy/linux/veriq-agent-delegated",
     "limitsScope": "Opt-in Linux L2. Before exec the worker moves to an exclusive cgroup v2 leaf. The CPU, memory and PID limits must be read back before admission. The Supervisor stays outside the leaf and verifies an empty group after kernel reaping. A temporary directory and missing delegation both prevented READY. The local cgroup mount is read-only. Set VERIQ_TEST_CGROUP_ROOT on a delegated Linux runner to exercise live quotas.",
@@ -656,7 +658,7 @@
     "M2": "主旅程在 Linux 上通过。各阶段中断恢复仍需逐一验证。",
     "M3": "Linux x64、Windows x64、macOS x64/arm64 已接入 Agent、本地控制、平台停止证明与资源采样。Windows 11 和 macOS 整体验收延期。",
     "M4": "主旅程通过接口和浏览器测试。各 R 项的剩余范围见 requirements。",
-    "M5": "同机双进程已验证。同机已恢复版本化 S3 对象并回放两个 binlog 文件。双主机、L3/L4 和负载档位仍有缺口。",
+    "M5": "同机双进程已验证。同机已恢复版本化 S3 对象并回放两个 binlog 文件。已测双 API 模拟 L3/L4 授权及销毁回执，另测真实 runsc 执行和销毁。双主机、带配额的 L3 全链路、Kata L4 实机和负载档位仍有缺口。",
     "M6": "故障注入、性能、UI05、最终候选三端日志、签名公证及安装升级验收仍有缺口。按附录 B 保留原知识库和 README。"
   },
   "performance": {

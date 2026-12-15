@@ -57,6 +57,8 @@ impl Presence {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Assignment {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
     pub attempt_id: Uuid,
     pub job_id: Uuid,
     pub fencing_token: String,

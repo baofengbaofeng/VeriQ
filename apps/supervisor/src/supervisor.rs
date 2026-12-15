@@ -126,6 +126,14 @@ fn identifier(value: &str) -> bool {
 }
 
 pub fn run() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut sandbox = crate::sandbox::Sandbox::configured()?;
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--probe-isolation")) {
+        let provider = sandbox.as_ref().context("missing sandbox")?;
+        publish(&json!({"isolation":provider.probe()?}))?;
+        return Ok(());
+    }
     platform::prepare()?;
     let commands = protocol::commands();
     let Command::Prepare {
@@ -169,9 +177,19 @@ pub fn run() -> Result<()> {
     let events = File::create_new(dir.join("events.jsonl"))?;
     let supervisor_start = platform::start_ticks(process::id())?;
     let boot_id = platform::boot_id()?;
+    #[cfg(target_os = "linux")]
+    let (mut worker, mut channel, guard) = match &mut sandbox {
+        Some(provider) => provider.start(&dir)?,
+        None => spawn(&dir)?,
+    };
+    #[cfg(not(target_os = "linux"))]
     let (mut worker, mut channel, guard) = spawn(&dir)?;
     let mut state = Attempt {
         guard,
+        #[cfg(target_os = "linux")]
+        guest: sandbox.as_ref().map(|s| s.record(false)),
+        #[cfg(not(target_os = "linux"))]
+        guest: None,
         dir: &dir,
         id: &attempt_id,
         binding: uuid::Uuid::new_v4().to_string(),
@@ -193,6 +211,12 @@ pub fn run() -> Result<()> {
         persist(&dir, "prepared.json", &state.identity)?;
         state.execute(&mut channel, commands, data, managed, fence)
     })();
+    // Signal EOF to the stdin writer even while a cloned event reader is
+    // blocked. The transport can otherwise retain a pipe during local drain.
+    #[cfg(target_os = "linux")]
+    if sandbox.is_some() {
+        let _ = channel.shutdown(std::net::Shutdown::Both);
+    }
     drop(channel);
     let drained = state
         .guard
@@ -208,9 +232,15 @@ pub fn run() -> Result<()> {
     if state.observed == Some(Outcome::Failed) {
         outcome = Outcome::Failed;
     }
+    #[cfg(target_os = "linux")]
+    let destruction = sandbox.as_mut().map(|s| s.destroy()).transpose()?;
     let mut proof = Value::Null;
     if drained && !state.identity.is_null() {
         proof = state.identity.take();
+        #[cfg(target_os = "linux")]
+        if let Some(record) = destruction {
+            proof["sandbox"] = record;
+        }
         proof["scope"] = json!(platform::SCOPE);
         proof["sequence"] = json!(state.seq + 1);
         proof["gate_closed"] = json!(true);
@@ -226,6 +256,7 @@ pub fn run() -> Result<()> {
 
 struct Attempt<'a> {
     guard: platform::Guard,
+    guest: Option<Value>,
     dir: &'a Path,
     id: &'a str,
     binding: String,
@@ -346,7 +377,10 @@ impl Attempt<'_> {
             let event = self.record(frame)?;
             match event {
                 Event::Ready { pid, engine }
-                    if !ready && pid == self.worker && engine == engine_id() =>
+                    if !ready
+                        && pid > 0
+                        && (pid == self.worker || self.guest.is_some())
+                        && engine == engine_id() =>
                 {
                     ready = true;
                     deadline = boot_ms()? + MAX_GRANT;
@@ -355,6 +389,11 @@ impl Attempt<'_> {
                     #[cfg(target_os = "linux")]
                     if self.guard.has_limits() {
                         response["isolation"] = json!("L2");
+                    }
+                    if let Some(info) = &self.guest {
+                        response["sandbox"] = info.clone();
+                        response["isolation"] = info["level"].clone();
+                        response["guestPid"] = json!(pid);
                     }
                     publish(&response)?;
                 }

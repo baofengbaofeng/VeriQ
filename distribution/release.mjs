@@ -422,6 +422,7 @@ function stageProduct(product, stage) {
         run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], {cwd:root});
     }
     if (product === "runtime") {
+        tree(join(root, "deploy/linux/isolation"), join(stage, "deploy/linux/isolation"));
         copy(join(root, "deploy/linux/veriq-agent-delegated"), join(stage, "bin/veriq-agent-delegated"), 0o755);
         for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
             copy(join(root, "deploy/linux/systemd", unit), join(stage, "deploy/linux/systemd", unit));

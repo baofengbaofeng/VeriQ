@@ -1,0 +1,14 @@
+#!/bin/sh
+# Build from the isolated, signature-verified runtime tree. Pin the returned
+# content ID as VERIQ_EXECUTOR_IMAGE. Do not install the image into a live Agent.
+set -eu
+cd "$(dirname "$0")/../../.."
+base=${1:?provide an approved local base image by digest}
+printf '%s\n' "$base" | grep -Eq '^[a-z0-9./:_-]+@sha256:[a-f0-9]{64}$' || exit 2
+docker image inspect "$base" >/dev/null
+test -x engines/node/bin/node
+test -f engines/packages/runner-worker/src/main.ts
+# Pass only public runtime assets to the builder.
+tar -cf - engines deploy/linux/isolation/Dockerfile deploy/linux/isolation/guest.mjs |
+    docker build --pull=false --network=none --platform linux/amd64 --build-arg "BASE=$base" \
+        --file deploy/linux/isolation/Dockerfile --quiet -

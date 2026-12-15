@@ -121,6 +121,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     }
     let id = Uuid::new_v4();
     let a = Assignment {
+        isolation: None,
         attempt_id: id,
         job_id: p.package_id,
         fencing_token: "1".into(),

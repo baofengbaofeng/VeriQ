@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod protocol;
+#[cfg(target_os = "linux")]
+mod sandbox;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod supervisor;
 

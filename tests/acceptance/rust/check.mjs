@@ -547,7 +547,7 @@ assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
 const localReports = matrix.localReports;
-for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "save", "stop", "restart", "enrollment", "enrollmentTest", "enrollmentProbe", "enrollmentPolicy", "reattach", "reattachProbe", "sampler", "cgroup", "isolationPolicy", "delegation", "launcher", "preview", "trace"]) {
+for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "save", "stop", "restart", "enrollment", "enrollmentTest", "enrollmentProbe", "enrollmentPolicy", "reattach", "reattachProbe", "sampler", "cgroup", "sandbox", "guest", "isolationPolicy", "delegation", "launcher", "preview", "trace"]) {
     assert.ok(existsSync(join(root, localReports[key])), key);
 }
 const offline = matrix.offlinePackages;

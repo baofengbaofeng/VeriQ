@@ -22,6 +22,19 @@ async fn send(input: &mut ChildStdin, body: Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn sandbox_env(cmd: &mut Command) {
+    for key in [
+        "VERIQ_DOCKER_SOCKET",
+        "VERIQ_EXECUTOR_IMAGE",
+        "VERIQ_ISOLATION",
+        "PATH",
+    ] {
+        if let Some(value) = env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
 pub async fn execute(
     rt: Runtime,
     a: Assignment,
@@ -33,6 +46,20 @@ pub async fn execute(
     ensure!(
         digest(&a.script) == a.sha256 && a.data.is_object() && a.timeout_ms > 0,
         "invalid executable assignment"
+    );
+    let required = env::var("VERIQ_ISOLATION").unwrap_or_else(|_| {
+        if env::var_os("VERIQ_CGROUP_ROOT").is_some() {
+            "L2".into()
+        } else {
+            "L1".into()
+        }
+    });
+    ensure!(
+        a.isolation
+            .as_deref()
+            .map_or(required == "L1" || offline_deadline.is_some(), |v| v
+                == required),
+        "assignment isolation mismatch"
     );
     let mut cmd = Command::new(&rt.supervisor);
     cmd.env_clear().stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -60,6 +87,7 @@ pub async fn execute(
             cmd.env(key, value);
         }
     }
+    sandbox_env(&mut cmd);
     // Never kill the subreaper on drop. Closing stdin signals it to drain first.
     let mut child = cmd.spawn()?;
     let mut input = child.stdin.take().context("missing supervisor channel")?;
@@ -72,7 +100,12 @@ pub async fn execute(
     )
     .await?;
     let mut line = String::new();
-    timeout(Duration::from_secs(15), output.read_line(&mut line)).await??;
+    let ready_secs = if matches!(required.as_str(), "L3" | "L4") {
+        35
+    } else {
+        15
+    };
+    timeout(Duration::from_secs(ready_secs), output.read_line(&mut line)).await??;
     let ready: Value = serde_json::from_str(&line)?;
     ensure!(
         ready["type"] == "READY" && ready["supervisor_pid"] == json!(child.id()),
@@ -81,6 +114,17 @@ pub async fn execute(
     #[cfg(target_os = "linux")]
     if env::var_os("VERIQ_CGROUP_ROOT").is_some() {
         ensure!(ready["isolation"] == "L2", "worker limits not confirmed");
+    }
+    if matches!(required.as_str(), "L3" | "L4") {
+        ensure!(
+            ready["isolation"] == required
+                && ready["sandbox"]["level"] == required
+                && ready["sandbox"]["destroyed"] == false
+                && ready["sandbox"]["id"]
+                    .as_str()
+                    .is_some_and(|v| v.len() == 64),
+            "sandbox identity missing"
+        );
     }
     rt.db.identity(id, &ready).await?;
     let start = boot_ms();
@@ -247,6 +291,16 @@ pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()
             && proof["sequence"].as_u64().is_some_and(|v| v > 0),
         "stop proof mismatch"
     );
+    if let Some(level @ ("L3" | "L4")) = a.isolation.as_deref() {
+        let sandbox = &proof["sandbox"];
+        ensure!(
+            sandbox["level"] == level
+                && sandbox["destroyed"] == true
+                && identity["sandbox"]["id"].is_string()
+                && identity["sandbox"]["id"] == sandbox["id"],
+            "sandbox destruction mismatch"
+        );
+    }
     for key in [
         "supervisor_pid",
         "worker_pid",
