@@ -1,0 +1,123 @@
+// Replay the two smaller synthetic tiers, including rotation while all slots are occupied.
+// The first cycle is reported separately from the three subsequent measurements.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { summary, tiers } from "../../../benchmarks/control-load.mjs";
+import { latency } from "../../../benchmarks/measure.mjs";
+
+const rounded = (x) => Math.round(x * 1000) / 1000;
+export function replayControl(bytes) {
+    const records = bytes
+        .toString("utf8")
+        .trimEnd()
+        .split("\n")
+        .map((s) => JSON.parse(s));
+    const { event, devices, tasks, windows, rounds, workspaces } = records.shift();
+    assert.equal(event, "environment");
+    assert.equal(tiers.get(devices), tasks);
+    assert.equal(workspaces, Math.ceil(devices / 50));
+    assert.equal(windows, 3);
+    assert.equal(rounds, 3);
+    const rotated = (windows * devices) / 10;
+    const completed = tasks + rotated;
+    const perRound = 4096 * (tasks / 10 + rotated);
+    const rows = [];
+    for (let i = 0; i <= rounds; i++) {
+        const start = records.shift();
+        assert.ok(start.event === "start" && start.i === i && start.cold === (i === 0));
+        const p = [],
+            requests = [],
+            cycles = [];
+        let active, reconnected;
+        while (records.length && records[0].event !== "summary") {
+            const r = records.shift();
+            switch (r.event) {
+                case "process":
+                    p.push(r);
+                    break;
+                case "active":
+                    active = r;
+                    break;
+                case "reconnected":
+                    reconnected = r;
+                    break;
+                case "window":
+                    cycles.push(r);
+                    break;
+                case "requests":
+                    requests.push(...r.items);
+                    break;
+                default:
+                    assert.fail("Unfinished control load");
+            }
+        }
+        const result = records.shift();
+        assert.equal(result.i, i);
+        assert.equal(active.tasks, tasks);
+        assert.equal(active.ramp, result.ramp);
+        assert.equal(reconnected.devices, devices);
+        assert.equal(reconnected.reconnectMs, result.reconnectMs);
+        assert.deepEqual(
+            cycles.map((c) => c.w),
+            [0, 1, 2],
+        );
+        assert.ok(p.length >= 2 && requests.every((r) => r.status === 200 || r.status === 204));
+        assert.deepEqual(result.totals, [
+            completed * (i + 1),
+            completed * (i + 1),
+            0,
+            0,
+            4 * completed * (i + 1),
+            perRound * (i + 1),
+        ]);
+        const calc = summary(p, requests, tasks);
+        for (const [key, value] of Object.entries(calc)) assert.deepEqual(result[key], value);
+        const steady = latency(requests.slice(result.beforeSteady, result.afterSteady));
+        assert.deepEqual(result.steady, steady);
+        assert.equal(steady.claim.successMs.count, rotated);
+        assert.equal(steady.emptyClaim.successMs.count, (windows * devices) / 20);
+        assert.equal(steady.query.successMs.count, rotated);
+        assert.ok(steady.heartbeat.successMs.count >= tasks * windows);
+        const claim = steady.claim.successMs.p95,
+            heartbeat = steady.heartbeat.successMs.p99,
+            query = steady.query.successMs.p95;
+        rows.push({
+            cold: i === 0,
+            requests: requests.length,
+            claimP95: rounded(claim),
+            heartbeatP99: rounded(heartbeat),
+            queryP95: rounded(query),
+            heartbeats: steady.heartbeat.successMs.count,
+            steadyMs: rounded(result.steadyMs),
+            reconnectMs: rounded(result.reconnectMs),
+            finishMs: rounded(result.finishMs),
+            latencyWithinTargets: claim <= 200 && heartbeat <= 500 && query <= 200,
+            apiCpuSecondsPer1000: rounded(calc.resources.api.cpuSecondsPer1000),
+            apiPeakMiB: rounded(calc.resources.api.rssMiB.max),
+            peakConnections: calc.connections.max,
+            lockWaits: calc.lockWaits,
+            lockMs: calc.lockMs,
+        });
+    }
+    assert.equal(records.length, 0);
+    return {
+        devices,
+        tasks,
+        workspaces,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        completed: completed * rows.length,
+        artifactBytes: perRound * rows.length,
+        rows,
+    };
+}
+
+export function controlLoad() {
+    return [20, 200].map((n) => {
+        const file = new URL("./samples/control-" + n + ".ndjson.gz", import.meta.url);
+        const result = replayControl(gunzipSync(readFileSync(file), { maxOutputLength: 32 * 1024 ** 2 }));
+        assert.equal(result.devices, n);
+        return result;
+    });
+}

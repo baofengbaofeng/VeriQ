@@ -6,8 +6,8 @@
   "products": {
     "server": {
       "file": "veriq-server-0.1.0-linux-x64.tar.gz",
-      "bytes": 137780392,
-      "sha256": "c1c8f4a35739345ecbfd35dbcaea74f5163c25e9dada0178e2e9b1addcc5d421",
+      "bytes": 137785001,
+      "sha256": "9a05a294a4bf0f53603e8220cad9a4235ec21112d59fc9000858b7bf24d61382",
       "files": 2199,
       "roles": [
         "veriq-server",
@@ -66,5 +66,5 @@
       "reviewRequired": []
     }
   },
-  "revision": "f88c7dcf1cce4d4fc61f07e24720ce522e2602d8"
+  "revision": "7857a27b3ff8ab29662ecead9b41eaa1807f2b91"
 }

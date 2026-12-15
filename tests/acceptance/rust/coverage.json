@@ -1,6 +1,6 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "f88c7dcf1cce4d4fc61f07e24720ce522e2602d8",
+  "revision": "7857a27b3ff8ab29662ecead9b41eaa1807f2b91",
   "release": "BLOCKED",
   "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],
   "environment": {
@@ -9,13 +9,13 @@
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
     "databaseTests": "All seven database-dependent Rust tests on the dedicated migrated veriq_plans_test instance, including the concurrent capacity recheck. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
-    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49520826041",
-    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49520826041",
-    "nativeCIScope": "Windows Server 2025 and macOS 15 at de97d0e passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
+    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49523614270",
+    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49523614270",
+    "nativeCIScope": "Windows Server 2025 and macOS 15 at 093f75f passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
-    "packagedRepeat": "Replayed all 12 attempts against the unpacked Server and Runtime from fb03cf8, including a lost S3 connection during the 34-part upload. Rechecked migrations, doctor, MCP, bundled Web, relocated browser and compiler startup. The rebuilt desktop from f88c7dc opened a 1280×800 window and the headed recorder captured navigation and a click under Xvfb.",
+    "packagedRepeat": "Replayed all 12 attempts against the unpacked Server from 7857a27 and Runtime from fb03cf8, including a lost S3 connection during the 34-part upload. Rechecked migrations, doctor, MCP, bundled Web, relocated browser and compiler startup. The rebuilt desktop from f88c7dc opened a 1280×800 window and the headed recorder captured navigation and a click under Xvfb.",
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
@@ -73,6 +73,18 @@
     "nativeHttpRecords": 2,
     "security": "Only generated route templates enter request logs. Unknown paths, malformed identifiers, tokens, URLs and query text are excluded.",
     "scope": "Compiled Tauri renderer under Xvfb with a test-only collector and local HTTP fixture. Chromium loads the actual Web transport modules via an isolated fixture against a live API. Release builds do not contain the collector."
+  },
+  "controlLoad": {
+    "harness": "benchmarks/control-load.sh",
+    "generator": "benchmarks/control-load.mjs",
+    "report": "tests/acceptance/rust/linux-control.json",
+    "replay": "tests/acceptance/rust/control.mjs",
+    "series": "First cycle and three repeats for each tier. One local API, debug builds, MySQL 8.4.13 and FILE. Linux x64, 4 vCPU and 16 GiB cgroup shared with builds and idle sampling. The small run overlapped part of the original medium run. Global MySQL counters include other schemas. These measurements do not establish a production capacity.",
+    "workload": "Simulated devices use authenticated runtime and workspace routes. Each steady phase has three 10 s windows with renewals, presence, rotation of one job per ten devices per window, empty claims, queries, step events and 4 KiB uploads. Replay checks peak active inventory, stop and completion receipts, artifact bytes, released reservations and frozen pools. Stop proofs are synthetic.",
+    "small": "20 devices / 20 active tasks against fb03cf8. One workspace. The packaged Runtime is not involved.",
+    "medium": "200 devices / 400 active tasks against 7857a27. Four workspaces. A server-only debug build ran the load, and a separate workspace build was packaged.",
+    "firstFailure": "Before 7857a27, a seal request in the third medium cycle returned HTTP 503 while two assemblies overlapped. One 4096-byte upload was fully staged but unsealed. The isolated run stopped at 939 completed, one settling and 399 active or activated. No manual release. Repeated all cycles on a new database with bounded waiting.",
+    "excluded": "No physical browser or process containment in this simulation. Large tiers, slow object storage and peak revocation are evaluated separately."
   },
   "recordingEditor": {
     "migration": "database/sqlite/recording/migrations/0001_initial/up.sql",
@@ -216,8 +228,8 @@
     "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。尚无三轮各 30 分钟的记录。",
     "P02": "Linux 空队列强退三次后，首次恢复状态查询分别耗时 161.97、107.879、108.211 ms。查询可用后接单仍需等待服务端对账。",
     "P03": "同机四档各 1 冷 3 热、每轮 8 个真实浏览器任务，共 128 项全部完成。1、2、4 槽均达到请求并发，8 槽实际峰值 4，不放开 8 槽。共享负载观测，未作独占硬件认证。",
-    "P04": "1、2、4 槽稳定期最差轮次领取 p95 在 120 ms 内，8 槽请求最差轮次 436.906 ms，超过 200 ms 目标。短任务没有心跳样本。四种设备规模、集中重连与完成突发负载待验。",
-    "P05": "保留各轮 API CPU 秒、角色 RSS、MySQL 连接与全局锁等待、证据存储成本。仍需同条件回归和中型规模稳定负载。",
+    "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。大档与慢存储、集中撤权待验。",
+    "P05": "已保留两档原始请求、每千请求 API CPU 秒、各角色 RSS、MySQL 全局连接与锁等待及证据存储字节。两档共 1,944 份回执，最终容量均归零。仍需同条件回归和大档验证。",
     "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
     "P07": "已演练 FILE、S3 固定版本至 FILE 恢复和 MySQL 检查点回放。UI05 和异机灾备仍待验。"
   }

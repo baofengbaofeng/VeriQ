@@ -1,6 +1,7 @@
 // Validate the recorded evidence and optionally compare it with a local test build.
 // node tests/acceptance/rust/check.mjs [directory-of-packages trusted-public-key]
 import assert from "node:assert/strict";
+import { controlLoad } from "./control.mjs";
 import { slots } from "./samples.mjs";
 import { createHash, verify } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -39,6 +40,15 @@ assert.deepEqual(
     [true, true, true, false],
 );
 assert.ok(measured.restartMs.every((n) => n > 0 && n <= 10000));
+for (const key of ["harness", "generator", "report", "replay"]) {
+    assert.ok(existsSync(join(root, matrix.controlLoad[key])));
+}
+const control = controlLoad();
+assert.deepEqual(control, load("linux-control.json"));
+assert.deepEqual(
+    control.map((s) => s.completed),
+    [104, 1840],
+);
 const editor = matrix.recordingEditor;
 for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe]) {
     assert.ok(existsSync(join(root, path)), path);
