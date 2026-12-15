@@ -206,6 +206,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     let uid = actor(&mut tx, r).await?;
     let token = r.bearer().or_else(|_| cookie(r))?;
     let res = match (r.method, p) {
+        ("GET", ["account", "sessions"]) => account::list(&mut tx, r, uid, token).await?,
+        ("POST" | "DELETE", ["account", "sessions" | "password", ..]) => {
+            tx.commit().await?;
+            return account::change(r, uid, token, &p[1..]).await;
+        }
         ("POST", ["desktop", "authorize"]) => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -339,6 +344,16 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         _ => return Err(MISSING),
     };
     tx.commit().await?;
+    if r.method == "GET" && matches!(p, ["me"] | ["account", "sessions"]) {
+        // Best-effort session activity, never extend the grant lifetime.
+        let _ = query(
+            "UPDATE sessions SET updated_at=UTC_TIMESTAMP(6) WHERE token_hash=? AND deleted=0
+            AND updated_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE",
+        )
+        .bind(digest(token))
+        .execute(&r.app.pool)
+        .await;
+    }
     Ok(res)
 }
 async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result<Response> {

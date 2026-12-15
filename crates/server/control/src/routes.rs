@@ -10,26 +10,23 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["runtime", "enroll"] => "/api/v1/runtime/enroll",
         ["me"] => "/api/v1/me",
         ["workspaces"] => "/api/v1/workspaces",
-        ["workspaces", _] => "/api/v1/workspaces/{id}",
         ["events"] => "/api/v1/events",
-        ["reports", _] => "/api/v1/reports/{id}",
-        ["reports", _, "artifacts", _] => "/api/v1/reports/{id}/artifacts/{value}",
         ["", "metrics"] => "/metrics",
         ["account", "profile"] => "/api/v1/account/profile",
-        ["workspaces", _, "members"] => "/api/v1/workspaces/{id}/members",
-        ["workspaces", _, "devices", _] => "/api/v1/workspaces/{id}/devices/{id}",
-        ["workspaces", _, "devices", _, "grants"] => "/api/v1/workspaces/{id}/devices/{id}/grants",
-        ["workspaces", _, "devices", _, "trust"] => "/api/v1/workspaces/{id}/devices/{id}/trust",
-        ["workspaces", _, "devices", _, "credential-delivery"] => {
-            "/api/v1/workspaces/{id}/devices/{id}/credential-delivery"
-        }
+        ["account", "sessions"] => "/api/v1/account/sessions",
+        ["account", "sessions", "revoke"] => "/api/v1/account/sessions/revoke",
+        ["account", "password"] => "/api/v1/account/password",
         ["account", "preferences"] => "/api/v1/account/preferences",
         ["logout"] => "/api/v1/logout",
         ["desktop", "authorize"] => "/api/v1/desktop/authorize",
+        ["runtime", "claims"] => "/api/v1/runtime/claims",
+        ["runtime", "presence"] => "/api/v1/runtime/presence",
+        ["runtime", "offline"] => "/api/v1/runtime/offline",
+        ["workspaces", _] => "/api/v1/workspaces/{id}",
+        ["reports", _] => "/api/v1/reports/{id}",
+        ["workspaces", _, "members"] => "/api/v1/workspaces/{id}/members",
+        ["account", "sessions", _] => "/api/v1/account/sessions/{id}",
         ["workspaces", _, "devices"] => "/api/v1/workspaces/{id}/devices",
-        ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
-        ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
-        ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
         ["workspaces", _, "assets", "check-dataset"] => {
             "/api/v1/workspaces/{id}/assets/check-dataset"
         }
@@ -42,6 +39,26 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "ai", "save-generated-case"] => {
             "/api/v1/workspaces/{id}/ai/save-generated-case"
         }
+        ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
+        ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
+        ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
+        ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
+        ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
+        ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
+        ["runtime", "attempts", _, "stop"] => "/api/v1/runtime/attempts/{id}/stop",
+        ["runtime", "attempts", _, "complete"] => "/api/v1/runtime/attempts/{id}/complete",
+        ["runtime", "attempts", _, "reconcile"] => "/api/v1/runtime/attempts/{id}/reconcile",
+        ["runtime", "attempts", _, "credentials"] => "/api/v1/runtime/attempts/{id}/credentials",
+        ["reports", _, "artifacts", _] => "/api/v1/reports/{id}/artifacts/{value}",
+        ["workspaces", _, "devices", _] => "/api/v1/workspaces/{id}/devices/{id}",
+        ["workspaces", _, "devices", _, "grants"] => "/api/v1/workspaces/{id}/devices/{id}/grants",
+        ["workspaces", _, "devices", _, "trust"] => "/api/v1/workspaces/{id}/devices/{id}/trust",
+        ["workspaces", _, "devices", _, "credential-delivery"] => {
+            "/api/v1/workspaces/{id}/devices/{id}/credential-delivery"
+        }
+        ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
+        ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
+        ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
         ["workspaces", _, "assets", _] => "/api/v1/workspaces/{id}/assets/{action}",
         ["workspaces", _, "ai", _] => "/api/v1/workspaces/{id}/ai/{action}",
         ["workspaces", _, "identity", _] => "/api/v1/workspaces/{id}/identity/{action}",
@@ -54,22 +71,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "attempts", _, "verify-shutdown"] => {
             "/api/v1/workspaces/{id}/attempts/{id}/verify-shutdown"
         }
-        ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
-        ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
         ["workspaces", _, "compilations", _, "review"] => {
             "/api/v1/workspaces/{id}/compilations/{id}/review"
         }
-        ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
-        ["runtime", "claims"] => "/api/v1/runtime/claims",
-        ["runtime", "presence"] => "/api/v1/runtime/presence",
-        ["runtime", "offline"] => "/api/v1/runtime/offline",
-        ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
-        ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
-        ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
-        ["runtime", "attempts", _, "stop"] => "/api/v1/runtime/attempts/{id}/stop",
-        ["runtime", "attempts", _, "complete"] => "/api/v1/runtime/attempts/{id}/complete",
-        ["runtime", "attempts", _, "reconcile"] => "/api/v1/runtime/attempts/{id}/reconcile",
-        ["runtime", "attempts", _, "credentials"] => "/api/v1/runtime/attempts/{id}/credentials",
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
         _ => "unknown",
     }

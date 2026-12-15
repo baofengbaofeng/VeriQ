@@ -18,6 +18,9 @@ try {
     await first.getByRole("textbox", { name: "Email" }).fill("admin@example.test");
     await first.getByLabel("Password").fill(process.env.VERIQ_ADMIN_PASSWORD);
     await button(first, "Sign in").click();
+    await expect(first.locator(".vq-account-sessions-table .vq-account-session-current")).toHaveAccessibleName(
+        /^(?:当前会话|This session)$/,
+    );
     await first.getByRole("link", { name: /^(?:工作区设置|Workspace settings)$/, exact: true }).click();
     await button(first, /^(?:添加工作区|Add workspace)$/).click();
     const key = "qa_" + randomUUID();
@@ -62,7 +65,9 @@ try {
     assert.equal(actual.key, key);
     assert.equal(actual.name, "Confirmed");
     assert.equal(actual.revision, 2);
-    console.log("PASS built React workspace creation, immutable key, two-tab rename and stale revision refusal");
+    console.log(
+        "PASS built React current session, workspace creation, immutable key, two-tab rename and stale revision refusal",
+    );
 } finally {
     await browser.close();
 }

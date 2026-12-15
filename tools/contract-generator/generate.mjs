@@ -203,6 +203,65 @@ for (const [name, properties] of Object.entries({
         additionalProperties: false,
         properties,
     });
+const sessions = api + "account/sessions";
+path("get", sessions);
+paths[sessions].get.parameters.push(
+    { name: "page", in: "query", schema: { type: "integer", minimum: 1, maximum: 10000000 } },
+    { name: "size", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
+    { name: "q", in: "query", schema: { type: "string", maxLength: 512 } },
+    {
+        name: "sort",
+        in: "query",
+        schema: {
+            type: "string",
+            pattern:
+                "^(?:(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc)(?:,(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc))*)?$",
+        },
+    },
+);
+const stamp = { type: "string", format: "date-time" };
+const sessionFields = {
+    id: { type: "string", format: "uuid" },
+    current: { type: "boolean" },
+    createdAt: stamp,
+    expiresAt: stamp,
+    lastActiveAt: stamp,
+};
+paths[sessions].get.responses["200"].content = {
+    "application/json": {
+        schema: {
+            type: "object",
+            required: ["items", "page", "size", "total", "totalPages"],
+            additionalProperties: false,
+            properties: {
+                items: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        required: Object.keys(sessionFields),
+                        additionalProperties: false,
+                        properties: sessionFields,
+                    },
+                },
+                page: { type: "integer" },
+                size: { type: "integer" },
+                total: { type: "integer" },
+                totalPages: { type: "integer" },
+            },
+        },
+    },
+};
+path("delete", sessions + "/{id}");
+path("post", sessions + "/revoke", "session", { type: "object", additionalProperties: false, properties: {} });
+path("post", api + "account/password", "session", {
+    type: "object",
+    additionalProperties: false,
+    required: ["currentPassword", "newPassword"],
+    properties: {
+        currentPassword: { type: "string", minLength: 1, maxLength: 512, pattern: "\\S", writeOnly: true },
+        newPassword: { type: "string", minLength: 12, maxLength: 512, pattern: "\\S", writeOnly: true },
+    },
+});
 path("get", api + "account/preferences");
 path("patch", api + "account/preferences", "session", {
     type: "object",
@@ -460,6 +519,8 @@ writeFileSync(
 // arbitrary paths can carry sensitive values even when they are short.
 const labels = Object.keys(paths)
     .filter((p) => p.startsWith(api) || p === "/metrics")
+    // Literal actions must precede a sibling parameter matching any segment.
+    .sort((a, b) => a.split("{").length - b.split("{").length)
     .map((p) => {
         const segments = (p.startsWith(api) ? p.slice(api.length) : p).split("/");
         const pattern = segments.map((s) => (s.startsWith("{") ? "_" : JSON.stringify(s)));

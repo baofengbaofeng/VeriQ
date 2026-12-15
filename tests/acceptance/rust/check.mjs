@@ -174,6 +174,18 @@ for (const path of [
 ]) {
     assert.ok(existsSync(join(root, path)), path);
 }
+const sessions = matrix.accountSessions;
+for (const key of ["server", "test", "csrf", "browser"]) assert.ok(existsSync(join(root, sessions[key])));
+const api = JSON.parse(readFileSync(join(root, "contracts/openapi/v1/openapi.yaml"), "utf8"));
+for (const [verb, path] of [
+    ["get", "sessions"],
+    ["delete", "sessions/{id}"],
+    ["post", "sessions/revoke"],
+    ["post", "password"],
+]) {
+    const operation = api.paths["/api/v1/account/" + path][verb];
+    assert.deepEqual(operation.security, [{ bearer: [] }, { cookie: [], ...(verb === "get" ? {} : { csrf: [] }) }]);
+}
 const schema = matrix.schemaUpgrade;
 for (const path of [
     schema.migration,

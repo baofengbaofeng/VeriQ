@@ -90,6 +90,8 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/members$/.test(route) ||
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||
+        route === "/account/password" ||
+        /^\/account\/sessions(?:\/[^/]+)?$/.test(route) ||
         route === "/setup" ||
         route === "/auth/logout" ||
         /^\/workspaces\/[^/]+\/devices\/[^/]+\/quota$/.test(route)

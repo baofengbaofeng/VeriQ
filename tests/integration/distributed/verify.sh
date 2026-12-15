@@ -40,6 +40,7 @@ for role in scheduler worker compiler; do
 done
 node tests/integration/assets/http.mjs
 node tests/integration/server/session.mjs
+node tests/integration/server/account.mjs
 node tests/integration/server/workspaces.mjs
 node tests/integration/server/reviews.mjs
 if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then

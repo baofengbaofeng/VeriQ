@@ -34,7 +34,7 @@ async fn prove(password: String, previous: Option<String>, reset: bool) -> Resul
                 replacement: None,
             });
         }
-        if password.trim().len() < 12 {
+        if password.trim().chars().count() < 12 {
             return Err(INVALID);
         }
         let salt = SaltString::generate(&mut rand::rngs::OsRng);

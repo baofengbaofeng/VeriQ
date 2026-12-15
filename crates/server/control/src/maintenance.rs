@@ -139,7 +139,7 @@ pub async fn bootstrap(app: &App, email: &str) -> anyhow::Result<Value> {
     ensure!(
         email.contains('@')
             && email.len() <= 255
-            && password.trim().len() >= 12
+            && password.trim().chars().count() >= 12
             && password.len() <= 512,
         "Invalid administrator"
     );
