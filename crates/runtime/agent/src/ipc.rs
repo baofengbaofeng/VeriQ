@@ -1,0 +1,223 @@
+use crate::{Coordinator, admission::Settings, profile};
+use anyhow::{Context, Result, ensure};
+use rustix::process::geteuid;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{path::Path, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{UnixListener, UnixStream},
+    sync::{Semaphore, mpsc, oneshot},
+};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+struct Request {
+    v: u8,
+    id: String,
+    nonce: String,
+    user: String,
+    workspace: String,
+    device: String,
+    #[serde(flatten)]
+    op: Operation,
+}
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+enum Operation {
+    Status {},
+    Pause {},
+    Resume {},
+    Cancel {
+        slot: u32,
+        attempt: Uuid,
+        generation: u64,
+        state: String,
+    },
+    Configure {
+        settings: Settings,
+    },
+}
+pub struct Call(Request, oneshot::Sender<Result<Value>>);
+
+async fn handle(stream: UnixStream, nonce: &str, tx: mpsc::Sender<Call>) -> Result<()> {
+    ensure!(
+        stream.peer_cred()?.uid() == geteuid().as_raw(),
+        "unauthorized peer"
+    );
+    let mut stream = BufReader::new(stream).take(65536);
+    let mut line = String::new();
+    stream.read_line(&mut line).await?;
+    ensure!(line.ends_with('\n'), "truncated request");
+    let req: Request = serde_json::from_str(&line)?;
+    ensure!(
+        req.v == 1 && req.nonce == nonce && !req.id.trim().is_empty() && req.id.len() <= 128,
+        "invalid envelope"
+    );
+    let id = req.id.clone();
+    let (reply, receive) = oneshot::channel();
+    tx.try_send(Call(req, reply))
+        .map_err(|_| anyhow::anyhow!("busy"))?;
+    let result = match receive.await? {
+        Ok(data) => json!({"v":1,"id":id,"ok":true,"data":data}),
+        Err(_) => json!({"v":1,"id":id,"ok":false,"error":"REJECTED"}),
+    };
+    let mut response = serde_json::to_vec(&result)?;
+    response.push(b'\n');
+    ensure!(response.len() <= 65536, "oversized response");
+    stream
+        .into_inner()
+        .into_inner()
+        .write_all(&response)
+        .await?;
+    Ok(())
+}
+
+pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
+    let nonce = Uuid::new_v4().to_string();
+    profile::persist(&root.join("nonce"), &nonce)?;
+    let path = root.join("agent.sock");
+    if path.exists() {
+        std::fs::remove_file(&path)?;
+    }
+    let listener = UnixListener::bind(&path)?;
+    let (tx, rx) = mpsc::channel(16);
+    let permits = std::sync::Arc::new(Semaphore::new(16));
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let Ok(permit) = permits.clone().try_acquire_owned() else {
+                continue;
+            };
+            let tx = tx.clone();
+            let nonce = nonce.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(3), handle(stream, &nonce, tx)).await;
+            });
+        }
+    });
+    Ok(rx)
+}
+impl Coordinator {
+    pub async fn dispatch(&mut self, Call(req, reply): Call) {
+        let _ = reply.send(self.apply(req).await);
+    }
+    async fn apply(&mut self, request: Request) -> Result<Value> {
+        let db = &self.rt.db;
+        ensure!(
+            request.user == self.user
+                && request.device == self.rt.device.to_string()
+                && request.workspace == self.workspace.to_string(),
+            "scope mismatch"
+        );
+        match request.op {
+            Operation::Status {} => {}
+            Operation::Cancel {
+                slot,
+                attempt,
+                generation,
+                state,
+            } => {
+                let record = db
+                    .active()
+                    .await?
+                    .into_iter()
+                    .find(|r| r.slot == slot)
+                    .context("slot empty")?;
+                let a = record.assignment()?;
+                ensure!(
+                    a.attempt_id == attempt
+                        && generation.to_string() == a.fencing_token
+                        && record.state() == state
+                        && matches!(state.as_str(), "preparing" | "running"),
+                    "stale action"
+                );
+                let cancel = &self.executing.get(&attempt).context("not executing")?.0;
+                ensure!(
+                    db.transition(attempt, &record.phase, "STOPPING").await?,
+                    "slot changed"
+                );
+                cancel.send_replace(true);
+            }
+            op => {
+                let mut settings = self.settings.clone();
+                let mut paused = self.paused;
+                match op {
+                    Operation::Pause {} => paused = true,
+                    Operation::Resume {} => paused = false,
+                    Operation::Configure { settings: new } => {
+                        ensure!(new.revision == settings.revision, "stale revision");
+                        settings = new;
+                    }
+                    _ => unreachable!(),
+                }
+                settings.revision += 1;
+                db.update(&self.binding, &settings, paused).await?;
+                self.settings = settings;
+                self.paused = paused;
+            }
+        };
+        let records = db.active().await?;
+        let pending = db.pending().await?.map(|row| row.0);
+        let (effective, available, reason) = self.capacity(&records, pending.is_some());
+        let mut slots = vec![];
+        for n in 1..=self
+            .settings
+            .limit
+            .max(records.last().map_or(0, |r| r.slot))
+            .max(pending.unwrap_or(0))
+        {
+            if let Some(r) = records.iter().find(|r| r.slot == n) {
+                let a = r.assignment()?;
+                let mut slot = json!({"slot":n,"state":r.state(),"name":a.title,"attempt":a.attempt_id,
+                    "generation":a.fencing_token.parse::<u64>()?,"startedAt":r.started});
+                if let Some(usage) = self.usage.get(&a.attempt_id) {
+                    slot["memoryMiB"] = json!(usage.memory);
+                    if let Some(cpu) = usage.cpu {
+                        slot["cpuPercent"] = json!(cpu);
+                    }
+                }
+                if let Some(heartbeat) = &r.heartbeat {
+                    slot["heartbeat"] = json!(heartbeat);
+                }
+                if r.phase == "QUARANTINED" {
+                    slot["reason"] = json!("stop_unconfirmed");
+                }
+                slots.push(slot);
+            } else {
+                let state = if Some(n) == pending {
+                    "preparing"
+                } else if n > effective || self.paused {
+                    "draining"
+                } else {
+                    "idle"
+                };
+                slots.push(json!({"slot":n,"state":state}));
+            }
+        }
+        let count = |state: &str| records.iter().filter(|r| r.phase == state).count();
+        Ok(
+            json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
+          "online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
+          "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
+          "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),
+          "effective":effective,"quota":self.quota,"settings":self.settings,"slots":slots}),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_excess_fields_and_unscoped_commands() {
+        let mut req = json!({"v":1,"id":"req","nonce":"session","user":"u","workspace":"ws","device":"d","op":"status"});
+        assert!(serde_json::from_value::<Request>(req.clone()).is_ok());
+        req["extra"] = json!(1);
+        assert!(serde_json::from_value::<Request>(req.clone()).is_err());
+        req.as_object_mut().unwrap().remove("extra");
+        req.as_object_mut().unwrap().remove("user");
+        assert!(serde_json::from_value::<Request>(req).is_err());
+    }
+}

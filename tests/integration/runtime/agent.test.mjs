@@ -1,0 +1,228 @@
+// Linux. Build veriq-agent and veriq-supervisor first and provision the pinned browser.
+// A local HTTP fixture injects response loss. The Agent, Supervisor and Worker are real.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const engineId = "node24-playwright1.65.0-chromium1254-linux-x64";
+const device = randomUUID();
+const workspace = randomUUID();
+const token = randomUUID();
+const scope = { device, workspace, user: "local" };
+
+async function until(check) {
+    for (let i = 0; i < 500; i++) {
+        const result = await check();
+        if (result) return result;
+        await sleep(100);
+    }
+    assert.fail("timed out waiting for runtime transition");
+}
+
+async function ipc(profile, op, fields = {}) {
+    const id = randomUUID();
+    const nonce = await readFile(join(profile, "nonce"), "utf8");
+    const socket = createConnection(join(profile, "agent.sock"));
+    socket.write(`${JSON.stringify({ ...scope, id, nonce, v: 1, op, ...fields })}\n`);
+    let data = "";
+    for await (const chunk of socket) data += chunk;
+    const reply = JSON.parse(data);
+    assert.equal(reply.id, id);
+    return reply;
+}
+
+test(
+    "single-use offline grant, parallel slots, crash recovery and exact receipt replay",
+    { timeout: 180000 },
+    async (t) => {
+        const root = await mkdtemp(join(tmpdir(), "veriq-test-"));
+        const profile = join(root, "profile");
+        const pending = [];
+        const assigned = new Map();
+        const complete = new Map();
+        const heartbeats = new Set();
+        const proofs = new Map();
+        const files = new Set();
+        let report;
+        let first;
+        let lost;
+        const server = createServer(async (req, res) => {
+            assert.equal(req.headers.authorization, `Bearer ${token}`);
+            const parts = req.url.split("/");
+            const op = parts.at(-1);
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const bytes = Buffer.concat(chunks);
+            const send = (value) => res.end(JSON.stringify(value));
+            if (req.method === "PUT") {
+                assert.equal(op, digest(bytes));
+                files.add(op);
+                return send({});
+            }
+            const body = JSON.parse(bytes);
+            if (op === "presence") {
+                return send({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", quota: 2 });
+            }
+            if (op === "offline") {
+                report = body;
+                return send({ receipt: randomUUID() });
+            }
+            if (op === "claims") {
+                if (!first) {
+                    first = bytes;
+                    return req.socket.destroy();
+                }
+                if (!assigned.size) assert.deepEqual(bytes, first);
+                if (!pending.length) return res.writeHead(204).end();
+                const a = pending.shift();
+                assigned.set(a.attemptId, a);
+                return send(a);
+            }
+            const id = parts.at(-2);
+            assert.equal(body.leaseToken, assigned.get(id).leaseToken);
+            assert.equal(body.fencingToken, "1");
+            if (op === "heartbeat") heartbeats.add(id);
+            if (op === "stop") {
+                assert.equal(body.proof.drained, true);
+                assert.equal(body.proof.attempt_id, id);
+                proofs.set(id, body.proof);
+            }
+            if (op === "complete") {
+                assert.ok(proofs.has(id));
+                if (!lost) {
+                    lost = { id, bytes };
+                    return req.socket.destroy();
+                }
+                if (id === lost.id) assert.deepEqual(bytes, lost.bytes);
+                complete.set(id, body);
+            }
+            return send({
+                phase: "RUNNING",
+                capacity: op === "complete" ? "RELEASED" : "HELD",
+                cancel: false,
+                serverTime: new Date().toISOString(),
+                expiresAt: new Date(Date.now() + 60000).toISOString(),
+                receipt: op === "complete" ? id : null,
+            });
+        });
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        const env = {
+            ...process.env,
+            VERIQ_SERVER: origin,
+            VERIQ_PROFILE: profile,
+            VERIQ_USER: scope.user,
+            VERIQ_TOKEN_FILE: join(root, "token"),
+            VERIQ_DEVICE: device,
+            VERIQ_WORKSPACE: workspace,
+            VERIQ_OFFLINE_PUBLIC_KEY: join(root, "trusted.key"),
+        };
+        delete env.VERIQ_OFFLINE_PACKAGE;
+        await writeFile(env.VERIQ_TOKEN_FILE, token, { mode: 0o600 });
+        const logs = [];
+        let agent;
+        const start = (more = {}) => {
+            agent = spawn(resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq-agent"), [], {
+                env: { ...env, ...more },
+            });
+            agent.stderr.on("data", (b) => logs.push(String(b)));
+            return once(agent, "exit");
+        };
+        t.after(async () => {
+            if (agent?.exitCode == null && !agent?.signalCode) agent.kill("SIGKILL");
+            server.closeAllConnections();
+            server.close();
+            if (!t.passed) console.error(logs.join("").slice(-2000));
+            await rm(root, { recursive: true, force: true });
+        });
+        const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+        await writeFile(env.VERIQ_OFFLINE_PUBLIC_KEY, publicKey.export({ format: "der", type: "spki" }).subarray(-32));
+        const script =
+            "export default async ({page,expect,data})=>{await page.setContent('<b>hello</b>');expect(await page.textContent('b')).toBe('hello');await page.waitForTimeout(data.delay)}";
+        const common = { script, sha256: digest(script), timeoutMs: 50000, title: "greeting" };
+        const pkg = {
+            ...common,
+            v: 1,
+            packageId: randomUUID(),
+            runtimeId: device,
+            workspaceId: workspace,
+            user: "local",
+            engineId,
+            server: origin,
+            issuedAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 120000).toISOString(),
+            data: { delay: 10 },
+        };
+        const payload = JSON.stringify(pkg);
+        const signature = sign(null, Buffer.from(payload), privateKey).toString("hex");
+        const offline = { VERIQ_OFFLINE_PACKAGE: join(root, "offline.json") };
+        await writeFile(offline.VERIQ_OFFLINE_PACKAGE, JSON.stringify({ payload: `${payload} `, signature }));
+        assert.equal((await start(offline))[0], 1);
+        await writeFile(offline.VERIQ_OFFLINE_PACKAGE, JSON.stringify({ payload, signature }));
+        assert.equal((await start(offline))[0], 0);
+        assert.equal((await start(offline))[0], 1);
+        const attempts = join(profile, "execution/attempts");
+        const [offlineId] = await readdir(attempts);
+        const exported = JSON.parse(await readFile(join(attempts, offlineId, "report.json")));
+        assert.equal(exported.outcome, "PASSED");
+        const assignment = (delay) => ({
+            ...common,
+            timeoutMs: 120000,
+            nonce: randomUUID(),
+            jobId: randomUUID(),
+            attemptId: randomUUID(),
+            leaseToken: randomUUID(),
+            fencingToken: "1",
+            data: { delay },
+        });
+        const a = assignment(30000);
+        const b = assignment(12000);
+        pending.push(a, b);
+        const firstExit = start();
+        await until(async () => (await readdir(profile)).includes("agent.sock"));
+        const call = (op, fields) => ipc(profile, op, fields);
+        assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
+        const settings = { ...(await call("status")).data.settings, limit: 2, memoryMiB: 128 };
+        assert.equal((await call("configure", { settings })).ok, true);
+        assert.equal((await call("configure", { settings })).ok, false);
+        await until(async () => (await call("status")).data.running === 2);
+        const snapshot = (await call("pause")).data;
+        assert.equal(snapshot.running, 2);
+        const slot = snapshot.slots.find((s) => s.attempt === a.attemptId);
+        const cancel = { slot: slot.slot, state: "running", attempt: slot.attempt, generation: slot.generation };
+        assert.equal((await call("cancel", { ...cancel, generation: 2 })).ok, false);
+        assert.equal((await call("cancel", cancel)).ok, true);
+        await until(() => complete.size === 2);
+        assert.equal(complete.get(a.attemptId).outcome, "CANCELLED");
+        assert.equal(complete.get(b.attemptId).outcome, "PASSED");
+        assert.ok(heartbeats.has(b.attemptId));
+        assert.equal(complete.get(b.attemptId).manifest.artifacts.length, 2);
+        assert.ok(complete.get(b.attemptId).manifest.artifacts.every((hash) => files.has(hash)));
+        assert.deepEqual(report, exported);
+        assert.equal((await call("cancel", cancel)).ok, false);
+        const c = assignment(30000);
+        pending.push(c);
+        await call("resume");
+        await until(async () => (await call("status")).data.running === 1);
+        agent.kill("SIGKILL");
+        await firstExit;
+        await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
+        const lastExit = start();
+        await until(() => complete.has(c.attemptId));
+        assert.equal(complete.get(c.attemptId).outcome, "INCOMPLETE");
+        assert.equal(assigned.size, 3);
+        agent.kill("SIGTERM");
+        assert.equal((await lastExit)[0], 0);
+        assert.ok(!logs.join("").includes(token));
+    },
+);

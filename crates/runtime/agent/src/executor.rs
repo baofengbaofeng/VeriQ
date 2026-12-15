@@ -1,0 +1,303 @@
+use crate::{
+    Runtime,
+    journal::{Record, digest},
+    profile,
+    transport::{Assignment, Rejection, boot_ms},
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{env, path::Path, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{ChildStdin, Command},
+    sync::watch,
+    time::{sleep, timeout},
+};
+
+async fn send(input: &mut ChildStdin, body: Value) -> Result<()> {
+    let mut bytes = serde_json::to_vec(&body)?;
+    bytes.push(b'\n');
+    ensure!(bytes.len() <= 1 << 20, "supervisor message too large");
+    timeout(Duration::from_secs(5), input.write_all(&bytes)).await??;
+    Ok(())
+}
+
+pub async fn execute(
+    rt: Runtime,
+    a: Assignment,
+    mut cancelled: watch::Receiver<bool>,
+    offline_deadline: Option<u64>,
+) -> Result<()> {
+    let id = a.attempt_id;
+    let dir = profile::dir(&rt.root, id);
+    ensure!(
+        digest(&a.script) == a.sha256 && a.data.is_object() && a.timeout_ms > 0,
+        "invalid executable assignment"
+    );
+    let mut cmd = Command::new(&rt.supervisor);
+    cmd.env_clear().stdin(Stdio::piped()).stdout(Stdio::piped());
+    for key in [
+        "PATH",
+        "HOME",
+        "VERIQ_TRUSTED_TESTS",
+        "VERIQ_WORKER",
+        "PLAYWRIGHT_BROWSERS_PATH",
+    ] {
+        if let Some(value) = env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    // Never kill the subreaper on drop. Closing stdin signals it to drain first.
+    let mut child = cmd.spawn()?;
+    let mut input = child.stdin.take().context("missing supervisor channel")?;
+    let mut output =
+        BufReader::new(child.stdout.take().context("missing supervisor output")?).take(65536);
+    send(
+        &mut input,
+        json!({"type":"PREPARE","attempt_id":id,"device_id":rt.device,"nonce":a.nonce,
+       "fence":a.fencing_token.parse::<u64>()?,"script":a.script,"data":a.data,"dir":dir}),
+    )
+    .await?;
+    let mut line = String::new();
+    timeout(Duration::from_secs(15), output.read_line(&mut line)).await??;
+    let ready: Value = serde_json::from_str(&line)?;
+    ensure!(
+        ready["type"] == "READY" && ready["supervisor_pid"] == json!(child.id()),
+        "invalid supervisor identity"
+    );
+    rt.db.identity(id, &ready).await?;
+    let start = boot_ms();
+    let grant = if let Some(deadline) = offline_deadline {
+        deadline
+    } else {
+        let lease = rt.api.call(&a, &rt.epoch, "activate", json!({})).await?;
+        ensure!(lease.permits_execution(), "activation denied");
+        lease.deadline(start)
+    };
+    ensure!(
+        !rt.api.revoked() && !*cancelled.borrow(),
+        "cancelled before activation"
+    );
+    ensure!(
+        rt.db.transition(id, "PREPARING", "ACTIVATED").await?,
+        "activation denied"
+    );
+    let hard = boot_ms().saturating_add(a.timeout_ms);
+    let mut deadline = grant.min(hard);
+    ensure!(
+        rt.db.transition(id, "ACTIVATED", "RUNNING").await?,
+        "start denied"
+    );
+    let budget = deadline.saturating_sub(boot_ms());
+    ensure!(
+        budget > 100 && !*cancelled.borrow(),
+        "insufficient start budget"
+    );
+    send(
+        &mut input,
+        json!({"type":"START","budget_ms":budget,"deadline_boot_ms":deadline}),
+    )
+    .await?;
+    let mut retry = 10_000;
+    loop {
+        let wait = deadline.saturating_sub(boot_ms());
+        if wait == 0 || *cancelled.borrow() || rt.api.revoked() {
+            break;
+        }
+        tokio::select! {
+            exit=child.wait()=>{ensure!(exit?.success(),"supervisor exited");return Ok(())}
+            _=cancelled.changed()=>break,
+            _=sleep(Duration::from_millis(wait.min(retry)))=>{}
+        }
+        if boot_ms() >= deadline {
+            break;
+        }
+        if offline_deadline.is_some() {
+            continue;
+        }
+        let sent = boot_ms();
+        let result = tokio::select! {
+            response=rt.api.call(&a,&rt.epoch,"heartbeat",json!({}))=>response,
+            exit=child.wait()=>{ensure!(exit?.success(),"supervisor exited");return Ok(())}
+            _=cancelled.changed()=>break,
+        };
+        match result {
+            Ok(reply) if reply.permits_execution() && boot_ms() < deadline => {
+                deadline = reply.deadline(sent).min(hard);
+                let budget = deadline.saturating_sub(boot_ms());
+                if budget < 100 {
+                    break;
+                }
+                send(
+                    &mut input,
+                    json!({"type":"RENEW","budget_ms":budget,"deadline_boot_ms":deadline}),
+                )
+                .await?;
+                rt.db.heartbeat(id).await?;
+                retry = 10_000;
+            }
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<Rejection>(),
+                    Some(Rejection(0 | 429 | 500..=599, _))
+                ) =>
+            {
+                retry = 1000;
+            }
+            _ => break,
+        }
+    }
+    rt.db.transition(id, "RUNNING", "STOPPING").await?;
+    // Supervisor deadline enforces timeouts. Explicit cancel is distinct from timeout.
+    if boot_ms() < deadline {
+        send(&mut input, json!({"type":"CANCEL"})).await?;
+    }
+    timeout(Duration::from_secs(7), child.wait()).await??;
+    Ok(())
+}
+
+async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let file = tokio::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(path)
+        .await?;
+    ensure!(file.metadata().await?.is_file(), "invalid evidence file");
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).await?;
+    ensure!(bytes.len() as u64 <= limit, "evidence too large");
+    Ok(bytes)
+}
+
+pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()> {
+    let dir = profile::dir(&rt.root, a.attempt_id);
+    let terminal: Value = serde_json::from_slice(&read(&dir.join("stopped.json"), 65536).await?)?;
+    let identity: Value = if let Some(identity) = &record.identity {
+        serde_json::from_str(identity)?
+    } else {
+        serde_json::from_slice(&read(&dir.join("prepared.json"), 65536).await?)?
+    };
+    let proof = &terminal["proof"];
+    ensure!(
+        terminal["type"] == "STOPPED"
+            && proof["scope"] == "linux_subreaper"
+            && proof["drained"] == true
+            && proof["gate_closed"] == true
+            && proof["attempt_id"] == json!(a.attempt_id)
+            && proof["device_id"] == json!(rt.device)
+            && proof["nonce"] == a.nonce
+            && proof["fence"] == a.fencing_token.parse::<u64>()?
+            && proof["sequence"].as_u64().is_some_and(|v| v > 0),
+        "stop proof mismatch"
+    );
+    for key in [
+        "supervisor_pid",
+        "worker_pid",
+        "supervisor_start",
+        "worker_start",
+        "boot_id",
+    ] {
+        ensure!(
+            !identity[key].is_null() && identity[key] == proof[key],
+            "process identity mismatch"
+        );
+    }
+    rt.db.stopped(a.attempt_id, &terminal).await
+}
+
+async fn upload(rt: &Runtime, a: &Assignment, terminal: &Value, cursor: i64) -> Result<Value> {
+    let dir = profile::dir(&rt.root, a.attempt_id);
+    let mut hashes = Vec::new();
+    for artifact in terminal["artifacts"]
+        .as_array()
+        .context("invalid manifest")?
+    {
+        let name = artifact["name"].as_str().context("missing artifact name")?;
+        ensure!(
+            matches!(name, "screenshot.png" | "trace.zip"),
+            "invalid artifact"
+        );
+        let bytes = read(&dir.join("evidence").join(name), 32 * 1024 * 1024).await?;
+        let (hash, bytes) = tokio::task::spawn_blocking(move || (digest(&bytes), bytes)).await?;
+        ensure!(
+            artifact["size"] == bytes.len() && artifact["sha256"] == hash,
+            "corrupt artifact"
+        );
+        rt.api.upload(a, &hash, bytes).await?;
+        hashes.push(hash);
+    }
+    let events = read(&dir.join("events.jsonl"), 1024 * 1024).await?;
+    let mut sequence = 0i64;
+    for line in events
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let event: Value = serde_json::from_slice(line)?;
+        sequence += 1;
+        ensure!(event["seq"] == sequence, "event gap");
+        if sequence > cursor {
+            rt.api
+                .call(
+                    a,
+                    &rt.epoch,
+                    "events",
+                    json!({"sequence":sequence,"event":event}),
+                )
+                .await?;
+            rt.db.event(a.attempt_id, sequence).await?;
+        }
+    }
+    Ok(json!({"artifacts":hashes,"eventCount":sequence,"reason":terminal["reason"]}))
+}
+
+pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()> {
+    let path = profile::key(&rt.root, a.attempt_id);
+    let terminal: Value =
+        serde_json::from_str(record.terminal.as_deref().context("missing stop proof")?)?;
+    a.lease_token = profile::secret(&path).unwrap_or_default();
+    let proof = json!({"proof":terminal["proof"]});
+    let finalize = async {
+        if a.lease_token.is_empty() {
+            bail!(Rejection(409, None));
+        }
+        let manifest = if let Some(manifest) = record.manifest {
+            serde_json::from_str(&manifest)?
+        } else {
+            let manifest = upload(&rt, &a, &terminal, record.sequence).await?;
+            sqlx::query("UPDATE attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?").bind(manifest.to_string()).bind(a.attempt_id.to_string()).execute(&rt.db.0).await?;
+            manifest
+        };
+        rt.api.call(&a, &rt.epoch, "stop", proof.clone()).await?;
+        rt.api
+            .call(
+                &a,
+                &rt.epoch,
+                "complete",
+                json!({"outcome":terminal["outcome"],"manifest":manifest}),
+            )
+            .await
+    };
+    let reply = match finalize.await {
+        Ok(reply) => reply,
+        Err(error) => {
+            match error.downcast_ref::<Rejection>() {
+                Some(Rejection(409 | 410 | 422, _)) => {}
+                _ => return Err(error),
+            }
+            // Reconciliation never restores a lease or starts another worker.
+            a.lease_token.clear();
+            rt.api.call(&a, &rt.epoch, "reconcile", proof).await?
+        }
+    };
+    ensure!(reply.capacity == "RELEASED", "server retained capacity");
+    rt.db
+        .close(
+            a.attempt_id,
+            reply.receipt.as_deref().unwrap_or("RECONCILED"),
+        )
+        .await?;
+    if path.exists() {
+        tokio::fs::remove_file(path).await?;
+    }
+    Ok(())
+}

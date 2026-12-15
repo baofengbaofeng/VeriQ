@@ -1,0 +1,238 @@
+use crate::{admission::Settings, transport::Assignment};
+use anyhow::{Context, Result, ensure};
+use chrono::Utc;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use sqlx::{
+    SqlitePool,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
+};
+use std::{path::Path, time::Duration};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct Journal(pub SqlitePool);
+
+#[derive(sqlx::FromRow)]
+pub struct Record {
+    pub slot: u32,
+    pub assignment: String,
+    pub phase: String,
+    pub identity: Option<String>,
+    pub terminal: Option<String>,
+    pub manifest: Option<String>,
+    pub heartbeat: Option<String>,
+    pub started: String,
+    pub sequence: i64,
+}
+impl Record {
+    pub fn assignment(&self) -> Result<Assignment> {
+        Ok(serde_json::from_str(&self.assignment)?)
+    }
+    pub fn state(&self) -> &'static str {
+        match self.phase.as_str() {
+            "PREPARING" | "ACTIVATED" => "preparing",
+            "RUNNING" => "running",
+            "STOPPING" => "stopping",
+            "SETTLING" => "reconciling",
+            _ => "quarantined",
+        }
+    }
+}
+pub fn digest(bytes: impl AsRef<[u8]>) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+impl Journal {
+    pub async fn open(root: &Path) -> Result<Self> {
+        let opts = SqliteConnectOptions::new()
+            .filename(root.join("database/runtime.db"))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
+            .busy_timeout(Duration::from_secs(2))
+            .foreign_keys(true);
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(3))
+            .connect_with(opts)
+            .await?;
+        let mut tx = db.begin().await?;
+        let version: i32 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut *tx)
+            .await?;
+        if version == 0 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0001_initial/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            ensure!(version == 1, "unsupported runtime schema");
+        }
+        let checks: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_all(&mut *tx)
+            .await?;
+        ensure!(checks == ["ok"], "runtime journal integrity failure");
+        tx.commit().await?;
+        Ok(Self(db))
+    }
+    pub async fn policy(&self, binding: &str, limit: u32) -> Result<(Settings, bool)> {
+        let row: Option<(String, String, bool)> = sqlx::query_as(
+            "SELECT binding,settings,paused FROM desired_state ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_optional(&self.0)
+        .await?;
+        if let Some((owner, value, paused)) = row {
+            ensure!(owner == binding, "profile scope mismatch");
+            let settings: Settings = serde_json::from_str(&value)?;
+            settings.validate()?;
+            return Ok((settings, paused));
+        }
+        let settings = Settings {
+            revision: 1,
+            limit,
+            dynamic: true,
+            memory: 1024,
+            disk: 512,
+            transfers: 2,
+        };
+        self.update(binding, &settings, false).await?;
+        Ok((settings, false))
+    }
+    pub async fn update(&self, binding: &str, s: &Settings, paused: bool) -> Result<()> {
+        s.validate()?;
+        sqlx::query("INSERT INTO desired_state(binding,revision,settings,paused,created_by,updated_by) VALUES(?,?,?,?,json_extract(?,'$[3]'),json_extract(?,'$[3]'))")
+          .bind(binding).bind(s.revision).bind(serde_json::to_string(s)?).bind(paused).bind(binding).bind(binding).execute(&self.0).await?;
+        Ok(())
+    }
+    pub async fn reserve(&self, slot: u32, request: &str) -> Result<()> {
+        let result=sqlx::query("INSERT INTO pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempt_journal WHERE slot=? AND phase!='CLOSED')")
+          .bind(slot).bind(request).bind(digest(request)).bind(slot).execute(&self.0).await?;
+        ensure!(result.rows_affected() == 1, "slot occupied");
+        Ok(())
+    }
+    pub async fn pending(&self) -> Result<Option<(u32, String)>> {
+        let row: Option<(u32, String, String)> =
+            sqlx::query_as("SELECT slot,request,sha256 FROM pending_claim")
+                .fetch_optional(&self.0)
+                .await?;
+        if let Some((slot, request, hash)) = row {
+            ensure!(digest(&request) == hash, "claim digest mismatch");
+            return Ok(Some((slot, request)));
+        }
+        Ok(None)
+    }
+    pub async fn register(&self, request: &str, assignment: Option<&Assignment>) -> Result<()> {
+        let mut tx = self.0.begin().await?;
+        let slot: u32 =
+            sqlx::query_scalar("DELETE FROM pending_claim WHERE request=? RETURNING slot")
+                .bind(request)
+                .fetch_one(&mut *tx)
+                .await
+                .context("claim identity mismatch")?;
+        if let Some(a) = assignment {
+            sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
+              .bind(slot).bind(a.attempt_id.to_string()).bind(serde_json::to_string(&a)?).bind(Utc::now().to_rfc3339())
+              .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn active(&self) -> Result<Vec<Record>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM attempt_journal WHERE phase!='CLOSED' ORDER BY slot")
+                .fetch_all(&self.0)
+                .await?,
+        )
+    }
+    pub async fn identity(&self, id: Uuid, value: &Value) -> Result<()> {
+        sqlx::query("UPDATE attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND identity IS NULL")
+           .bind(value.to_string()).bind(id.to_string()).execute(&self.0).await?;
+        Ok(())
+    }
+    pub async fn transition(&self, id: Uuid, from: &str, to: &str) -> Result<bool> {
+        Ok(sqlx::query("UPDATE attempt_journal SET phase=?, updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase=?")
+            .bind(to).bind(id.to_string()).bind(from).execute(&self.0).await?.rows_affected()==1)
+    }
+    pub async fn heartbeat(&self, id: Uuid) -> Result<()> {
+        sqlx::query(
+            "UPDATE attempt_journal SET heartbeat=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
+        )
+        .bind(Utc::now().to_rfc3339())
+        .bind(id.to_string())
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+    pub async fn quarantine(&self, id: Uuid) -> Result<()> {
+        sqlx::query("UPDATE attempt_journal SET phase='QUARANTINED',updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase NOT IN ('CLOSED','SETTLING','QUARANTINED')")
+          .bind(id.to_string()).execute(&self.0).await?;
+        Ok(())
+    }
+    pub async fn stopped(&self, id: Uuid, body: &Value) -> Result<()> {
+        ensure!(sqlx::query("UPDATE attempt_journal SET phase='SETTLING',terminal=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND terminal IS NULL")
+            .bind(body.to_string()).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"duplicate terminal");
+        Ok(())
+    }
+    pub async fn event(&self, id: Uuid, sequence: i64) -> Result<()> {
+        sqlx::query(
+            "UPDATE attempt_journal SET sequence=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
+        )
+        .bind(sequence)
+        .bind(id.to_string())
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+    pub async fn close(&self, id: Uuid, receipt: &str) -> Result<()> {
+        ensure!(sqlx::query("UPDATE attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING'")
+          .bind(receipt).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"receipt without verified stop");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile;
+    use serde_json::json;
+    #[tokio::test]
+    async fn restart_replays_only_the_reserved_request_and_registration_is_atomic() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("profile");
+        let guard = profile::lock(&root)?;
+        assert!(profile::lock(&root).is_err());
+        let db = Journal::open(&root).await?;
+        let binding = r#"["server","workspace","device","actor"]"#;
+        db.policy(binding, 2).await?;
+        assert!(db.policy("other", 2).await.is_err());
+        let id: i64 = sqlx::query_scalar("SELECT id FROM desired_state")
+            .fetch_one(&db.0)
+            .await?;
+        assert_eq!(id, 10000);
+        let request = r#"{"requestId":"original"}"#;
+        db.reserve(1, request).await?;
+        assert!(db.reserve(2, request).await.is_err());
+        db.0.close().await;
+        drop(guard);
+        let _guard = profile::lock(&root)?;
+        let db = Journal::open(&root).await?;
+        assert_eq!(db.pending().await?, Some((1, request.to_string())));
+        let a: Assignment = serde_json::from_value(
+            json!({"jobId":Uuid::new_v4(),"attemptId":Uuid::new_v4(),"nonce":"fixture",
+         "fencingToken":"1","title":"example","timeoutMs":10000,"leaseToken":"sensitive","script":"sensitive","data":{"sensitive":1},"sha256":"dummy"}),
+        )?;
+        db.register(request, Some(&a)).await?;
+        assert!(!db.active().await?[0].assignment.contains("sensitive"));
+        assert!(db.pending().await?.is_none());
+        db.reserve(2, request).await?;
+        assert!(db.register(request, Some(&a)).await.is_err());
+        assert!(db.pending().await?.is_some());
+        db.register(request, None).await?;
+        db.quarantine(a.attempt_id).await?;
+        assert!(db.close(a.attempt_id, "receipt").await.is_err());
+        assert!(db.reserve(1, request).await.is_err());
+        Ok(())
+    }
+}

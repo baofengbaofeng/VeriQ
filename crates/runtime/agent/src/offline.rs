@@ -1,0 +1,194 @@
+//! Headless, single-use offline assignments. The trust anchor is operator provisioned,
+//! never selected by a package. No online credential is loaded in this mode.
+use crate::{
+    Journal, Metrics, Pressure, Runtime, executor,
+    journal::{Record, digest},
+    profile,
+    transport::{Api, Assignment, boot_ms},
+};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
+use ring::signature::{ED25519, UnparsedPublicKey};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{env, fs, path::PathBuf};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    payload: String,
+    signature: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Package {
+    v: u8,
+    package_id: Uuid,
+    runtime_id: Uuid,
+    workspace_id: Uuid,
+    server: String,
+    user: String,
+    issued_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+    engine_id: String,
+    title: String,
+    sha256: String,
+    script: String,
+    data: Value,
+    timeout_ms: u64,
+}
+
+fn verify(raw: &[u8], key: &[u8]) -> Result<(Package, String)> {
+    let envelope: Envelope = serde_json::from_slice(raw)?;
+    let bytes = envelope.payload.as_bytes();
+    UnparsedPublicKey::new(&ED25519, key)
+        .verify(bytes, &hex::decode(envelope.signature)?)
+        .map_err(|_| anyhow::anyhow!("signature verification failed"))?;
+    let p: Package = serde_json::from_slice(bytes)?;
+    ensure!(
+        p.v == 1
+            && p.engine_id == "node24-playwright1.65.0-chromium1254-linux-x64"
+            && p.sha256 == digest(&p.script)
+            && !p.script.trim().is_empty()
+            && !p.title.trim().is_empty()
+            && p.data.is_object()
+            && (101..=60000).contains(&p.timeout_ms)
+            && p.issued_at <= Utc::now()
+            && p.expires_at > Utc::now(),
+        "invalid offline authorization"
+    );
+    Ok((p, digest(bytes)))
+}
+
+pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
+    ensure!(
+        fs::metadata(&path)?.len() <= 768 * 1024,
+        "package too large"
+    );
+    let key = fs::read(env::var("VERIQ_OFFLINE_PUBLIC_KEY")?)?;
+    let (p, hash) = verify(&fs::read(path)?, &key)?;
+    let api = Api::new(env::var("VERIQ_SERVER")?, String::new())?;
+    ensure!(
+        p.server == api.server
+            && p.runtime_id.to_string() == env::var("VERIQ_DEVICE")?
+            && p.workspace_id.to_string() == env::var("VERIQ_WORKSPACE")?
+            && p.user == env::var("VERIQ_USER").unwrap_or_else(|_| "local".into()),
+        "scope mismatch"
+    );
+    let supervisor = env::var_os("VERIQ_SUPERVISOR")
+        .map(PathBuf::from)
+        .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))
+        .canonicalize()?;
+    let binding = json!([api.server, p.workspace_id, p.runtime_id, p.user]).to_string();
+    let (policy, paused) = db.policy(&binding, 1).await?;
+    let rt = Runtime {
+        api,
+        device: p.runtime_id,
+        epoch: String::new(),
+        db,
+        root,
+        supervisor,
+    };
+    // Offline recovery can only finish the original report, never issue a second START.
+    for record in rt.db.active().await? {
+        let a = record.assignment()?;
+        if record.phase != "SETTLING" {
+            rt.db.quarantine(a.attempt_id).await?;
+            executor::recover(&rt, &record, &a).await?;
+        }
+    }
+    for record in rt.db.active().await? {
+        ensure!(
+            export(&rt, &record.assignment()?, &record).await?,
+            "online reconciliation required"
+        );
+    }
+    let metrics = Metrics::read(&rt.root, Metrics::default())?;
+    ensure!(
+        !paused
+            && rt.db.pending().await?.is_none()
+            && metrics.memory * 100 < metrics.total * 85
+            && Pressure::default().effective(&policy, 1, metrics, 0, 0).0 > 0,
+        "admission denied"
+    );
+    let id = Uuid::new_v4();
+    let a = Assignment {
+        attempt_id: id,
+        job_id: p.package_id,
+        fencing_token: "1".into(),
+        nonce: Uuid::new_v4().to_string(),
+        title: p.title,
+        timeout_ms: p.timeout_ms,
+        lease_token: String::new(),
+        script: p.script,
+        data: p.data,
+        sha256: p.sha256,
+    };
+    let remain = (p.expires_at - Utc::now()).num_milliseconds();
+    ensure!(remain > 5000, "insufficient authorization");
+    let deadline = boot_ms() + remain as u64 - 5000;
+    let mut tx = rt.db.0.begin().await?;
+    sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,?,?,'PREPARING',?)")
+        .bind(id.to_string()).bind(serde_json::to_string(&a)?).bind(Utc::now().to_rfc3339()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES(?,?,?)")
+        .bind(p.package_id.to_string())
+        .bind(id.to_string())
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let (_cancel, rx) = tokio::sync::watch::channel(false);
+    if executor::execute(rt.clone(), a, rx, Some(deadline))
+        .await
+        .is_err()
+    {
+        rt.db.quarantine(id).await?;
+    }
+    let record = rt.db.active().await?.pop().context("missing assignment")?;
+    let a = record.assignment()?;
+    executor::recover(&rt, &record, &a).await?;
+    let record = rt.db.active().await?.pop().context("missing terminal")?;
+    ensure!(export(&rt, &a, &record).await?, "export failed");
+    tracing::info!(target:"veriq.runtime",source="agent",event="offline.exported",attempt=%id);
+    Ok(())
+}
+
+pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<bool> {
+    let id = a.attempt_id.to_string();
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT digest FROM offline_queue WHERE attempt=?")
+            .bind(&id)
+            .fetch_optional(&rt.db.0)
+            .await?;
+    let Some(hash) = hash else { return Ok(false) };
+    let terminal: Value =
+        serde_json::from_str(record.terminal.as_deref().context("missing terminal")?)?;
+    let report=json!({"packageId":a.job_id,"attemptId":id,"proof":terminal["proof"],"outcome":terminal["outcome"],
+        "manifest":{"source":"OFFLINE","packageSha256":hash,"scriptSha256":a.sha256,"reason":terminal["reason"],"artifacts":terminal["artifacts"]}}).to_string();
+    let file = profile::dir(&rt.root, a.attempt_id).join("report.json");
+    let output = report.clone();
+    tokio::task::spawn_blocking(move || profile::persist(&file, &output)).await??;
+    sqlx::query("UPDATE offline_queue SET report=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?")
+        .bind(report)
+        .bind(id)
+        .execute(&rt.db.0)
+        .await?;
+    rt.db.close(a.attempt_id, "LOCAL_EXPORT").await?;
+    Ok(true)
+}
+
+pub async fn sync(rt: Runtime) -> Result<()> {
+    let pending:Option<(i64,String)>=sqlx::query_as("SELECT id,report FROM offline_queue WHERE report IS NOT NULL AND receipt IS NULL ORDER BY id LIMIT 1")
+       .fetch_optional(&rt.db.0).await?;
+    if let Some((id, report)) = pending {
+        let receipt = rt.api.offline(report).await?;
+        sqlx::query("UPDATE offline_queue SET receipt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(receipt)
+            .bind(id)
+            .execute(&rt.db.0)
+            .await?;
+    }
+    Ok(())
+}

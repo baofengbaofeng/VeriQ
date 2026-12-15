@@ -1,0 +1,266 @@
+use anyhow::{Result, bail, ensure};
+use chrono::{DateTime, Utc};
+use reqwest::{Client, RequestBuilder, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+use veriq_telemetry::TraceContext;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Presence {
+    pub runtime_id: Uuid,
+    pub workspace_id: Uuid,
+    pub session_epoch: String,
+    pub quota: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    pub attempt_id: Uuid,
+    pub job_id: Uuid,
+    pub fencing_token: String,
+    pub nonce: String,
+    pub title: String,
+    pub timeout_ms: u64,
+    #[serde(default, skip_serializing)]
+    pub lease_token: String,
+    #[serde(default, skip_serializing)]
+    pub script: String,
+    #[serde(default, skip_serializing)]
+    pub data: Value,
+    pub sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reply {
+    pub phase: String,
+    pub capacity: String,
+    pub cancel: bool,
+    pub receipt: Option<String>,
+    pub server_time: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub fn boot_ms() -> u64 {
+    let ts = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+}
+
+impl Reply {
+    pub fn permits_execution(&self) -> bool {
+        self.capacity == "HELD"
+            && !self.cancel
+            && matches!(self.phase.as_str(), "ACTIVATED" | "RUNNING")
+    }
+
+    pub fn deadline(&self, sent: u64) -> u64 {
+        let granted = (self.expires_at - self.server_time)
+            .num_milliseconds()
+            .clamp(0, 60000) as u64;
+        sent + granted.saturating_sub(5000)
+    }
+}
+
+#[derive(Debug)]
+pub struct Rejection(pub u16, pub Option<Duration>);
+impl std::fmt::Display for Rejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "runtime API rejected request ({})", self.0)
+    }
+}
+impl std::error::Error for Rejection {}
+
+#[derive(Clone)]
+pub struct Api {
+    control: Client,
+    upload: Client,
+    pub server: String,
+    token: Arc<String>,
+    revoked: Arc<AtomicBool>,
+    trace: TraceContext,
+}
+impl Api {
+    pub fn new(server: String, token: String) -> Result<Self> {
+        let url = Url::parse(&server)?;
+        let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        ensure!(
+            url.has_host()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && url.path() == "/"
+                && (url.scheme() == "https" || (url.scheme() == "http" && loopback)),
+            "expected HTTPS origin or loopback HTTP"
+        );
+        let client = |s| {
+            Client::builder()
+                .timeout(Duration::from_secs(s))
+                .connect_timeout(Duration::from_secs(3))
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .build()
+        };
+        Ok(Self {
+            control: client(5)?,
+            upload: client(25)?,
+            server: url.origin().ascii_serialization(),
+            token: Arc::new(token),
+            revoked: Arc::default(),
+            trace: TraceContext::new(),
+        })
+    }
+    pub fn revoked(&self) -> bool {
+        self.revoked.load(Ordering::Acquire)
+    }
+    pub fn for_attempt(&self) -> Self {
+        Self {
+            trace: TraceContext::new(),
+            ..self.clone()
+        }
+    }
+    fn path(&self, op: &str) -> String {
+        format!("{}/api/v1/runtime/{op}", self.server)
+    }
+    async fn send(&self, mut req: RequestBuilder, op: &str, method: &str) -> Result<Option<Value>> {
+        let ctx = self.trace.child();
+        for (key, value) in ctx.headers() {
+            req = req.header(key, value);
+        }
+        let start = Instant::now();
+        let res = req.bearer_auth(self.token.as_str()).send().await;
+        let status = res.as_ref().map_or(0, |r| r.status().as_u16());
+        if !(200..300).contains(&status) {
+            self.trace.span().in_scope(||tracing::error!(target:"veriq.runtime",tag="_com_http_failure",cspanid=ctx.span_id(),
+                uri=op,method=method,proc_time=start.elapsed().as_secs_f64(),errno=status,errmsg="runtime API unavailable"));
+            if status == 401 || status == 403 {
+                self.revoked.store(true, Ordering::Release);
+            }
+            let retry = res.ok().and_then(|r| {
+                r.headers()
+                    .get("retry-after")?
+                    .to_str()
+                    .ok()?
+                    .parse::<u64>()
+                    .ok()
+            });
+            bail!(Rejection(
+                status,
+                retry.map(|s| Duration::from_secs(s.clamp(1, 3600)))
+            ));
+        }
+        self.trace.span().in_scope(|| {
+            tracing::info!(target:"veriq.runtime",tag="_com_http_success",cspanid=ctx.span_id(),
+            uri=op,method=method,proc_time=start.elapsed().as_secs_f64(),errno=status)
+        });
+        if status == 204 || method == "PUT" {
+            return Ok(None);
+        }
+        let mut response = res?;
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(
+                body.len() + chunk.len() <= 2 * 1024 * 1024,
+                "response exceeds size limit"
+            );
+            body.extend(chunk);
+        }
+        Ok(Some(serde_json::from_slice(&body)?))
+    }
+    pub async fn presence(&self) -> Result<Presence> {
+        let result = self
+            .send(
+                self.control.post(self.path("presence")).json(&json!({})),
+                "presence",
+                "POST",
+            )
+            .await?;
+        Ok(serde_json::from_value(result.unwrap_or_default())?)
+    }
+    pub async fn offline(&self, report: String) -> Result<String> {
+        let req = self
+            .upload
+            .post(self.path("offline"))
+            .header("content-type", "application/json")
+            .body(report);
+        let result = self.send(req, "offline", "POST").await?.unwrap_or_default();
+        let receipt = result["receipt"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("missing acknowledgment"))?;
+        Ok(receipt.to_owned())
+    }
+    pub async fn claim(&self, body: String) -> Result<Option<Assignment>> {
+        let req = self
+            .control
+            .post(self.path("claims"))
+            .header("content-type", "application/json")
+            .body(body);
+        Ok(self
+            .send(req, "claims", "POST")
+            .await?
+            .map(serde_json::from_value)
+            .transpose()?)
+    }
+    pub async fn call(
+        &self,
+        a: &Assignment,
+        epoch: &str,
+        op: &str,
+        mut body: Value,
+    ) -> Result<Reply> {
+        body["sessionEpoch"] = json!(epoch);
+        body["fencingToken"] = json!(a.fencing_token);
+        if !a.lease_token.is_empty() {
+            body["leaseToken"] = json!(a.lease_token);
+        }
+        let req = self
+            .control
+            .post(self.path(&format!("attempts/{}/{op}", a.attempt_id)))
+            .json(&body);
+        Ok(serde_json::from_value(
+            self.send(req, op, "POST").await?.unwrap_or_default(),
+        )?)
+    }
+    pub async fn upload(&self, a: &Assignment, hash: &str, bytes: Vec<u8>) -> Result<()> {
+        let req = self
+            .upload
+            .put(self.path(&format!("attempts/{}/artifacts/{hash}", a.attempt_id)))
+            .header("x-lease-token", &a.lease_token)
+            .header("x-fencing-token", &a.fencing_token)
+            .body(bytes);
+        self.send(req, "artifacts", "PUT").await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lease_uses_request_start_and_a_capped_server_delta() {
+        let mut reply = Reply {
+            phase: "ACTIVATED".into(),
+            capacity: "HELD".to_owned(),
+            cancel: false,
+            receipt: None,
+            server_time: Utc::now(),
+            expires_at: Utc::now(),
+        };
+        for (seconds, expected) in [(90, 55000), (25, 20000), (2, 0), (-3, 0)] {
+            reply.expires_at = reply.server_time + chrono::Duration::seconds(seconds);
+            assert_eq!(reply.deadline(200), 200 + expected);
+        }
+        assert!(Api::new("http://remote.example".into(), "token".into()).is_err());
+    }
+}

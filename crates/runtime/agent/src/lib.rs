@@ -1,0 +1,383 @@
+//! Single-owner Linux agent. Only the coordinator can create or transfer a reservation.
+#![forbid(unsafe_code)]
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod admission;
+mod executor;
+mod ipc;
+mod journal;
+mod offline;
+mod profile;
+mod transport;
+mod usage;
+
+use admission::{Metrics, Pressure, Settings};
+use anyhow::{Context, Result, ensure};
+use journal::{Journal, Record};
+use serde_json::json;
+use std::{
+    collections::HashMap,
+    env,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use tokio::{sync::watch, task::JoinHandle};
+use transport::{Api, Assignment, Presence, Rejection};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct Runtime {
+    api: Api,
+    device: Uuid,
+    epoch: String,
+    db: Journal,
+    root: PathBuf,
+    supervisor: PathBuf,
+}
+impl Runtime {
+    fn for_attempt(&self) -> Self {
+        Self {
+            api: self.api.for_attempt(),
+            ..self.clone()
+        }
+    }
+}
+
+type Execution = (watch::Sender<bool>, JoinHandle<Result<()>>);
+type Claim = JoinHandle<Result<Option<Assignment>>>;
+struct Coordinator {
+    rt: Runtime,
+    user: String,
+    workspace: Uuid,
+    binding: String,
+    settings: Settings,
+    paused: bool,
+    metrics: Metrics,
+    sampled: Instant,
+    usage: HashMap<Uuid, usage::Sample>,
+    pressure: Pressure,
+    executing: HashMap<Uuid, Execution>,
+    settling: HashMap<Uuid, JoinHandle<Result<()>>>,
+    retry: HashMap<Uuid, Instant>,
+    in_flight: Option<(String, Claim)>,
+    next_claim: Instant,
+    presence: Option<JoinHandle<Result<Presence>>>,
+    next_presence: Instant,
+    last_seen: Instant,
+    quota: u32,
+    offline_upload: Option<JoinHandle<Result<()>>>,
+}
+impl Coordinator {
+    fn online(&self) -> bool {
+        !self.rt.api.revoked() && self.last_seen.elapsed() < Duration::from_secs(20)
+    }
+    fn capacity(&self, records: &[Record], pending: bool) -> (u32, u32, Option<&'static str>) {
+        let occupied = records.len() as u32 + u32::from(pending);
+        let uploads = records.iter().filter(|r| r.phase == "SETTLING").count() as u32;
+        let (effective, resource) =
+            self.pressure
+                .effective(&self.settings, self.quota, self.metrics, occupied, uploads);
+        let stop = if !self.online() {
+            Some("offline")
+        } else if self.paused {
+            Some("paused")
+        } else if records.iter().any(|r| r.phase == "QUARANTINED") {
+            Some("stop_unconfirmed")
+        } else {
+            None
+        };
+        let available = if stop.is_some() {
+            0
+        } else {
+            effective.saturating_sub(occupied)
+        };
+        let reason = stop
+            .or_else(|| (effective < self.settings.limit || available == 0).then_some(resource));
+        (effective, available, reason)
+    }
+
+    async fn refresh(&mut self) -> Result<()> {
+        let now = Instant::now();
+        if self.presence.as_ref().is_some_and(|p| p.is_finished()) {
+            if let Ok(p) = self.presence.take().unwrap().await? {
+                ensure!(
+                    p.runtime_id == self.rt.device
+                        && p.workspace_id == self.workspace
+                        && p.session_epoch == self.rt.epoch,
+                    "runtime session changed"
+                );
+                self.last_seen = now;
+                self.quota = p.quota;
+            }
+        }
+        if self.presence.is_none() && now >= self.next_presence && !self.rt.api.revoked() {
+            let api = self.rt.api.clone();
+            self.presence = Some(tokio::spawn(async move { api.presence().await }));
+            if self.offline_upload.as_ref().is_none_or(|p| p.is_finished()) {
+                if let Some(task) = self.offline_upload.take()
+                    && !matches!(task.await, Ok(Ok(())))
+                {
+                    tracing::warn!(target:"veriq.runtime",source="agent",event="offline.retry");
+                }
+                self.offline_upload = Some(tokio::spawn(offline::sync(self.rt.for_attempt())));
+            }
+            self.next_presence = now + Duration::from_secs(5);
+        }
+        Ok(())
+    }
+
+    async fn poll_claim(&mut self) -> Result<()> {
+        if !self
+            .in_flight
+            .as_ref()
+            .is_some_and(|(_, h)| h.is_finished())
+        {
+            return Ok(());
+        }
+        let (request, handle) = self.in_flight.take().unwrap();
+        let jitter = Duration::from_millis(Uuid::new_v4().as_u128() as u64 % 500);
+        match handle.await? {
+            Err(error) => {
+                let delay = error
+                    .downcast_ref::<Rejection>()
+                    .and_then(|r| r.1)
+                    .unwrap_or(Duration::from_secs(2));
+                self.next_claim = Instant::now() + delay + jitter;
+            }
+            Ok(None) => {
+                self.rt.db.register(&request, None).await?;
+                self.next_claim = Instant::now() + Duration::from_secs(1) + jitter;
+            }
+            Ok(Some(a)) => {
+                let id = a.attempt_id;
+                ensure!(
+                    !a.lease_token.is_empty() && a.fencing_token.parse::<u64>()? > 0,
+                    "incomplete claim"
+                );
+                let path = profile::key(&self.rt.root, id);
+                let token = a.lease_token.clone();
+                tokio::task::spawn_blocking(move || profile::persist(&path, &token)).await??;
+                self.rt.db.register(&request, Some(&a)).await?;
+                let (cancel, rx) = watch::channel(false);
+                self.executing.insert(
+                    id,
+                    (
+                        cancel,
+                        tokio::spawn(executor::execute(self.rt.for_attempt(), a, rx, None)),
+                    ),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    async fn supervise(&mut self) -> Result<()> {
+        let done: Vec<_> = self
+            .executing
+            .iter()
+            .filter(|(_, (_, h))| h.is_finished())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in done {
+            if !matches!(self.executing.remove(&id).unwrap().1.await, Ok(Ok(()))) {
+                tracing::warn!(target:"veriq.runtime",source="agent",event="attempt.interrupted",attempt=%id);
+            }
+        }
+        let done: Vec<_> = self
+            .settling
+            .iter()
+            .filter(|(_, h)| h.is_finished())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in done {
+            if !matches!(self.settling.remove(&id).unwrap().await, Ok(Ok(()))) {
+                tracing::warn!(target:"veriq.runtime",source="agent",event="attempt.retry",attempt=%id);
+                self.retry
+                    .insert(id, Instant::now() + Duration::from_secs(2));
+            }
+        }
+        for record in self.rt.db.active().await? {
+            let a = record.assignment()?;
+            let id = a.attempt_id;
+            if self.executing.contains_key(&id)
+                || self.settling.contains_key(&id)
+                || self.retry.get(&id).is_some_and(|&t| t > Instant::now())
+            {
+                continue;
+            }
+            self.retry.remove(&id);
+            if record.phase != "SETTLING" {
+                if executor::recover(&self.rt, &record, &a).await.is_err() {
+                    self.rt.db.quarantine(id).await?;
+                    self.retry
+                        .insert(id, Instant::now() + Duration::from_secs(2));
+                }
+            } else if offline::export(&self.rt, &a, &record).await? {
+                continue;
+            } else if self.settling.len() < self.settings.transfers as usize && self.online() {
+                self.settling.insert(
+                    id,
+                    tokio::spawn(executor::settle(self.rt.for_attempt(), record, a)),
+                );
+            }
+        }
+        Ok(())
+    }
+    async fn tick(&mut self) -> Result<()> {
+        self.refresh().await?;
+        self.poll_claim().await?;
+        self.supervise().await?;
+        let records = self.rt.db.active().await?;
+        let pending = self.rt.db.pending().await?;
+        if self.sampled.elapsed() >= Duration::from_secs(1) {
+            let root = self.rt.root.clone();
+            let prev = self.metrics;
+            self.metrics =
+                tokio::task::spawn_blocking(move || Metrics::read(&root, prev)).await??;
+            let roots = usage::roots(&records);
+            let samples = std::mem::take(&mut self.usage);
+            self.usage = tokio::task::spawn_blocking(move || usage::read(roots, samples)).await?;
+            self.sampled = Instant::now();
+            self.pressure.observe(
+                self.metrics,
+                self.sampled,
+                &self.settings,
+                records.len() as u32,
+            );
+        }
+        if self.in_flight.is_some() || self.next_claim > Instant::now() || !self.online() {
+            return Ok(());
+        }
+        let request = if let Some((_, request)) = pending {
+            // Never rewrite a pending claim under a fresh request UUID or session.
+            let body: serde_json::Value = serde_json::from_str(&request)?;
+            ensure!(
+                body["sessionEpoch"] == self.rt.epoch && body["runtimeId"] == json!(self.rt.device),
+                "pending session mismatch"
+            );
+            request
+        } else {
+            let (effective, available, _) = self.capacity(&records, false);
+            if available == 0 {
+                return Ok(());
+            }
+            let slot = (1..=effective)
+                .find(|&n| records.iter().all(|r| r.slot != n))
+                .context("no slot")?;
+            let request=json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
+                "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
+                    "os":"linux","arch":"x86_64","engineId":"node24-playwright1.65.0-chromium1254-linux-x64",
+                    "headless":true,"isolation":"L1"
+                }}).to_string();
+            self.rt.db.reserve(slot, &request).await?;
+            request
+        };
+        let api = self.rt.api.clone();
+        self.in_flight = Some((
+            request.clone(),
+            tokio::spawn(async move { api.claim(request).await }),
+        ));
+        Ok(())
+    }
+
+    async fn serve(&mut self) -> Result<()> {
+        let mut commands = ipc::listen(&self.rt.root)?;
+        let mut stop = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        let mut timer = tokio::time::interval(Duration::from_millis(200));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        tracing::info!(target:"veriq.runtime",source="agent",event="agent.started");
+        loop {
+            tokio::select! {
+                _=stop.recv()=>break,
+                _=tokio::signal::ctrl_c()=>break,
+                command=commands.recv()=>self.dispatch(command.context("IPC unavailable")?).await,
+                _=timer.tick()=>self.tick().await?,
+            }
+        }
+        Ok(())
+    }
+    async fn shutdown(&mut self) {
+        for (cancel, _) in self.executing.values() {
+            cancel.send_replace(true);
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                if self.supervise().await.is_err() {
+                    break;
+                }
+                if self.executing.is_empty()
+                    && self.settling.is_empty()
+                    && self
+                        .rt
+                        .db
+                        .active()
+                        .await
+                        .is_ok_and(|records| records.iter().all(|r| r.phase == "QUARANTINED"))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await;
+        let _ = std::fs::remove_file(self.rt.root.join("agent.sock"));
+    }
+}
+
+pub async fn run() -> Result<()> {
+    let root = PathBuf::from(env::var("VERIQ_PROFILE")?);
+    let _guard = profile::lock(&root)?;
+    let db = Journal::open(&root).await?;
+    if let Some(path) = env::var_os("VERIQ_OFFLINE_PACKAGE") {
+        return offline::run(root, db, PathBuf::from(path)).await;
+    }
+    let token = profile::secret(Path::new(&env::var("VERIQ_TOKEN_FILE")?))?;
+    let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
+    let presence = api.presence().await?;
+    let supervisor = env::var_os("VERIQ_SUPERVISOR")
+        .map(PathBuf::from)
+        .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))
+        .canonicalize()
+        .context("missing supervisor")?;
+    let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
+    ensure!(!user.trim().is_empty(), "missing local user");
+    let binding = json!([api.server, presence.workspace_id, presence.runtime_id, user]).to_string();
+    let limit = env::var("VERIQ_LIMIT")
+        .unwrap_or_else(|_| "1".into())
+        .parse()?;
+    let (settings, paused) = db.policy(&binding, limit).await?;
+    let metrics = Metrics::read(&root, Metrics::default())?;
+    let rt = Runtime {
+        api,
+        device: presence.runtime_id,
+        epoch: presence.session_epoch,
+        root,
+        db,
+        supervisor,
+    };
+    let now = Instant::now();
+    let mut agent = Coordinator {
+        rt,
+        user,
+        binding,
+        workspace: presence.workspace_id,
+        settings,
+        paused,
+        metrics,
+        sampled: now,
+        usage: HashMap::new(),
+        pressure: Pressure::default(),
+        executing: HashMap::new(),
+        settling: HashMap::new(),
+        retry: HashMap::new(),
+        in_flight: None,
+        next_claim: now,
+        presence: None,
+        next_presence: now + Duration::from_secs(5),
+        last_seen: now,
+        quota: presence.quota,
+        offline_upload: None,
+    };
+    let result = agent.serve().await;
+    agent.shutdown().await;
+    result
+}

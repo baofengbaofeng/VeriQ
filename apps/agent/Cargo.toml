@@ -1,0 +1,10 @@
+[package]
+name = "veriq-agent"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+veriq-runtime-agent = { path = "../../crates/runtime/agent" }
+veriq-telemetry = { path = "../../crates/foundation/telemetry" }
+tokio.workspace = true
+tracing = "0.1"

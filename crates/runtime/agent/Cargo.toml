@@ -1,0 +1,23 @@
+[package]
+name = "veriq-runtime-agent"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, features = ["sqlite"] }
+tokio = { workspace = true, features = ["full"] }
+uuid = { workspace = true, features = ["v4"] }
+tracing = "0.1"
+ring = "0.17"
+hex.workspace = true
+veriq-telemetry = { path = "../../foundation/telemetry" }
+rustix = { version = "1", features = ["fs", "process", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
