@@ -169,8 +169,13 @@ fn drafts(root: &Path) -> Result<PathBuf> {
 
 impl Recorder {
     fn launch(host: &Host, actor: String) -> Result<Self> {
-        let node = PathBuf::from(env::var_os("VERIQ_NODE").ok_or(DENIED)?);
-        let cache = PathBuf::from(env::var_os("PLAYWRIGHT_BROWSERS_PATH").ok_or(DENIED)?);
+        let (node, cache) = match veriq_platform_native::installation::engines() {
+            Some(bundle) => (bundle.node, bundle.browsers),
+            None => (
+                PathBuf::from(env::var_os("VERIQ_NODE").ok_or(DENIED)?),
+                PathBuf::from(env::var_os("PLAYWRIGHT_BROWSERS_PATH").ok_or(DENIED)?),
+            ),
+        };
         if !node.is_absolute() || !cache.is_absolute() {
             return Err(DENIED);
         }

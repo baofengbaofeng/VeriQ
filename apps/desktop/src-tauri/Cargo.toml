@@ -11,6 +11,7 @@ license = "AGPL-3.0-only"
 tauri-build = "2"
 
 [dependencies]
+veriq-platform-native = { path = "../../../crates/platform/native" }
 veriq-desktop-contract = { path="../../../crates/contracts/desktop" }
 jsonschema = { version = "=0.66.1", default-features = false }
 tauri = { version = "2", features = ["tray-icon"] }
@@ -44,6 +45,3 @@ rustix = { version = "1", features = ["process", "fs"] }
 log-probe = []
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
-
-[target.'cfg(any(windows,target_os="macos"))'.dependencies]
-veriq-platform-native = { path = "../../../crates/platform/native" }

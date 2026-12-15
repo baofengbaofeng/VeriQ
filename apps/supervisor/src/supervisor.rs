@@ -54,12 +54,19 @@ fn capture(input: impl Read + Send + 'static, mut output: File) {
 }
 
 fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Guard)> {
-    let worker = env::var_os("VERIQ_WORKER")
-        .map(PathBuf::from)
+    let bundle = platform::installation::engines();
+    let worker = bundle
+        .as_ref()
+        .map(|b| b.worker.clone())
+        .or_else(|| env::var_os("VERIQ_WORKER").map(PathBuf::from))
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/runner-worker/src/main.ts")
         });
-    let mut command = process::Command::new("node");
+    let mut command = process::Command::new(
+        bundle
+            .as_ref()
+            .map_or(Path::new("node"), |b| b.node.as_path()),
+    );
     command
         .arg("--max-old-space-size=384")
         .arg(worker.canonicalize()?)
@@ -92,7 +99,9 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
     // Resolve the pinned cache from the supervisor's environment, before the
     // worker gets its isolated per-attempt profile. Playwright on Windows
     // uses LOCALAPPDATA even when HOME points to a different shell profile.
-    if env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_none()
+    if let Some(bundle) = bundle {
+        command.env("PLAYWRIGHT_BROWSERS_PATH", bundle.browsers);
+    } else if env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_none()
         && let Some(home) = env::var_os(if cfg!(windows) {
             "LOCALAPPDATA"
         } else {

@@ -1,0 +1,73 @@
+name: Native client test packages
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/rust-native-candidates.yml
+      - distribution/*.mjs
+      - deploy/windows/services/**
+      - deploy/macos/launchd/**
+  workflow_dispatch:
+    inputs:
+      retain:
+        description: Keep test packages as repository artifacts for one day
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  clients:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_INCREMENTAL: 0
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.veriq-browsers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
+      - run: pnpm --filter @veriq/desktop build:renderer
+      - run: node --test distribution/platform.test.mjs
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-ChildItem deploy/windows/services/*.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw $errors }
+          }
+      - if: runner.os == 'macOS'
+        run: |
+          plutil -lint deploy/macos/launchd/com.veriq.agent.plist
+          bash -n deploy/macos/launchd/manage.sh
+      - shell: bash
+        run: |
+          set -euo pipefail
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo fetch --locked --target "$host"
+          cargo fetch --locked --target "$host" --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: cargo build --locked --release -p veriq-agent -p veriq-supervisor -p veriq
+      - run: cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: node distribution/native-candidates.mjs "${{ runner.temp }}/packages"
+      - uses: actions/upload-artifact@v4
+        if: inputs.retain
+        with:
+          name: client-test-${{ matrix.os }}-${{ github.sha }}
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: ${{ runner.temp }}/packages/

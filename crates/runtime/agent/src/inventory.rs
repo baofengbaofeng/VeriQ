@@ -11,6 +11,9 @@ use std::{
 };
 
 fn cache() -> Option<PathBuf> {
+    if let Some(engines) = veriq_platform_native::installation::engines() {
+        return Some(engines.browsers);
+    }
     if let Some(path) = env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
         let path = PathBuf::from(path);
         return path.is_absolute().then_some(path);
@@ -80,7 +83,10 @@ fn version(output: &[u8]) -> Option<&str> {
     .then_some(raw)
 }
 async fn node() -> Option<String> {
-    let mut cmd = tokio::process::Command::new("node");
+    let mut cmd = tokio::process::Command::new(
+        veriq_platform_native::installation::engines()
+            .map_or_else(|| PathBuf::from("node"), |engines| engines.node),
+    );
     cmd.arg("--version")
         .env_clear()
         .stdin(Stdio::null())

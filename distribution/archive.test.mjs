@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { native } from "./platform.mjs";
 import { test } from "node:test";
 
 const folder = resolve(process.argv[2]);
@@ -19,7 +20,7 @@ function unpack(t, product) {
     const scratch = fs.mkdtempSync(join(tmpdir(), "veriq-candidate-"));
     const root = join(scratch, "verified");
     t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
-    const file = `veriq-${product}-${products[product].version}-linux-x64.tar.gz`;
+    const file = `veriq-${product}-${products[product].version}-${native.label}.tar.gz`;
     const args = [release, "verify", "--archive", join(folder, file), "--key", key];
     execFileSync(process.execPath, [...args, "--out", root], { stdio: "inherit" });
     assert.ok(fs.existsSync(join(root, "sbom.cdx.json")));
@@ -30,7 +31,11 @@ function unpack(t, product) {
 test("CLI is browser independent and modified payloads cannot pass signature verification", (t) => {
     const { root, file, args } = unpack(t, "cli");
     assert.equal(fs.existsSync(join(root, "engines")), false);
-    const result = execFileSync(join(root, "bin/veriq"), ["--version"], { cwd: root, env: {}, encoding: "utf8" });
+    const result = execFileSync(join(root, "bin/veriq" + native.suffix), ["--version"], {
+        cwd: root,
+        env: {},
+        encoding: "utf8",
+    });
     assert.equal(result.trim(), `veriq ${products.cli.version}`);
     for (const suffix of ["", ".sig", ".sha256"])
         fs.copyFileSync(join(folder, file + suffix), join(root, file + suffix));
@@ -43,30 +48,50 @@ test("CLI is browser independent and modified payloads cannot pass signature ver
 
 test("relocated Runtime loads bundled Node, compiler and browser from a clean environment", async (t) => {
     const { root } = unpack(t, "runtime");
-    fs.accessSync(join(root, "bin/veriq-agent-delegated"), fs.constants.X_OK);
-    fs.accessSync(join(root, "deploy/linux/isolation/build-image"), fs.constants.X_OK);
-    fs.accessSync(join(root, "deploy/linux/isolation/guest.mjs"), fs.constants.R_OK);
-    for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
-        fs.accessSync(join(root, "deploy/linux/systemd", unit), fs.constants.R_OK);
+    if (native.platform === "linux") {
+        fs.accessSync(join(root, "bin/veriq-agent-delegated"), fs.constants.X_OK);
+        fs.accessSync(join(root, "deploy/linux/isolation/build-image"), fs.constants.X_OK);
+        fs.accessSync(join(root, "deploy/linux/isolation/guest.mjs"), fs.constants.R_OK);
+        for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
+            fs.accessSync(join(root, "deploy/linux/systemd", unit), fs.constants.R_OK);
+        }
+    } else {
+        fs.accessSync(
+            join(root, native.windows ? "deploy/windows/services/install.ps1" : "deploy/macos/launchd/manage.sh"),
+        );
     }
     const source = `export default async function test({page,data,expect}) {
         await page.setContent("<h1>OK</h1>");
         await expect(page.locator("h1")).toHaveText(data.title);
     }`;
     const built = JSON.parse(
-        execFileSync(join(root, "engines/node/bin/node"), [join(root, "engines/packages/compiler/src/control.mjs")], {
-            cwd: root,
-            input: source,
-            env: {},
-            encoding: "utf8",
-        }),
+        execFileSync(
+            join(root, "engines/node/bin/node" + native.suffix),
+            [join(root, "engines/packages/compiler/src/control.mjs")],
+            {
+                cwd: root,
+                input: source,
+                env: {},
+                encoding: "utf8",
+            },
+        ),
     );
     assert.deepEqual(built.diagnostics, []);
-    const supervisor = spawn(join(root, "bin/veriq-supervisor"), [], {
-        cwd: root,
-        stdio: ["pipe", "pipe", "inherit"],
-        env: { PATH: "/usr/bin:/bin", VERIQ_TRUSTED_TESTS: process.env.VERIQ_TRUSTED_TESTS ?? "" },
-    });
+    const supervisor = spawn(
+        join(root, native.platform === "linux" ? "libexec/veriq-supervisor" : "bin/veriq-supervisor" + native.suffix),
+        [],
+        {
+            cwd: root,
+            stdio: ["pipe", "pipe", "inherit"],
+            env: {
+                SystemRoot: process.env.SystemRoot,
+                PATH: native.windows ? join(process.env.SystemRoot, "System32") : "/usr/bin:/bin",
+                VERIQ_WORKER: join(root, "missing-worker.ts"),
+                PLAYWRIGHT_BROWSERS_PATH: join(root, "missing-browser"),
+                VERIQ_TRUSTED_TESTS: process.env.VERIQ_TRUSTED_TESTS ?? "",
+            },
+        },
+    );
     t.after(() => supervisor.stdin.end());
     const done = once(supervisor, "exit");
     const send = (message) => supervisor.stdin.write(`${JSON.stringify(message)}\n`);

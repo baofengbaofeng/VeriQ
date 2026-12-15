@@ -62,7 +62,7 @@ jobs:
           pnpm --filter @veriq/runner-worker check
           pnpm --filter @veriq/runner-worker test
           node tests/acceptance/rust/check.mjs
-          node --test distribution/lifecycle.test.mjs distribution/licenses/verify.test.mjs
+          node --test distribution/platform.test.mjs distribution/lifecycle.test.mjs distribution/licenses/verify.test.mjs
       - run: |
           echo "VERIQ_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           echo "VERIQ_ASSET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"

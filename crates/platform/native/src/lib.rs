@@ -1,5 +1,6 @@
 //! Attempt containment providers. Exactly one worker may be created per supervisor.
 #![cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub mod installation;
 use std::{
     fs, io,
     path::Path,

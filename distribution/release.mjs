@@ -1,6 +1,7 @@
-// Linux candidate packages. A build consumes already compiled native binaries,
+// Native candidate packages. A build consumes already compiled native binaries,
 // the frozen source checkout, its installed pnpm graph and explicit signing key.
 // The signing key is never stored in an archive or passed to a subprocess.
+import { validatedTarget, archiveTools, browserLink, native, portable, launcher } from "./platform.mjs";
 import { manage } from "./lifecycle.mjs";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -13,7 +14,7 @@ import { parseArgs } from "node:util";
 const root = resolve(import.meta.dirname, "..");
 const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
 const supplementalNotices = JSON.parse(fs.readFileSync(join(root, "distribution/licenses/supplements.json")));
-const target = "x86_64-unknown-linux-gnu";
+const { target, suffix } = native;
 const optionNames = [
     "root",
     "product",
@@ -38,7 +39,7 @@ const {
     },
 });
 if (opts.help) {
-    console.log(`Build or verify a Linux x64 candidate archive
+    console.log(`Build or verify a native candidate archive
 
   node distribution/release.mjs build --product PRODUCT --key PRIVATE.pem --out DIRECTORY
       [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR] [--verified NEW_DIRECTORY]
@@ -85,7 +86,7 @@ function frontendInventory(product, stage, components) {
                 name: pkg.name,
                 version: pkg.version,
                 license: pkg.license ?? "NOASSERTION",
-                licenseFiles: fs.existsSync(licenseDir) ? relative(stage, licenseDir) : null,
+                licenseFiles: fs.existsSync(licenseDir) ? portable(relative(stage, licenseDir)) : null,
             });
         }
         for (const name of Object.keys(pkg.dependencies ?? {}).sort()) visit(locatePackage(dir, name));
@@ -93,7 +94,7 @@ function frontendInventory(product, stage, components) {
     visit(join(root, product === "server" ? "web" : "desktop"));
 }
 
-const releaseName = (product) => `veriq-${product}-${productMap[product].version}-linux-x64.tar.gz`;
+const releaseName = (product) => `veriq-${product}-${productMap[product].version}-${native.label}.tar.gz`;
 const json = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const directory = (path) => fs.mkdirSync(path, { recursive: true });
@@ -130,13 +131,16 @@ function copy(source, dest, mode = 0o644) {
     fs.chmodSync(dest, mode);
 }
 
-function tree(source, dest, exclude = []) {
+function tree(source, dest, exclude = [], framework) {
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
         if (exclude.includes(entry.name)) continue;
         const from = join(source, entry.name);
         const to = join(dest, entry.name);
-        if (entry.isDirectory()) tree(from, to, exclude);
-        else copy(from, to, fs.lstatSync(from).mode & 0o111 ? 0o755 : 0o644);
+        if (entry.isDirectory()) tree(from, to, exclude, framework);
+        else if (framework && entry.isSymbolicLink()) {
+            directory(dirname(to));
+            fs.symlinkSync(browserLink(from, framework), to);
+        } else copy(from, to, fs.lstatSync(from).mode & 0o111 ? 0o755 : 0o644);
     }
 }
 
@@ -148,9 +152,23 @@ function collect(dir, base = dir) {
             files.push(...collect(path, base));
             continue;
         }
+        const name = portable(relative(base, path));
+        if (
+            native.platform === "darwin" &&
+            entry.isSymbolicLink() &&
+            /^engines\/browsers\/chromium-1254\//.test(name)
+        ) {
+            files.push({ path: name, link: browserLink(path, join(base, "engines/browsers/chromium-1254")) });
+            continue;
+        }
         assert(entry.isFile(), "links and devices are forbidden");
         const { size, mode } = fs.statSync(path);
-        files.push({ path: relative(base, path), size, executable: Boolean(mode & 0o111), sha256: digest(path) });
+        files.push({
+            path: name,
+            size,
+            executable: native.windows ? name.endsWith(".exe") : Boolean(mode & 0o111),
+            sha256: digest(path),
+        });
     }
     return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
@@ -204,7 +222,7 @@ function cargoInventory(manifest, roles, stage, components) {
                 name: pkg.name,
                 version: pkg.version,
                 license: pkg.license ?? "NOASSERTION",
-                licenseFiles: fs.existsSync(dir) ? relative(stage, dir) : null,
+                licenseFiles: fs.existsSync(dir) ? portable(relative(stage, dir)) : null,
             });
         }
         for (const dep of graph.get(id) ?? []) if (dep.dep_kinds.some((d) => d.kind !== "dev")) visit(dep.pkg);
@@ -241,7 +259,7 @@ function javascript(packages, stage, components) {
             name: pkg.name,
             version: pkg.version,
             license: pkg.license ?? "NOASSERTION",
-            licenseFiles: fs.existsSync(licenseDir) ? relative(stage, licenseDir) : null,
+            licenseFiles: fs.existsSync(licenseDir) ? portable(relative(stage, licenseDir)) : null,
         });
         for (const name of Object.keys(pkg.dependencies ?? {}).sort()) {
             visit(locatePackage(source, name), join(engines, "node_modules", name));
@@ -252,7 +270,7 @@ function javascript(packages, stage, components) {
     assert.equal(seen.get("playwright-core"), "1.65.0");
     assert.equal(seen.get("typescript"), "5.9.3");
     assert.equal(process.versions.node, "24.22.3");
-    const node = join(engines, "node/bin/node");
+    const node = join(engines, "node/bin/node" + suffix);
     copy(fs.realpathSync(process.execPath), node, 0o755);
     const license = join(root, "distribution/licenses/node/LICENSE-v24.22.3");
     assert.equal(digest(license), "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace");
@@ -328,27 +346,58 @@ function browsers(stage, components, headed) {
     const base = opts.browsers ?? process.env.PLAYWRIGHT_BROWSERS_PATH;
     assert(base, "--browsers or PLAYWRIGHT_BROWSERS_PATH is required");
     const inventory = read(join(stage, "engines/node_modules/playwright-core/browsers.json"));
-    for (const [name, revision, folder, license] of [
+    for (const [name, revision, folder, binary] of [
         [
             "chromium-headless-shell",
             "1254",
             "chromium_headless_shell-1254",
-            "chrome-headless-shell-linux64/LICENSE.headless_shell",
+            `chrome-headless-shell-${native.chrome}/chrome-headless-shell${suffix}`,
         ],
-        ["ffmpeg", "1013", "ffmpeg-1013", "COPYING.LGPLv2.1"],
-        ...(headed ? [["chromium", "1254", "chromium-1254", "chrome-linux64/ABOUT"]] : []),
+        [
+            "ffmpeg",
+            "1013",
+            "ffmpeg-1013",
+            native.windows ? "ffmpeg-win64.exe" : native.platform === "darwin" ? "ffmpeg-mac" : "ffmpeg-linux",
+        ],
+        ...(headed
+            ? [
+                  [
+                      "chromium",
+                      "1254",
+                      "chromium-1254",
+                      `chrome-${native.chrome}/` +
+                          (native.platform === "darwin"
+                              ? "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+                              : "chrome" + suffix),
+                  ],
+              ]
+            : []),
     ]) {
         const record = inventory.browsers.find((b) => b.name === name);
         assert.equal(record.revision, revision);
         if (name.startsWith("chromium")) assert.equal(record.browserVersion, "158.0.8127.18");
-        tree(join(base, folder), join(stage, "engines/browsers", folder), ["DEPENDENCIES_VALIDATED"]);
-        copy(join(base, folder, license), join(stage, "licenses", name, basename(license)));
+        const source = fs.realpathSync(join(base, folder));
+        assert(fs.statSync(join(source, binary)).isFile(), "missing pinned engine executable " + binary);
+        tree(
+            source,
+            join(stage, "engines/browsers", folder),
+            ["DEPENDENCIES_VALIDATED"],
+            native.platform === "darwin" && name === "chromium" ? source : undefined,
+        );
+        const licenseDir = join(stage, "licenses", name);
+        notices(source, licenseDir);
+        if (name.startsWith("chromium")) {
+            const dir = dirname(join(source, binary));
+            notices(dir, licenseDir);
+            if (fs.existsSync(join(dir, "ABOUT"))) copy(join(dir, "ABOUT"), join(licenseDir, "ABOUT"));
+            if (name === "chromium" && native.platform === "darwin") notices(join(dir, "../Resources"), licenseDir);
+        }
         components.set(`pkg:generic/${name}@${revision}`, {
             type: "application",
             name,
             version: record.browserVersion ?? revision,
             license: "NOASSERTION",
-            licenseFiles: `licenses/${name}`,
+            licenseFiles: fs.existsSync(licenseDir) ? `licenses/${name}` : null,
         });
     }
 }
@@ -371,7 +420,7 @@ function stageProduct(product, stage) {
     const bin = resolve(opts.bin ?? "target/release");
     // A verified installation can manage later signed candidates without the source checkout.
     // The incoming release still needs its own trusted version inventory for upgrades.
-    for (const name of ["release.mjs", "lifecycle.mjs", "products.json", "licenses/supplements.json"]) {
+    for (const name of ["release.mjs", "platform.mjs", "lifecycle.mjs", "products.json", "licenses/supplements.json"]) {
         copy(join(root, "distribution", name), join(stage, "distribution", name));
     }
     copy(join(root, "LICENSE"), join(stage, "LICENSE"));
@@ -388,15 +437,21 @@ function stageProduct(product, stage) {
         cargoInventory(`${desktopCrate}/Cargo.toml`, ["veriq-desktop"], stage, components);
     }
     for (const role of roles) {
-        let path = join(bin, role);
+        let path = join(bin, role + suffix);
         if (role === "veriq-supervisor" && opts.supervisor) path = opts.supervisor;
-        if (role === "veriq-desktop") path = opts.desktop ?? join(root, desktopCrate, "target/release", role);
-        const launch = ["veriq-supervisor", "veriq-compiler", "veriq-desktop"].includes(role);
+        if (role === "veriq-desktop") path = opts.desktop ?? join(root, desktopCrate, "target/release", role + suffix);
+        const launch =
+            role === "veriq-desktop" ||
+            role === "veriq-compiler" ||
+            (native.platform === "linux" && role === "veriq-supervisor");
         const executableDir = role === "veriq-desktop" ? "engines/packages/desktop" : launch ? "libexec" : "bin";
-        copy(path, join(stage, executableDir, role), 0o755);
+        copy(path, join(stage, executableDir, role + suffix), 0o755);
         if (launch) {
             directory(join(stage, "bin"));
-            fs.writeFileSync(join(stage, "bin", role), wrapper.replace("$root/libexec/", `$root/${executableDir}/`), {
+            const script = native.windows
+                ? '@echo off\r\n"%~dp0..\\engines\\packages\\desktop\\veriq-desktop.exe"\r\n'
+                : wrapper.replace("$root/libexec/", `$root/${executableDir}/`);
+            fs.writeFileSync(join(stage, "bin", launcher(role)), script, {
                 mode: 0o755,
             });
         }
@@ -419,9 +474,9 @@ function stageProduct(product, stage) {
     if (product === "desktop") {
         const recorder = join(stage, "engines/packages/desktop/recorder");
         tree(join(root, "desktop/recorder"), recorder);
-        run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], {cwd:root});
+        run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], { cwd: root });
     }
-    if (product === "runtime") {
+    if (product === "runtime" && native.platform === "linux") {
         tree(join(root, "deploy/linux/isolation"), join(stage, "deploy/linux/isolation"));
         copy(join(root, "deploy/linux/veriq-agent-delegated"), join(stage, "bin/veriq-agent-delegated"), 0o755);
         for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
@@ -429,6 +484,10 @@ function stageProduct(product, stage) {
         }
     }
     if (product === "runtime" || product === "desktop") {
+        if (native.platform !== "linux") {
+            const folder = native.windows ? "deploy/windows/services" : "deploy/macos/launchd";
+            tree(join(root, folder), join(stage, folder));
+        }
         browsers(stage, components, product === "desktop");
         tree(join(root, "database/sqlite/runtime"), join(stage, "migrations/runtime"));
     }
@@ -472,27 +531,10 @@ function checkArchive(path, key, work, destination) {
     assert(checksum(path).equals(expected), "archive hash mismatch");
     const stage = join(work, "verify");
     directory(stage);
-    const listing = run("tar", [
-        "--extract",
-        "--verbose",
-        "--gzip",
-        "--no-same-owner",
-        "--no-same-permissions",
-        "--keep-old-files",
-        "-f",
-        path,
-        "-C",
-        stage,
-    ])
-        .trim()
-        .split("\n");
-    assert(
-        listing.every((item) => item.startsWith("./") && !item.split("/").includes("..")),
-        "unsafe archive path",
-    );
+    archiveTools(run).extract(path, stage);
     const manifest = read(join(stage, "manifest.json"));
     assert.equal(manifest.schema, 1);
-    assert.equal(manifest.target, target);
+    validatedTarget(manifest);
     assert(Object.hasOwn(productMap, manifest.product));
     assert.equal(manifest.version, productMap[manifest.product].version);
     assert.equal(basename(path), releaseName(manifest.product));
@@ -512,29 +554,14 @@ function checkArchive(path, key, work, destination) {
 function build(work) {
     const { product } = opts;
     assert(Object.hasOwn(productMap, product), "expected --product server|desktop|runtime|cli");
-    assert.equal(process.platform, "linux");
-    assert.equal(process.arch, "x64");
+    assert(product !== "server" || native.platform === "linux", "Server requires Linux x64");
     const key = createPrivateKey(fs.readFileSync(opts.key));
     assert.equal(key.asymmetricKeyType, "ed25519");
     const stage = join(work, "install");
     directory(stage);
     stageProduct(product, stage);
     const path = join(work, releaseName(product));
-    run("tar", [
-        "--sort=name",
-        "--format=gnu",
-        "--mtime=@0",
-        "--owner=0",
-        "--group=0",
-        "--numeric-owner",
-        "--mode=u+rwX,go+rX,go-w",
-        "--use-compress-program=gzip -n -1",
-        "-cf",
-        path,
-        "-C",
-        stage,
-        ".",
-    ]);
+    archiveTools(run).pack(path, stage);
     const bytes = checksum(path);
     fs.writeFileSync(`${path}.sha256`, bytes);
     fs.writeFileSync(`${path}.sig`, sign(null, bytes, key));
