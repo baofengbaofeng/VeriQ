@@ -170,7 +170,7 @@ pub(super) async fn authorize(
     };
     let operation = match (r.method, rest) {
         ("POST", ["execution-plans", _, "trigger"]) => "trigger",
-        ("GET", ["runs", _]) => "read",
+        ("GET", ["runs", _] | ["runs", _, "ci-report" | "junit"]) => "read",
         ("POST", ["runs", _, "cancel"]) => "cancel",
         _ => return Err(FORBIDDEN),
     };
@@ -216,7 +216,9 @@ pub(super) async fn authorize(
                 WHERE r.workspace_id=? AND r.public_id=? AND r.created_by=? AND r.deleted=0 AND d.created_by=?")
                 .bind(w).bind(rid).bind(uid).bind(uid).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
             checked(allowed(&pid), FORBIDDEN)?;
-            if operation == "read" {
+            if let ["runs", _, format @ ("ci-report" | "junit")] = rest {
+                reports::ci(db, r, w, rid, format).await
+            } else if operation == "read" {
                 jobs::workspace(db, r, &access, rest).await
             } else {
                 console_plans::cancel(db, r, &access, rid).await

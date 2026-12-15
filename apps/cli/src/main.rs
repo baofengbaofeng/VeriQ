@@ -84,6 +84,12 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         page: u32,
     },
+    /// Print the sanitized run summary. With --require-pass, fail unless the CI gate passes.
+    CiReport {
+        run: Uuid,
+        #[arg(long)]
+        require_pass: bool,
+    },
     /// Read a report page. Continue from nextCursor while hasMore is true.
     Report {
         attempt: Uuid,
@@ -249,6 +255,10 @@ async fn execute(op: Command) -> Result<Value> {
             share_with_workspace,
         } => return enroll::run(name, share_with_workspace).await,
         Command::Me => ("me".into(), None),
+        Command::CiReport { run, .. } => (
+            format!("workspaces/{}/runs/{run}/ci-report", workspace()?),
+            None,
+        ),
         Command::Report {
             attempt,
             after,
@@ -389,6 +399,19 @@ async fn execute(op: Command) -> Result<Value> {
 }
 #[tokio::main]
 async fn main() -> Result<()> {
-    println!("{}", execute(Cli::parse().command).await?);
+    let command = Cli::parse().command;
+    let require_pass = matches!(
+        command,
+        Command::CiReport {
+            require_pass: true,
+            ..
+        }
+    );
+    let result = execute(command).await?;
+    println!("{result}");
+    ensure!(
+        !require_pass || result["data"]["gatePassed"] == true,
+        "CI gate did not pass"
+    );
     Ok(())
 }

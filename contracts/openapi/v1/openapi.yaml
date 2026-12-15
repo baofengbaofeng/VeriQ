@@ -11999,6 +11999,117 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/runs/{id}/ci-report": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_runs_id_ci_report",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../packages/contracts/openapi/platform.yaml#/components/schemas/CIReportEnvelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Sanitized run and case results. Requires a workspace session, a service poll grant for an owned run, or a read grant for the service and plan."
+      }
+    },
+    "/api/v1/workspaces/{wid}/runs/{id}/junit": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_runs_id_junit",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Run unfinished"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "JUnit for a finished run, with the same scope as the CI summary. A blocked gate adds a failing test."
+      }
+    },
     "/api/v1/workspaces/{wid}/runs/{id}/report/cases": {
       "get": {
         "operationId": "get__api_v1_workspaces_wid_runs_id_report_cases",

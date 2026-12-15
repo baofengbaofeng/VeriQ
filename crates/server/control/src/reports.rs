@@ -1,3 +1,5 @@
+mod ci;
+pub(super) use ci::ci;
 pub(super) mod timeline;
 pub(super) use timeline::attempt;
 use timeline::{artifacts, display};

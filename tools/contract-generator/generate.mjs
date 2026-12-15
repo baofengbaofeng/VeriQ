@@ -1636,6 +1636,19 @@ for (const op of [
     read("runs/{id}/report").description =
         "Snapshot of at most 1000 cases. For larger runs use the header and paged cases.";
     read("runs/{id}/report/header");
+    const ciSummary = read("runs/{id}/ci-report");
+    ciSummary.description =
+        "Sanitized run and case results. Requires a workspace session, a service poll grant for an owned run, or a read grant for the service and plan.";
+    ciSummary.responses[200].content = {
+        "application/json": {
+            schema: { $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/CIReportEnvelope" },
+        },
+    };
+    const junit = read("runs/{id}/junit");
+    junit.description =
+        "JUnit for a finished run, with the same scope as the CI summary. A blocked gate adds a failing test.";
+    junit.responses[200].content = { "application/xml": { schema: { type: "string" } } };
+    junit.responses[409] = { description: "Run unfinished" };
     read("runs/{id}/report/cases", {
         ...table("createdAt|state|outcome"),
         caseExecutionId: uuid,

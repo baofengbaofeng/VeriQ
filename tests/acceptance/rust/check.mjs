@@ -127,7 +127,19 @@ assert.equal(stopped.completedCycles, control[2].rows.length);
 assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
 assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
 const connections = matrix.connections;
-for (const key of ["control", "sources", "metrics", "https", "delivery", "model", "recording", "agent", "liveAgent", "ipc", "desktop"]) {
+for (const key of [
+    "control",
+    "sources",
+    "metrics",
+    "https",
+    "delivery",
+    "model",
+    "recording",
+    "agent",
+    "liveAgent",
+    "ipc",
+    "desktop",
+]) {
     assert.ok(existsSync(join(root, connections[key])));
 }
 const limits = readFileSync(join(root, connections.control), "utf8");
@@ -285,9 +297,15 @@ assert.deepEqual(
     assert.ok(!metadata.properties.rows);
 }
 const reports = matrix.reports;
+const ciPath = "/api/v1/workspaces/{wid}/runs/{id}/";
+assert.ok(spec.paths[ciPath + "ci-report"].get.responses[200].content["application/json"]);
+assert.ok(spec.paths[ciPath + "junit"].get.responses[200].content["application/xml"]);
+assert.ok(spec.paths[ciPath + "junit"].get.responses[409]);
 for (const key of [
     "console",
     "timeline",
+    "ci",
+    "ciTest",
     "browser",
     "pageTest",
     "cli",
@@ -556,7 +574,17 @@ assert.ok(
 );
 assert.deepEqual([external.receipts, external.attachments, external.hashesVerified, external.published], [2, 2, 2, 2]);
 const editor = matrix.recordingEditor;
-for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe, editor.observer, editor.isolated, editor.chromium]) {
+for (const path of [
+    editor.migration,
+    editor.store,
+    editor.selectors,
+    editor.bridge,
+    editor.webview,
+    editor.probe,
+    editor.observer,
+    editor.isolated,
+    editor.chromium,
+]) {
     assert.ok(existsSync(join(root, path)), path);
 }
 assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);
@@ -564,20 +592,63 @@ assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
 const localReports = matrix.localReports;
-for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "save", "stop", "restart", "enrollment", "enrollmentTest", "enrollmentProbe", "enrollmentPolicy", "reattach", "reattachProbe", "sampler", "cgroup", "sandbox", "guest", "isolationPolicy", "delegation", "launcher", "preview", "trace"]) {
+for (const key of [
+    "wire",
+    "read",
+    "pool",
+    "webview",
+    "native",
+    "inventory",
+    "save",
+    "stop",
+    "restart",
+    "enrollment",
+    "enrollmentTest",
+    "enrollmentProbe",
+    "enrollmentPolicy",
+    "reattach",
+    "reattachProbe",
+    "sampler",
+    "cgroup",
+    "sandbox",
+    "guest",
+    "isolationPolicy",
+    "delegation",
+    "launcher",
+    "preview",
+    "trace",
+]) {
     assert.ok(existsSync(join(root, localReports[key])), key);
 }
 const offline = matrix.offlinePackages;
-for (const file of [offline.server, offline.agent, offline.test, offline.cursor, offline.upload, offline.contract]) assert.ok(existsSync(join(root, file)), file);
+for (const file of [offline.server, offline.agent, offline.test, offline.cursor, offline.upload, offline.contract])
+    assert.ok(existsSync(join(root, file)), file);
 const packages = spec.paths["/api/v1/workspaces/{wid}/offline-packages"].post;
-assert.equal(packages.requestBody.content["application/json"].schema.properties.validSeconds.maximum, offline.maxValiditySeconds);
+assert.equal(
+    packages.requestBody.content["application/json"].schema.properties.validSeconds.maximum,
+    offline.maxValiditySeconds,
+);
 const sync = spec.paths["/api/v1/runtime/offline"].post;
 assert.ok(sync.parameters.some((p) => p.name === "x-veriq-instance" && p.required));
-assert.equal(sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const, "OFFLINE");
+assert.equal(
+    sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const,
+    "OFFLINE",
+);
 assert.equal(sync.responses[200].content["application/json"].schema.properties.transfer.const, "CHUNKED");
-assert.ok(spec.paths["/api/v1/workspaces/{wid}/offline-packages/{id}/artifacts/{hash}"].get.responses[200].content["application/octet-stream"]);
+assert.ok(
+    spec.paths["/api/v1/workspaces/{wid}/offline-packages/{id}/artifacts/{hash}"].get.responses[200].content[
+        "application/octet-stream"
+    ],
+);
 const nativeCloud = matrix.desktopCloud;
-for (const path of [nativeCloud.host, nativeCloud.bridge, nativeCloud.fixture, nativeCloud.probe, nativeCloud.connection, nativeCloud.connectionProbe]) {
+for (const path of [
+    nativeCloud.host,
+    nativeCloud.bridge,
+    nativeCloud.fixture,
+    nativeCloud.probe,
+    nativeCloud.connection,
+    nativeCloud.connectionProbe,
+]) {
     assert.ok(existsSync(join(root, path)), path);
 }
 assert.deepEqual([nativeCloud.requestLimit, nativeCloud.streamLimit, nativeCloud.bulkLimit], [8, 4, 2]);
@@ -595,7 +666,14 @@ assert.equal(logs.rendererConsoleProbes, 6);
 assert.ok(logs.nativeHttpRecords >= 2);
 assert.equal(kits.revision, matrix.revision);
 const lifecycle = matrix.installation;
-for (const file of [lifecycle.script, lifecycle.manager, lifecycle.upgradeTest, lifecycle.preparation, lifecycle.controlBackup, lifecycle.workflow])
+for (const file of [
+    lifecycle.script,
+    lifecycle.manager,
+    lifecycle.upgradeTest,
+    lifecycle.preparation,
+    lifecycle.controlBackup,
+    lifecycle.workflow,
+])
     assert.ok(existsSync(join(root, file)), file);
 assert.deepEqual(lifecycle.installed.toSorted(), Object.keys(kits.products).sort());
 assert.equal(lifecycle.removed, lifecycle.installed.length);

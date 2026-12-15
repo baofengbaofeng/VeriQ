@@ -1,7 +1,7 @@
 // A real loopback business application. Never echo authentication material.
 import { liveSource } from "./dynamic-http.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -114,6 +114,48 @@ export async function exercise({
     fixtureSecret,
 }) {
     const path = base + "/runs";
+    const ciReport = async (runPath, bearer, outcome, passed) => {
+        const { data, requestId } = await call(b, runPath + "/ci-report", bearer);
+        assert.ok(requestId);
+        assert.equal(data.run.outcome, outcome);
+        assert.equal(data.gatePassed, passed);
+        const privateDir = await mkdtemp(join(tmpdir(), "veriq-ci-"));
+        try {
+            const file = join(privateDir, "credential");
+            await writeFile(file, bearer, { mode: 0o600, flag: "wx" });
+            const executable = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq");
+            const cli = spawnSync(executable, ["ci-report", data.run.id, "--require-pass"], {
+                env: { ...process.env, VERIQ_SERVER: a, VERIQ_EMPLOYEE_TOKEN_FILE: file, VERIQ_WORKSPACE: ws },
+                timeout: 15000,
+                encoding: "utf8",
+            });
+            assert.equal(cli.status, passed ? 0 : 1);
+            assert.deepEqual(JSON.parse(cli.stdout).data, data);
+            if (!passed) assert.match(cli.stderr, /CI gate did not pass/);
+            assert.ok(!cli.stderr.includes(bearer) && !cli.stdout.includes(bearer));
+        } finally {
+            await rm(privateDir, { recursive: true, force: true });
+        }
+        assert.equal(data.statistics.caseCount, data.cases.length);
+        assert.ok(data.cases.length);
+        for (const entry of data.cases) assert.deepEqual(Object.keys(entry).sort(), ["id", "outcome", "state"]);
+        const result = await fetch(a + "/api/v1/" + runPath + "/junit", {
+            headers: { authorization: "Bearer " + bearer },
+        });
+        if (outcome === undefined) {
+            assert.equal(result.status, 409);
+            assert.equal((await result.json()).code, "RUN_UNFINISHED");
+            return;
+        }
+        assert.equal(result.status, 200);
+        assert.match(result.headers.get("content-type"), /^application\/xml/);
+        const xml = await result.text();
+        assert.equal(xml.includes("veriq-run-gate"), !passed);
+        assert.equal(xml.includes('failures="0"'), passed);
+        assert.equal(xml.match(/<testcase /g).length, data.cases.length + Number(!passed));
+        for (const item of data.cases) assert.ok(xml.includes(`name="${item.id}"`));
+        assert.doesNotMatch(xml, /https?:|Bearer |password|requestId|<system-out/);
+    };
     const enqueue = (entry, status) =>
         call(a, path, token, { ...request, requestId: randomUUID(), matrix: [entry] }, status);
     await call(a, path, viewer, request, 403);
@@ -228,6 +270,7 @@ export async function exercise({
         assert.deepEqual(fixture.hits, ["identity", "page", "clicked"]);
         const report = await call(b, "reports/" + row.attemptId, token);
         inspect(JSON.stringify(report));
+        await ciReport(path + "/" + run.runId, token, "PASSED", true);
         assert.equal(report.publicationId, request.publicationId);
         assert.equal(report.outcome, "PASSED");
         const summary = (report) => report.events.find((e) => e.type === "CASE_RESULT").result;
@@ -361,8 +404,10 @@ export async function exercise({
         ])
             await submitTrial(a, { ...draft, ...patch }, trialKey, status);
         assert.equal(await countRuns(), beforeTrials);
-        const [queuedTrial, sameTrial] = await Promise.all([a, b].map((host) => submitTrial(host, draft, trialKey)));
-        assert.deepEqual(queuedTrial, sameTrial);
+        const [queuedTrial, ...duplicates] = await Promise.all(
+            Array.from({ length: 8 }, (_, i) => submitTrial(i % 2 ? a : b, draft, trialKey)),
+        );
+        for (const replay of duplicates) assert.deepEqual(queuedTrial, replay);
         assert.equal(await countRuns(), beforeTrials + 1);
         const waiting = path + "/" + queuedTrial.id;
         await submitTrial(b, { ...draft, variables: { x: 1 } }, trialKey, 409);
@@ -380,6 +425,7 @@ export async function exercise({
             const status = await call(b, debugPath, token);
             return status.state === "FINISHED" && status;
         });
+        await ciReport(debugPath, token, "PASSED", false);
         assert.equal(result.triggerKind, "DEBUG");
         assert.equal(result.outcome, "PASSED");
         assert.deepEqual(
@@ -473,9 +519,15 @@ export async function exercise({
         assert.equal((await dispatch(grantToken, externalId)).decision, "REUSED");
         assert.equal((await call(b, externalPath, reader.token)).triggerKind, "HTTP_TRIGGER");
         await call(a, path + "/" + batch.runId, reader.token, undefined, 403);
+        await ciReport(externalPath, reader.token, undefined, false);
+        for (const suffix of ["/ci-report", "/junit"]) {
+            await call(a, path + "/" + batch.runId + suffix, reader.token, undefined, 403);
+            await call(b, externalPath + suffix, deploy.token, undefined, 401);
+        }
         await call(b, externalPath + "/cancel", reader.token, {}, 403);
         await call(b, externalPath + "/cancel", grantToken.token, {});
         assert.equal((await call(a, externalPath, reader.token)).outcome, "CANCELLED");
+        await ciReport(externalPath, reader.token, "CANCELLED", false);
         const revocable = await dispatch(grantToken, randomUUID());
         await call(a, keys + "/" + grantToken.id + "/revoke", token, {});
         await call(b, keys + "/" + grantToken.id + "/revoke", token, {});
@@ -555,6 +607,7 @@ export async function exercise({
         );
         console.log("PASS quality dashboard counts unstable runs once, independently of jobs and attempts");
         const reportRoot = path + "/" + queued.runId;
+        await ciReport(reportRoot, reader.token, "UNSTABLE", false);
         const directoryPage = await call(
             a,
             path + "?page=1&size=1&outcomes=UNSTABLE&sort=createdAt:desc&q=" + queued.runId,
@@ -710,6 +763,11 @@ export async function exercise({
         );
         await call(a, directory + "/" + ci.id + "/disable", token, {});
         await call(b, externalPath, reader.token, undefined, 403);
+        for (const suffix of ["/ci-report", "/junit"])
+            await call(a, externalPath + suffix, reader.token, undefined, 403);
+        console.log(
+            "PASS scoped CI summaries and JUnit, pending, passed, debug, cancelled, unstable, unrelated runs and revoked grants",
+        );
         console.log(
             "PASS plan-specific CI grant, token metadata, operation limits, owned runs, revocation and queued cancellation",
         );

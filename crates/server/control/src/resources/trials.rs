@@ -16,8 +16,9 @@ pub(crate) async fn create(r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
     )?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     let job = trial.draft_validation_job_id.to_string();
-    let bundle_hash:Vec<u8>=query_scalar("SELECT q.bundle_hash FROM draft_validations q
+    let (bundle_hash,resource_id):(Vec<u8>,String)=sqlx::query_as("SELECT q.bundle_hash,r.public_id FROM draft_validations q
         JOIN compilations c ON c.workspace_id=q.workspace_id AND c.id=q.compilation_id
+        JOIN authoring_resources r ON r.workspace_id=q.workspace_id AND r.id=q.resource_id
         WHERE q.workspace_id=? AND c.public_id=? AND q.created_by=? AND q.deleted=0 AND q.bundle_hash IS NOT NULL")
         .bind(a.w).bind(&job).bind(a.uid).fetch_optional(&r.app.pool).await?.ok_or(CONFLICT)?;
     let bundle = sources::object(r.app, &bundle_hash).await?;
@@ -38,13 +39,16 @@ pub(crate) async fn create(r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
         AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1 FOR SHARE)
         AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))) FOR SHARE")
         .bind(uid).bind(a.w).bind(trial.runtime_ids[0].to_string()).bind(ENGINE).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
-    let row=query("SELECT q.id,q.draft_id,q.source_hash,q.candidate_id,r.public_id FROM draft_validations q
+    // Lock the resource by public ID before joining its validation by primary
+    // key. Taking a shared lock in the opposite order deadlocks concurrent
+    // replays when both upgrade the same row for the snapshot.
+    let s = snapshot::load(db, a, wid, &resource_id).await?;
+    let row=query("SELECT q.id,q.draft_id,q.source_hash,q.candidate_id FROM draft_validations q
         JOIN compilations c ON c.workspace_id=q.workspace_id AND c.id=q.compilation_id
         JOIN authoring_resources r ON r.workspace_id=q.workspace_id AND r.id=q.resource_id
         WHERE q.workspace_id=? AND c.public_id=? AND q.created_by=? AND q.bundle_hash=? AND q.receipt_id IS NOT NULL
-        AND c.state='VALIDATED' AND c.engine=? AND r.kind='CASE' AND q.deleted=0 AND c.deleted=0 AND r.deleted=0 FOR SHARE")
-        .bind(a.w).bind(&job).bind(uid).bind(bundle_hash).bind(ENGINE).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
-    let s = snapshot::load(db, a, wid, row.try_get("public_id")?).await?;
+        AND c.state='VALIDATED' AND c.engine=? AND r.kind='CASE' AND r.public_id=? AND q.deleted=0 AND c.deleted=0 AND r.deleted=0 FOR SHARE")
+        .bind(a.w).bind(&job).bind(uid).bind(bundle_hash).bind(ENGINE).bind(&resource_id).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
     checked(
         s.draft == row.try_get::<i64, _>("draft_id")?
             && s.hash == row.try_get::<Vec<u8>, _>("source_hash")?

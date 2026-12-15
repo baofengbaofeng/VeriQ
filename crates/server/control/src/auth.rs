@@ -240,14 +240,14 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         };
         let operation = match (r.method, rest) {
             ("POST", ["runs"]) => "trigger",
-            ("GET", ["runs", _]) => "poll",
+            ("GET", ["runs", _] | ["runs", _, "ci-report" | "junit"]) => "poll",
             ("POST", ["attempts", _, "cancel"]) => "cancel",
             _ => return Err(FORBIDDEN),
         };
         let uid = veriq_identity::service(&mut tx, digest(token), wid, operation).await?;
         let grant = access(&mut tx, uid, wid).await?;
         match rest {
-            ["runs", rid] => {
+            ["runs", rid, ..] => {
                 checked(query("SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
             }
             ["attempts", aid, "cancel"] => {
@@ -255,7 +255,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             }
             _ => {}
         }
-        let result = jobs::workspace(&mut tx, r, &grant, rest).await?;
+        let result = if let ["runs", rid, format @ ("ci-report" | "junit")] = rest {
+            reports::ci(&mut tx, r, grant.w, rid, format).await?
+        } else {
+            jobs::workspace(&mut tx, r, &grant, rest).await?
+        };
         tx.commit().await?;
         return Ok(result);
     }
@@ -445,6 +449,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
  ("GET",["attempts",aid,action @ ("history"|"artifacts")])=>reports::attempt(&mut tx,a.w,aid,action,r.query).await?,
  ("GET",["runs"])=>reports::read(&mut tx,a.w,&[],r.query).await?,
+ ("GET",["runs",rid,format @ ("ci-report"|"junit")])=>reports::ci(&mut tx,r,a.w,rid,format).await?,
  ("GET",["runs",rid,action,tail @ ..])=>{
     let mut route=vec![*rid,*action];
     route.extend_from_slice(tail);
