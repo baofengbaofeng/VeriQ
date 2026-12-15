@@ -1,6 +1,7 @@
 //! Control-plane entry points. Each credential is resolved again on the connection doing the write.
 mod account;
 mod auth;
+mod client_audit;
 mod device_access;
 mod evidence;
 mod jobs;
@@ -221,7 +222,9 @@ impl Request<'_> {
         };
         match parts {
             ["workspaces", wid, ..] => checked(employee.workspace() == *wid, FORBIDDEN)?,
-            ["me" | "logout" | "workspaces" | "events"] | ["reports" | "account", ..] => {}
+            ["audit", "desktop-events"]
+            | ["me" | "logout" | "workspaces" | "events"]
+            | ["reports" | "account", ..] => {}
             _ => return Err(FORBIDDEN),
         }
         let route = routes::route_label(parts);

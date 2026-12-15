@@ -76,6 +76,7 @@ const claims = {
         "GET /api/v1/workspaces",
         "GET /api/v1/workspaces/{id}",
         "PATCH /api/v1/account/profile",
+        "POST /api/v1/audit/desktop-events",
         "POST /api/v1/logout",
     ],
     grant_id: randomUUID(),
@@ -136,6 +137,19 @@ try {
     assert.equal(me.accountId, process.argv[2]);
     assert.ok(!me.token);
     assert.equal((await api("me", issue({}, 1))).accountId, me.accountId);
+    const event = {
+        id: randomUUID(),
+        action: "recordingOpen",
+        outcome: "success",
+        occurredAt: new Date().toISOString(),
+    };
+    const audit = "audit/desktop-events";
+    for (let i = 0; i < 2; i++)
+        assert.deepEqual(await api(audit, good, 200, { events: [event] }), { accepted: [event.id] });
+    await api(audit, issue({ operations: ["GET /api/v1/me"] }), 403, { events: [event] });
+    await api(audit, good, 422, { events: [{ ...event, workspaceId: claims.workspace_id }] });
+    await api(audit, good, 422, { events: [{ ...event, action: "viewAccount" }] });
+    await api(audit, good, 409, { events: [{ ...event, outcome: "failure" }] });
     const before = calls;
     for (const change of [
         { exp: now - 1 },

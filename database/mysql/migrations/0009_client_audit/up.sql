@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS client_observations (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal observation identity',
+    public_id CHAR(36) NOT NULL UNIQUE COMMENT 'Server assigned public observation identifier',
+    account_id BIGINT NOT NULL COMMENT 'Verified acting account',
+    workspace_id BIGINT NULL COMMENT 'Scope visible to the actor at delivery',
+    source VARCHAR(10) NOT NULL COMMENT 'Client kind distinct from authoritative domain events' CHECK(source IN ('ui','desktop')),
+    event_id CHAR(36) NOT NULL COMMENT 'Original client id scoped by principal and source',
+    action VARCHAR(80) NOT NULL COMMENT 'Allowlisted activity and status',
+    occurred_at DATETIME(6) NOT NULL COMMENT 'Client reported UTC time',
+    fingerprint BINARY(32) NOT NULL COMMENT 'Normalized replay integrity digest',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Retirement flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Creating principal',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Server receipt time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last acting principal',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Updated at',
+    UNIQUE(account_id,source,event_id),
+    INDEX(workspace_id,occurred_at,id),
+    INDEX(occurred_at,id),
+    CONSTRAINT fk_observation_account FOREIGN KEY(account_id) REFERENCES accounts(id),
+    CONSTRAINT fk_observation_workspace FOREIGN KEY(workspace_id) REFERENCES workspaces(id)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Client activity receipts independent of control plane writes';

@@ -203,6 +203,91 @@ for (const [name, properties] of Object.entries({
         additionalProperties: false,
         properties,
     });
+const clientActions = {
+    ui: [
+        "viewAccount",
+        "viewUserDirectory",
+        "viewSystemAudit",
+        "viewWorkspaces",
+        "viewRuntimeDirectory",
+        "viewResources",
+        "viewResource",
+        "viewAgent",
+        "viewAiGenerationAnalysis",
+        "viewReports",
+        "viewRunReport",
+        "viewWorkspaceAudit",
+        "viewMcpReview",
+        "viewNotifications",
+        "viewExecutionPlans",
+        "switchWorkspace",
+        "dismissSheet",
+        "copyWorkspaceId",
+        "copyInvitationLink",
+        "copyPasswordResetLink",
+        "copyAgentReply",
+    ],
+    desktop: [
+        "recordingOpen",
+        "recordingClose",
+        "recordingMode",
+        "recordingNavigate",
+        "recordingPreview",
+        "recordingCapture",
+        "recordingAnnotationAction",
+        "recordingDraftList",
+        "recordingDraftGet",
+        "recordingDraftSave",
+        "recordingDraftImport",
+        "recordingDraftMaintenance",
+        "localTableRead",
+        "localTableWrite",
+        "localAgentRead",
+        "localAgentWrite",
+        "saveDownload",
+        "installUpdate",
+        "directory",
+        "lifecycle",
+        "configure",
+        "select",
+    ],
+};
+for (const [source, actions] of Object.entries(clientActions)) {
+    const ui = source === "ui";
+    const identifier = { type: "string", format: "uuid" };
+    const event = {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "action", "outcome", "occurredAt"],
+        properties: {
+            id: identifier,
+            action: { type: "string", enum: actions },
+            outcome: { type: "string", enum: ["success", "failure", "denied", "aborted"] },
+            occurredAt: { type: "string", format: "date-time" },
+            ...(ui ? { workspaceId: identifier } : {}),
+        },
+    };
+    const endpoint = api + "audit/" + source + "-events";
+    path("post", endpoint, ui ? "session" : "bearer", {
+        type: "object",
+        additionalProperties: false,
+        required: ui ? ["accountId", "events"] : ["events"],
+        properties: {
+            ...(ui ? { accountId: identifier } : {}),
+            events: { type: "array", minItems: 1, maxItems: 50, items: event },
+        },
+    });
+    paths[endpoint].post.responses["200"].content = {
+        "application/json": {
+            schema: {
+                type: "object",
+                additionalProperties: false,
+                required: ["accepted"],
+                properties: { accepted: { type: "array", items: identifier } },
+            },
+        },
+    };
+}
 const sessions = api + "account/sessions";
 path("get", sessions);
 paths[sessions].get.parameters.push(
@@ -529,6 +614,12 @@ const labels = Object.keys(paths)
     });
 const routes =
     generated +
+    Object.entries(clientActions)
+        .map(
+            ([source, actions]) =>
+                "pub(super) const " + source.toUpperCase() + "_ACTIONS: &[&str]=&" + JSON.stringify(actions) + ";\n",
+        )
+        .join("") +
     "pub(super) fn route_label(parts:&[&str])-> &'static str {match parts {\n" +
     labels.join("\n") +
     '\n_=>"unknown",\n}}\n';

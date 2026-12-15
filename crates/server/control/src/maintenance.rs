@@ -30,7 +30,9 @@ const GENERATED_CASES: &str =
     include_str!("../../../../database/mysql/migrations/0007_generated_cases/up.sql");
 const WORKSPACE_KEYS: &str =
     include_str!("../../../../database/mysql/migrations/0008_workspace_keys/up.sql");
-const MIGRATIONS: [(i64, &str); 8] = [
+const OBSERVATIONS: &str =
+    include_str!("../../../../database/mysql/migrations/0009_client_audit/up.sql");
+const MIGRATIONS: [(i64, &str); 9] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -39,6 +41,7 @@ const MIGRATIONS: [(i64, &str); 8] = [
     (6, REVIEWS),
     (7, GENERATED_CASES),
     (8, WORKSPACE_KEYS),
+    (9, OBSERVATIONS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -127,7 +130,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "55140eb031c733001531778f7665eca5e41de6d944b19d939dae0e3c918c5e8b",
+            == "e2c8cdd4f94177cf0bdd6a7c4fb8deb0be26e9783d5eb01ff0f233ab9119acfa",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

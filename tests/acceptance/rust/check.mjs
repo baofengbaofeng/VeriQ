@@ -176,20 +176,22 @@ for (const path of [
 }
 const sessions = matrix.accountSessions;
 for (const key of ["server", "test", "csrf", "browser"]) assert.ok(existsSync(join(root, sessions[key])));
-const api = JSON.parse(readFileSync(join(root, "contracts/openapi/v1/openapi.yaml"), "utf8"));
 for (const [verb, path] of [
     ["get", "sessions"],
     ["delete", "sessions/{id}"],
     ["post", "sessions/revoke"],
     ["post", "password"],
 ]) {
-    const operation = api.paths["/api/v1/account/" + path][verb];
+    const operation = spec.paths["/api/v1/account/" + path][verb];
     assert.deepEqual(operation.security, [{ bearer: [] }, { cookie: [], ...(verb === "get" ? {} : { csrf: [] }) }]);
 }
 const schema = matrix.schemaUpgrade;
 for (const path of [
+    schema.keyMigration,
     schema.migration,
     schema.organization,
+    schema.clientAudit,
+    schema.clientAuditTest,
     schema.workspaceTest,
     schema.workspaceWeb,
     schema.reviewMigration,
@@ -200,14 +202,15 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 8);
-assert.equal(schema.columns, 684);
+assert.equal(schema.version, 9);
+assert.equal(schema.columns, 698);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
     schema.workspaceMigration,
     schema.reviewMigration,
     schema.generationMigration,
+    schema.keyMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));

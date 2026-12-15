@@ -17,10 +17,24 @@ try {
     await first.goto("/login");
     await first.getByRole("textbox", { name: "Email" }).fill("admin@example.test");
     await first.getByLabel("Password").fill(process.env.VERIQ_ADMIN_PASSWORD);
+    const audit = first.waitForResponse(
+        (r) => r.url() === baseURL + "/api/v1/audit/ui-events" && r.request().method() === "POST",
+    );
     await button(first, "Sign in").click();
     await expect(first.locator(".vq-account-sessions-table .vq-account-session-current")).toHaveAccessibleName(
         /^(?:当前会话|This session)$/,
     );
+    const receipt = await audit;
+    assert.equal(receipt.status(), 200);
+    const sent = receipt.request().postDataJSON().events;
+    assert.ok(sent.some((e) => e.action === "viewAccount"));
+    assert.deepEqual(
+        (await receipt.json()).accepted,
+        sent.map((e) => e.id),
+    );
+    await expect
+        .poll(() => first.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("veriq.audit.ui."))))
+        .toEqual([]);
     await first.getByRole("link", { name: /^(?:工作区设置|Workspace settings)$/, exact: true }).click();
     await button(first, /^(?:添加工作区|Add workspace)$/).click();
     const key = "qa_" + randomUUID();

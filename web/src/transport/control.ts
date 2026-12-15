@@ -91,6 +91,7 @@ export function controlView(path: string, method: string, body: unknown) {
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||
         route === "/account/password" ||
+        route === "/audit/ui-events" ||
         /^\/account\/sessions(?:\/[^/]+)?$/.test(route) ||
         route === "/setup" ||
         route === "/auth/logout" ||
