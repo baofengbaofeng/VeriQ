@@ -1,0 +1,97 @@
+import { TextDecoder } from "node:util";
+import type { Socket } from "node:net";
+
+export const maxFrame = 1 << 20;
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+type Command = { type: "HELLO" } | { type: "START"; data: unknown } | { type: "CANCEL" };
+export type Outcome = "FAILED" | "PASSED" | "ERROR";
+export type Event =
+    | { type: "READY"; pid: number; engine: string }
+    | { type: "STEP_STARTED" | "CANCEL_ACK" }
+    | { type: "STEP_FINISHED" | "COMPLETED"; outcome: Outcome }
+    | { type: "ARTIFACT"; name: "screenshot.png" | "trace.zip" }
+    | { type: "ERROR"; code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR" };
+
+export async function* frames(input: AsyncIterable<Buffer>): AsyncGenerator<unknown> {
+    let pending: Buffer = Buffer.alloc(0);
+    for await (const bytes of input) {
+        pending = Buffer.concat([pending, bytes]);
+        while (pending.length >= 4) {
+            const length = pending.readUInt32BE();
+            if (length < 1 || length > maxFrame) throw Error("frame length");
+            if (pending.length < length + 4) break;
+            yield JSON.parse(decoder.decode(pending.subarray(4, length + 4)));
+            pending = pending.subarray(length + 4);
+        }
+    }
+    if (pending.length) throw Error("truncated frame");
+}
+
+function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
+    return (
+        value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.keys(value).length === keys.length &&
+        keys.every((key) => Object.hasOwn(value, key))
+    );
+}
+
+export class Session {
+    private attempt = "";
+    private binding = "";
+    private received = 0;
+    private sent = 0;
+
+    accept(frame: unknown): Command {
+        if (
+            !exact(frame, ["v", "seq", "attempt", "binding", "command"]) ||
+            frame.v !== 1 ||
+            frame.seq !== this.received + 1
+        )
+            throw Error("sequence");
+        const command = frame.command;
+        if (frame.seq === 1) {
+            if (
+                typeof frame.attempt !== "string" ||
+                !/^[\w.-]{1,128}$/.test(frame.attempt) ||
+                typeof frame.binding !== "string" ||
+                !/^[a-f0-9-]{36}$/.test(frame.binding) ||
+                !exact(command, ["type"]) ||
+                command.type !== "HELLO"
+            )
+                throw Error("handshake");
+            this.attempt = frame.attempt;
+            this.binding = frame.binding;
+            this.received++;
+            return { type: "HELLO" };
+        }
+        if (frame.attempt !== this.attempt || frame.binding !== this.binding) throw Error("identity");
+        if (frame.seq === 2 && exact(command, ["type", "data"]) && command.type === "START") {
+            this.received++;
+            return { type: "START", data: command.data };
+        }
+        if (frame.seq === 3 && exact(command, ["type"]) && command.type === "CANCEL") {
+            this.received++;
+            return { type: "CANCEL" };
+        }
+        throw Error("command");
+    }
+
+    send(channel: Socket, event: Event) {
+        const body = Buffer.from(
+            JSON.stringify({
+                v: 1,
+                attempt: this.attempt,
+                binding: this.binding,
+                seq: ++this.sent,
+                event,
+            }),
+        );
+        if (body.length > maxFrame) throw Error("frame length");
+        const header = Buffer.alloc(4);
+        header.writeUInt32BE(body.length);
+        channel.write(Buffer.concat([header, body]));
+    }
+}

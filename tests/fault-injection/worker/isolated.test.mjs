@@ -1,0 +1,225 @@
+// Linux. Build veriq-supervisor and install the pinned Playwright Chromium shell first.
+// Trusted fixture code only. Use VERIQ_TRUSTED_TESTS=1 only on a dedicated test host
+// where the Chromium sandbox cannot run.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { after, test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
+
+const root = mkdtempSync(join(tmpdir(), "veriq-fault-"));
+const binary = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq-supervisor");
+const read = (path) => JSON.parse(readFileSync(path, "utf8"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+async function until(path) {
+    for (let i = 0; i < 600; i++) {
+        if (existsSync(path)) return;
+        await pause(50);
+    }
+    assert.fail(`timeout waiting for ${path}`);
+}
+
+async function prepare(t, script, patch = {}) {
+    const attempt_id = randomUUID();
+    const dir = join(root, attempt_id);
+    const nonce = randomUUID();
+    const child = spawn(binary, [], {
+        env: { ...process.env, VERIQ_CANARY: "must-not-be-in-worker", ...patch },
+        stdio: ["pipe", "pipe", "inherit"],
+    });
+    const done = once(child, "exit");
+    t.after(() => {
+        child.stdin.end();
+    });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const send = (command) => child.stdin.write(`${JSON.stringify(command)}\n`);
+    const next = async () => {
+        const line = await lines.next();
+        assert.equal(
+            line.done,
+            false,
+            existsSync(join(dir, "logs/stderr.log"))
+                ? readFileSync(join(dir, "logs/stderr.log"), "utf8")
+                : "missing supervisor response",
+        );
+        return JSON.parse(line.value);
+    };
+    send({
+        type: "PREPARE",
+        attempt_id,
+        device_id: "device",
+        nonce,
+        fence: 7,
+        dir,
+        script,
+        data: { message: attempt_id },
+    });
+    const ready = await next();
+    assert.equal(ready.type, "READY");
+    assert.equal(ready.supervisor_pid, child.pid);
+    assert.equal(existsSync(join(dir, "activation.json")), false);
+    const finish = async () => {
+        const result = await next();
+        assert.deepEqual(await done, [0, null]);
+        assert.deepEqual(result, read(join(dir, "stopped.json")));
+        assert.equal(result.type, "STOPPED");
+        const { proof } = result;
+        for (const key of ["supervisor_start", "worker_start", "supervisor_pid", "worker_pid", "boot_id"])
+            assert.equal(proof[key], ready[key]);
+        assert.equal(proof.attempt_id, attempt_id);
+        assert.equal(proof.nonce, nonce);
+        assert.equal(proof.fence, 7);
+        assert.equal(proof.scope, "linux_subreaper");
+        assert.ok(proof.gate_closed && proof.drained);
+        assert.ok(!existsSync(`/proc/${proof.worker_pid}`));
+        for (const artifact of result.artifacts) {
+            const bytes = readFileSync(join(dir, "evidence", artifact.name));
+            assert.equal(artifact.size, bytes.length);
+            assert.equal(artifact.sha256, createHash("sha256").update(bytes).digest("hex"));
+        }
+        return result;
+    };
+    return {
+        dir,
+        child,
+        finish,
+        ready,
+        send,
+        start: (budget_ms = 45000) => send({ type: "START", budget_ms }),
+    };
+}
+
+test("F04 Chromium A crashes while B keeps executing and delivers verified evidence", async (t) => {
+    const prefix = `
+        import fs from "node:fs";
+        export default async function({page,data,expect}) {
+            expect(process.env.VERIQ_CANARY).toBeUndefined();
+            await page.setContent("<h1>"+data.message+"</h1>");
+            fs.writeFileSync("running","yes");
+            while(!fs.existsSync("resume")) await new Promise(r=>setTimeout(r,20));
+    `;
+    const [a, b] = await Promise.all([
+        prepare(
+            t,
+            prefix +
+                `
+            const session = await page.context().browser().newBrowserCDPSession();
+            await session.send("Browser.crash");
+        }`,
+        ),
+        prepare(
+            t,
+            prefix +
+                `
+            await expect(page.locator("h1")).toHaveText(data.message);
+            console.log('{"type":"ERROR","code":"BROWSER_CRASH"}');
+        }`,
+        ),
+    ]);
+    assert.notEqual(a.ready.worker_pid, b.ready.worker_pid);
+    a.start();
+    b.start();
+    await Promise.all([a, b].map(({ dir }) => until(join(dir, "running"))));
+    writeFileSync(join(a.dir, "resume"), "");
+    const failed = await a.finish();
+    assert.equal(failed.outcome, "ERROR");
+    assert.equal(failed.reason, "BROWSER_CRASH");
+    writeFileSync(join(b.dir, "resume"), "");
+    const passed = await b.finish();
+    assert.equal(passed.outcome, "PASSED");
+    assert.deepEqual(
+        passed.artifacts.map((x) => x.name),
+        ["screenshot.png", "trace.zip"],
+    );
+});
+
+test("START gate, cancellation before activation and missing engine", async (t) => {
+    const script = `import fs from "node:fs"; fs.writeFileSync("forbidden",""); export default async()=>{};`;
+    const a = await prepare(t, script);
+    a.send({ type: "CANCEL" });
+    assert.equal((await a.finish()).started, false);
+    assert.ok(!existsSync(join(a.dir, "forbidden")));
+    const b = await prepare(t, script, { PLAYWRIGHT_BROWSERS_PATH: join(root, "missing") });
+    b.start();
+    assert.equal((await b.finish()).reason, "ENGINE_UNAVAILABLE");
+    assert.ok(!existsSync(join(b.dir, "forbidden")));
+});
+
+test("F01–F03 classify assertions, exceptions and sudden worker death", async (t) => {
+    for (const [code, outcome, reason] of [
+        ["expect(1).toBe(2)", "FAILED", "COMPLETED"],
+        ["throw Error('test error')", "ERROR", "SCRIPT_ERROR"],
+        ["process.exit(2)", "ERROR", "WORKER_OR_PROTOCOL_FAILURE"],
+    ]) {
+        const a = await prepare(t, `export default async ({expect})=>{${code}}`);
+        a.start();
+        const result = await a.finish();
+        assert.equal(result.outcome, outcome);
+        assert.equal(result.reason, reason);
+    }
+});
+
+test("F06 F23 deadline kills unresponsive worker and adopted detached descendant", async (t) => {
+    const a = await prepare(
+        t,
+        `
+        import fs from "node:fs";
+        import {spawn} from "node:child_process";
+        export default async()=>{
+            const child=spawn("sleep",["60"],{detached:true,stdio:"ignore"});
+            child.unref();
+            fs.writeFileSync("pid",String(child.pid));
+            while(true){}
+        }
+    `,
+    );
+    a.start();
+    await until(join(a.dir, "pid"));
+    const pid = read(join(a.dir, "pid"));
+    assert.ok(existsSync(`/proc/${pid}`));
+    a.send({ type: "RENEW", budget_ms: 300 });
+    assert.equal((await a.finish()).reason, "DEADLINE_EXCEEDED");
+    assert.ok(!existsSync(`/proc/${pid}`));
+});
+
+test("F08 agent disconnect closes the gate and saves a recovery receipt", async (t) => {
+    const a = await prepare(t, "export default async()=>new Promise(()=>{})");
+    a.start();
+    await until(join(a.dir, "activation.json"));
+    a.child.stdin.end();
+    assert.equal((await a.finish()).reason, "AGENT_DISCONNECTED");
+});
+
+test("F24 stale grant after suspend cannot reach the browser", async (t) => {
+    const a = await prepare(t, "export default async()=>{}");
+    a.send({ type: "START", budget_ms: 60000, deadline_boot_ms: 1 });
+    const result = await a.finish();
+    assert.equal(result.outcome, "ERROR");
+    assert.equal(result.started, false);
+    assert.ok(!readFileSync(join(a.dir, "events.jsonl"), "utf8").includes("STEP_STARTED"));
+});
+
+test("F22 cancellation of a running browser closes the worker and preserves the stop proof", async (t) => {
+    const a = await prepare(
+        t,
+        `
+        import fs from "node:fs";
+        export default async()=>{
+            fs.writeFileSync("running","yes");
+            await new Promise(()=>{});
+        }
+    `,
+    );
+    a.start();
+    await until(join(a.dir, "running"));
+    a.send({ type: "CANCEL" });
+    const result = await a.finish();
+    assert.equal(result.outcome, "CANCELLED");
+    assert.equal(result.started, true);
+});

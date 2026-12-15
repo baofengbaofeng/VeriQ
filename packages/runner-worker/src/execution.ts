@@ -1,0 +1,77 @@
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Browser } from "@playwright/test";
+import type { Event, Outcome } from "./protocol.ts";
+
+export const engine = "node24-playwright1.65.0-chromium1254-linux-x64";
+const require = createRequire(import.meta.url);
+
+export async function execute(data: unknown, emit: (event: Event) => void) {
+    if (
+        !process.versions.node.startsWith("24.") ||
+        process.platform !== "linux" ||
+        process.arch !== "x64" ||
+        require("@playwright/test/package.json").version !== "1.65.0"
+    ) {
+        emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
+        return;
+    }
+    // Loading the Playwright runtime belongs to the activated execution budget.
+    const { chromium, expect } = await import("@playwright/test");
+    let browser: Browser;
+    try {
+        // Use Playwright's pinned headless shell. No system fallback or remote browser.
+        browser = await chromium.launch({
+            headless: true,
+            chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== "1",
+            downloadsPath: resolve("downloads"),
+            timeout: 15000,
+        });
+    } catch {
+        emit({ type: "ERROR", code: "ENGINE_UNAVAILABLE" });
+        return;
+    }
+    if (browser.version() !== "158.0.8127.18") {
+        emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
+        return;
+    }
+    const context = await browser.newContext();
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
+    const page = await context.newPage();
+    let crashed = false;
+    const crash = () => {
+        if (crashed) return;
+        crashed = true;
+        emit({ type: "ERROR", code: "BROWSER_CRASH" });
+    };
+    page.once("crash", crash);
+    browser.once("disconnected", crash);
+    emit({ type: "STEP_STARTED" });
+    let outcome: Outcome = "PASSED";
+    try {
+        const test = await import(pathToFileURL(resolve("workspace/test.mjs")).href);
+        await test.default({ page, data, expect });
+    } catch (error) {
+        // The matcher may contain page content, credentials or test data.
+        outcome = error instanceof Error && "matcherResult" in error ? "FAILED" : "ERROR";
+    }
+    if (crashed) return;
+    emit({ type: "STEP_FINISHED", outcome });
+    // Preserve the observed outcome even when evidence collection fails.
+    if (!page.isClosed()) {
+        await page.screenshot({ path: resolve("evidence/screenshot.png"), timeout: 3000 }).then(
+            () => emit({ type: "ARTIFACT", name: "screenshot.png" }),
+            () => undefined,
+        );
+    }
+    await context.tracing.stop({ path: resolve("evidence/trace.zip") }).then(
+        () => emit({ type: "ARTIFACT", name: "trace.zip" }),
+        () => undefined,
+    );
+    browser.removeListener("disconnected", crash);
+    await browser.close();
+    if (crashed) return;
+    if (outcome === "ERROR") emit({ type: "ERROR", code: "SCRIPT_ERROR" });
+    else emit({ type: "COMPLETED", outcome });
+}
