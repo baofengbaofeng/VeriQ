@@ -73,6 +73,7 @@
             "types": "./dist-desktop/types/desktop.d.ts",
             "import": "./dist-desktop/index.js"
         },
+        "./control": "./src/transport/control.ts",
         "./desktop.css": "./dist-desktop/web.css"
     }
 }

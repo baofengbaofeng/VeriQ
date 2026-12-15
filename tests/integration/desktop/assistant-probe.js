@@ -13,6 +13,31 @@ window.addEventListener("load", async () => {
         const bridge = window.veriq;
         const { workspace } = await bridge.state();
         const params = { workspaceId: workspace.id };
+        const resources = await bridge.cloud({
+            operation: "listResources",
+            params,
+            query: { page: 2, size: 2, q: "A & 中" },
+        });
+        check(resources.total === 3 && resources.items.length === 1, "resource page");
+        const target = resources.items[0].id;
+        const device = await bridge.cloud({ operation: "getRuntime", params: { ...params, runtimeId: target } });
+        check(device.id === target && device.status === "ONLINE" && device.workspaceId === workspace.id, "device");
+        const remove = { operation: "removeMember", params: { ...params, userId: target } };
+        await denied(() => bridge.cloud(remove), "INVALID_QUERY");
+        await denied(() => bridge.cloud({ operation: "unsupported" }), "HOST_OPERATION_UNAVAILABLE");
+        check((await bridge.cloud({ ...remove, data: { expectedRevision: 2 } })).removed, "member revision");
+        const report = await bridge.streamOpen({
+            operation: "streamRunReport",
+            params: { ...params, runId: target },
+            data: { projection: "header" },
+        });
+        let events = "";
+        for (;;) {
+            const part = await bridge.streamPull(report);
+            if (part.done) break;
+            events += new TextDecoder().decode(part.bytes);
+        }
+        check(events === "event: status\ndata: CLOSED\n\n", "report stream");
         const settings = { operation: "getAgentSettings", params };
         await denied(
             () => bridge.cloud({ ...settings, params: { workspaceId: crypto.randomUUID() } }),

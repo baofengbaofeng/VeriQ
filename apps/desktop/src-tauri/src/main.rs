@@ -1,10 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod assistant;
 mod auth;
+mod cloud;
 mod console;
 mod guides;
 mod ipc;
+mod operations;
 mod recording;
 
 use ipc::{Command, Scope};
@@ -23,7 +24,7 @@ use uuid::Uuid;
 type Result<T> = std::result::Result<T, &'static str>;
 
 struct Host {
-    streams: assistant::Directory,
+    streams: cloud::Directory,
     editing: recording::Editing,
     recorder: Option<recording::Recorder>,
     origin: String,
@@ -479,10 +480,10 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
         .invoke_handler(tauri::generate_handler![
             desktop_state,
             console::preferences,
-            assistant::assistant_request,
-            assistant::assistant_open,
-            assistant::assistant_pull,
-            assistant::assistant_close,
+            cloud::cloud_request,
+            cloud::cloud_open,
+            cloud::cloud_pull,
+            cloud::cloud_close,
             recording::recording,
             recording::recording_data,
             attempt_report,

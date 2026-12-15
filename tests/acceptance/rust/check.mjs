@@ -547,11 +547,13 @@ assert.equal(packages.requestBody.content["application/json"].schema.properties.
 const sync = spec.paths["/api/v1/runtime/offline"].post;
 assert.ok(sync.parameters.some((p) => p.name === "x-veriq-instance" && p.required));
 assert.equal(sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const, "OFFLINE");
-const nativeAssistant = matrix.desktopAssistant;
-for (const path of [nativeAssistant.host, nativeAssistant.bridge, nativeAssistant.fixture, nativeAssistant.probe]) {
+const nativeCloud = matrix.desktopCloud;
+for (const path of [nativeCloud.host, nativeCloud.bridge, nativeCloud.fixture, nativeCloud.probe]) {
     assert.ok(existsSync(join(root, path)), path);
 }
-assert.deepEqual([nativeAssistant.requestLimit, nativeAssistant.streamLimit], [8, 4]);
+assert.deepEqual([nativeCloud.requestLimit, nativeCloud.streamLimit, nativeCloud.bulkLimit], [8, 4, 2]);
+const admitted = readFileSync(join(root, nativeCloud.operations), "utf8").split("const ALLOWED:")[1].split("];")[0];
+assert.equal(admitted.match(/"[A-Za-z0-9]+"/g).length, nativeCloud.admitted);
 const logs = matrix.diagnostics;
 assert.deepEqual(Object.keys(logs.checks), range("LOG", 4));
 for (const path of [logs.baseline, logs.fixture, logs.source, logs.web, logs.native, logs.agent]) {

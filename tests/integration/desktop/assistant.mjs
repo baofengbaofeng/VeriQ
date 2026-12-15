@@ -4,14 +4,47 @@ import { randomUUID } from "node:crypto";
 const id = randomUUID();
 let streams = 0;
 export const expected = [
-    "WORKSPACE_DENIED", "settings", "directory", "STREAM_BUSY", "utf8",
-    "STREAM_TRANSPORT_UNAVAILABLE", "reuse", "STREAM_TRANSPORT_UNAVAILABLE",
+    "resource page",
+    "device",
+    "INVALID_QUERY",
+    "HOST_OPERATION_UNAVAILABLE",
+    "member revision",
+    "report stream",
+    "WORKSPACE_DENIED",
+    "settings",
+    "directory",
+    "STREAM_BUSY",
+    "utf8",
+    "STREAM_TRANSPORT_UNAVAILABLE",
+    "reuse",
+    "STREAM_TRANSPORT_UNAVAILABLE",
 ];
 
 export async function assistant(req, res, workspaceId) {
     const url = new URL(req.url, "http://127.0.0.1");
-    const root = "/api/v1/workspaces/" + workspaceId + "/agent/";
+    const root = `/api/v1/workspaces/${workspaceId}/agent/`;
     const reply = (body) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const workspace = `/api/v1/workspaces/${workspaceId}`;
+    if (req.method === "GET" && url.pathname === `${workspace}/resources` && url.searchParams.get("q") === "A & 中") {
+        assert.equal(url.searchParams.get("size"), "2");
+        assert.equal(url.searchParams.get("page"), "2");
+        return reply({ items: [{ id }], page: 2, size: 2, total: 3, totalPages: 2 });
+    }
+    if (req.method === "GET" && url.pathname === `${workspace}/devices/${id}`) {
+        return reply({ runtimeId: id, name: "Linux", online: true, engineId: "probe" });
+    }
+    if (req.method === "DELETE" && url.pathname === `${workspace}/members/${id}`) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()), { expectedRevision: 2 });
+        return reply({ removed: true });
+    }
+    if (req.method === "POST" && url.pathname === `${workspace}/runs/${id}/events/stream`) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()), { projection: "header" });
+        return res.writeHead(200, { "content-type": "text/event-stream" }).end("event: status\ndata: CLOSED\n\n");
+    }
     if (!url.pathname.startsWith(root)) return res.writeHead(404).end();
     const path = url.pathname.slice(root.length);
     if (req.method === "GET" && path === "settings") return reply({ enabled: true });
@@ -27,7 +60,7 @@ export async function assistant(req, res, workspaceId) {
         assert.equal(body.title, "私密标题");
         return reply({ id });
     }
-    assert.equal(path, "sessions/" + id + "/turns/stream");
+    assert.equal(path, `sessions/${id}/turns/stream`);
     assert.equal(body.text, "私密问题");
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
     res.flushHeaders();
@@ -41,5 +74,7 @@ export async function assistant(req, res, workspaceId) {
 
 export function verifyStreams() {
     assert.equal(streams, 2);
-    console.log("PASS Tauri private sessions, split UTF-8 SSE, scope checks, handle reuse and pending cancellation");
+    console.log(
+        "PASS Tauri resources, device projection, revision guard, report stream, private sessions, split UTF-8 SSE, scope checks, handle reuse and pending cancellation",
+    );
 }

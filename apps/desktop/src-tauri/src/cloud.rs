@@ -1,8 +1,10 @@
-//! Workspace-bound model operations and bounded, cancellable SSE handles.
+//! Workspace-bound cloud operations and bounded, cancellable SSE handles.
 //! The renderer cannot select an origin, HTTP method or arbitrary headers.
-use crate::{Host, Result, Session, check};
-use reqwest::{Method, RequestBuilder, Response};
-use serde::Deserialize;
+use crate::{
+    Result, Session, check,
+    operations::{Operation, Target, uuid},
+};
+use reqwest::{RequestBuilder, Response};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -11,176 +13,10 @@ use std::{
 };
 use tauri::WebviewWindow;
 use tokio::sync::{Mutex, Notify, Semaphore};
-use uuid::Uuid;
 
-const INVALID: &str = "INVALID_QUERY";
-const DENIED: &str = "HOST_OPERATION_UNAVAILABLE";
 const STREAM: &str = "STREAM_TRANSPORT_UNAVAILABLE";
+static PREPARE_STREAMS: Semaphore = Semaphore::const_new(4);
 static REQUESTS: Semaphore = Semaphore::const_new(8);
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Operation {
-    operation: String,
-    params: BTreeMap<String, String>,
-    #[serde(default)]
-    query: BTreeMap<String, Value>,
-    data: Option<Value>,
-    agent_form_turn_id: Option<String>,
-}
-fn uuid(v: &str) -> Result<&str> {
-    if !Uuid::parse_str(v).is_ok_and(|id| !id.is_nil() && id.to_string() == v) {
-        return Err(INVALID);
-    }
-    Ok(v)
-}
-
-impl Operation {
-    fn request(&self, host: &Host, stream: bool) -> Result<RequestBuilder> {
-        let op = self.operation.as_str();
-        if stream != (op == "streamAgentTurn") {
-            return Err(DENIED);
-        }
-        let workspace = self.params.get("workspaceId").ok_or(INVALID)?;
-        if uuid(workspace)? != host.selected {
-            return Err("WORKSPACE_DENIED");
-        }
-        let (method, path) = match op {
-            "getAgentSettings" => ("GET", "agent/settings"),
-            "updateAgentSettings" => ("PUT", "agent/settings"),
-            "listAgentSessions" => ("GET", "agent/sessions"),
-            "createAgentSession" => ("POST", "agent/sessions"),
-            "getAgentSession" => ("GET", "agent/sessions/:sessionId"),
-            "archiveAgentSession" => ("DELETE", "agent/sessions/:sessionId"),
-            "renameAgentSession" => ("PATCH", "agent/sessions/:sessionId"),
-            "listAgentTurns" => ("GET", "agent/sessions/:sessionId/turns"),
-            "getAgentTurn" => ("GET", "agent/sessions/:sessionId/turns/:turnId"),
-            "confirmAgentTurn" => ("POST", "agent/sessions/:sessionId/turns/:turnId/confirm"),
-            "submitAgentTurn" => ("POST", "agent/sessions/:sessionId/turns"),
-            "streamAgentTurn" => ("POST", "agent/sessions/:sessionId/turns/stream"),
-            "listAgentTasks" => ("GET", "agent/sessions/:sessionId/tasks"),
-            "createAgentTask" => ("POST", "agent/sessions/:sessionId/tasks"),
-            "stopAgentTask" => ("POST", "agent/sessions/:sessionId/tasks/:taskId/stop"),
-            "listProviders" => ("GET", "ai/providers"),
-            "createProvider" => ("POST", "ai/providers"),
-            "getProvider" => ("GET", "ai/providers/:providerId"),
-            "updateProvider" => ("PUT", "ai/providers/:providerId"),
-            "deleteProvider" => ("DELETE", "ai/providers/:providerId"),
-            "testProvider" => ("POST", "ai/providers/:providerId/connection-tests"),
-            "previewAiContext" => ("POST", "ai/context"),
-            "generateDraft" => ("POST", "ai/generations"),
-            "listGenerations" => ("GET", "ai/generations"),
-            "getGenerationUsage" => ("GET", "ai/generations/usage"),
-            "getGeneration" => ("GET", "ai/generations/:generationId"),
-            "reviewGeneration" => ("POST", "ai/generations/:generationId/review"),
-            "cancelGeneration" => ("POST", "ai/generations/:generationId/cancel"),
-            _ => return Err(DENIED),
-        };
-        let mut url = format!("{}/api/v1/workspaces/{workspace}", host.origin);
-        let mut count = 1;
-        for segment in path.split('/') {
-            url.push('/');
-            if let Some(name) = segment.strip_prefix(':') {
-                count += 1;
-                url.push_str(uuid(self.params.get(name).ok_or(INVALID)?)?);
-            } else {
-                url.push_str(segment);
-            }
-        }
-        if self.params.len() != count {
-            return Err(INVALID);
-        }
-        let expects_body = matches!(method, "POST" | "PUT" | "PATCH")
-            && !matches!(
-                op,
-                "cancelGeneration" | "stopAgentTask" | "confirmAgentTurn"
-            );
-        if expects_body != self.data.is_some()
-            || self
-                .data
-                .as_ref()
-                .is_some_and(|body| !body.is_object() || body.to_string().len() > 131072)
-        {
-            return Err(INVALID);
-        }
-        let mut query = Vec::new();
-        for (key, value) in &self.query {
-            let allowed = match op {
-                "listAgentSessions" => "page size q archived",
-                "listAgentTurns" => "page size q",
-                "listAgentTasks" => "page size q runId",
-                "listProviders" => "page size q adapter enabled sort",
-                "listGenerations" => {
-                    "page size q sort status statuses purpose caller actorId fromAt toAt costMin costMax period"
-                }
-                "getGenerationUsage" => {
-                    "q status statuses purpose caller actorId fromAt toAt costMin costMax period"
-                }
-                _ => "",
-            };
-            if !allowed.split_whitespace().any(|name| key == name) {
-                return Err(INVALID);
-            }
-            let raw = match value {
-                Value::String(s) => s.clone(),
-                Value::Number(n) if n.is_u64() => n.to_string(),
-                Value::Bool(b) => b.to_string(),
-                Value::Array(items)
-                    if matches!(key.as_str(), "adapter" | "purpose" | "statuses")
-                        && items.len() <= 8 =>
-                {
-                    items
-                        .iter()
-                        .map(|v| v.as_str().ok_or(INVALID))
-                        .collect::<Result<Vec<_>>>()?
-                        .join(",")
-                }
-                _ => return Err(INVALID),
-            };
-            if raw.len() > 512 || raw.chars().any(char::is_control) {
-                return Err(INVALID);
-            }
-            match key.as_str() {
-                "size" if !raw.parse::<u32>().is_ok_and(|n| (1..=100).contains(&n)) => {
-                    return Err(INVALID);
-                }
-                "page"
-                    if !raw
-                        .parse::<u32>()
-                        .is_ok_and(|n| (1..=1_000_000).contains(&n)) =>
-                {
-                    return Err(INVALID);
-                }
-                "actorId" | "runId" => {
-                    uuid(&raw)?;
-                }
-                _ => {}
-            }
-            query.push((key, raw));
-        }
-        let mut builder = host
-            .client
-            .request(
-                Method::from_bytes(method.as_bytes()).map_err(|_| INVALID)?,
-                url,
-            )
-            .bearer_auth(host.token.as_ref().ok_or("SIGNED_OUT")?)
-            .timeout(Duration::from_secs(80));
-        if !query.is_empty() {
-            builder = builder.query(&query);
-        }
-        if let Some(data) = &self.data {
-            builder = builder.json(data);
-        }
-        if let Some(id) = &self.agent_form_turn_id {
-            if !matches!(op, "createProvider" | "updateProvider" | "deleteProvider") {
-                return Err(DENIED);
-            }
-            builder = builder.header("X-VeriQ-Agent-Form", uuid(id)?);
-        }
-        Ok(builder)
-    }
-}
 
 struct Slot {
     since: Instant,
@@ -248,17 +84,24 @@ fn http_error(status: u16, body: &[u8]) -> String {
 }
 
 #[tauri::command]
-pub async fn assistant_request(
+pub async fn cloud_request(
     window: WebviewWindow,
     session: Session<'_>,
     command: Operation,
 ) -> std::result::Result<Value, String> {
     check(&window)?;
     let _permit = REQUESTS.try_acquire().map_err(|_| "HOST_BUSY")?;
-    let (epoch, builder) = {
+    let _bulk = command.bulk_slot()?;
+    let (epoch, target) = {
         let host = session.lock().await;
-        (host.streams.epoch, command.request(&host, false)?)
+        (host.streams.epoch, Target::from(&*host))
     };
+    let builder = tokio::task::spawn_blocking(move || command.request(&target, false))
+        .await
+        .map_err(|_| STREAM)??;
+    if session.lock().await.streams.epoch != epoch {
+        return Err("WORKSPACE_DENIED".into());
+    }
     let mut reply = send(builder).await?;
     let status = reply.status();
     let limit = if status.is_success() {
@@ -282,16 +125,36 @@ pub async fn assistant_request(
     serde_json::from_slice(&bytes).map_err(|_| "INVALID_RESPONSE".into())
 }
 #[tauri::command]
-pub async fn assistant_open(
+pub async fn cloud_open(
     window: WebviewWindow,
     session: Session<'_>,
     command: Operation,
     id: String,
 ) -> Result<String> {
     check(&window)?;
-    let (builder, slot) = {
+    let preparing = PREPARE_STREAMS.try_acquire().map_err(|_| "STREAM_BUSY")?;
+    let (target, slot) = {
         let mut host = session.lock().await;
-        (command.request(&host, true)?, host.streams.reserve(&id)?)
+        (Target::from(&*host), host.streams.reserve(&id)?)
+    };
+    let prepared = tokio::task::spawn_blocking(move || {
+        let _permit = preparing;
+        command.request(&target, true)
+    })
+    .await
+    .unwrap_or(Err(STREAM));
+    let builder = {
+        let mut host = session.lock().await;
+        if !host.streams.current(&id, &slot) {
+            return Err(STREAM);
+        }
+        match prepared {
+            Ok(b) => b,
+            Err(e) => {
+                host.streams.handles.remove(&id);
+                return Err(e);
+            }
+        }
     };
     let reply = tokio::select! {
     _=slot.closed.notified()=>return Err(STREAM),
@@ -320,11 +183,7 @@ pub async fn assistant_open(
     }
 }
 #[tauri::command]
-pub async fn assistant_pull(
-    window: WebviewWindow,
-    session: Session<'_>,
-    id: String,
-) -> Result<Value> {
+pub async fn cloud_pull(window: WebviewWindow, session: Session<'_>, id: String) -> Result<Value> {
     check(&window)?;
     let slot = session
         .lock()
@@ -359,11 +218,7 @@ pub async fn assistant_pull(
     }
 }
 #[tauri::command]
-pub async fn assistant_close(
-    window: WebviewWindow,
-    session: Session<'_>,
-    id: String,
-) -> Result<()> {
+pub async fn cloud_close(window: WebviewWindow, session: Session<'_>, id: String) -> Result<()> {
     check(&window)?;
     if let Some(slot) = session.lock().await.streams.handles.remove(&id) {
         slot.closed.notify_one();
@@ -374,6 +229,9 @@ pub async fn assistant_close(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Host;
+    use reqwest::Method;
+    use uuid::Uuid;
     #[test]
     fn handles_are_bounded_and_reuse_does_not_authorize_an_old_pull() {
         let mut d = Directory::default();
@@ -409,7 +267,7 @@ mod tests {
         let build = |v: Value| {
             serde_json::from_value::<Operation>(v)
                 .unwrap()
-                .request(&host, false)
+                .request(&Target::from(&host), false)
         };
         let request = build(input.clone()).unwrap().build().unwrap();
         assert_eq!(request.method(), Method::GET);

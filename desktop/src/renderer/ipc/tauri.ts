@@ -1,3 +1,4 @@
+import { controlInput, controlView } from "@veriq/web/control";
 import { recordingBridge } from "./recording";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
@@ -19,34 +20,6 @@ const api: Partial<DesktopBridge> = {
                 return invoke("preferences");
             case "updateAccountPreferences":
                 return invoke("preferences", { patch: command.data });
-            case "getAgentSettings":
-            case "updateAgentSettings":
-            case "listAgentSessions":
-            case "createAgentSession":
-            case "getAgentSession":
-            case "renameAgentSession":
-            case "archiveAgentSession":
-            case "listAgentTurns":
-            case "getAgentTurn":
-            case "confirmAgentTurn":
-            case "submitAgentTurn":
-            case "listAgentTasks":
-            case "createAgentTask":
-            case "stopAgentTask":
-            case "listProviders":
-            case "getProvider":
-            case "createProvider":
-            case "updateProvider":
-            case "deleteProvider":
-            case "testProvider":
-            case "previewAiContext":
-            case "generateDraft":
-            case "listGenerations":
-            case "getGenerationUsage":
-            case "getGeneration":
-            case "reviewGeneration":
-            case "cancelGeneration":
-                return invoke("assistant_request", { command });
             case "listResourceVersionOptions": {
                 const { kind = "ENVIRONMENT", page = 1, size = 10, q = "" } = command.query ?? {};
                 return invoke("recording", {
@@ -63,19 +36,40 @@ const api: Partial<DesktopBridge> = {
                 return invoke("workspaces", { query: command.query ?? {} });
             case "getWorkspace":
                 return invoke("workspace_detail", { workspace: command.params.workspaceId });
+            case "renameWorkspace":
+            case "createWorkspace": {
+                const create = command.operation === "createWorkspace";
+                const path = create ? "/workspaces" : `/workspaces/${command.params.workspaceId}`;
+                const method = create ? "POST" : "PATCH";
+                const data = controlInput(path, method, command.data);
+                return controlView(path, method, await invoke("cloud_request", { command: { ...command, data } }));
+            }
+            case "listRuntimes":
+            case "getRuntime":
+            case "updateRuntimeGrants":
+            case "updateRuntimeCredentialDelivery":
+            case "updateRuntimeTrust": {
+                const path =
+                    "/workspaces/" +
+                    command.params.workspaceId +
+                    "/runtimes" +
+                    ("runtimeId" in command.params ? `/${command.params.runtimeId}` : "");
+                return controlView(path, "GET", await invoke("cloud_request", { command }));
+            }
             default:
-                return denied();
+                return invoke("cloud_request", { command });
         }
     },
     streamOpen: async (command, id = crypto.randomUUID()) => {
-        if (command.operation !== "streamAgentTurn") return denied();
-        return invoke<string>("assistant_open", { command, id });
+        if (!["streamAgentTurn", "streamRunReport", "subscribeNotificationInbox"].includes(command.operation))
+            return denied();
+        return invoke<string>("cloud_open", { command, id });
     },
     streamPull: async (id) => {
-        const part = await invoke<{ done: boolean; bytes?: number[] }>("assistant_pull", { id });
+        const part = await invoke<{ done: boolean; bytes?: number[] }>("cloud_pull", { id });
         return part.bytes ? { done: false, bytes: Uint8Array.from(part.bytes) } : { done: part.done };
     },
-    streamClose: (id) => invoke<void>("assistant_close", { id }),
+    streamClose: (id) => invoke<void>("cloud_close", { id }),
     local: async ({ operation }) => {
         if (operation !== "onlineStart" && operation !== "onlineStop") return denied();
         const { user, workspace, agent } = await invoke<DesktopState>("desktop_state");

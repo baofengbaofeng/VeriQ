@@ -1,0 +1,651 @@
+//! Compile the frozen desktop IPC contracts once. No URLs or HTTP headers supplied by a renderer.
+use crate::{Host, Result};
+use reqwest::{Method, RequestBuilder};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
+use uuid::Uuid;
+const INVALID: &str = "INVALID_QUERY";
+const DENIED: &str = "HOST_OPERATION_UNAVAILABLE";
+// The host explicitly admits operations. A new OpenAPI entry grants no new authority.
+const ALLOWED: &[&str] = &[
+    "acceptNotificationInvitation",
+    "acknowledgeNotificationAgentReply",
+    "archiveAgentSession",
+    "assignManualExecution",
+    "cancelGeneration",
+    "cancelRun",
+    "checkEvidenceConnection",
+    "closeTableQuery",
+    "completeManualExecution",
+    "confirmAgentTurn",
+    "copyDataset",
+    "createAgentSession",
+    "createAgentTask",
+    "createAuthAdapter",
+    "createCredential",
+    "createEvidenceConnection",
+    "createExecutionPlan",
+    "createGlobalUser",
+    "createProvider",
+    "createRequirementCaseLink",
+    "createResource",
+    "createServiceAccount",
+    "createTableQuery",
+    "createTestDefect",
+    "createWorkspace",
+    "deleteExecutionPlan",
+    "deleteProvider",
+    "deleteRequirementCaseLink",
+    "disableServiceAccount",
+    "editRequirementMarkdown",
+    "generateDraft",
+    "getAgentSession",
+    "getAgentSettings",
+    "getAgentTurn",
+    "getAttemptArtifacts",
+    "getAttemptHistory",
+    "getDefectRepairContext",
+    "getDraft",
+    "getExecutionPlan",
+    "getGeneration",
+    "getGenerationUsage",
+    "getJob",
+    "getManualExecution",
+    "getNotification",
+    "getProvider",
+    "getQualityDashboard",
+    "getReportDisplay",
+    "getRequirementDocument",
+    "getResource",
+    "getRun",
+    "getRunDatabaseEvidence",
+    "getRunReport",
+    "getRunReportHeader",
+    "getRuntime",
+    "getSystemAudit",
+    "getSystemAuditOptions",
+    "getTestDefect",
+    "getValidationReceipt",
+    "getVersion",
+    "getWorkspaceAudit",
+    "getWorkspaceAuditOptions",
+    "getWorkspaceRolePolicy",
+    "importRequirementDocument",
+    "inviteMember",
+    "issueServiceToken",
+    "issueUserResetLink",
+    "listAccountSessions",
+    "listAgentSessions",
+    "listAgentTasks",
+    "listAgentTurns",
+    "listAuthAdapters",
+    "listCompiledSourceFiles",
+    "listCredentials",
+    "listDatasetCopySources",
+    "listDependents",
+    "listEvidenceConnections",
+    "listExecutionPlans",
+    "listGenerations",
+    "listGlobalUsers",
+    "listInvitations",
+    "listManualExecutions",
+    "listMembers",
+    "listNotifications",
+    "listProviders",
+    "listRequirementCaseLinks",
+    "listRequirementDocuments",
+    "listResources",
+    "listRunDiagnostics",
+    "listRunReportArtifacts",
+    "listRunReportCases",
+    "listRuns",
+    "listRuntimes",
+    "listServiceAccounts",
+    "listServiceTokens",
+    "listTestDefectExecutionOptions",
+    "listTestDefects",
+    "listVersions",
+    "markAllNotificationsRead",
+    "markNotificationRead",
+    "previewAiContext",
+    "previewExecutionPlanMatrix",
+    "previewHttpDataset",
+    "previewResourceValidation",
+    "previewTableImport",
+    "publishResource",
+    "putWorkspaceRolePolicy",
+    "queryTableRows",
+    "recordManualStep",
+    "removeMember",
+    "renameAgentSession",
+    "renameWorkspace",
+    "replaceTableQuery",
+    "reviewGeneration",
+    "revokeAuthAdapter",
+    "revokeCredential",
+    "revokeInvitation",
+    "revokeRuntime",
+    "revokeServiceToken",
+    "revokeUserSessions",
+    "rotateCredential",
+    "stopAgentTask",
+    "streamAgentTurn",
+    "streamRunReport",
+    "submitAgentTurn",
+    "submitUiAudit",
+    "subscribeNotificationInbox",
+    "testProvider",
+    "triggerExecutionPlan",
+    "updateAgentSettings",
+    "updateDraft",
+    "updateEvidenceConnection",
+    "updateExecutionPlan",
+    "updateGlobalUser",
+    "updateMember",
+    "updateProvider",
+    "updateResource",
+    "updateRuntimeCredentialDelivery",
+    "updateRuntimeGrants",
+    "updateRuntimeTrust",
+    "updateTestDefect",
+    "validateResource",
+    "verifyRunDatabaseEvidenceV2",
+];
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Rule {
+    method: String,
+    path: String,
+    kind: String,
+    ids: Vec<String>,
+    request: Option<String>,
+    queries: BTreeMap<String, Value>,
+    #[serde(default)]
+    agent_form: bool,
+    idempotency: bool,
+}
+struct Rules {
+    catalog: BTreeMap<String, Rule>,
+    validator: jsonschema::Validator,
+}
+fn rules() -> Option<Rules> {
+    let mut catalog: BTreeMap<String, Rule> = serde_json::from_str(include_str!(
+        "../../../../desktop/src/shared/operations.generated.json"
+    ))
+    .ok()?;
+    catalog.retain(|op, _| ALLOWED.binary_search(&op.as_str()).is_ok());
+    if catalog.len() != ALLOWED.len() {
+        return None;
+    }
+    let mut schema: Value = serde_json::from_str(include_str!(
+        "../../../../desktop/src/shared/validation.generated.json"
+    ))
+    .ok()?;
+    // Rust strings already exclude unpaired UTF-16 surrogates. Keep every other
+    // assertion of the shared Unicode patterns, including the whitespace class.
+    fn unicode_patterns(value: &mut Value) {
+        match value {
+            Value::Object(obj) => {
+                if let Some(Value::String(pattern)) = obj.get_mut("pattern") {
+                    *pattern = pattern.replace(r"(?![\s\S]*[\ud800-\udfff])", "");
+                }
+                for item in obj.values_mut() {
+                    unicode_patterns(item);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    unicode_patterns(item);
+                }
+            }
+            _ => {}
+        }
+    }
+    unicode_patterns(&mut schema);
+    // The Rust API requires an explicit revision on workspace and membership changes.
+    let api: Value = serde_json::from_str(include_str!(
+        "../../../../contracts/openapi/v1/openapi.yaml"
+    ))
+    .ok()?;
+    let mut properties = json!({});
+    for (op, rule) in &catalog {
+        let mut props = json!({"query":{"type":"object","additionalProperties":false,"properties":rule.queries}});
+        for field in props["query"]["properties"].as_object_mut()?.values_mut() {
+            field.as_object_mut()?.remove("explode");
+        }
+        if let Some(name) = &rule.request {
+            props["data"] = json!({"$ref":format!("#/$defs/api_{name}")});
+        }
+        let workspace_route = match op.as_str() {
+            "createWorkspace" => Some("/api/v1/workspaces"),
+            "renameWorkspace" => Some("/api/v1/workspaces/{wid}"),
+            "updateMember" | "removeMember" => Some("/api/v1/workspaces/{wid}/members/{id}"),
+            _ => None,
+        };
+        if let Some(route) = workspace_route {
+            let body = &api["paths"][route][rule.method.to_lowercase()]["requestBody"]["content"]["application/json"]
+                ["schema"];
+            if body["additionalProperties"] != false {
+                return None;
+            }
+            props["data"] = body.clone();
+        }
+        properties[op] = json!({"type":"object","additionalProperties":false,"properties":props});
+    }
+    schema["properties"] = serde_json::from_str(
+        &properties
+            .to_string()
+            .replace("#/components/schemas/", "#/$defs/api_")
+            .replace("../schemas/platform-v1.schema.json#/", "#/"),
+    )
+    .ok()?;
+    schema["additionalProperties"] = json!(false);
+    let validator = jsonschema::options()
+        .should_validate_formats(true)
+        .with_pattern_options(jsonschema::PatternOptions::fancy_regex().backtrack_limit(20_000))
+        .build(&schema)
+        .ok()?;
+    Some(Rules { catalog, validator })
+}
+static RULES: LazyLock<Option<Rules>> = LazyLock::new(rules);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Operation {
+    operation: String,
+    #[serde(default)]
+    params: BTreeMap<String, String>,
+    #[serde(default)]
+    query: BTreeMap<String, Value>,
+    data: Option<Value>,
+    agent_form_turn_id: Option<String>,
+    idempotency_key: Option<String>,
+}
+pub(super) fn uuid(v: &str) -> Result<&str> {
+    if Uuid::parse_str(v).is_ok_and(|id| !id.is_nil() && id.to_string() == v) {
+        Ok(v)
+    } else {
+        Err(INVALID)
+    }
+}
+fn scalar(value: &Value) -> Result<String> {
+    match value {
+        Value::String(s) if s.len() <= 8192 && !s.chars().any(char::is_control) => Ok(s.clone()),
+        Value::Number(n) if n.is_u64() => Ok(n.to_string()),
+        Value::Bool(b) => Ok(b.to_string()),
+        _ => Err(INVALID),
+    }
+}
+fn path_key<'a>(key: &str, v: &'a str) -> Result<&'a str> {
+    match key {
+        "number" if v.parse::<u32>().is_ok_and(|i| i.to_string() == v) => Ok(v),
+        "secretRef"
+            if (1..=160).contains(&v.len())
+                && v.bytes().enumerate().all(|(i, b)| {
+                    b.is_ascii_alphabetic()
+                        || b == b'_'
+                        || i > 0 && (b.is_ascii_digit() || b == b'-')
+                }) =>
+        {
+            Ok(v)
+        }
+        "number" | "secretRef" => Err(INVALID),
+        _ => uuid(v),
+    }
+}
+pub(super) struct Target {
+    origin: String,
+    selected: String,
+    token: Option<String>,
+    client: reqwest::Client,
+}
+impl From<&Host> for Target {
+    fn from(host: &Host) -> Self {
+        Self {
+            origin: host.origin.clone(),
+            selected: host.selected.clone(),
+            token: host.token.clone(),
+            client: host.client.clone(),
+        }
+    }
+}
+struct Validated {
+    rule: &'static Rule,
+    path: String,
+    query: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+}
+struct Body {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl std::io::Write for Body {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.limit - self.bytes.len() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+static LARGE_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+impl Operation {
+    fn limit(&self) -> usize {
+        match self.operation.as_str() {
+            "replaceTableQuery" | "createTableQuery" | "previewTableImport" => {
+                64 * 1024 * 1024 + 4096
+            }
+            "createResource" | "updateDraft"
+                if self
+                    .data
+                    .as_ref()
+                    .is_some_and(|data| data["content"]["kind"] == "DATASET") =>
+            {
+                10 * 1024 * 1024 + 4096
+            }
+            "importRequirementDocument" | "createTestDefect" => 32 * 1024 * 1024,
+            "submitAgentTurn" | "streamAgentTurn" => 131072,
+            _ => 1024 * 1024,
+        }
+    }
+    // Bulk writes share a separate bound so ordinary reads retain capacity.
+    pub(super) fn bulk_slot(&self) -> Result<Option<tokio::sync::SemaphorePermit<'static>>> {
+        (self.limit() > 1024 * 1024)
+            .then(|| LARGE_REQUESTS.try_acquire().map_err(|_| "HOST_BUSY"))
+            .transpose()
+    }
+    fn validate(&mut self, stream: bool) -> Result<Validated> {
+        let rules = RULES.as_ref().ok_or("HOST_SCHEMA_UNAVAILABLE")?;
+        let rule = rules.catalog.get(&self.operation).ok_or(DENIED)?;
+        if rule.kind != if stream { "stream" } else { "json" } {
+            return Err(DENIED);
+        }
+        if rule.ids.len() != self.params.len()
+            || (rule.request.is_some() || self.operation == "removeMember") != self.data.is_some()
+            || rule.idempotency != self.idempotency_key.is_some()
+        {
+            return Err(INVALID);
+        }
+        let mut path = rule.path.replace("/runtimes", "/devices");
+        for key in &rule.ids {
+            let v = path_key(key, self.params.get(key).ok_or(INVALID)?)?;
+            path = path.replace(&format!("{{{key}}}"), v);
+        }
+        if !path.starts_with("/api/v1/") || path.contains(['{', '}', '?', '#']) {
+            return Err(DENIED);
+        }
+        let mut query = Vec::new();
+        for (name, value) in &self.query {
+            let field = rule.queries.get(name).ok_or(INVALID)?;
+            if field["type"] == "array" {
+                let entries = value
+                    .as_array()
+                    .filter(|v| !v.is_empty() && v.len() <= 100)
+                    .ok_or(INVALID)?;
+                let list = entries.iter().map(scalar).collect::<Result<Vec<_>>>()?;
+                if field["explode"] == true {
+                    query.extend(list.into_iter().map(|s| (name.clone(), s)));
+                } else {
+                    if list.iter().any(|s| s.contains(',')) {
+                        return Err(INVALID);
+                    }
+                    query.push((name.clone(), list.join(",")));
+                }
+            } else {
+                let raw = scalar(value)?;
+                if name == "size" && !raw.parse::<u32>().is_ok_and(|n| (1..=100).contains(&n)) {
+                    return Err(INVALID);
+                }
+                if name == "page"
+                    && !raw
+                        .parse::<u32>()
+                        .is_ok_and(|n| (1..=1_000_000).contains(&n))
+                {
+                    return Err(INVALID);
+                }
+                query.push((name.clone(), raw));
+            }
+        }
+        if self.query.len() > 64
+            || query.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>() > 32768
+        {
+            return Err(INVALID);
+        }
+        if let Some(key) = &self.idempotency_key
+            && (!(1..=160).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return Err(INVALID);
+        }
+        if let Some(id) = &self.agent_form_turn_id {
+            if !rule.agent_form {
+                return Err(DENIED);
+            }
+            uuid(id)?;
+        }
+        let mut instance = json!({(self.operation.as_str()):{"query":self.query}});
+        let mut encoded = None;
+        if let Some(data) = &self.data {
+            let mut body = Body {
+                bytes: Vec::new(),
+                limit: self.limit(),
+            };
+            if !data.is_object() || serde_json::to_writer(&mut body, data).is_err() {
+                return Err(INVALID);
+            }
+            encoded = Some(body.bytes);
+            if self.operation == "updateRuntimeGrants"
+                && data["workspaceId"].as_str()
+                    != self.params.get("workspaceId").map(String::as_str)
+            {
+                return Err("WORKSPACE_DENIED");
+            }
+            instance[self.operation.as_str()]["data"] = self.data.take().ok_or(INVALID)?;
+        }
+        if !rules.validator.is_valid(&instance) {
+            return Err(INVALID);
+        }
+        Ok(Validated {
+            rule,
+            path,
+            query,
+            body: encoded,
+        })
+    }
+    pub(super) fn request(mut self, host: &Target, stream: bool) -> Result<RequestBuilder> {
+        if self
+            .params
+            .get("workspaceId")
+            .is_some_and(|w| *w != host.selected)
+        {
+            return Err("WORKSPACE_DENIED");
+        }
+        let Validated {
+            rule,
+            path,
+            query,
+            body,
+        } = self.validate(stream)?;
+        let mut request = host
+            .client
+            .request(
+                Method::from_bytes(rule.method.as_bytes()).map_err(|_| DENIED)?,
+                format!("{}{path}", host.origin),
+            )
+            .timeout(Duration::from_secs(80))
+            .bearer_auth(host.token.as_ref().ok_or("SIGNED_OUT")?);
+        if !query.is_empty() {
+            request = request.query(&query);
+        }
+        if let Some(bytes) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(bytes);
+        }
+        if let Some(key) = &self.idempotency_key {
+            request = request.header("Idempotency-Key", key);
+        }
+        if let Some(turn) = &self.agent_form_turn_id {
+            request = request.header("X-VeriQ-Agent-Form", turn);
+        }
+        Ok(request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bulk_permits_recover_and_bound_encoded_body_bytes() {
+        let cmd: Operation =
+            serde_json::from_value(json!({"operation":"previewTableImport"})).unwrap();
+        let first = cmd.bulk_slot().unwrap().unwrap();
+        let _other = cmd.bulk_slot().unwrap().unwrap();
+        assert!(cmd.bulk_slot().is_err());
+        let read: Operation = serde_json::from_value(json!({"operation":"listResources"})).unwrap();
+        assert!(read.bulk_slot().unwrap().is_none());
+        drop(first);
+        assert!(cmd.bulk_slot().unwrap().is_some());
+        let mut body = Body {
+            bytes: Vec::new(),
+            limit: 4,
+        };
+        serde_json::to_writer(&mut body, "é").unwrap();
+        assert!(serde_json::to_writer(&mut body, &0).is_err());
+        assert_eq!(body.bytes.len(), 4);
+    }
+    fn key() -> String {
+        Uuid::new_v4().to_string()
+    }
+    fn target() -> Target {
+        Target {
+            origin: "http://127.0.0.1:13800".into(),
+            selected: key(),
+            token: Some("fixture".into()),
+            client: reqwest::Client::new(),
+        }
+    }
+    fn build(t: &Target, v: Value, stream: bool) -> Result<reqwest::Request> {
+        serde_json::from_value::<Operation>(v)
+            .map_err(|_| INVALID)?
+            .request(t, stream)?
+            .build()
+            .map_err(|_| INVALID)
+    }
+    #[test]
+    fn every_admitted_method_has_a_rust_handler_and_exact_parameter_set() {
+        let spec: Value = serde_json::from_str(include_str!(
+            "../../../../contracts/openapi/v1/openapi.yaml"
+        ))
+        .unwrap();
+        let normalized = |path: &str| {
+            path.split('/')
+                .map(|v| if v.starts_with('{') { "*" } else { v })
+                .collect::<Vec<_>>()
+                .join("/")
+        };
+        let paths = spec["paths"].as_object().unwrap();
+        let rules = RULES.as_ref().unwrap();
+        assert_eq!(rules.catalog.len(), 142);
+        for (name, rule) in &rules.catalog {
+            let path = rule.path.replace("/runtimes", "/devices");
+            assert!(path.starts_with("/api/v1/"));
+            assert_eq!(path.matches('{').count(), rule.ids.len());
+            for key in &rule.ids {
+                assert!(path.contains(&format!("{{{key}}}")));
+            }
+            assert!(
+                paths
+                    .iter()
+                    .any(|(p, item)| normalized(p) == normalized(&path)
+                        && item.get(rule.method.to_lowercase()).is_some()),
+                "{name}"
+            );
+            assert!(matches!(rule.kind.as_str(), "json" | "stream"));
+        }
+    }
+    #[test]
+    fn reads_are_scoped_and_stream_commands_cannot_use_json_transport() {
+        let t = target();
+        let workspace = &t.selected;
+        let device = key();
+        let req = build(
+            &t,
+            json!({"operation":"getRuntime","params":{"workspaceId":workspace,"runtimeId":device}}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            req.url().path(),
+            format!("/api/v1/workspaces/{workspace}/devices/{device}")
+        );
+        let stream = json!({"operation":"streamRunReport","params":{"workspaceId":workspace,"runId":key()},"data":{"projection":"header"}});
+        assert!(build(&t, stream.clone(), true).is_ok());
+        assert!(build(&t, stream, false).is_err());
+        assert!(
+            build(
+                &t,
+                json!({"operation":"subscribeNotificationInbox","data":{}}),
+                true
+            )
+            .is_ok()
+        );
+        for value in [
+            json!({"operation":"getRuntime","params":{"workspaceId":key(),"runtimeId":device}}),
+            json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":".."}}),
+            json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":key()},"data":{}}),
+            json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":key()},"agentFormTurnId":key()}),
+            json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"kind":"UNKNOWN"}}),
+            json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"q":"a\nb"}}),
+            json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"q":"valid","url":"https://example.test"}}),
+            json!({"operation":"listResources","params":{"workspaceId":workspace},"idempotencyKey":"key"}),
+            json!({"operation":"listResources","params":{"workspaceId":workspace},"headers":{}}),
+            json!({"operation":"downloadAttemptArtifact","params":{}}),
+            json!({"operation":"session"}),
+        ] {
+            assert!(build(&t, value.clone(), false).is_err(), "{value}");
+        }
+    }
+    #[test]
+    fn mutations_require_versions_and_permitted_idempotency_headers() {
+        let t = target();
+        let mut command =
+            json!({"operation":"removeMember","params":{"workspaceId":t.selected,"userId":key()}});
+        assert!(build(&t, command.clone(), false).is_err());
+        for body in [
+            json!({}),
+            json!({"expectedRevision":0}),
+            json!({"expectedRevision":1,"role":"OWNER"}),
+        ] {
+            command["data"] = body;
+            assert!(build(&t, command.clone(), false).is_err());
+        }
+        command["data"] = json!({"expectedRevision":1});
+        assert_eq!(build(&t, command, false).unwrap().method(), Method::DELETE);
+        let mut run = json!({"operation":"triggerExecutionPlan","params":{"workspaceId":t.selected,"planId":key()},"data":{}});
+        assert!(build(&t, run.clone(), false).is_err());
+        run["idempotencyKey"] = json!("key\r\nx: forged");
+        assert!(build(&t, run.clone(), false).is_err());
+        run["idempotencyKey"] = json!("request-1");
+        assert_eq!(
+            build(&t, run, false).unwrap().headers()["idempotency-key"],
+            "request-1"
+        );
+    }
+    #[test]
+    fn turn_accepts_unicode_scalars_but_not_empty_prompts_or_unknown_steps() {
+        let t = target();
+        let mut command = json!({"operation":"streamAgentTurn","params":{"workspaceId":t.selected,"sessionId":key()},"data":{"requestId":key(),"text":"中文 🧪","domain":"AUTO","delegationMode":"AUTO"}});
+        assert!(build(&t, command.clone(), true).is_ok());
+        command["data"]["text"] = json!(" \t ");
+        assert!(build(&t, command.clone(), true).is_err());
+        command["data"]["text"] = json!("question");
+        command["data"]["execute"] = json!(true);
+        assert!(build(&t, command, true).is_err());
+    }
+}
