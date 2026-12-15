@@ -16,6 +16,7 @@ mod policy;
 mod pools;
 mod preferences;
 mod protocol;
+mod resources;
 mod retention;
 mod reviews;
 mod routes;
@@ -81,6 +82,12 @@ fn timestamp(t: NaiveDateTime) -> String {
 fn checked(b: bool, e: Fault) -> Result<()> {
     if b { Ok(()) } else { Err(e) }
 }
+fn required_when_present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    source: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(source).map(Some)
+}
+
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).map_err(|_| INVALID)
 }

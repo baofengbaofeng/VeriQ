@@ -291,6 +291,7 @@ for (const path of [
     schema.rolePolicyMigration,
     schema.serviceAccountsMigration,
     schema.deviceCredentialsMigration,
+    schema.requirementDocumentsMigration,
     schema.migration,
     schema.rotationTest,
     schema.organization,
@@ -306,8 +307,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 16);
-assert.equal(schema.columns, 831);
+assert.equal(schema.version, 17);
+assert.equal(schema.columns, 856);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -322,6 +323,7 @@ for (const migration of [
     schema.rolePolicyMigration,
     schema.serviceAccountsMigration,
     schema.deviceCredentialsMigration,
+    schema.requirementDocumentsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
@@ -395,6 +397,25 @@ assert.equal(
 );
 assert.equal(stream.remainingReservation, 0);
 const upload = matrix.resumableUpload;
+const drafts = matrix.resourceDrafts;
+const resourcePath = "/api/v1/workspaces/{wid}/resources";
+const createDraft = spec.paths[resourcePath].post;
+assert.ok(createDraft.responses[201]);
+assert.deepEqual(createDraft.requestBody.content["application/json"].schema.properties.kind.enum, drafts.kinds);
+const draftRoute = spec.paths[resourcePath + "/{id}/draft"];
+for (const input of [
+    createDraft.requestBody,
+    draftRoute.put.requestBody,
+    draftRoute.get.responses[200],
+    draftRoute.put.responses[200],
+]) {
+    const schema = input.content["application/json"].schema;
+    assert.equal(schema.additionalProperties, false);
+    assert.equal(schema.properties.content.$ref, "../../../" + drafts.schema + "#/$defs/ResourceDocumentV1");
+}
+const draftSchema = JSON.parse(readFileSync(join(root, drafts.schema), "utf8")).$defs;
+assert.ok(draftSchema.ResourceDocumentV1);
+assert.deepEqual(draftSchema.Key, createDraft.requestBody.content["application/json"].schema.properties.key);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -403,6 +424,9 @@ for (const path of [
     docs.unit,
     docs.console,
     docs.api,
+    drafts.console,
+    drafts.api,
+    drafts.validator,
     matrix.schemaUpgrade.script,
 ]) {
     assert.ok(existsSync(join(root, path)), path);

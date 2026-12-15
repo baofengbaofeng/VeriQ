@@ -8,7 +8,7 @@
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
-    "databaseTests": "45 regular tests and twelve separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v16 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "databaseTests": "47 regular tests and twelve separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v17 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
     "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49564393339",
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49564393339",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 626b4ce passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
@@ -306,6 +306,13 @@
     "confirmedFiles": 16,
     "notes": "Same-host APIs and RustFS. For the separate cleanup test, the staging deadline was advanced on a disposable schema. The final object was downloaded and verified after deletion of the chunks."
   },
+  "resourceDrafts": {
+    "console": "tests/e2e/browser/journeys/rust-resources.mjs",
+    "api": "tests/integration/server/resources.mjs",
+    "validator": "crates/server/assets/src/authoring.rs",
+    "schema": "packages/contracts/schemas/platform-v1.schema.json",
+    "kinds": ["CASE", "ELEMENT_CATALOG", "ASSERTION", "DATASET", "FLOW", "FIXTURE", "SUITE", "ENVIRONMENT"]
+  },
   "documentImport": {
     "console": "tests/e2e/browser/journeys/rust-requirements.mjs",
     "api": "tests/integration/server/documents.mjs",
@@ -380,14 +387,15 @@
     "scope": "Loopback issuer with ephemeral RSA and P-256 signing keys, live introspection and migrated MySQL. Verified scope mismatch, unknown subjects, modified signatures, unavailable or oversized responses, authorization changes, rejected profile writes, cross-workspace requests, SSE closure, family logout and independent new grants. No external identity provider."
   },
   "schemaUpgrade": {
-    "version": 16,
+    "version": 17,
     "workspaceMigration": "database/mysql/migrations/0005_workspace_changes/up.sql",
     "reviewMigration": "database/mysql/migrations/0006_publication_reviews/up.sql",
     "generationMigration": "database/mysql/migrations/0007_generated_cases/up.sql",
     "keyMigration": "database/mysql/migrations/0008_workspace_keys/up.sql",
     "auditMigration": "database/mysql/migrations/0009_client_audit/up.sql",
     "notificationsMigration": "database/mysql/migrations/0010_notifications/up.sql",
-    "migration": "database/mysql/migrations/0016_requirement_documents/up.sql",
+    "migration": "database/mysql/migrations/0017_resource_drafts/up.sql",
+    "requirementDocumentsMigration": "database/mysql/migrations/0016_requirement_documents/up.sql",
     "deviceCredentialsMigration": "database/mysql/migrations/0015_device_credentials/up.sql",
     "rotationTest": "tests/integration/server/rotation.mjs",
     "serviceAccountsMigration": "database/mysql/migrations/0014_service_accounts/up.sql",
@@ -403,12 +411,12 @@
     "organization": "crates/server/control/src/organization.rs",
     "workspaceTest": "tests/integration/server/workspaces.mjs",
     "workspaceWeb": "tests/e2e/browser/journeys/rust-workspaces.mjs",
-    "inventorySha256": "50941e67f7d80a017def4f9e28ea1dc7d84c9cf41fe8bc9d75a7c5ba73e2cbea",
+    "inventorySha256": "14dafa69998d87d1a2322937dc393c19c005487d08b389b778816c2b5b3a512e",
     "drift": "tests/integration/distributed/schema.sh",
     "inventory": "database/mysql/column-inventory.sql",
-    "columns": 831,
+    "columns": 856,
     "script": "tests/integration/distributed/recovery.sh",
-    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation. On v8, fresh, upgraded and interrupted migrations passed doctor with 684 columns. Verified column drift rejection, repair and cross-log recovery. Built React Web UI kept workspace keys and rejected a stale rename in two Chromium tabs with both the initial English locale and a saved zh/dark preference. This journey does not assert UI05 or full route coverage. Fresh v9, v8 upgrade, repeated DDL before recording v9, inventory drift, repair and signed recovery across log rotation verified with 698 columns. Two local APIs accepted the same client event IDs in reverse order. Conflicting replays rolled back. Fresh v10, v9 upgrade and repeated DDL yielded 722 columns. Verified drift rejection, repair and signed FILE recovery across log rotation. Fresh v11, upgraded v10 and interrupted v11 converged at 746 columns. Drift, repair and cross-log FILE recovery passed again. Fresh v12, a v11 upgrade and a replay after pre-applying v12 twice agreed on the 755-column inventory. The upgrade of an initialized v11 schema advanced its administrator from revision 1 to owner revision 2 and a repeat migration left it unchanged. The drift probe rejected a renamed column and recovered after repair. The signed FILE recovery probe crossed a binlog rotation and rejected a mismatched checkpoint. Fresh v13, upgraded v12 and repeated v13 DDL converged at 775 columns including 11 view fields. Doctor rejected a renamed column and a changed view predicate with unchanged columns. Signed FILE recovery crossed log rotation. Verified v14 on a fresh schema and a v13 installation with the v14 DDL executed twice before the migration was recorded. Both inventories contain 799 columns. Rechecked column drift, view drift and signed cross-log FILE recovery. Fresh v15, v14 upgrade and pre-applied v15 DDL twice matched at 811 columns. Repeated migration, column and view drift rejection, repair, and signed cross-log FILE recovery passed. Fresh v16, upgraded v15, and v15 with both new tables and the wider key pre-applied twice agreed on the 831-column inventory. Repeated migration, drift checks, repair and signed cross-log FILE recovery passed."
+    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation. On v8, fresh, upgraded and interrupted migrations passed doctor with 684 columns. Verified column drift rejection, repair and cross-log recovery. Built React Web UI kept workspace keys and rejected a stale rename in two Chromium tabs with both the initial English locale and a saved zh/dark preference. This journey does not assert UI05 or full route coverage. Fresh v9, v8 upgrade, repeated DDL before recording v9, inventory drift, repair and signed recovery across log rotation verified with 698 columns. Two local APIs accepted the same client event IDs in reverse order. Conflicting replays rolled back. Fresh v10, v9 upgrade and repeated DDL yielded 722 columns. Verified drift rejection, repair and signed FILE recovery across log rotation. Fresh v11, upgraded v10 and interrupted v11 converged at 746 columns. Drift, repair and cross-log FILE recovery passed again. Fresh v12, a v11 upgrade and a replay after pre-applying v12 twice agreed on the 755-column inventory. The upgrade of an initialized v11 schema advanced its administrator from revision 1 to owner revision 2 and a repeat migration left it unchanged. The drift probe rejected a renamed column and recovered after repair. The signed FILE recovery probe crossed a binlog rotation and rejected a mismatched checkpoint. Fresh v13, upgraded v12 and repeated v13 DDL converged at 775 columns including 11 view fields. Doctor rejected a renamed column and a changed view predicate with unchanged columns. Signed FILE recovery crossed log rotation. Verified v14 on a fresh schema and a v13 installation with the v14 DDL executed twice before the migration was recorded. Both inventories contain 799 columns. Rechecked column drift, view drift and signed cross-log FILE recovery. Fresh v15, v14 upgrade and pre-applied v15 DDL twice matched at 811 columns. Repeated migration, column and view drift rejection, repair, and signed cross-log FILE recovery passed. Fresh v16, upgraded v15, and v15 with both new tables and the wider key pre-applied twice agreed on the 831-column inventory. Repeated migration, drift checks, repair and signed cross-log FILE recovery passed. Fresh v17, upgraded v16 and interrupted v17 with duplicate DDL converged on 856 columns. Column and authorization view drift, repair, signed cross-log FILE recovery and invalid checkpoint rejection passed."
   },
   "recovery": {
     "script": "tests/integration/distributed/recovery.sh",
@@ -429,7 +437,7 @@
   "requirements": {
     "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区网页邀请、列表、撤销、独立浏览器接受与本地邮件交付、五种工作区角色、成员修订并发、停用恢复和移除、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离、原页面自定义角色权限、所有者保护、并发修改、跨节点撤权、部署服务账号签发与停用", "外部身份服务互操作、各业务操作授权组合全覆盖"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响、原 React 页面导入与 Monaco 校订、双节点同请求回放、乐观冲突、只读角色限制、原件摘要核对、单元格关联和继承引用复测", "大批量交互和真实编辑器导出样本的界面验收"],
-    "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器、可视审批及编译器制品外存"],
+    "R03": ["tests/integration/runtime/full-stack.mjs", "八类原编辑器草稿、并发修订、归档与恢复、真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "结构化草稿的发布与执行、完整编辑器、可视审批及编译器制品外存"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、预检与分页、快照摘要、分数据源连接池、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "全功能离线发行包复验"],
     "R05": ["tests/integration/server/control.mjs", "个人设备、CLI 私有文件登记、部署设备单次兑换与撤权、候选凭据并发确认和旧凭据失效、指定成员共享、运行中撤权、凭据许可、竞争领取、重试、降额和过期隔离", "多主机大规模资源竞争和能力探测"],
     "R06": ["tests/integration/runtime/full-stack.mjs", "104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、FILE 证据退役与中断恢复、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "完整报告视图、S3 退役和保留策略复验、视频预算、慢链路及大文件并发"],
@@ -437,7 +445,7 @@
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，Linux 凭据轮换回执丢失、落盘后强退与重启确认，Windows Credential Manager 和 macOS Keychain 已接入读写", "系统密钥库轮换实测与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、模型连接复用、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],
     "R10": ["crates/server/delivery/src/tests.rs", "按账户隔离的站内通知、邀请接受、已读确认与私有回复，网页与 OAuth 桌面审计收件、管理与工作区审计查询、SMTP 加密认证、邮件会话隔离、Webhook 回环和连接复用、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第十六版重复迁移、字段与权限视图漂移检测、分流连接池和数据库锁指标、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第十七版重复迁移、字段与权限视图漂移检测、分流连接池和数据库锁指标、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [

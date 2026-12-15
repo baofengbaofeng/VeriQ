@@ -104,6 +104,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "resource-version-options"] => {
             "/api/v1/workspaces/{id}/resource-version-options"
         }
+        ["workspaces", _, "resources"] => "/api/v1/workspaces/{id}/resources",
         ["workspaces", _, "devices"] => "/api/v1/workspaces/{id}/devices",
         ["workspaces", _, "assets", "check-dataset"] => {
             "/api/v1/workspaces/{id}/assets/check-dataset"
@@ -153,6 +154,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "resource-version-options", _] => {
             "/api/v1/workspaces/{id}/resource-version-options/{id}"
+        }
+        ["workspaces", _, "resources", _] => "/api/v1/workspaces/{id}/resources/{id}",
+        ["workspaces", _, "resources", _, "draft"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/draft"
         }
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",

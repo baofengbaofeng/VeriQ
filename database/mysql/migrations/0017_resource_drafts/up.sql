@@ -1,0 +1,42 @@
+CREATE TABLE IF NOT EXISTS authoring_resources (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal resource identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    public_id VARCHAR(45) NOT NULL UNIQUE COMMENT 'Public resource UUID',
+    resource_key VARCHAR(160) NOT NULL COMMENT 'Stable workspace key',
+    name VARCHAR(200) NOT NULL COMMENT 'Display name',
+    kind VARCHAR(24) NOT NULL COMMENT 'Typed document family',
+    archived TINYINT NOT NULL DEFAULT 0 COMMENT 'Archive flag' CHECK(archived IN (0,1)),
+    request_id VARCHAR(45) NULL COMMENT 'Optional author creation identity',
+    request_hash BINARY(32) NOT NULL COMMENT 'SHA-256 of the initial creation request',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Creating account',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last editing account',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Last change in UTC',
+    UNIQUE(workspace_id,id),
+    UNIQUE(workspace_id,resource_key),
+    UNIQUE(workspace_id,created_by,request_id),
+    INDEX idx_authoring_directory(workspace_id,kind,archived,created_at,id),
+    CONSTRAINT fk_authoring_workspace FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+    CONSTRAINT fk_authoring_creator FOREIGN KEY(created_by) REFERENCES accounts(id),
+    CONSTRAINT fk_authoring_editor FOREIGN KEY(updated_by) REFERENCES accounts(id),
+    CHECK(kind IN ('CASE','ELEMENT_CATALOG','ASSERTION','DATASET','FLOW','FIXTURE','SUITE','ENVIRONMENT'))
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Workspace resource directory';
+
+CREATE TABLE IF NOT EXISTS authoring_drafts (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal draft identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    resource_id BIGINT NOT NULL COMMENT 'Resource being edited',
+    revision BIGINT NOT NULL COMMENT 'Immutable editor revision' CHECK(revision>=1),
+    content JSON NOT NULL COMMENT 'Schema checked document without resolved credentials',
+    document_hash BINARY(32) NOT NULL COMMENT 'SHA-256 of the canonical document',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Draft author',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last editing account',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Last change in UTC',
+    UNIQUE(workspace_id,resource_id,revision),
+    UNIQUE(workspace_id,resource_id,id),
+    CONSTRAINT fk_authoring_draft_parent FOREIGN KEY(workspace_id,resource_id) REFERENCES authoring_resources(workspace_id,id),
+    CONSTRAINT fk_authoring_draft_creator FOREIGN KEY(created_by) REFERENCES accounts(id)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Append-only draft document revisions';

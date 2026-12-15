@@ -961,6 +961,76 @@ path("patch", api + "account/preferences", "session", {
     paths[detail].patch.description =
         "Save a display correction using editRevision as expectedRevision. Original bytes, hashes and cited positions remain unchanged.";
 }
+{
+    const route = ws + "resources",
+        item = route + "/{id}",
+        draft = item + "/draft";
+    const name = { type: "string", maxLength: 200, pattern: "^(?=.*\\S)[^\\p{Cc}]+$" };
+    const key = { type: "string", maxLength: 160, pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$" };
+    const kind = {
+        type: "string",
+        enum: ["CASE", "ELEMENT_CATALOG", "ASSERTION", "DATASET", "FLOW", "FIXTURE", "SUITE", "ENVIRONMENT"],
+    };
+    const status = { type: "string", enum: ["DRAFT", "PUBLISHED", "ARCHIVED"] };
+    const revision = { type: "integer", minimum: 1 };
+    const content = { $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/ResourceDocumentV1" };
+    const object = (properties, required = Object.keys(properties)) => ({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required,
+    });
+    path("get", route);
+    for (const [field, schema] of Object.entries({
+        kind,
+        status,
+        key,
+        page: { ...revision, maximum: 1000000 },
+        size: { ...revision, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        excludeStatus: status,
+        excludeKind: { type: "string" },
+        sort: {
+            type: "string",
+            pattern:
+                "^(updatedAt|createdAt|version|status):(asc|desc)(,(updatedAt|createdAt|version|status):(asc|desc)){0,3}$",
+        },
+    }))
+        paths[route].get.parameters.push({ name: field, in: "query", required: false, schema });
+    path("get", item);
+    path("get", draft);
+    path(
+        "post",
+        route,
+        "session",
+        object({ kind, key, name, content, clientDraftId: { type: "string", format: "uuid" } }, [
+            "kind",
+            "key",
+            "name",
+            "content",
+        ]),
+        "201",
+    );
+    path("patch", item, "session", object({ name, archived: { type: "boolean" } }, ["name"]));
+    path("put", draft, "session", object({ revision, content }));
+    paths[draft].put.description =
+        "Append a validated revision under an exclusive resource lock. Reject stale revisions, archived resources, kind changes and unauthorized actors.";
+    paths[route].post.description =
+        "Create a typed resource with draft revision one. Repeated clientDraftId from the same workspace and author requires identical input.";
+    const output = {
+        "application/json": {
+            schema: object({
+                resourceId: { type: "string", format: "uuid" },
+                revision,
+                content,
+                updatedAt: { type: "string", format: "date-time" },
+                documentHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+            }),
+        },
+    };
+    paths[draft].get.responses[200].content = output;
+    paths[draft].put.responses[200].content = output;
+}
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);
 const sha256 = { type: "string", pattern: "^[0-9a-f]{64}$" };

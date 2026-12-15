@@ -25,6 +25,8 @@ thiserror.workspace = true
 uuid.workspace = true
 zeroize = "1"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+jsonschema = { version = "=0.66.1", default-features = false }
+ryu-js = "1"
 
 [[test]]
 name = "asset_journey"

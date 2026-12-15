@@ -36,12 +36,6 @@ struct Download {
     attachment_id: Option<Uuid>,
 }
 
-fn required_when_present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    source: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(source).map(Some)
-}
-
 fn media(name: &str) -> Result<(&'static str, &'static str)> {
     match name
         .rsplit_once('.')

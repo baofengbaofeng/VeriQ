@@ -1,6 +1,8 @@
 //! Asset authoring and quality operations for an authenticated workspace transaction.
 //! Inputs are bounded and typed again here, regardless of the calling transport.
 
+mod authoring;
+pub use authoring::{editor_hash, validate_draft};
 mod datasets;
 mod import;
 mod quality;
