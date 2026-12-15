@@ -34,7 +34,7 @@ try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const cases = {
-        EDITOR: ["empty", "ordered"],
+        EDITOR: ["empty", "ordered", "variable order", "ambiguous locator", "STALE_TABLE_QUERY"],
         VIEWER: ["RECORDING_DENIED", "RECORDING_DENIED"],
         ADMIN: ["reopened", "restored", "RECORDING_DENIED", "DRAFT_CONFLICT", "preserved"],
     };
@@ -67,7 +67,9 @@ try {
         assert.ok(result, "Missing renderer assertion results");
         assert.deepEqual(JSON.parse(result.slice(9)), cases[role]);
     }
-    console.log("PASS three Tauri processes, ordered edits, revoked access, restart, scope and conflict checks");
+    console.log(
+        "PASS three Tauri processes, ordered edits and choices, revoked access, restart, scope and conflict checks",
+    );
 } finally {
     server.close();
     server.closeAllConnections();

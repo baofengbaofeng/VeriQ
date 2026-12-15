@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 const DENIED: &str = "RECORDING_DENIED";
 const FAILED: &str = "RECORDING_FAILED";
+mod choices;
 mod store;
 
 #[derive(Deserialize)]
@@ -351,13 +352,31 @@ pub async fn recording(
 #[derive(Default)]
 pub struct Editing {
     owner: String,
-    tables: std::collections::HashMap<String, (u64, Vec<Value>)>,
+    tables: choices::Tables,
 }
 
 fn page(rows: impl Iterator<Item = Value>, query: &Value, revision: u64) -> Result<Value> {
-    let number = query["page"].as_u64().unwrap_or(1);
-    let size = query["size"].as_u64().unwrap_or(25);
-    let text = query["q"].as_str().unwrap_or("").to_lowercase();
+    let query = query.as_object().ok_or(DENIED)?;
+    if query
+        .keys()
+        .any(|k| !matches!(k.as_str(), "page" | "size" | "q"))
+    {
+        return Err(DENIED);
+    }
+    let number = query
+        .get("page")
+        .map_or(Some(1), Value::as_u64)
+        .ok_or(DENIED)?;
+    let size = query
+        .get("size")
+        .map_or(Some(25), Value::as_u64)
+        .ok_or(DENIED)?;
+    let text = query
+        .get("q")
+        .map_or(Some(""), Value::as_str)
+        .ok_or(DENIED)?
+        .trim()
+        .to_lowercase();
     if !(1..=1000000).contains(&number) || !(1..=100).contains(&size) || text.len() > 512 {
         return Err(DENIED);
     }
@@ -369,7 +388,22 @@ fn page(rows: impl Iterator<Item = Value>, query: &Value, revision: u64) -> Resu
             .as_str()
             .or_else(|| row["value"]["label"].as_str())
             .unwrap_or("");
-        if !label.to_lowercase().contains(&text) {
+        if !label.to_lowercase().contains(&text)
+            && !row["id"]
+                .as_str()
+                .unwrap_or("")
+                .to_lowercase()
+                .contains(&text)
+            && !row["value"]["cells"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|cell| {
+                    cell["text"]
+                        .as_str()
+                        .is_some_and(|v| v.to_lowercase().contains(&text))
+                })
+        {
             continue;
         }
         if (start..start + size).contains(&total) {
@@ -451,44 +485,8 @@ pub async fn recording_data(
         map.remove("workspaceId");
         return store::execute(&host.profile, &owner, &format!("USER:{actor}"), command).await;
     }
-    let state = &mut host.editing;
-    let id = command["id"].as_str().unwrap_or("");
-    let action = command["action"].as_str().ok_or(DENIED)?;
-    let revision = command["revision"].as_u64().unwrap_or(0);
-    match action {
-        "close" => {
-            state.tables.remove(id);
-            Ok(Value::Null)
-        }
-        "query" => {
-            let (_, rows) = state
-                .tables
-                .get(id)
-                .filter(|(r, _)| *r == revision)
-                .ok_or(DENIED)?;
-            page(rows.iter().cloned(), &command["query"], revision)
-        }
-        "create" | "replace" => {
-            let rows = command["rows"].as_array().ok_or(DENIED)?;
-            if rows.len() > 1000 || !rows.iter().all(|v| v["id"].is_string()) {
-                return Err(DENIED);
-            }
-            let (id, revision) = if action == "create" {
-                if command["kind"] != "RECORDING_CHOICES" || state.tables.len() >= 32 {
-                    return Err(DENIED);
-                }
-                (Uuid::new_v4().to_string(), 1)
-            } else {
-                if state.tables.get(id).is_none_or(|(r, _)| *r != revision) {
-                    return Err(DENIED);
-                }
-                (id.into(), revision + 1)
-            };
-            state.tables.insert(id.clone(), (revision, rows.clone()));
-            Ok(json!({"id":id,"revision":revision}))
-        }
-        _ => Err(DENIED),
-    }
+    command.as_object_mut().ok_or(DENIED)?.remove("workspaceId");
+    host.editing.tables.run(command)
 }
 
 #[cfg(test)]

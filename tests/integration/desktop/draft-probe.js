@@ -48,6 +48,27 @@ window.addEventListener("load", async () => {
                 ["回", "回归", "回归 A"].map((title) => request({ action: "put", draft: { ...draft, title } })),
             );
             require((await page()).items[0].label === "回归 A", "ordered");
+            const table = (command) => window.veriq.localTable({ workspaceId: scope.workspaceId, ...command });
+            const context = await table({
+                action: "source",
+                source: {
+                    type: "workspace",
+                    variables: JSON.stringify({ z: "one", a: "two" }),
+                    phases: { prepare: [], steps: draft.steps, SUCCESS: [], FAILURE: [], CANCELLED: [] },
+                    candidates: [{ locator: { by: "role", role: "button" }, matches: 2 }],
+                },
+            });
+            const choices = (field, page = 1) =>
+                table({
+                    action: "choices",
+                    ...context,
+                    selector: { field },
+                    query: { page, size: 1 },
+                });
+            require((await choices("bindings", 2)).items[0].id === "{{vars.a}}", "variable order");
+            require((await choices("locators")).items[0].disabled, "ambiguous locator");
+            await table({ action: "close", id: context.id });
+            await rejects(() => choices("bindings"), "STALE_TABLE_QUERY");
         } else {
             require((await page()).total === 1, "reopened");
             const draft = await request({ action: "get", id });
