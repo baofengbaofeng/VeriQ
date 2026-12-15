@@ -134,3 +134,66 @@ export function slots() {
     };
 }
 if (import.meta.main) console.log(JSON.stringify(slots(), null, 2));
+
+// P01 records only the daemon and its live children. An absent UI, browser or
+// Supervisor is reported separately from a measured zero.
+export function idle() {
+    const { rows, digest } = load("idle");
+    assert.equal(rows[0].seconds, 1800);
+    const samples = [];
+    const table = [];
+    let requests, rounds;
+    for (const row of rows) {
+        switch (row.event) {
+            case "start":
+                assert.equal(row.i, table.length);
+                samples.length = 0;
+                requests = null;
+                break;
+            case "process":
+                samples.push(row);
+                break;
+            case "server":
+                requests = row.records;
+                break;
+            case "summary": {
+                assert.equal(row.i, table.length);
+                assert.equal(row.peak, 0);
+                assert.ok(row.elapsedMs >= 1800_000 && samples.length > 1000);
+                assert.equal(requests.length, row.requests);
+                assert.ok(samples.every((s) => s.roles.agent.count === 1));
+                assert.ok(requests.length > 0 && requests.some((r) => r.route === "emptyClaim"));
+                assert.ok(requests.every((r) => r.route !== "claim"));
+                const server = latency(requests);
+                assert.deepEqual(server, row.server);
+                const resources = resourceSummary(samples, row.elapsedMs, requests.length, 0);
+                assert.deepEqual(resources, row.resources);
+                assert.equal(row.memoryWithinTarget, resources.rssMiB.agent.max <= 80);
+                assert.equal(row.cpuWithinTarget, resources.agentOneCorePercent <= 1);
+                table.push({
+                    elapsedMs: round(row.elapsedMs),
+                    sampleCount: samples.length,
+                    agentCpuPercent: resources.agentOneCorePercent,
+                    agentRssMiB: resources.rssMiB.agent,
+                    supervisorPeakMiB: resources.supervisorMaxMiB,
+                    uiRssMiB: resources.rssMiB.ui ?? null,
+                    browserRssMiB: resources.rssMiB.browser ?? null,
+                    nodeRssMiB: resources.rssMiB.node ?? null,
+                    systemUsedMiB: distribution(samples.map((s) => s.systemUsedMiB)),
+                    emptyClaims: server.emptyClaim.successMs?.count ?? 0,
+                    errors: requests.filter((r) => r.status >= 400).length,
+                    cpuWithinTarget: row.cpuWithinTarget,
+                    memoryWithinTarget: row.memoryWithinTarget,
+                });
+                break;
+            }
+            case "rounds":
+                rounds = row.distribution;
+                assert.deepEqual(row.distribution, distribution(table.map((r) => r.agentCpuPercent)));
+                break;
+        }
+    }
+    assert.equal(table.length, 3);
+    assert.equal(rounds.count, 3);
+    return { digest, agentCpuPercent: rounds, table };
+}

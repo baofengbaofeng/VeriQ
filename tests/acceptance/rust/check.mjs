@@ -2,7 +2,7 @@
 // node tests/acceptance/rust/check.mjs [directory-of-packages trusted-public-key]
 import assert from "node:assert/strict";
 import { controlLoad } from "./control.mjs";
-import { slots } from "./samples.mjs";
+import { idle, slots } from "./samples.mjs";
 import { createHash, verify } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -26,6 +26,18 @@ for (const [path, observed, pending] of Object.values(matrix.requirements)) {
 }
 for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
 assert.ok(existsSync(join(root, matrix.environment.nativeSmoke)));
+for (const key of ["source", "fixture", "sample", "report"]) {
+    assert.ok(existsSync(join(root, matrix.linuxIdle[key])));
+}
+const daemon = idle();
+assert.deepEqual(daemon, load("linux-idle.json"));
+assert.equal(daemon.table.length, 3);
+for (const r of daemon.table) {
+    assert.ok(r.elapsedMs >= 1800000 && r.errors === 0 && r.emptyClaims > 0);
+    assert.ok(r.cpuWithinTarget && r.memoryWithinTarget);
+    assert.equal(r.systemUsedMiB.count, r.sampleCount);
+    assert.deepEqual([r.supervisorPeakMiB, r.uiRssMiB, r.nodeRssMiB, r.browserRssMiB], [null, null, null, null]);
+}
 const measured = slots();
 assert.deepEqual(measured, load("linux-slots.json"));
 const capacity = matrix.linuxSlots.finalDatabase;

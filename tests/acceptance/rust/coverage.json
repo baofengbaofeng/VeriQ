@@ -34,6 +34,14 @@
     "inboxCursorReplay": "tests/integration/server/stream.mjs",
     "dependencyOutage": "tests/integration/distributed/outage.mjs"
   },
+  "linuxIdle": {
+    "source": "tests/acceptance/rust/samples.mjs",
+    "fixture": "benchmarks/runtime.mjs",
+    "sample": "tests/acceptance/rust/samples/idle.ndjson.gz",
+    "report": "tests/acceptance/rust/linux-idle.json",
+    "releaseAgent": "baa8b6658540e99d4ac792a6512e98d71e9db269",
+    "environment": "Linux x64, dedicated FILE schema, debug API, optimized Agent. MySQL and host shared with builds and control-plane load tests. No tasks assigned. UI, Node, browser and Supervisor absent. System memory includes unrelated processes."
+  },
   "linuxSlots": {
     "source": "tests/acceptance/rust/samples.mjs",
     "fixture": "benchmarks/runtime.mjs",
@@ -275,7 +283,7 @@
     "M6": "故障注入、性能、UI05、最终候选三端日志、签名公证及安装升级验收仍有缺口。按附录 B 保留原知识库和 README。"
   },
   "performance": {
-    "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。尚无三轮各 30 分钟的记录。",
+    "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。三轮各 30 分钟的独立 Agent 单核平均占用分别为 0.750%、0.696%、0.689%，峰值 RSS 分别为 12.48、13.58、13.52 MiB。三轮均符合 Agent 目标。整机已记录，未启动的 UI、Node、浏览器和监管进程记为 null，空载监管进程待测。",
     "P02": "Linux 空队列强退三次后，首次恢复状态查询分别耗时 161.97、107.879、108.211 ms。查询可用后接单仍需等待服务端对账。",
     "P03": "同机四档各 1 冷 3 热、每轮 8 个真实浏览器任务，共 128 项全部完成。1、2、4 槽均达到请求并发，8 槽实际峰值 4，不放开 8 槽。共享负载观测，未作独占硬件认证。",
     "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。千台探索档前三轮实际平均续租量为每秒 116.987、87.155、88.685 次，第四轮在结算中断。使用共享工作区锁复跑四轮均完成，热运行最差领取 p95 为 1,042.617 ms，未达到预期吞吐。五千台档、慢存储和集中撤权待验。",
