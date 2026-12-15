@@ -1332,6 +1332,68 @@ path("post", ws + "compilations/{id}/review", "session", {
     required: ["requestId", "expectedSha256", "decision"],
     properties: { requestId: uuid, expectedSha256: sha256, decision: { enum: ["APPROVED", "REJECTED"] } },
 });
+{
+    const plans = ws + "execution-plans",
+        detail = plans + "/{id}",
+        preview = detail + "/matrix-preview",
+        trigger = detail + "/trigger";
+    const uuid = { type: "string", format: "uuid" },
+        revision = { type: "integer", minimum: 1 };
+    const overlapPolicy = { type: "string", enum: ["QUEUE", "SKIP", "REJECT"] };
+    const object = (properties, required = Object.keys(properties)) => ({
+        type: "object",
+        properties,
+        required,
+        additionalProperties: false,
+    });
+    const definition = {
+        name: { type: "string", minLength: 1, maxLength: 200 },
+        suiteVersionId: uuid,
+        environmentVersionId: uuid,
+        browsers: { type: "array", items: { const: "chromium" }, minItems: 1, maxItems: 1 },
+        runtimeIds: { type: "array", items: uuid, minItems: 1, maxItems: 20, uniqueItems: true },
+        roleKeys: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 80 },
+            minItems: 1,
+            maxItems: 32,
+            uniqueItems: true,
+        },
+        variables: { type: "object" },
+        overlapPolicy,
+        maxCaseRetries: { type: "integer", minimum: 0, maximum: 1 },
+    };
+    path("get", plans);
+    path("post", plans, "session", object(definition), "201");
+    path("get", detail);
+    path("put", detail, "session", object({ ...definition, revision }));
+    path("delete", detail, "session", object({ revision }));
+    path("get", preview);
+    const paging = {
+        page: { type: "integer", minimum: 1, maximum: 1000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        sort: { type: "string" },
+    };
+    for (const [url, params] of [
+        [plans, { ...paging, archived: { type: "boolean" }, q: { type: "string", maxLength: 512 }, overlapPolicy }],
+        [preview, { ...paging, revision }],
+    ]) {
+        for (const [name, schema] of Object.entries(params))
+            paths[url].get.parameters.push({ name, in: "query", schema, required: name === "revision" });
+    }
+    path("post", trigger, "session", object({}));
+    paths[trigger].post.parameters.push({ name: "Idempotency-Key", in: "header", schema: uuid, required: true });
+    paths[trigger].post.responses["200"].content = {
+        "application/json": {
+            schema: object({
+                decision: { enum: ["ENQUEUED", "REUSED", "SKIPPED"] },
+                runId: uuid,
+                statusUrl: { type: "string" },
+            }),
+        },
+    };
+    path("post", ws + "runs/{id}/cancel", "session", object({ reason: { type: "string", maxLength: 512 } }, []));
+}
 path("post", ws + "runs", "session", {
     type: "object",
     additionalProperties: false,

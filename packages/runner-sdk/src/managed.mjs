@@ -45,6 +45,7 @@ export async function run(page, artifact, message) {
         page,
         execution,
         datasetProtected: true,
+        finalizeExecution: (context) => context.close(),
         lifecycle: {
             ...lifecycle,
             async authenticate(context) {
@@ -73,6 +74,7 @@ export async function run(page, artifact, message) {
     // raw errors are safe to include in general report events.
     const summary = {
         businessOutcome: result.businessOutcome,
+        retrySafety: result.retrySafety ?? "UNKNOWN",
         cleanupStatus: result.cleanupStatus,
         truncated: result.steps.length > 1024,
         steps: [],

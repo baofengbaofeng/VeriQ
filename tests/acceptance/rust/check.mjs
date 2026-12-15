@@ -294,6 +294,7 @@ for (const path of [
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
+    schema.fixtureBindingsMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -310,8 +311,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 20);
-assert.equal(schema.columns, 916);
+assert.equal(schema.version, 21);
+assert.equal(schema.columns, 942);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -329,6 +330,7 @@ for (const migration of [
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
+    schema.fixtureBindingsMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -458,16 +460,32 @@ assert.ok(
         "application/json"
     ].schema.properties.configuration.$ref.endsWith("/AuthAdapterConfigV1"),
 );
-const selection = spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content[
-    "application/json"
-].schema.properties.matrix.items["x-editor-selection"];
+const selection =
+    spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content["application/json"].schema.properties.matrix
+        .items["x-editor-selection"];
 assert.deepEqual(selection.required, ["environmentVersionId", "identity"]);
 assert.equal(selection.additionalProperties, false);
-const suiteSelection = spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content[
-    "application/json"
-].schema.properties.matrix.items["x-suite-selection"];
+const suiteSelection =
+    spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content["application/json"].schema.properties.matrix
+        .items["x-suite-selection"];
 assert.deepEqual(suiteSelection.required, ["environmentVersionId", "roleKeys", "browsers"]);
 assert.equal(suiteSelection.additionalProperties, false);
+const plansPath = "/api/v1/workspaces/{wid}/execution-plans";
+const planItem = spec.paths[plansPath + "/{id}"];
+assert.ok(planItem.get && planItem.put && planItem.delete);
+assert.ok(!operation("execution-plans").required.includes("revision"));
+assert.ok(planItem.put.requestBody.content["application/json"].schema.required.includes("revision"));
+assert.deepEqual(operation("execution-plans").properties.overlapPolicy.enum, ["QUEUE", "SKIP", "REJECT"]);
+assert.equal(operation("execution-plans").properties.maxCaseRetries.maximum, 1);
+assert.ok(
+    spec.paths[plansPath + "/{id}/matrix-preview"].get.parameters.some((p) => p.name === "revision" && p.required),
+);
+assert.ok(
+    spec.paths[plansPath + "/{id}/trigger"].post.parameters.some(
+        (p) => p.name === "Idempotency-Key" && p.required && p.in === "header",
+    ),
+);
+assert.equal(operation("runs/{id}/cancel").additionalProperties, false);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -487,6 +505,8 @@ for (const path of [
     drafts.runtime,
     drafts.runtimeTest,
     drafts.suspension,
+    drafts.consolePlans,
+    drafts.planBrowser,
     drafts.workerContract,
     drafts.suite,
     drafts.snapshot,

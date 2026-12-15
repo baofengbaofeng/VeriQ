@@ -153,7 +153,7 @@ async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str)
     Ok(())
 }
 async fn locked(db: &mut Db, w: i64, key: Uuid, revision: i64) -> Result<MySqlRow> {
-    let row=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+    let row=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE workspace_id=? AND public_id=? AND next_at IS NOT NULL AND deleted=0 FOR UPDATE")
         .bind(w).bind(key.to_string()).fetch_one(db).await?;
     if revision != row.get::<i64, _>("revision") {
         return Err(CONFLICT);
@@ -230,12 +230,12 @@ pub async fn dispatch(
                 return Err(INPUT);
             }
             let total: i64 = query_scalar(
-                "SELECT COUNT(*) FROM execution_plans WHERE workspace_id=? AND deleted=0",
+                "SELECT COUNT(*) FROM execution_plans WHERE workspace_id=? AND next_at IS NOT NULL AND deleted=0",
             )
             .bind(workspace)
             .fetch_one(&mut *db)
             .await?;
-            let rows=query("SELECT p.*,v.public_id AS publication FROM execution_plans p JOIN publications v ON v.id=p.publication_id WHERE p.workspace_id=? AND p.deleted=0 ORDER BY p.id DESC LIMIT ? OFFSET ?")
+            let rows=query("SELECT p.*,v.public_id AS publication FROM execution_plans p JOIN publications v ON v.id=p.publication_id WHERE p.workspace_id=? AND p.next_at IS NOT NULL AND p.deleted=0 ORDER BY p.id DESC LIMIT ? OFFSET ?")
                 .bind(workspace).bind(size).bind((page-1)*size).fetch_all(db).await?;
             let items:Vec<Value>=rows.iter().map(|r|json!({
                 "planId":r.get::<&str,_>("public_id"),"publicationId":r.get::<&str,_>("publication"),
@@ -249,7 +249,7 @@ pub async fn dispatch(
         _ => Err(MISSING),
     }
 }
-async fn enqueue(
+pub async fn enqueue(
     db: &mut Db,
     p: &MySqlRow,
     uid: i64,

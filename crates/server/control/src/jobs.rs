@@ -74,6 +74,7 @@ pub(super) async fn workspace(
                 .bind(rid)
                 .fetch_one(&mut *db)
                 .await?;
+            let mut status = console_plans::status(db, w, run).await?;
             let total:i64=query_scalar("SELECT COUNT(*) FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=?").bind(run).fetch_one(&mut *db).await?;
             let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,
             JSON_OBJECT('entry',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
@@ -97,9 +98,11 @@ pub(super) async fn workspace(
                     }))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            Ok(response(
-                json!({"items":items,"page":page,"size":size,"total":total}),
-            ))
+            status["items"] = json!(items);
+            status["page"] = json!(page);
+            status["size"] = json!(size);
+            status["total"] = json!(total);
+            Ok(response(status))
         }
         ("POST", ["attempts", aid, "verify-shutdown"]) => {
             runtime::verify_shutdown(db, r, a, aid).await
@@ -134,6 +137,8 @@ pub(super) async fn workspace(
                         && row.get::<String, _>("state") == "CLOSED",
                     CONFLICT,
                 )?;
+                checked(query("SELECT j.id FROM jobs j JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id WHERE j.id=? AND t.cancelled=1 FOR SHARE")
+                    .bind(row.get::<i64,_>("job_id")).fetch_optional(&mut *db).await?.is_none(),CONFLICT)?;
                 query("UPDATE jobs SET state='QUEUED' WHERE id=?")
                     .bind(row.get::<i64, _>("job_id"))
                     .execute(&mut *db)

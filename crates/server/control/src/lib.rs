@@ -3,6 +3,7 @@ mod account;
 mod audit_read;
 mod auth;
 mod client_audit;
+mod console_plans;
 mod device_access;
 mod documents;
 mod employees;

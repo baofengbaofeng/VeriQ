@@ -1,0 +1,440 @@
+//! Original console plan contract. The daily and console APIs share publication,
+//! authorization and matrix construction, but only daily plans have a clock.
+use super::*;
+use auth::Access;
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Write {
+    name: String,
+    suite_version_id: Uuid,
+    environment_version_id: Uuid,
+    browsers: Vec<String>,
+    runtime_ids: Vec<Uuid>,
+    overlap_policy: String,
+    max_case_retries: u8,
+    role_keys: Vec<String>,
+    variables: serde_json::Map<String, Value>,
+    #[serde(default, deserialize_with = "required_when_present")]
+    revision: Option<i64>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct Filter {
+    page: Option<i64>,
+    size: Option<i64>,
+    q: String,
+    sort: String,
+    archived: Option<bool>,
+    overlap_policy: Option<String>,
+    revision: Option<i64>,
+}
+fn policy(v: &str) -> bool {
+    matches!(v, "SKIP" | "REJECT" | "QUEUE")
+}
+fn fields(f: &Filter, matrix: bool) -> Result<(i64, i64, String)> {
+    let page = f.page.unwrap_or(1);
+    let size = f.size.unwrap_or(20);
+    checked(
+        (1..=1000000).contains(&page)
+            && (1..=100).contains(&size)
+            && f.q.len() <= 512
+            && f.overlap_policy.as_deref().is_none_or(policy),
+        INVALID,
+    )?;
+    let mut sort = vec![];
+    let mut seen = BTreeSet::new();
+    if !f.sort.is_empty() {
+        for item in f.sort.split(',') {
+            let (k, d) = item.split_once(':').ok_or(INVALID)?;
+            checked(seen.insert(k) && matches!(d, "asc" | "desc"), INVALID)?;
+            let col = match (matrix, k) {
+                (false, "archived") => "p.deleted",
+                (false, "revision") => "p.revision",
+                (false, "createdAt") => "p.created_at",
+                (false, "policy") => "cp.overlap_policy",
+                (true, "entry") => "entry",
+                _ => return Err(INVALID),
+            };
+            sort.push(format!("{col} {d}"));
+        }
+    }
+    if !matrix {
+        sort.push("p.id DESC".to_owned())
+    }
+    Ok((page, size, sort.join(",")))
+}
+const FROM:&str=" FROM execution_plans p JOIN console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
+ JOIN publications v ON v.id=p.publication_id AND v.workspace_id=p.workspace_id WHERE p.workspace_id=? AND cp.deleted=0";
+const SELECT: &str = "SELECT p.*,v.public_id AS suite,v.revision AS suite_no,cp.overlap_policy,cp.retries,cp.devices";
+fn project(row: &MySqlRow, wid: &str) -> Result<Value> {
+    let axes: Value = row.try_get("matrix")?;
+    let axes = &axes[0];
+    Ok(
+        json!({"workspaceId":wid,"id":row.try_get::<&str,_>("public_id")?,"name":row.try_get::<&str,_>("name")?,
+        "suiteVersionId":row.try_get::<&str,_>("suite")?,"suiteVersionNo":row.try_get::<i64,_>("suite_no")?,
+        "environmentVersionId":axes["environmentVersionId"],"browsers":axes["browsers"],"roleKeys":axes["roleKeys"],"variables":axes["variables"],
+        "runtimeIds":row.try_get::<Value,_>("devices")?,"maxCaseRetries":row.try_get::<i32,_>("retries")?,
+        "archived":row.try_get::<bool,_>("deleted")?,"overlapPolicy":row.try_get::<&str,_>("overlap_policy")?,
+        "revision":row.try_get::<i64,_>("revision")?}),
+    )
+}
+async fn list(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result<Response> {
+    let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+    checked(f.revision.is_none(), INVALID)?;
+    let (page, size, order) = fields(&f, false)?;
+    let scope = format!(
+        "{FROM} AND LOCATE(?,p.name)>0 AND (? IS NULL OR p.deleted=?) AND (? IS NULL OR cp.overlap_policy=?)"
+    );
+    let bind = |stmt| {
+        query(stmt)
+            .bind(a.w)
+            .bind(&f.q)
+            .bind(f.archived)
+            .bind(f.archived)
+            .bind(&f.overlap_policy)
+            .bind(&f.overlap_policy)
+    };
+    let count = format!("SELECT COUNT(*) AS n {scope}");
+    let rows = format!("{SELECT}{scope} ORDER BY {order} LIMIT ? OFFSET ?");
+    let total: i64 = bind(&count).fetch_one(&mut *db).await?.try_get("n")?;
+    let items = bind(&rows)
+        .bind(size)
+        .bind((page - 1) * size)
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|row| project(row, wid))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(response(
+        json!({"items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
+    ))
+}
+async fn one(db: &mut Db, w: i64, pid: &str, write: bool) -> Result<MySqlRow> {
+    let lock = if write {
+        "FOR UPDATE OF p,cp"
+    } else {
+        "FOR SHARE"
+    };
+    let sql = format!("{SELECT}{FROM} AND p.public_id=? {lock}");
+    Ok(query(&sql).bind(w).bind(pid).fetch_one(db).await?)
+}
+async fn eligible(db: &mut Db, a: &Access, devices: &Value) -> Result<Vec<String>> {
+    let rows:Vec<String>=query_scalar("SELECT d.public_id FROM runtimes d
+        JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
+        JOIN accounts viewer ON viewer.id=? AND viewer.deleted=0
+        WHERE d.workspace_id=? AND d.deleted=0 AND d.enrolled=1 AND dp.managed=1 AND dp.credential_delivery=1 AND d.engine=?
+        AND d.public_id IN(SELECT did FROM JSON_TABLE(?,'$[*]' COLUMNS(did VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS selected)
+        AND (dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))
+        AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1 FOR SHARE)
+        ORDER BY d.id FOR SHARE")
+        .bind(a.uid).bind(a.w).bind(ENGINE).bind(devices).fetch_all(db).await?;
+    Ok(rows)
+}
+async fn save(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    wid: &str,
+    pid: Option<&str>,
+) -> Result<Response> {
+    checked(a.edit && a.execute, FORBIDDEN)?;
+    let input: Write = parse(r.body)?;
+    checked(
+        pid.is_some() == input.revision.is_some()
+            && policy(&input.overlap_policy)
+            && input.max_case_retries <= 1
+            && !input.name.trim().is_empty()
+            && input.name.chars().count() <= 200
+            && (1..=20).contains(&input.runtime_ids.len())
+            && input.runtime_ids.iter().collect::<BTreeSet<_>>().len() == input.runtime_ids.len()
+            && (1..=32).contains(&input.role_keys.len())
+            && input
+                .role_keys
+                .iter()
+                .all(|s| !s.trim().is_empty() && s.chars().count() <= 80),
+        INVALID,
+    )?;
+    let existing = if let Some(key) = pid {
+        let row = one(db, a.w, key, true).await?;
+        checked(
+            !row.try_get::<bool, _>("deleted")? && input.revision == Some(row.try_get("revision")?),
+            CONFLICT,
+        )?;
+        Some(row.try_get::<i64, _>("id")?)
+    } else {
+        None
+    };
+    let devices = json!(input.runtime_ids);
+    checked(
+        eligible(db, a, &devices).await?.len() == input.runtime_ids.len(),
+        FORBIDDEN,
+    )?;
+    let publication:i64=query_scalar("SELECT p.id FROM publications p JOIN resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
+        JOIN authoring_resources ar ON ar.id=v.resource_id AND ar.workspace_id=v.workspace_id
+        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND ar.kind='SUITE' AND ar.archived=0 AND ar.deleted=0 AND v.deleted=0 FOR SHARE")
+        .bind(a.w).bind(input.suite_version_id.to_string()).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
+    let matrix = json!([{"environmentVersionId":input.environment_version_id,"roleKeys":input.role_keys,"browsers":input.browsers,"variables":input.variables}]);
+    checked(matrix.to_string().len() <= 131072, INVALID)?;
+    let key = pid.map_or_else(id, str::to_owned);
+    veriq_assets::execution::prepare(db, a.w, publication, &key, &matrix).await?;
+    if let Some(pk) = existing {
+        query("UPDATE execution_plans SET name=?,publication_id=?,matrix=?,revision=revision+1,updated_by=? WHERE id=? AND workspace_id=?")
+            .bind(input.name).bind(publication).bind(matrix).bind(a.uid).bind(pk).bind(a.w).execute(&mut *db).await?;
+        query("UPDATE console_plans SET devices=?,overlap_policy=?,retries=?,updated_by=? WHERE workspace_id=? AND plan_id=?")
+            .bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
+    } else {
+        let pk=query("INSERT INTO execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by)
+            VALUES(?,?,?,?,?,0,'UTC','00:00:00','FIRST','SKIP',NULL,?,?)")
+            .bind(&key).bind(a.w).bind(publication).bind(input.name).bind(matrix).bind(a.uid).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+        query("INSERT INTO console_plans(workspace_id,plan_id,devices,overlap_policy,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+            .bind(a.w).bind(pk).bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    }
+    audit(
+        db,
+        a.w,
+        &a.uid.to_string(),
+        if existing.is_some() {
+            "plan.update"
+        } else {
+            "plan.create"
+        },
+        &key,
+        r.rid,
+    )
+    .await?;
+    let mut reply = response(project(&one(db, a.w, &key, false).await?, wid)?);
+    if existing.is_none() {
+        *reply.status_mut() = StatusCode::CREATED
+    }
+    Ok(reply)
+}
+async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<Response> {
+    checked(a.execute, FORBIDDEN)?;
+    let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+    let (page, size, order) = fields(&f, true)?;
+    checked(
+        f.archived.is_none() && f.overlap_policy.is_none() && f.q.is_empty(),
+        INVALID,
+    )?;
+    let plan = one(db, a.w, pid, false).await?;
+    checked(
+        !plan.try_get::<bool, _>("deleted")? && f.revision == Some(plan.try_get("revision")?),
+        CONFLICT,
+    )?;
+    let matrix: Value = plan.try_get("matrix")?;
+    let devices = eligible(db, a, &plan.try_get("devices")?).await?;
+    let mut jobs =
+        veriq_assets::execution::prepare(db, a.w, plan.try_get("publication_id")?, pid, &matrix)
+            .await?;
+    if order == "entry desc" {
+        jobs.sort_by_key(|j| {
+            std::cmp::Reverse(j.payload()["execution"]["suiteEntryIndex"].as_u64())
+        });
+    }
+    let total = jobs.len() as i64;
+    let items:Vec<_>=jobs.iter().skip(((page-1)*size) as usize).take(size as usize).map(|job|{
+        let v=&job.payload()["execution"];
+        json!({"suiteEntryIndex":v["suiteEntryIndex"],"caseVersionId":v["caseVersionId"],"datasetVersionId":v["datasetVersionId"],
+            "rowKey":v["dataRow"]["key"],"roleKey":v["roleKey"],"browser":v["browser"],"compatibleRuntimeIds":devices})
+    }).collect();
+    Ok(response(
+        json!({"planId":pid,"revision":f.revision,"suiteVersionId":plan.try_get::<&str,_>("suite")?,
+        "environmentVersionId":matrix[0]["environmentVersionId"],"executionLocation":"CONNECTED_LOCAL","engineVersion":ENGINE,
+        "items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
+    ))
+}
+async fn trigger(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    wid: &str,
+    pid: &str,
+) -> Result<Response> {
+    checked(a.execute, FORBIDDEN)?;
+    let input: Value = parse(r.body)?;
+    checked(input.as_object().is_some_and(|o| o.is_empty()), INVALID)?;
+    let request = header(r.headers, "idempotency-key").ok_or(INVALID)?;
+    checked(
+        r.headers.get_all("idempotency-key").iter().count() == 1
+            && Uuid::parse_str(request).is_ok_and(|id| !id.is_nil()),
+        INVALID,
+    )?;
+    let hash = digest(veriq_crypto::canonical_json(json!([a.uid, pid, input])));
+    let plan = one(db, a.w, pid, true).await?;
+    checked(
+        !plan.try_get::<bool, _>("deleted")? && plan.try_get::<bool, _>("enabled")?,
+        CONFLICT,
+    )?;
+    let receipt = |decision: &str, rid: &str| {
+        response(
+            json!({"decision":decision,"runId":rid,"statusUrl":format!("/api/v1/workspaces/{wid}/runs/{rid}")}),
+        )
+    };
+    let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM console_triggers t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
+        WHERE t.workspace_id=? AND t.request_key=? FOR SHARE").bind(a.w).bind(request).fetch_optional(&mut *db).await?;
+    if let Some(row) = prior {
+        checked(hash == row.try_get::<Vec<u8>, _>("request_hash")?, CONFLICT)?;
+        let devices: Value = row.try_get("devices")?;
+        checked(
+            eligible(db, a, &devices).await?.len() == devices.as_array().ok_or(CONFLICT)?.len(),
+            FORBIDDEN,
+        )?;
+        return Ok(receipt("REUSED", row.try_get("public_id")?));
+    }
+    let devices: Value = plan.try_get("devices")?;
+    checked(
+        eligible(db, a, &devices).await?.len() == devices.as_array().ok_or(CONFLICT)?.len(),
+        FORBIDDEN,
+    )?;
+    let pk: i64 = plan.try_get("id")?;
+    let busy=query("SELECT t.id FROM console_triggers t JOIN jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
+        WHERE t.workspace_id=? AND t.plan_id=? AND j.state NOT IN ('CLOSED','SKIPPED') LIMIT 1 FOR SHARE")
+        .bind(a.w).bind(pk).fetch_optional(&mut *db).await?.is_some();
+    let overlap: &str = plan.try_get("overlap_policy")?;
+    checked(!busy || overlap != "REJECT", Fault(409, "PLAN_OVERLAP"))?;
+    let skip = busy && overlap == "SKIP";
+    let out = veriq_plans::enqueue(db, &plan, a.uid, format!("console:{request}"), None)
+        .await
+        .map_err(|e| Fault(e.status, e.code))?;
+    let rid = out["runId"].as_str().ok_or(CONFLICT)?;
+    let run: i64 = query_scalar("SELECT id FROM runs WHERE workspace_id=? AND public_id=?")
+        .bind(a.w)
+        .bind(rid)
+        .fetch_one(&mut *db)
+        .await?;
+    let decision = if skip { "SKIPPED" } else { "ENQUEUED" };
+    if skip {
+        query(
+            "UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state='QUEUED'",
+        )
+        .bind(a.w)
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
+    }
+    query("INSERT INTO console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(a.w).bind(pk).bind(run).bind(request).bind(hash).bind(decision).bind(devices).bind(plan.try_get::<i32,_>("retries")?).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    Ok(receipt(decision, rid))
+}
+pub(super) async fn cancel(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    rid: &str,
+) -> Result<Response> {
+    checked(a.execute, FORBIDDEN)?;
+    let input: Value = parse(r.body)?;
+    checked(
+        input.as_object().is_some_and(|o| {
+            o.is_empty()
+                || o.len() == 1
+                    && o.get("reason")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| s.chars().count() <= 512)
+        }),
+        INVALID,
+    )?;
+    let run=query("SELECT t.run_id,t.cancelled FROM console_triggers t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=? AND r.public_id=? FOR UPDATE")
+        .bind(a.w).bind(rid).fetch_one(&mut *db).await?;
+    if !run.try_get::<bool, _>("cancelled")? {
+        let pk: i64 = run.try_get("run_id")?;
+        let jobs=query("SELECT id FROM jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(a.w).bind(pk).fetch_all(&mut *db).await?;
+        checked(!jobs.is_empty(), CONFLICT)?;
+        query("UPDATE console_triggers SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?").bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
+        query("UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(a.w).bind(pk).execute(&mut *db).await?;
+        query("UPDATE attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(a.w).bind(pk).execute(&mut *db).await?;
+        audit(db, a.w, &a.uid.to_string(), "run.cancel", rid, r.rid).await?;
+    }
+    Ok(response(json!({"runId":rid,"accepted":true})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archive {
+    revision: i64,
+}
+
+pub(super) async fn handle(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    wid: &str,
+    tail: &[&str],
+) -> Result<Response> {
+    checked(r.method == "GET" || r.query.is_empty(), INVALID)?;
+    match (r.method, tail) {
+        ("GET", []) => list(db, r, a, wid).await,
+        ("GET", [key]) if r.query.is_empty() => {
+            Ok(response(project(&one(db, a.w, key, false).await?, wid)?))
+        }
+        ("GET", [key, "matrix-preview"]) => preview(db, r, a, key).await,
+        ("POST", []) => save(db, r, a, wid, None).await,
+        ("PUT", [key]) => save(db, r, a, wid, Some(key)).await,
+        ("POST", [key, "trigger"]) => trigger(db, r, a, wid, key).await,
+        ("DELETE", [key]) => {
+            checked(a.edit && a.execute, FORBIDDEN)?;
+            let cmd: Archive = parse(r.body)?;
+            let plan = one(db, a.w, key, true).await?;
+            checked(
+                plan.try_get::<i64, _>("revision")? == cmd.revision
+                    && !plan.try_get::<bool, _>("deleted")?,
+                CONFLICT,
+            )?;
+            query("UPDATE execution_plans SET deleted=1,enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?")
+                .bind(a.uid).bind(a.w).bind(key).execute(&mut *db).await?;
+            audit(db, a.w, &a.uid.to_string(), "plan.archive", key, r.rid).await?;
+            Ok(response(project(&one(db, a.w, key, false).await?, wid)?))
+        }
+        _ => Err(MISSING),
+    }
+}
+
+// Both the run and the inbox project the latest fence of each job. A successful
+// retry never discards the unsuccessful attempt. Higher ranks take precedence.
+pub(super) const OUTCOME:&str="CAST(ELT(MAX(CASE
+    WHEN a.outcome='FAILED' THEN 7
+    WHEN a.outcome='ERROR' THEN 6
+    WHEN a.outcome='INCOMPLETE' OR (j.state='CLOSED' AND a.outcome IS NULL) THEN 5
+    WHEN t.cancelled=1 OR a.outcome='CANCELLED' THEN 4
+    WHEN j.state='SKIPPED' THEN 3
+    WHEN j.fence>1 AND a.outcome='PASSED' AND EXISTS(
+        SELECT 1 FROM attempts old WHERE old.job_id=j.id AND old.fence<j.fence AND old.outcome IN ('ERROR','FAILED')
+    ) THEN 2
+    ELSE 1 END),'PASSED','UNSTABLE','SKIPPED','CANCELLED','INCOMPLETE','ERROR','FAILED') AS CHAR CHARACTER SET utf8mb4)";
+pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
+    LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.fence=j.fence
+    LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id";
+
+pub(super) async fn status(db: &mut Db, w: i64, run: i64) -> Result<Value> {
+    let row=query(&format!("SELECT w.public_id AS workspace,r.public_id,r.created_at,r.digest,t.cancelled,
+        COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
+        COUNT(IF(j.fence>0,1,NULL)) AS started,COUNT(IF(j.debug=1,1,NULL)) AS debugging,
+        {OUTCOME} AS outcome {FINAL_ATTEMPTS}
+        JOIN runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN workspaces w ON w.id=r.workspace_id
+        WHERE r.id=? AND r.workspace_id=? AND j.deleted=0 GROUP BY w.public_id,r.id,t.cancelled"))
+        .bind(run).bind(w).fetch_one(db).await?;
+    let count = |key: &str| row.try_get::<i64, _>(key);
+    let cancelled = row
+        .try_get::<Option<bool>, _>("cancelled")?
+        .unwrap_or_default();
+    let done = count("total")? == count("done")?;
+    let state = if done {
+        "FINISHED"
+    } else if cancelled {
+        "CANCEL_REQUESTED"
+    } else if count("started")? > 0 {
+        "RUNNING"
+    } else {
+        "QUEUED"
+    };
+    let mut item = json!({"id":row.try_get::<&str,_>("public_id")?,"workspaceId":row.try_get::<&str,_>("workspace")?,
+        "source":"CONNECTED_LOCAL","state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
+        "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":if count("debugging")?>0{"DEBUG"}else{"MANUAL"}});
+    if done {
+        item["outcome"] = json!(row.try_get::<&str, _>("outcome")?);
+    }
+    Ok(item)
+}

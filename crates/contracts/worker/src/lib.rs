@@ -44,12 +44,32 @@ pub struct Step {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaseResult {
+    #[serde(default)]
+    retry_safety: RetrySafety,
     pub business_outcome: Business,
     pub cleanup_status: Cleanup,
     pub truncated: bool,
     steps: Vec<Step>,
 }
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum RetrySafety {
+    ReadOnlyObserved,
+    WritePossible,
+    #[default]
+    Unknown,
+}
 impl CaseResult {
+    pub fn can_retry(&self) -> bool {
+        self.bounded()
+            && !self.truncated
+            && self.retry_safety == RetrySafety::ReadOnlyObserved
+            && matches!(self.business_outcome, Business::Failed | Business::Error)
+            && matches!(
+                self.cleanup_status,
+                Cleanup::NotRequired | Cleanup::Succeeded
+            )
+    }
     pub fn bounded(&self) -> bool {
         self.steps.len() <= 1024
             && self.steps.iter().map(|s| s.assertions.len()).sum::<usize>() <= 4096
@@ -77,6 +97,32 @@ mod tests {
     use super::*;
     use serde_json::{from_value, json};
 
+    #[test]
+    fn automatic_retry_requires_verified_read_only_failure() {
+        let mut data = json!({"businessOutcome":"FAILED","cleanupStatus":"SUCCEEDED","steps":[{"durationMs":4,"status":"FAILED","assertions":["FAILED"]}],"truncated":false});
+        let permitted =
+            |d: &serde_json::Value| from_value::<CaseResult>(d.clone()).unwrap().can_retry();
+        assert!(!permitted(&data));
+        for safety in ["UNKNOWN", "WRITE_POSSIBLE"] {
+            data["retrySafety"] = json!(safety);
+            assert!(!permitted(&data));
+        }
+        data["retrySafety"] = json!("READ_ONLY_OBSERVED");
+        assert!(permitted(&data));
+        for outcome in ["PASSED", "INCOMPLETE", "CANCELLED", "SKIPPED"] {
+            data["businessOutcome"] = json!(outcome);
+            assert!(!permitted(&data));
+        }
+        data["businessOutcome"] = json!("ERROR");
+        assert!(permitted(&data));
+        data["truncated"] = json!(true);
+        assert!(!permitted(&data));
+        data["truncated"] = json!(false);
+        for status in ["PENDING", "UNKNOWN", "FAILED"] {
+            data["cleanupStatus"] = json!(status);
+            assert!(!permitted(&data));
+        }
+    }
     #[test]
     fn closed_projection_and_independent_cleanup() {
         let mut data = json!({"businessOutcome":"PASSED","cleanupStatus":"SUCCEEDED","steps":[{"durationMs":4,"status":"PASSED","assertions":["PASSED","WARN"]}],"truncated":false});

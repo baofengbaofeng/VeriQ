@@ -14,7 +14,7 @@ db() {
 plan=$(db "SELECT DISTINCT p.public_id FROM execution_plans p
     JOIN plan_runs pr ON p.id=pr.plan_id JOIN jobs j ON j.run_id=pr.run_id
     JOIN execution_bindings b ON b.job_id=j.id JOIN asset_versions a ON a.id=b.adapter_version
-    WHERE a.deleted=1 AND p.enabled=1")
+    WHERE a.deleted=1 AND p.enabled=1 AND p.next_at IS NOT NULL")
 [[ $plan =~ ^[a-f0-9-]{36}$ ]]
 runs=$(db 'SELECT COUNT(*) FROM runs')
 db "UPDATE execution_plans SET next_at=UTC_TIMESTAMP(6)-INTERVAL 10 SECOND WHERE public_id='$plan'"

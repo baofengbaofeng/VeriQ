@@ -242,6 +242,10 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         Fault(422, "INCOMPATIBLE_ENGINE"),
     )?;
     let jobs=query("SELECT j.id,j.fence,p.resource_key FROM jobs j JOIN publications p ON j.publication_id=p.id WHERE j.workspace_id=? AND j.state='QUEUED' AND p.engine=?
+ AND NOT EXISTS(SELECT 1 FROM console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
+   AND (route.cancelled=1 OR route.deleted=1 OR NOT JSON_CONTAINS(route.devices,JSON_QUOTE(?))
+     OR EXISTS(SELECT 1 FROM console_triggers earlier JOIN jobs prev ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
+        WHERE earlier.workspace_id=route.workspace_id AND earlier.plan_id=route.plan_id AND earlier.id<route.id AND prev.state NOT IN ('CLOSED','SKIPPED'))))
  AND EXISTS (SELECT 1 FROM device_permissions dp
  JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
  JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
@@ -258,7 +262,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
  SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
  WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
- ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
+ ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(&d.did).bind(d.pk).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
     let mut granted = None;
     let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
     if let Some((index, pools)) = select_capacity(db, d, &candidates).await? {
@@ -691,6 +695,7 @@ async fn lifecycle(
                 .await?;
                 let failed=query("SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type' IN ('STEP_FINISHED','COMPLETED') AND payload->>'$.outcome'='FAILED' LIMIT 1").bind(pk).fetch_optional(&mut *db).await?.is_some();
                 let mut failed = failed;
+                let mut safe_retry = false;
                 if query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
                     .bind(d.w)
                     .bind(a.get::<i64, _>("job_id"))
@@ -704,6 +709,7 @@ async fn lifecycle(
                             serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
                         failed |=
                             summary.business_outcome == veriq_worker_contract::Business::Failed;
+                        safe_retry = summary.can_retry();
                         verified &= !summary.truncated && (outcome != "PASSED" || summary.passed());
                     } else {
                         verified = false
@@ -729,7 +735,11 @@ async fn lifecycle(
                     .bind(pk)
                     .execute(&mut *db)
                     .await?;
-                query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                let retry=verified&&safe_retry&&!cancelled&&matches!(outcome,"FAILED"|"ERROR")&&a.get::<i64,_>("fence")==1
+                    &&query("SELECT t.id FROM console_triggers t JOIN jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
+                        WHERE j.id=? AND t.cancelled=0 AND t.retries=1 AND t.deleted=0 FOR SHARE").bind(job).fetch_optional(&mut *db).await?.is_some();
+                query("UPDATE jobs SET state=? WHERE id=?")
+                    .bind(if retry { "QUEUED" } else { "CLOSED" })
                     .bind(job)
                     .execute(&mut *db)
                     .await?;

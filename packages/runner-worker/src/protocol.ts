@@ -17,6 +17,7 @@ export type Event =
           type: "CASE_RESULT";
           result: {
               businessOutcome: string;
+              retrySafety: string;
               cleanupStatus: string;
               truncated: boolean;
               steps: { status: string; durationMs: number; assertions: string[] }[];

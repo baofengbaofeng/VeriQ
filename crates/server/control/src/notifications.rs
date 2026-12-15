@@ -2,6 +2,7 @@
 //! Read content through the live business object and its current access grant.
 use super::*;
 use axum::response::sse::{Event, KeepAlive, Sse};
+use console_plans::{FINAL_ATTEMPTS, OUTCOME};
 
 const DUE:&str="WITH due AS (
  SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS run_id,l.created_at AS happened
@@ -18,7 +19,7 @@ const DUE:&str="WITH due AS (
  CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
  WHERE m.account_id=? AND m.deleted=0 AND pr.deleted=0 AND r.deleted=0 AND m.created_at<=r.created_at
  AND EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
- AND (k.kind='RUN_STARTED' OR NOT EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.state<>'CLOSED' AND j.deleted=0))
+ AND (k.kind='RUN_STARTED' OR NOT EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.state NOT IN ('CLOSED','SKIPPED') AND j.deleted=0))
 )
 SELECT d.* FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
 WHERE NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=? AND n.kind=d.kind
@@ -92,8 +93,7 @@ fn projection() -> String {
     l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
     c.public_id AS session_id,c.title,t.public_id AS turn,LEFT(t.answer,160) AS preview,
     p.name AS plan,r.public_id AS run,
-    (SELECT atp.outcome FROM jobs j JOIN attempts atp ON atp.job_id=j.id AND atp.fence=j.fence
-    WHERE j.run_id=r.id AND j.deleted=0 AND atp.deleted=0 ORDER BY FIELD(atp.outcome,'ERROR','FAILED','INCOMPLETE','CANCELLED','PASSED','SKIPPED') LIMIT 1) AS outcome  FROM account_notifications n {JOINS} {SCOPE}")
+    (SELECT {OUTCOME} {FINAL_ATTEMPTS} WHERE j.run_id=r.id AND j.workspace_id=r.workspace_id AND j.deleted=0) AS outcome  FROM account_notifications n {JOINS} {SCOPE}")
 }
 fn item(row: &MySqlRow, delivery: bool) -> Value {
     let field = |name: &str| row.get::<Option<String>, _>(name);

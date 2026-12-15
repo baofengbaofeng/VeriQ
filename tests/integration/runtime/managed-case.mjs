@@ -12,7 +12,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 export async function business(secret, fixtureSecret) {
     const hits = [];
     const cleanup = new Map();
-    let refuseCleanup = false;
+    let refuseCleanup = false,
+        duplicateLink = false;
     const server = createServer(async (req, res) => {
         if (req.headers.authorization === "Bearer " + fixtureSecret) {
             res.setHeader("content-type", "application/json");
@@ -51,6 +52,12 @@ export async function business(secret, fixtureSecret) {
         }
         if (req.url === "/") {
             hits.push("page");
+            if (duplicateLink) {
+                duplicateLink = false;
+                return res
+                    .writeHead(200, { "content-type": "text/html" })
+                    .end('<a href="/clicked" veriq-id="name">Open</a>'.repeat(2));
+            }
             return res
                 .writeHead(200, { "content-type": "text/html" })
                 .end('<a href="/clicked" veriq-id="name">Open</a>');
@@ -63,6 +70,9 @@ export async function business(secret, fixtureSecret) {
     const origin = "http://127.0.0.1:" + server.address().port;
     return {
         hits,
+        failReadOnce: () => {
+            duplicateLink = true;
+        },
         refuseCleanup: () => {
             refuseCleanup = true;
         },
@@ -271,6 +281,121 @@ export async function exercise({
         }
         console.log(
             "PASS suite role and engine filters, frozen row order, pinned member reports and idempotent expansion",
+        );
+        const plans = base + "/execution-plans";
+        const idle = await call(a, base + "/devices", token, { name: "reserved-" + randomUUID(), quota: 1 });
+        const reserved = base + "/devices/" + idle.runtimeId;
+        await call(a, "runtime/enroll", null, { enrollmentToken: idle.enrollmentToken });
+        const input = {
+            ...selection,
+            name: "Nightly " + randomUUID(),
+            suiteVersionId: suite.id,
+            variables: {},
+            runtimeIds: [idle.runtimeId],
+            overlapPolicy: "REJECT",
+            maxCaseRetries: 0,
+        };
+        await call(a, plans, viewer, input, 403);
+        await call(a, plans, token, input, 403);
+        await update(a, reserved + "/grants", "PUT", { workspaceId: ws, userIds: [], sharedWithWorkspace: true }, 200);
+        await update(a, reserved + "/trust", "PUT", { trustStatus: "MANAGED" }, 200);
+        await update(a, reserved + "/credential-delivery", "PUT", { allowCredentialDelivery: true }, 200);
+        await call(a, plans, token, { ...input, runtimeIds: [randomUUID()] }, 403);
+        for (const patch of [
+            { suiteVersionId: withSetup.id },
+            { roleKeys: ["unknown"] },
+            { maxCaseRetries: 2 },
+            { overlapPolicy: "ALLOW" },
+        ])
+            await call(a, plans, token, { ...input, ...patch }, 422);
+        const created = await call(b, plans, token, input, 201);
+        const detail = plans + "/" + created.id;
+        assert.deepEqual(await call(a, detail, token), created);
+        assert.deepEqual(
+            (await call(b, plans + "?archived=false&sort=revision:desc&overlapPolicy=REJECT", token)).items,
+            [created],
+        );
+        const preview = detail + "/matrix-preview?page=1&size=2&revision=";
+        await call(a, preview + 2, token, undefined, 409);
+        const page = await call(a, preview + 1, token);
+        assert.equal(page.total, 3);
+        assert.deepEqual(
+            page.items.map((i) => i.rowKey),
+            ["z", "a"],
+        );
+        assert.deepEqual(page.items[0].compatibleRuntimeIds, [idle.runtimeId]);
+        const submit = (host, id = randomUUID(), status = 200, route = detail) =>
+            call(host, route + "/trigger", token, {}, status, { "Idempotency-Key": id });
+        if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
+            const { checkPlans } = await import("../../e2e/browser/journeys/rust-plans.mjs");
+            const runId = await checkPlans(ws, created);
+            await call(b, path + "/" + runId + "/cancel", token, {});
+        }
+        const submission = randomUUID();
+        await call(a, detail + "/trigger", token, {}, 422);
+        const receipts = await Promise.all([a, b].map((host) => submit(host, submission)));
+        assert.deepEqual(receipts.map((i) => i.decision).sort(), ["ENQUEUED", "REUSED"]);
+        assert.equal(receipts[0].runId, receipts[1].runId);
+        const read = (r) => call(b, path + "/" + r.runId, token);
+        const first = receipts[0];
+        assert.equal((await read(first)).state, "QUEUED");
+        await submit(a, randomUUID(), 409);
+        const revise = async (patch, status = 200) =>
+            (await update(b, detail, "PUT", { ...input, ...patch }, status)).json();
+        await revise({ revision: 2 }, 409);
+        assert.equal((await revise({ revision: 1, overlapPolicy: "SKIP" })).revision, 2);
+        const skipped = await submit(a);
+        assert.equal(skipped.decision, "SKIPPED");
+        assert.equal((await read(skipped)).outcome, "SKIPPED");
+        const next = {
+            ...input,
+            revision: 2,
+            overlapPolicy: "QUEUE",
+            runtimeIds: [grant.runtimeId],
+            maxCaseRetries: 1,
+        };
+        assert.equal((await revise(next)).revision, 3);
+        const queued = await submit(b);
+        await sleep(1300);
+        assert.equal((await read(queued)).state, "QUEUED");
+        assert.equal((await read(first)).state, "QUEUED");
+        fixture.failReadOnce();
+        const cancel = path + "/" + first.runId + "/cancel";
+        await call(a, cancel, viewer, {}, 403);
+        await call(a, cancel, token, { reason: "Release pending slot" });
+        await call(b, cancel, token, {});
+        assert.equal((await read(first)).outcome, "CANCELLED");
+        const completed = await poll(async () => {
+            const state = await read(queued);
+            return state.state === "FINISHED" && state;
+        });
+        assert.equal(completed.outcome, "UNSTABLE", JSON.stringify(completed.items.map((row) => row.outcome)));
+        assert.equal(completed.items.length, 4);
+        const [original, retry] = completed.items;
+        assert.equal(original.jobId, retry.jobId);
+        assert.notEqual(original.attemptId, retry.attemptId);
+        assert.equal(original.capacity, "RELEASED");
+        assert.ok(["FAILED", "ERROR"].includes(original.outcome));
+        assert.equal(retry.outcome, "PASSED");
+        const priorReport = await call(b, "reports/" + original.attemptId, token);
+        assert.equal(priorReport.outcome, original.outcome);
+        assert.equal(summary(priorReport).retrySafety, "READ_ONLY_OBSERVED");
+        console.log("PASS verified read-only retry preserves failed attempt and marks subsequent success unstable");
+        const inbox = await call(a, "notifications?kinds=RUN_FINISHED&q=" + encodeURIComponent(input.name), token);
+        for (const [target, expected] of [
+            [first, "CANCELLED"],
+            [skipped, "SKIPPED"],
+            [queued, "UNSTABLE"],
+        ]) {
+            assert.equal(inbox.items.find((i) => i.runId === target.runId)?.outcome, expected);
+        }
+        await update(b, detail, "DELETE", { revision: 1 }, 409);
+        await update(b, detail, "DELETE", { revision: 3 }, 200);
+        assert.equal((await call(a, plans + "?archived=true", token)).items[0].id, created.id);
+        await submit(b, submission, 409);
+        await call(b, reserved + "/revoke", token, {});
+        console.log(
+            "PASS console plan revision, device pinning, matrix preview, concurrent replay, reject, skip, queue and cancellation",
         );
         fixture.refuseCleanup();
         const failure = await call(b, path, token, {

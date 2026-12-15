@@ -122,6 +122,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
         ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
+        ["workspaces", _, "execution-plans"] => "/api/v1/workspaces/{id}/execution-plans",
         ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
         ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
@@ -204,6 +205,14 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "compilations", _, "review"] => {
             "/api/v1/workspaces/{id}/compilations/{id}/review"
         }
+        ["workspaces", _, "execution-plans", _] => "/api/v1/workspaces/{id}/execution-plans/{id}",
+        ["workspaces", _, "execution-plans", _, "matrix-preview"] => {
+            "/api/v1/workspaces/{id}/execution-plans/{id}/matrix-preview"
+        }
+        ["workspaces", _, "execution-plans", _, "trigger"] => {
+            "/api/v1/workspaces/{id}/execution-plans/{id}/trigger"
+        }
+        ["workspaces", _, "runs", _, "cancel"] => "/api/v1/workspaces/{id}/runs/{id}/cancel",
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
         [
             "workspaces",
