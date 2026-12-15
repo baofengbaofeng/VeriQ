@@ -37,7 +37,8 @@ export function installDesktopTransport(): void {
             const command = operation(path, method, data, headers);
             const value = await bridge.cloud(command).catch((error: unknown) => {
                 signal?.throwIfAborted();
-                const failure = error instanceof Error && /\bHOST_HTTP_([45]\d\d) ([A-Z_]{1,80})$/.exec(error.message);
+                const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+                const failure = /\bHOST_HTTP_([45]\d\d) ([A-Z_]{1,80})$/.exec(message);
                 if (failure)
                     throw new ApiError(requirePresent(failure[2]), requirePresent(failure[2]), Number(failure[1]), "");
                 throw error;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assistant;
 mod auth;
 mod console;
 mod guides;
@@ -22,6 +23,7 @@ use uuid::Uuid;
 type Result<T> = std::result::Result<T, &'static str>;
 
 struct Host {
+    streams: assistant::Directory,
     editing: recording::Editing,
     recorder: Option<recording::Recorder>,
     origin: String,
@@ -94,6 +96,7 @@ impl Host {
             device: env::var("VERIQ_DEVICE").unwrap_or_default(),
         };
         Ok(Self {
+            streams: Default::default(),
             recorder: None,
             editing: Default::default(),
             origin: origin(
@@ -235,6 +238,7 @@ async fn login(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     }
     host.login = None;
     host.token = Some(result?);
+    host.streams.clear();
     host.editing = Default::default();
     host.recorder = None;
     let me = host.identity().await?;
@@ -259,6 +263,7 @@ async fn logout(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     }
     let result = host.request("logout").await;
     host.token = None;
+    host.streams.clear();
     host.editing = Default::default();
     host.recorder = None;
     result.map(|_| ())
@@ -322,6 +327,7 @@ async fn select_workspace(
     let mut host = session.lock().await;
     let selected = member(&host.identity().await?, &workspace)?;
     if host.selected != workspace {
+        host.streams.clear();
         host.editing = Default::default();
         host.recorder = None;
     }
@@ -473,7 +479,10 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
         .invoke_handler(tauri::generate_handler![
             desktop_state,
             console::preferences,
-            console::conversations,
+            assistant::assistant_request,
+            assistant::assistant_open,
+            assistant::assistant_pull,
+            assistant::assistant_close,
             recording::recording,
             recording::recording_data,
             attempt_report,

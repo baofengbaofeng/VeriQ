@@ -17,7 +17,9 @@ fn native_console() {
             .starts_with("http://127.0.0.1:")
     );
     veriq_telemetry::init();
-    let init = if std::env::var("VERIQ_DRAFT_PROBE").as_deref() == Ok("1") {
+    let init = if std::env::var("VERIQ_ASSISTANT_PROBE").as_deref() == Ok("1") {
+        include_str!("../../../../tests/integration/desktop/assistant-probe.js")
+    } else if std::env::var("VERIQ_DRAFT_PROBE").as_deref() == Ok("1") {
         include_str!("../../../../tests/integration/desktop/draft-probe.js")
     } else {
         include_str!("../../../../tests/contracts/logging/renderer-probe.js")

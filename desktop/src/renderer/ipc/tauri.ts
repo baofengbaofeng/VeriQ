@@ -1,4 +1,3 @@
-import { conversationView } from "@veriq/web/conversations";
 import { recordingBridge } from "./recording";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
@@ -21,41 +20,32 @@ const api: Partial<DesktopBridge> = {
             case "updateAccountPreferences":
                 return invoke("preferences", { patch: command.data });
             case "getAgentSettings":
+            case "updateAgentSettings":
             case "listAgentSessions":
-            case "getAgentSession":
             case "createAgentSession":
-            case "archiveAgentSession":
+            case "getAgentSession":
             case "renameAgentSession":
-            // biome-ignore lint/suspicious/noFallthroughSwitchClause: Every label above returns in the nested discriminated-union switch.
-            case "listAgentTurns": {
-                const workspace = command.params.workspaceId;
-                const call = async (action: string, payload: object = {}) =>
-                    conversationView(
-                        workspace,
-                        action,
-                        await invoke("conversations", { workspace, request: { action, ...payload } }),
-                    );
-                switch (command.operation) {
-                    case "getAgentSettings":
-                        return call("providers");
-                    case "createAgentSession":
-                        return call("create-conversation", { title: command.data.title ?? "New conversation" });
-                    case "getAgentSession":
-                        return call("conversation", { id: command.params.sessionId });
-                    case "renameAgentSession":
-                        return call("rename-conversation", { id: command.params.sessionId, title: command.data.title });
-                    case "archiveAgentSession":
-                        return call("archive-conversation", { id: command.params.sessionId });
-                    case "listAgentSessions": {
-                        const { page = 1, size = 10, q = "", archived = false } = command.query ?? {};
-                        return call("conversations", { page, size, q, archived });
-                    }
-                    case "listAgentTurns": {
-                        const { page = 1, size = 10 } = command.query ?? {};
-                        return call("history", { page, size, conversationId: command.params.sessionId });
-                    }
-                }
-            }
+            case "archiveAgentSession":
+            case "listAgentTurns":
+            case "getAgentTurn":
+            case "submitAgentTurn":
+            case "listAgentTasks":
+            case "createAgentTask":
+            case "stopAgentTask":
+            case "listProviders":
+            case "getProvider":
+            case "createProvider":
+            case "updateProvider":
+            case "deleteProvider":
+            case "testProvider":
+            case "previewAiContext":
+            case "generateDraft":
+            case "listGenerations":
+            case "getGenerationUsage":
+            case "getGeneration":
+            case "reviewGeneration":
+            case "cancelGeneration":
+                return invoke("assistant_request", { command });
             case "listResourceVersionOptions": {
                 const { kind = "ENVIRONMENT", page = 1, size = 10, q = "" } = command.query ?? {};
                 return invoke("recording", {
@@ -76,6 +66,15 @@ const api: Partial<DesktopBridge> = {
                 return denied();
         }
     },
+    streamOpen: async (command, id = crypto.randomUUID()) => {
+        if (command.operation !== "streamAgentTurn") return denied();
+        return invoke<string>("assistant_open", { command, id });
+    },
+    streamPull: async (id) => {
+        const part = await invoke<{ done: boolean; bytes?: number[] }>("assistant_pull", { id });
+        return part.bytes ? { done: false, bytes: Uint8Array.from(part.bytes) } : { done: part.done };
+    },
+    streamClose: (id) => invoke<void>("assistant_close", { id }),
     local: async ({ operation }) => {
         if (operation !== "onlineStart" && operation !== "onlineStop") return denied();
         const { user, workspace, agent } = await invoke<DesktopState>("desktop_state");

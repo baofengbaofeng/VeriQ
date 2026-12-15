@@ -46,57 +46,43 @@ test("desktop sign-in rejects injected destinations, duplicate parameters and ma
     );
 });
 
-import { conversationRequest, conversationView } from "../../src/transport/conversations";
-
 test("preference projections preserve client language, sorts and timezone", () => {
     const value = { language: "zh", timeZone: "Asia/Shanghai", sorts: { sessions: "createdAt:desc" } };
     for (const method of ["GET", "PATCH"]) assert.equal(controlView("/account/preferences", method, value), value);
 });
 
-test("provider state follows the authorized policy and active aliases", () => {
-    const view = (policy: null | { provider: string }) =>
-        conversationView("ws", "providers", { providers: ["example"], policy });
-    assert.deepEqual(view(null), {
-        defaultProviderId: null,
-        agentProviderId: null,
-        resolvedProviderId: null,
-        providerStatus: "UNCONFIGURED",
-    });
-    assert.deepEqual(view({ provider: "example" }), {
-        defaultProviderId: "example",
-        agentProviderId: null,
-        resolvedProviderId: "example",
+test("assistant settings use the workspace selection with the dedicated provider and image capability", () => {
+    const path = "/workspaces/ws/agent/settings";
+    const settings = {
+        defaultProviderId: "default",
+        agentProviderId: "dedicated",
+        resolvedProviderId: "dedicated",
         providerStatus: "READY",
-    });
-    assert.deepEqual(view({ provider: "removed" }), {
-        defaultProviderId: "removed",
-        agentProviderId: null,
-        resolvedProviderId: "removed",
-        providerStatus: "UNAVAILABLE",
-    });
+        supportsImages: true,
+    };
+    for (const method of ["GET", "PUT"]) {
+        assert.equal(controlRoute(path, method), path);
+        assert.equal(controlView(path, method, settings), settings);
+    }
 });
 
-test("private conversation paging keeps search, archive and session scope", () => {
+test("private conversation reads preserve server paging and writes preserve the turn request ID", () => {
     const root = "/workspaces/ws/agent/sessions";
-    const result = conversationRequest(root + "?archived=true&page=2&size=10&q=project+scope", "GET");
-    assert.equal(result?.route, "/workspaces/ws/ai/conversations");
-    assert.deepEqual(result?.data, { archived: true, page: 2, size: 10, q: "project scope" });
-    const page = { items: [{ id: "one", title: "Project scope", archived: 1 }], page: 2, size: 10, total: 11 };
-    assert.deepEqual(result?.project(page), {
-        ...page,
+    const path = root + "?archived=true&page=2&size=10&q=project+scope";
+    const page = {
         items: [{ id: "one", title: "Project scope", workspaceId: "ws", archived: true }],
-        totalPages: 2,
-    });
-    assert.deepEqual(conversationRequest(root + "/one", "PATCH", { title: "new", id: "two" })?.data, {
-        id: "one",
-        title: "new",
-    });
-    assert.deepEqual(conversationRequest(root + "/one/turns?page=2&size=50", "GET")?.data, {
-        conversationId: "one",
         page: 2,
-        size: 50,
-    });
-    assert.equal(conversationRequest(root + "/one/turns", "POST"), undefined);
+        size: 10,
+        total: 11,
+        totalPages: 2,
+    };
+    assert.equal(controlRoute(path, "GET"), path);
+    assert.equal(controlView(path, "GET", page), page);
+    const data = { requestId: crypto.randomUUID(), text: "Project scope" };
+    for (const route of [root + "/one/turns", root + "/one/turns/stream"]) {
+        assert.equal(controlRoute(route, "POST"), route);
+        assert.equal(controlInput(route, "POST", data), data);
+    }
 });
 
 test("employee identity and personal device policy survive the control projection", () => {

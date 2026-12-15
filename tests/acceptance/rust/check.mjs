@@ -536,6 +536,11 @@ assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);
 assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
+const nativeAssistant = matrix.desktopAssistant;
+for (const path of [nativeAssistant.host, nativeAssistant.bridge, nativeAssistant.fixture, nativeAssistant.probe]) {
+    assert.ok(existsSync(join(root, path)), path);
+}
+assert.deepEqual([nativeAssistant.requestLimit, nativeAssistant.streamLimit], [8, 4]);
 const logs = matrix.diagnostics;
 assert.deepEqual(Object.keys(logs.checks), range("LOG", 4));
 for (const path of [logs.baseline, logs.fixture, logs.source, logs.web, logs.native, logs.agent]) {
