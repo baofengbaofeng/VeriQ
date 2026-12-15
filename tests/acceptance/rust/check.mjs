@@ -168,9 +168,45 @@ for (const op of ["check-dataset", "preview-dataset", "import-dataset"]) {
     if (op === "preview-dataset") assert.ok(body.required.includes("expectedSha256"));
 }
 const reports = matrix.reports;
-for (const key of ["pageTest", "cli", "download", "limits", "retention", "interruption", "visibility"])
+for (const key of [
+    "console",
+    "timeline",
+    "browser",
+    "pageTest",
+    "cli",
+    "download",
+    "limits",
+    "retention",
+    "interruption",
+    "visibility",
+])
     assert.ok(existsSync(join(root, reports[key])));
 assert.deepEqual(reports.events, [100, 2, 2]);
+{
+    const base = "/api/v1/workspaces/{wid}/";
+    const artifact = "attempts/{id}/artifacts/{artifactId}";
+    for (const path of [
+        "runs",
+        "runs/{id}/report",
+        "runs/{id}/report/header",
+        "runs/{id}/report/cases",
+        "runs/{id}/report/artifacts",
+        "runs/{id}/diagnostics",
+        "runs/{id}/attempts/{attemptId}/display",
+        "attempts/{id}/history",
+        "attempts/{id}/artifacts",
+        artifact,
+    ]) {
+        const op = spec.paths[base + path].get;
+        assert.deepEqual(op.security, [{ bearer: [] }, { cookie: [] }]);
+        assert.ok(op.responses["200"]);
+    }
+    assert.ok(spec.paths[base + artifact].get.responses["200"].content["application/octet-stream"]);
+    const stream = spec.paths[base + "runs/{id}/events/stream"].post;
+    assert.deepEqual(stream.security, [{ bearer: [] }, { cookie: [], csrf: [] }]);
+    assert.ok(stream.responses["200"].content["text/event-stream"]);
+    assert.equal(stream.requestBody.content["application/json"].schema.additionalProperties, false);
+}
 const report = spec.paths["/api/v1/reports/{id}"].get;
 assert.deepEqual(
     report.parameters.map((p) => p.name),

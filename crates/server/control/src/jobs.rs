@@ -74,7 +74,7 @@ pub(super) async fn workspace(
                 .bind(rid)
                 .fetch_one(&mut *db)
                 .await?;
-            let mut status = console_plans::status(db, w, run).await?;
+            let mut status = reports::status(db, w, run).await?;
             let total:i64=query_scalar("SELECT COUNT(*) FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=?").bind(run).fetch_one(&mut *db).await?;
             let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,
             JSON_OBJECT('entry',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),

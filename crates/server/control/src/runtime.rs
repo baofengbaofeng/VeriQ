@@ -319,9 +319,24 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
 }
 async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
     permitted(db, pk, false).await?;
-    let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,p.script,p.digest,p.title,p.timeout_ms FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN publications p ON p.id=j.publication_id WHERE a.id=?").bind(pk).fetch_one(db).await?;
+    let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,p.script,p.digest,p.title,p.timeout_ms,
+        EXISTS(SELECT 1 FROM execution_bindings b WHERE b.job_id=j.id AND b.workspace_id=j.workspace_id) AS editor FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN publications p ON p.id=j.publication_id WHERE a.id=?").bind(pk).fetch_one(db).await?;
+    // Preserve the frozen job and its credential hash. The fixture namespace
+    // and idempotency key must follow this attempt across claim replays.
+    let mut data: Value = v.try_get("payload")?;
+    if v.try_get::<i64, _>("editor")? != 0 {
+        let execution = data
+            .get_mut("execution")
+            .and_then(Value::as_object_mut)
+            .ok_or(CONFLICT)?;
+        execution.insert("attemptNo".into(), json!(v.try_get::<i64, _>("fence")?));
+        execution.insert(
+            "namespace".into(),
+            json!(format!("run_{}", v.try_get::<&str, _>("public_id")?)),
+        );
+    }
     Ok(response(
-        json!({"jobId":v.get::<String,_>("job_uuid"),"attemptId":v.get::<String,_>("public_id"),"leaseToken":token,"fencingToken":v.get::<i64,_>("fence").to_string(),"nonce":v.get::<String,_>("nonce"),"serverTime":timestamp(v.get("server_time")),"expiresAt":timestamp(v.get("expires_at")),"title":v.get::<String,_>("title"),"script":v.get::<String,_>("script"),"sha256":hex::encode(v.get::<Vec<u8>,_>("digest")),"data":v.get::<Value,_>("payload"),"timeoutMs":v.get::<i32,_>("timeout_ms"),"requiresActivation":true}),
+        json!({"jobId":v.get::<String,_>("job_uuid"),"attemptId":v.get::<String,_>("public_id"),"leaseToken":token,"fencingToken":v.get::<i64,_>("fence").to_string(),"nonce":v.get::<String,_>("nonce"),"serverTime":timestamp(v.get("server_time")),"expiresAt":timestamp(v.get("expires_at")),"title":v.get::<String,_>("title"),"script":v.get::<String,_>("script"),"sha256":hex::encode(v.get::<Vec<u8>,_>("digest")),"data":data,"timeoutMs":v.get::<i32,_>("timeout_ms"),"requiresActivation":true}),
     ))
 }
 #[derive(Deserialize)]

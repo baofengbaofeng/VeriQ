@@ -213,6 +213,28 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/execution-plans/{id}/trigger"
         }
         ["workspaces", _, "runs", _, "cancel"] => "/api/v1/workspaces/{id}/runs/{id}/cancel",
+        ["workspaces", _, "runs", _, "report"] => "/api/v1/workspaces/{id}/runs/{id}/report",
+        ["workspaces", _, "runs", _, "report", "header"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/report/header"
+        }
+        ["workspaces", _, "runs", _, "report", "cases"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/report/cases"
+        }
+        ["workspaces", _, "runs", _, "diagnostics"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/diagnostics"
+        }
+        ["workspaces", _, "attempts", _, "history"] => {
+            "/api/v1/workspaces/{id}/attempts/{id}/history"
+        }
+        ["workspaces", _, "runs", _, "report", "artifacts"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/report/artifacts"
+        }
+        ["workspaces", _, "attempts", _, "artifacts"] => {
+            "/api/v1/workspaces/{id}/attempts/{id}/artifacts"
+        }
+        ["workspaces", _, "runs", _, "events", "stream"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/events/stream"
+        }
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
         [
             "workspaces",
@@ -250,6 +272,12 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "credentials", _, "versions", _, "revoke"] => {
             "/api/v1/workspaces/{id}/credentials/{ref}/versions/{id}/revoke"
+        }
+        ["workspaces", _, "runs", _, "attempts", _, "display"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/attempts/{attemptId}/display"
+        }
+        ["workspaces", _, "attempts", _, "artifacts", _] => {
+            "/api/v1/workspaces/{id}/attempts/{id}/artifacts/{artifactId}"
         }
         _ => "unknown",
     }

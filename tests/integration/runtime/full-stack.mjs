@@ -218,6 +218,27 @@ try {
             report.manifest.artifacts,
             local.artifacts.map((a) => a.sha256),
         );
+        const evidencePath = root + "attempts/" + row.attemptId + "/artifacts";
+        const listing = await api(evidencePath + "?sort=kind:asc");
+        assert.deepEqual(
+            listing.items.map((file) => file.kind),
+            ["DOWNLOAD", "SCREENSHOT", "TRACE", "VIDEO"],
+        );
+        const traces = await api(
+            root +
+                "runs/" +
+                run.runId +
+                "/report/artifacts?caseExecutionId=" +
+                row.jobId +
+                "&includeLabels=true&kinds=TRACE",
+        );
+        assert.equal(traces.total, 1);
+        assert.equal(traces.items[0].caseExecutionId, row.jobId);
+        assert.equal(traces.items[0].attemptId, row.attemptId);
+        const traceBytes = await api(evidencePath + "/" + traces.items[0].id);
+        assert.equal(createHash("sha256").update(traceBytes).digest("hex"), traces.items[0].sha256);
+        await api(evidencePath + "/" + randomUUID(), undefined, 404);
+        console.log("PASS scoped report trace filter and verified public artifact download");
         for (const artifact of local.artifacts) {
             const route = `${path}/artifacts/${artifact.sha256}`;
             await api(route, undefined, 401, device.token);

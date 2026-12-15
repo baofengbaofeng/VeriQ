@@ -11,7 +11,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 export async function business(secret, fixtureSecret) {
     const hits = [];
-    const cleanup = new Map();
+    const cleanup = new Map(),
+        prepared = [];
     let refuseCleanup = false,
         duplicateLink = false,
         hold = false;
@@ -25,9 +26,10 @@ export async function business(secret, fixtureSecret) {
             if (req.method !== "POST") return res.writeHead(405).end();
             let data = "";
             for await (const chunk of req) data += chunk;
-            const { namespace, cleanupToken } = JSON.parse(data);
+            const { namespace, cleanupToken, attemptNo, idempotencyKey, caseExecutionId } = JSON.parse(data);
             if (req.url === "/prepare" && !cleanup.has(namespace)) {
                 hits.push("prepare");
+                prepared.push({ namespace, attemptNo, idempotencyKey, caseExecutionId });
                 cleanup.set(namespace, randomUUID());
                 return res.end(
                     JSON.stringify({
@@ -77,6 +79,7 @@ export async function business(secret, fixtureSecret) {
     const origin = "http://127.0.0.1:" + server.address().port;
     return {
         hits,
+        prepared,
         blockNextPage: () => {
             hold = true;
         },
@@ -292,6 +295,22 @@ export async function exercise({
         console.log(
             "PASS suite role and engine filters, frozen row order, pinned member reports and idempotent expansion",
         );
+        const fixtureJob = jobs[2];
+        await call(a, base + "/attempts/" + fixtureJob.attemptId + "/retry", token, {
+            fencingToken: fixtureJob.fencingToken,
+        });
+        await poll(async () => {
+            const { items } = await call(b, path + "/" + batch.runId, token);
+            return items.length === 4 && items[3].phase === "CLOSED" && items[3].outcome === "PASSED";
+        });
+        const prepared = fixture.prepared.filter((item) => item.caseExecutionId === fixtureJob.jobId);
+        assert.deepEqual(
+            prepared.map((item) => item.attemptNo),
+            [1, 2],
+        );
+        assert.notEqual(prepared[0].namespace, prepared[1].namespace);
+        assert.notEqual(prepared[0].idempotencyKey, prepared[1].idempotencyKey);
+        console.log("PASS retried fixture uses a new namespace and attempt-scoped idempotency key");
         const plans = base + "/execution-plans";
         const idle = await call(a, base + "/devices", token, { name: "reserved-" + randomUUID(), quota: 1 });
         const reserved = base + "/devices/" + idle.runtimeId;
@@ -454,6 +473,137 @@ export async function exercise({
             assert.equal(inbox.items.find((i) => i.runId === target.runId)?.outcome, expected);
         }
         assert.equal((await call(a, path + "/" + queued.runId, reader.token)).outcome, "UNSTABLE");
+        const reportRoot = path + "/" + queued.runId;
+        const directoryPage = await call(
+            a,
+            path + "?page=1&size=1&outcomes=UNSTABLE&sort=createdAt:desc&q=" + queued.runId,
+            viewer,
+        );
+        assert.equal(directoryPage.total, 1);
+        assert.equal(directoryPage.items[0].id, queued.runId);
+        assert.equal(directoryPage.items[0].outcome, "UNSTABLE");
+        assert.equal((await call(b, path + "?page=2&size=1&q=" + queued.runId, viewer)).total, 1);
+        assert.equal((await call(b, path + "?sources=OFFLINE_IMPORT&q=" + queued.runId, token)).items.length, 0);
+        for (const query of [
+            "states=invalid",
+            "size=200",
+            "sort=source:asc,source:desc",
+            "outcomes=PASSED,invalid",
+            "from=2030-01-01T00:00:00Z&to=2020-01-01T00:00:00Z",
+        ]) {
+            await call(b, path + "?" + query, token, undefined, 422);
+        }
+        const reportHeader = await call(b, reportRoot + "/report/header", viewer);
+        assert.equal(reportHeader.run.id, queued.runId);
+        assert.equal(reportHeader.gateAtExecution.passed, false);
+        assert.deepEqual(reportHeader.statistics, {
+            caseCount: 3,
+            firstPassCount: 2,
+            retryPassCount: 1,
+            infrastructureErrorCount: 0,
+        });
+        const overview = await call(a, reportRoot + "/report", viewer);
+        inspect(JSON.stringify(overview));
+        assert.equal(overview.cases.length, 3);
+        const sessionCases = await call(
+            b,
+            reportRoot + "/report/cases?status=UNSTABLE&includeDiagnostics=true",
+            viewer,
+        );
+        assert.equal(sessionCases.total, 1);
+        const [observed] = sessionCases.items;
+        assert.deepEqual(observed, overview.cases[0]);
+        assert.deepEqual(
+            observed.attempts.map((i) => i.id),
+            [original.attemptId, retry.attemptId],
+        );
+        assert.deepEqual(
+            observed.attempts.map((i) => i.attemptNo),
+            [1, 2],
+        );
+        assert.equal(observed.attempts[0].facts.business, original.outcome);
+        assert.equal(observed.attempts[1].facts.cleanup, "NOT_REQUIRED");
+        assert.equal(observed.attempts[1].facts.evidence, "COMPLETE");
+        assert.equal(observed.diagnostics.retryRecovered, true);
+        assert.equal(observed.provenance.rowKey, "z");
+        assert.equal(overview.cases[2].attempts[0].facts.cleanup, "SUCCEEDED");
+        const diagnostic = await call(a, reportRoot + "/diagnostics?kind=RETRY_RECOVERY", viewer);
+        assert.deepEqual(diagnostic.items, [
+            {
+                kind: "RETRY_RECOVERY",
+                caseExecutionId: original.jobId,
+                firstOutcome: original.outcome,
+                attemptCount: 2,
+            },
+        ]);
+        const failedGroups = await call(b, reportRoot + "/diagnostics?kind=FAILURE", viewer);
+        assert.deepEqual(failedGroups.items, [{ kind: "FAILURE", code: original.outcome, occurrences: 1 }]);
+        assert.equal(
+            (
+                await call(
+                    b,
+                    reportRoot + "/report/cases?diagnosticKinds=FAILURE&failureCodes=" + original.outcome,
+                    viewer,
+                )
+            ).total,
+            1,
+        );
+        const watch = await call(a, "login", null, {
+            email: "admin@example.test",
+            password: process.env.VERIQ_ADMIN_PASSWORD,
+        });
+        const subscription = await fetch(b + "/api/v1/" + reportRoot + "/events/stream", {
+            method: "POST",
+            headers: { authorization: "Bearer " + watch.token, "content-type": "application/json" },
+            body: JSON.stringify({ projection: "header" }),
+            signal: AbortSignal.timeout(20000),
+        });
+        assert.equal(subscription.status, 200);
+        const stream = subscription.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        const until = async (text) => {
+            while (!buffer.includes(text)) {
+                const next = await stream.read();
+                assert.equal(next.done, false);
+                buffer += next.value;
+            }
+        };
+        await until("\n\n");
+        assert.match(buffer, /event: *header/);
+        assert.ok(buffer.includes(queued.runId));
+        await call(a, "logout", watch.token, {});
+        await until("AUTHENTICATION_REQUIRED");
+        await stream.cancel();
+        console.log(
+            "PASS workspace report filters, ordered attempt facts, recovery diagnostics and cross-node SSE authorization",
+        );
+        const timeline = base + "/attempts/" + original.attemptId;
+        const display = await call(a, reportRoot + "/attempts/" + original.attemptId + "/display", viewer);
+        assert.equal(display.metadataStatus, "REDACTED");
+        assert.deepEqual(
+            display.display.steps.map((step) => step.action),
+            ["goto", "click"],
+        );
+        const trace = await call(b, timeline + "/history?after=0", viewer);
+        assert.equal(trace.hasMore, false);
+        assert.equal(trace.nextSequence, observed.attempts[0].lastSequence);
+        assert.deepEqual(
+            trace.items.map((e) => e.sequence),
+            trace.items.map((_, i) => i + 1),
+        );
+        assert.ok(trace.items.every((e) => !e.valuesAvailable && !e.payload.actual && !e.payload.expected));
+        assert.ok(trace.items.some((e) => e.stepId && e.payload.status === "FAILED"));
+        assert.deepEqual((await call(a, timeline + "/history?after=2", viewer)).items, trace.items.slice(2));
+        await call(a, timeline + "/history?after=999999", viewer, undefined, 422);
+        await call(a, reportRoot + "/attempts/" + row.attemptId + "/display", viewer, undefined, 404);
+        assert.equal((await call(a, reportRoot + "/report/artifacts?includeLabels=true", viewer)).total, 0);
+        assert.equal((await call(a, timeline + "/artifacts", viewer)).total, 0);
+        inspect(JSON.stringify({ display, trace }));
+        console.log("PASS protected attempt labels, contiguous step timeline, scope and evidence metadata");
+        if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
+            const { checkReports } = await import("../../e2e/browser/journeys/rust-reports.mjs");
+            await checkReports(ws, queued.runId);
+        }
         fixture.blockNextPage();
         const inFlight = await dispatch(active, randomUUID());
         await poll(() => fixture.hits.includes("awaiting cancellation"));

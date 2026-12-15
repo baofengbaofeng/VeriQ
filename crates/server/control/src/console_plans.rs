@@ -431,34 +431,3 @@ pub(super) const OUTCOME:&str="CAST(ELT(MAX(CASE
 pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
     LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.fence=j.fence
     LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id";
-
-pub(super) async fn status(db: &mut Db, w: i64, run: i64) -> Result<Value> {
-    let row=query(&format!("SELECT w.public_id AS workspace,r.public_id,r.created_at,r.digest,t.cancelled, EXISTS(SELECT 1 FROM execution_delegations d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id) AS delegated,
-        COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
-        COUNT(IF(j.fence>0,1,NULL)) AS started,COUNT(IF(j.debug=1,1,NULL)) AS debugging,
-        {OUTCOME} AS outcome {FINAL_ATTEMPTS}
-        JOIN runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN workspaces w ON w.id=r.workspace_id
-        WHERE r.id=? AND r.workspace_id=? AND j.deleted=0 GROUP BY w.public_id,r.id,t.cancelled"))
-        .bind(run).bind(w).fetch_one(db).await?;
-    let count = |key: &str| row.try_get::<i64, _>(key);
-    let cancelled = row
-        .try_get::<Option<bool>, _>("cancelled")?
-        .unwrap_or_default();
-    let done = count("total")? == count("done")?;
-    let state = if done {
-        "FINISHED"
-    } else if cancelled {
-        "CANCEL_REQUESTED"
-    } else if count("started")? > 0 {
-        "RUNNING"
-    } else {
-        "QUEUED"
-    };
-    let mut item = json!({"id":row.try_get::<&str,_>("public_id")?,"workspaceId":row.try_get::<&str,_>("workspace")?,
-        "source":"CONNECTED_LOCAL","state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
-        "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":if count("debugging")?>0{"DEBUG"}else if row.try_get::<i64,_>("delegated")?!=0{"HTTP_TRIGGER"}else{"MANUAL"}});
-    if done {
-        item["outcome"] = json!(row.try_get::<&str, _>("outcome")?);
-    }
-    Ok(item)
-}

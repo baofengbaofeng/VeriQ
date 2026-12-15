@@ -373,6 +373,9 @@
     "notes": "Local verified TLS and STARTTLS with AUTH PLAIN and an ephemeral private CA. Refusal, untrusted CA, no mechanism after upgrade, 454, 535 and a missing final acknowledgement are distinguished. Local operator-approved Git mirror and structured JSONL export. Concurrent identical captures and replay returned the same receipt. Cross-workspace input, arbitrary paths, mutable refs, a changed request, stale revision and viewer access were rejected. No external messages sent."
   },
   "reports": {
+    "console": "crates/server/control/src/reports.rs",
+    "timeline": "crates/server/control/src/reports/timeline.rs",
+    "browser": "tests/e2e/browser/journeys/rust-reports.mjs",
     "pageTest": "tests/integration/server/control.mjs",
     "cli": "tests/integration/server/cli.mjs",
     "download": "packages/runner-worker/src/downloads.ts",
@@ -462,7 +465,7 @@
     "R03": ["tests/integration/runtime/full-stack.mjs", "八类原编辑器草稿、元素目录和用例版本、结构化用例的 Chromium 认证和点击、独立夹具登录及清理故障、套件静态数据行与角色展开、成员版本报告、编译回执、跨节点并发发布、失败隔离、并发修订、归档与恢复、真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器和可视审批"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、凭据加密轮换、认证适配器、身份白名单、环境发布时复查撤权、受信设备激活后按身份和版本下发凭据、预检与分页、快照摘要、分数据源连接池、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "受限证据、全功能离线发行包复验"],
     "R05": ["tests/integration/server/control.mjs", "个人设备、CLI 私有文件登记、部署设备单次兑换与撤权、候选凭据并发确认和旧凭据失效、指定成员共享、运行中撤权、凭据许可、竞争领取、重试、降额、过期隔离、结构化用例顺序计划和撤权暂停、原控制台矩阵预览和手动触发、指定设备、重叠策略、跨实例去重、取消和只读失败重试、限定计划和操作的 CI 令牌及撤销后停止调度", "多主机大规模资源竞争和能力探测"],
-    "R06": ["tests/integration/runtime/full-stack.mjs", "业务结果与清理结果独立留痕、受保护步骤状态和耗时、104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、FILE 证据退役与中断恢复、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "完整报告视图、S3 退役和保留策略复验、视频预算、慢链路及大文件并发"],
+    "R06": ["tests/integration/runtime/full-stack.mjs", "业务结果与清理结果独立留痕、受保护步骤状态和耗时、原控制台运行搜索、重试历史、失败步骤定位、脱敏时间线、跨节点报告订阅撤权、104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、FILE 证据退役与中断恢复、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "质量工作流界面和报告门禁策略、S3 退役和保留策略复验、视频预算、慢链路及大文件并发"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、会话级录制连接池、主页、并发面板、暂停恢复、草稿持久化与修订冲突、分阶段选项分页和重启恢复", "其他平台等价宿主、未接入的云端命令、完整调试和升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，Linux 凭据轮换回执丢失、落盘后强退与重启确认，Windows Credential Manager 和 macOS Keychain 已接入读写", "系统密钥库轮换实测与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、模型连接复用、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],

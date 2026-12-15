@@ -19,6 +19,7 @@ mod policy;
 mod pools;
 mod preferences;
 mod protocol;
+mod reports;
 mod resources;
 mod retention;
 mod reviews;
@@ -385,10 +386,16 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
         (_, ["uploads", aid, hash]) => uploads::dispatch(r, aid, hash).await,
         ("POST", ["runtime", "enrollments", "service"]) => service_accounts::enroll(r).await,
         (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
+        ("GET", ["workspaces", wid, "attempts", aid, "artifacts", artifact]) => {
+            storage::workspace_file(r, wid, aid, artifact).await
+        }
         ("GET", ["reports", attempt, "artifacts", hash]) => {
             storage::download(r, attempt, hash).await
         }
         ("POST", ["notifications", "stream"]) => notifications::stream(r).await,
+        ("POST", ["workspaces", wid, "runs", rid, "events", "stream"]) => {
+            reports::stream(r, wid, rid).await
+        }
         ("GET", ["events"]) => jobs::stream(r).await,
         _ => auth::authorized(r, p).await,
     }

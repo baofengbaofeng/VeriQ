@@ -1,6 +1,24 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
+pub(super) async fn workspace_file(
+    r: &Request<'_>,
+    wid: &str,
+    aid: &str,
+    artifact: &str,
+) -> Result<Response> {
+    let mut tx = r.app.pool.begin().await?;
+    let uid = auth::actor(&mut tx, r).await?;
+    let grant = auth::access(&mut tx, uid, wid).await?;
+    checked(grant.download && grant.environment, FORBIDDEN)?;
+    let hash:Vec<u8>=query_scalar("SELECT f.digest FROM artifacts f JOIN attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
+        WHERE f.workspace_id=? AND a.public_id=? AND f.public_id=? AND f.deleted=0 AND a.deleted=0").bind(grant.w).bind(aid).bind(artifact).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    deliver(r, aid, &hex::encode(hash), Some(wid)).await
+}
 pub(super) async fn download(r: &Request<'_>, aid: &str, hash: &str) -> Result<Response> {
+    deliver(r, aid, hash, None).await
+}
+async fn deliver(r: &Request<'_>, aid: &str, hash: &str, wid: Option<&str>) -> Result<Response> {
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
     auth::report_scope(&mut tx, r, aid).await?;
@@ -16,6 +34,10 @@ pub(super) async fn download(r: &Request<'_>, aid: &str, hash: &str) -> Result<R
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     checked(auth::actor(&mut tx, r).await? == uid, FORBIDDEN)?;
+    if let Some(wid) = wid {
+        let current = auth::access(&mut tx, uid, wid).await?;
+        checked(current.environment && current.download, FORBIDDEN)?;
+    }
     let workspace:i64=query_scalar("SELECT f.workspace_id FROM artifacts f JOIN attempts a ON f.attempt_id=a.id JOIN effective_memberships m ON m.workspace_id=f.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.object_key=? AND f.digest=UNHEX(?) AND f.deleted=0 AND m.account_id=? AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND w.deleted=0 FOR SHARE").bind(aid).bind(&key).bind(hash).bind(uid).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
     audit(
         &mut tx,

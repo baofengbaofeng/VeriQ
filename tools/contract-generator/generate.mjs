@@ -1513,6 +1513,89 @@ for (const op of [
     paths[ws + "runs/{id}/cancel"].post,
 ])
     op.security.push({ execution: [] });
+{
+    const paging = {
+        page: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
+        size: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+    };
+    const table = (keys) => ({
+        ...paging,
+        q: { type: "string", maxLength: 512, description: "UTF-8, maximum 512 bytes" },
+        sort: {
+            type: "string",
+            pattern: `^(?:${keys}):(?:asc|desc)(?:,(?:${keys}):(?:asc|desc))*$`,
+            description: "Each column may occur once.",
+        },
+    });
+    function read(route, query = {}) {
+        path("get", ws + route);
+        const op = paths[ws + route].get;
+        for (const [name, schema] of Object.entries(query)) {
+            if (Array.isArray(schema)) {
+                op.parameters.push({
+                    name,
+                    in: "query",
+                    style: "form",
+                    explode: false,
+                    schema: { type: "array", uniqueItems: true, items: { type: "string", enum: schema } },
+                });
+            } else op.parameters.push({ name, in: "query", schema });
+        }
+        return op;
+    }
+    const states = ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "FINISHED"];
+    const results = ["PASSED", "FAILED", "ERROR", "UNSTABLE", "CANCELLED", "INCOMPLETE", "SKIPPED"];
+    const codes = ["FAILED", "ERROR", "INCOMPLETE"];
+    const diagnosticKinds = ["FAILURE", "RETRY_RECOVERY"];
+    const date = { type: "string", format: "date-time" };
+    const flag = { type: "boolean", default: false };
+    read("runs", {
+        ...table("createdAt|state|source|outcome"),
+        states,
+        outcomes: ["PENDING", ...results],
+        sources: ["MANAGED_CLOUD", "CONNECTED_LOCAL", "OFFLINE_IMPORT"],
+        from: date,
+        to: date,
+    });
+    read("runs/{id}/report").description =
+        "Snapshot of at most 1000 cases. For larger runs use the header and paged cases.";
+    read("runs/{id}/report/header");
+    read("runs/{id}/report/cases", {
+        ...table("createdAt|state|outcome"),
+        caseExecutionId: uuid,
+        status: { type: "string", enum: [...states, ...results] },
+        includeCaseTitles: flag,
+        includeDiagnostics: flag,
+        failureCodes: codes,
+        failureCode: { type: "string", enum: codes },
+        diagnosticKinds,
+    });
+    read("runs/{id}/diagnostics", { ...paging, kind: { type: "string", enum: diagnosticKinds } });
+    read("runs/{id}/attempts/{attemptId}/display");
+    read("attempts/{id}/history", { after: { type: "integer", minimum: 0, default: 0 } }).description =
+        "Up to 100 redacted events after the last displayed sequence, including steps and assertions.";
+    for (const route of ["runs/{id}/report/artifacts", "attempts/{id}/artifacts"])
+        read(route, {
+            ...table("attempt|kind|sizeBytes|createdAt"),
+            caseExecutionId: uuid,
+            includeLabels: flag,
+            states: ["AVAILABLE", "EXPIRED"],
+            kinds: ["TRACE", "SCREENSHOT", "VIDEO", "HTML", "JUNIT", "LOG", "SOURCE", "MANIFEST", "DOWNLOAD", "BINARY"],
+        });
+    read("attempts/{id}/artifacts/{artifactId}").responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
+    const stream = ws + "runs/{id}/events/stream";
+    path("post", stream, "session", {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+            cursor: { type: "string", pattern: "^[0-9a-fA-F]{64}$" },
+            projection: { type: "string", const: "header" },
+        },
+    });
+    paths[stream].post.responses[200].content = { "text/event-stream": { schema: { type: "string" } } };
+}
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
 path("post", rt + "offline", "device");
