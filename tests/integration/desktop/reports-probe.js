@@ -56,6 +56,10 @@ window.addEventListener("load", async () => {
             artifacts.items.some((v) => v.kind === "TRACE" && v.state === "AVAILABLE"),
             "artifacts",
         );
+        check(
+            (await bridge.lifecycle("stop").then(() => "unexpected", String)) === "AGENT_SCOPE_DENIED",
+            "viewer cannot stop",
+        );
         const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
         const save = (local) =>
             bridge.artifact({
@@ -78,6 +82,9 @@ window.addEventListener("load", async () => {
             const code = await load(operation, params).then(() => "unexpected", String);
             check(["AGENT_REJECTED", "AGENT_SCOPE_DENIED"].includes(code), "denied");
         }
+        await bridge.lifecycle("stop");
+        const stopped = (await bridge.state()).agent;
+        check(stopped.pid === 0 && !stopped.online, "stopped");
     } catch (e) {
         lines.push("FAILED", String(e).slice(0, 80));
     }

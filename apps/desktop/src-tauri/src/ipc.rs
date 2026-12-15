@@ -96,7 +96,7 @@ impl Pool {
         }
     }
 }
-fn read_nonce(root: &Path) -> Result<String> {
+pub(super) fn read_nonce(root: &Path) -> Result<String> {
     let secret = root.join("nonce");
     #[cfg(unix)]
     {
@@ -173,6 +173,69 @@ async fn roundtrip(socket: &mut tokio::io::BufReader<Socket>, line: &[u8]) -> Re
     }
     serde_json::from_slice(&bytes).map_err(|_| "AGENT_INVALID")
 }
+// This command is intentionally absent from the renderer-facing Command enum.
+// A successful IPC reply alone does not establish that the profile is idle.
+pub async fn stop(root: &Path, scope: &Scope, expected: &str) -> Result<()> {
+    const FAILED: &str = "AGENT_STOP_UNCONFIRMED";
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let mut socket = connect(root, expected).await?;
+        let id = Uuid::new_v4().to_string();
+        let mut line =
+            serde_json::to_vec(&json!({"v":1,"id":id,"op":"stop","nonce":expected.trim(),
+            "user":scope.user,"device":scope.device,"workspace":scope.workspace}))
+            .map_err(|_| FAILED)?;
+        line.push(b'\n');
+        if line.len() > 65536 {
+            return Err(FAILED);
+        }
+        let reply = roundtrip(&mut socket, &line).await?;
+        let data = &reply["data"];
+        if reply["v"] != 1
+            || reply["id"] != id
+            || reply["ok"] != true
+            || data["stopped"] != true
+            || data["user"] != scope.user
+            || data["workspace"] != scope.workspace
+            || data["device"] != scope.device
+        {
+            return Err(FAILED);
+        }
+        drop(socket);
+        #[cfg(unix)]
+        let lock = std::fs::File::open(root).map_err(|_| FAILED)?;
+        #[cfg(windows)]
+        let lock = {
+            let path = root.join("owner.lock");
+            veriq_platform_native::private_path(&path, false).map_err(|_| FAILED)?;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+                .map_err(|_| FAILED)?
+        };
+        loop {
+            if read_nonce(root)? != expected {
+                return Err(FAILED);
+            }
+            match lock.try_lock() {
+                Ok(()) => {
+                    return if read_nonce(root)? == expected {
+                        Ok(())
+                    } else {
+                        Err(FAILED)
+                    };
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await
+                }
+                Err(_) => return Err(FAILED),
+            }
+        }
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
 async fn exchange(
     pool: &Pool,
     root: &Path,

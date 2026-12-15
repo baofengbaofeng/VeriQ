@@ -35,6 +35,7 @@ enum Operation {
     Report {
         request: Box<veriq_desktop_contract::Read>,
     },
+    Stop {},
     Pause {},
     Resume {},
     Cancel {
@@ -47,7 +48,37 @@ enum Operation {
         settings: Settings,
     },
 }
-pub struct Call(Request, oneshot::Sender<Result<Value>>);
+pub struct Call(
+    Request,
+    oneshot::Sender<Result<Value>>,
+    Option<oneshot::Receiver<()>>,
+);
+
+// The coordinator stops claiming before cancellation. Keep the owner lock
+// through delivery of the response so a new process cannot reply in its place.
+pub struct Stop {
+    reply: oneshot::Sender<Result<Value>>,
+    written: oneshot::Receiver<()>,
+}
+impl Stop {
+    pub async fn finish(self, agent: &Coordinator) {
+        let safe =
+            agent.executing.is_empty()
+                && agent.rt.db.active().await.is_ok_and(|records| {
+                    records.iter().all(|r| r.released && r.phase == "SETTLING")
+                });
+        let result = if safe {
+            Ok(
+                json!({"user":agent.user,"device":agent.rt.device,"workspace":agent.workspace,"stopped":true}),
+            )
+        } else {
+            Err(anyhow::anyhow!("unconfirmed stop"))
+        };
+        if self.reply.send(result).is_ok() {
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.written).await;
+        }
+    }
+}
 
 static READERS: Semaphore = Semaphore::const_new(2);
 
@@ -61,9 +92,9 @@ impl Call {
         workspace: Uuid,
         device: Uuid,
     ) -> Option<Self> {
-        let Call(req, reply) = self;
+        let Call(req, reply, written) = self;
         let Operation::Report { request } = req.op else {
-            return Some(Call(req, reply));
+            return Some(Call(req, reply, written));
         };
         if req.user != user
             || req.workspace != workspace.to_string()
@@ -133,9 +164,15 @@ async fn handle(
         let id = req.id.clone();
         let reuse = req.reuse && lease.is_some() && index < 63;
         let (reply, receive) = oneshot::channel();
-        tx.try_send(Call(req, reply))
+        let (confirm, written, wait) = if matches!(req.op, Operation::Stop {}) {
+            let (tx, rx) = oneshot::channel();
+            (Some(tx), Some(rx), 16)
+        } else {
+            (None, None, 3)
+        };
+        tx.try_send(Call(req, reply, written))
             .map_err(|_| anyhow::anyhow!("busy"))?;
-        let result = timeout(Duration::from_secs(3), receive).await??;
+        let result = timeout(Duration::from_secs(wait), receive).await??;
         let keep = reuse && result.is_ok();
         let mut response = match result {
             Ok(data) => json!({"v":1,"id":id,"ok":true,"data":data}),
@@ -148,6 +185,10 @@ async fn handle(
         bytes.push(b'\n');
         ensure!(bytes.len() <= 65536, "oversized response");
         timeout(Duration::from_secs(3), stream.get_mut().write_all(&bytes)).await??;
+        if let Some(confirm) = confirm {
+            stream.get_mut().flush().await?;
+            let _ = confirm.send(());
+        }
         if !keep {
             break;
         }
@@ -265,7 +306,7 @@ pub async fn register(
         tokio::select! {
             result=&mut registration=>return Ok((result?,commands)),
             command=commands.recv()=>{
-                let Some(Call(req,reply))=command.context("IPC unavailable")?.route(db,root,user,workspace,device) else {continue};
+                let Some(Call(req,reply,_))=command.context("IPC unavailable")?.route(db,root,user,workspace,device) else {continue};
                 let allowed=matches!(req.op,Operation::Status{}) && req.user==user &&
                     req.workspace==workspace.to_string() && req.device==device.to_string();
                 let _=reply.send(if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) });
@@ -275,17 +316,27 @@ pub async fn register(
 }
 
 impl Coordinator {
-    pub async fn dispatch(&mut self, call: Call) {
-        let Some(Call(req, reply)) = call.route(
+    pub async fn dispatch(&mut self, call: Call) -> Option<Stop> {
+        let Call(req, reply, written) = call.route(
             &self.rt.db,
             &self.rt.root,
             &self.user,
             self.workspace,
             self.rt.device,
-        ) else {
-            return;
-        };
+        )?;
+        if let Some(written) = written {
+            if req.user == self.user
+                && req.device == self.rt.device.to_string()
+                && req.workspace == self.workspace.to_string()
+                && matches!(req.op, Operation::Stop {})
+            {
+                return Some(Stop { reply, written });
+            }
+            let _ = reply.send(Err(anyhow::anyhow!("scope mismatch")));
+            return None;
+        }
         let _ = reply.send(self.apply(req).await);
+        None
     }
     async fn apply(&mut self, request: Request) -> Result<Value> {
         let db = &self.rt.db;
@@ -297,6 +348,7 @@ impl Coordinator {
         );
         match request.op {
             Operation::Status {} => {}
+            Operation::Stop {} => anyhow::bail!("stop requires its own receipt"),
             Operation::Cancel {
                 slot,
                 attempt,

@@ -252,21 +252,10 @@ async fn choose(window: &WebviewWindow, file: String) -> Option<PathBuf> {
     if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1") {
         return Some(PathBuf::from(std::env::var_os("VERIQ_PROFILE")?).join(file));
     }
-    use rfd::{
-        AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel,
-    };
-    let result = AsyncMessageDialog::new()
-        .set_parent(window)
-        .set_level(MessageLevel::Warning)
-        .set_title("VeriQ")
-        .set_description("原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?")
-        .set_buttons(MessageButtons::OkCancel)
-        .show()
-        .await;
-    if result != MessageDialogResult::Ok {
+    if !crate::lifecycle::confirm(window,"原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?").await {
         return None;
     }
-    AsyncFileDialog::new()
+    rfd::AsyncFileDialog::new()
         .set_parent(window)
         .set_file_name(file)
         .save_file()

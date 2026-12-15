@@ -67,8 +67,8 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
                         {
                             workspaceId: workspace,
                             name: "local",
-                            role: "VIEWER",
-                            permissions: revoked ? ["download"] : ["download", "manage_environment"],
+                            role: revoked ? "ADMIN" : "VIEWER",
+                            permissions: revoked ? ["manage_environment"] : ["download", "manage_environment"],
                         },
                     ],
                 }),
@@ -172,6 +172,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     }
     assert.equal(status?.device, device);
     assert.equal(status.online, true);
+    await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));
+    assert.equal((await invoke("pause")).paused, true);
+    assert.equal((await invoke("resume")).paused, false);
     if (host) {
         const file = join(dir, "employee");
         await writeFile(file, employee, { mode: 0o600 });
@@ -209,6 +212,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "published version",
             "timeline",
             "artifacts",
+            "viewer cannot stop",
             "local save",
             "cloud save",
             "tampered",
@@ -217,7 +221,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "denied",
             "denied",
             "denied",
+            "stopped",
         ]);
+        assert.equal(child.exitCode, 0);
         const saved = (await readdir(root)).filter((f) => f.startsWith("veriq-evidence-"));
         assert.equal(saved.length, 2);
         assert.equal(reads, 3);
@@ -241,10 +247,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
         assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
-    await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));
-    assert.equal((await invoke("pause")).paused, true);
-    assert.equal((await invoke("resume")).paused, false);
 });

@@ -375,20 +375,29 @@ impl Coordinator {
         &mut self,
         mut commands: tokio::sync::mpsc::Receiver<ipc::Call>,
         mut stop: std::pin::Pin<&mut impl std::future::Future<Output = ()>>,
-    ) -> Result<()> {
+    ) -> Result<Option<ipc::Stop>> {
         let mut timer = tokio::time::interval(Duration::from_millis(200));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tracing::info!(target:"veriq.runtime",source="agent",event="agent.started");
         loop {
             tokio::select! {
                 _=stop.as_mut()=>break,
-                command=commands.recv()=>self.dispatch(command.context("IPC unavailable")?).await,
+                command=commands.recv()=>{
+                    if let Some(receipt)=self.dispatch(command.context("IPC unavailable")?).await {
+                        return Ok(Some(receipt));
+                    }
+                },
                 _=timer.tick()=>self.tick().await?,
             }
         }
-        Ok(())
+        Ok(None)
     }
     async fn shutdown(&mut self) {
+        // A late reply cannot start another execution. Keep the durable pending
+        // claim for reconciliation with the same request id on the next boot.
+        if let Some((_, task)) = self.in_flight.take() {
+            task.abort();
+        }
         for (cancel, _) in self.executing.values() {
             cancel.send_replace(true);
         }
@@ -501,5 +510,8 @@ pub async fn run() -> Result<()> {
     };
     let result = agent.serve(commands, stop).await;
     agent.shutdown().await;
-    result
+    if let Some(receipt) = result? {
+        receipt.finish(&agent).await;
+    }
+    Ok(())
 }

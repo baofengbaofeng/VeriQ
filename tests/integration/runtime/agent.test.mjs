@@ -387,6 +387,7 @@ test(
         await until(async () => (await readdir(profile)).includes("agent.sock"));
         const call = (op, fields) => ipc(profile, op, fields);
         assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
+        assert.equal((await call("stop", { device: randomUUID() })).ok, false);
         await retainedStatus(profile);
         await localReports(call, pkg.packageId, offlineId);
         const settings = { ...(await call("status")).data.settings, limit: 2, memoryMiB: 128 };
@@ -439,6 +440,7 @@ test(
         assert.equal(recovering.readOnly, true);
         assert.equal(recovering.reason, "recovering");
         assert.equal((await call("resume")).ok, false);
+        assert.equal((await call("stop")).ok, false);
         agent.kill("SIGTERM");
         assert.deepEqual((await blockedExit).slice(0, 2), [0, null]);
         assert.equal(reconciles, 0);
@@ -451,7 +453,8 @@ test(
         const stopped = JSON.parse(await readFile(join(attempts, expired, "stopped.json")));
         assert.equal(stopped.outcome, "INCOMPLETE");
         assert.equal(assigned.size, 3);
-        agent.kill("SIGTERM");
+        const receipt = await call("stop");
+        assert.deepEqual(receipt.data, { ...scope, stopped: true });
         assert.equal((await lastExit)[0], 0);
         assert.ok(!logs.join("").includes(token));
         assert.equal(activationTraces.size, 3, "Distinct attempts must not reuse trace contexts");

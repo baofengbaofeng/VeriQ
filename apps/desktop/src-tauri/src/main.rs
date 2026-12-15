@@ -7,6 +7,7 @@ mod connection;
 mod console;
 mod guides;
 mod ipc;
+mod lifecycle;
 mod operations;
 mod recording;
 
@@ -566,6 +567,7 @@ async fn lifecycle(window: WebviewWindow, session: Session<'_>, action: String) 
     match action.as_str() {
         "hide" if session.lock().await.tray => window.hide().map_err(|_| "HOST_UNAVAILABLE"),
         "hide" => window.minimize().map_err(|_| "HOST_UNAVAILABLE"),
+        "stop" => lifecycle::stop(&window, session).await,
         "quit" => {
             window.app_handle().exit(0);
             Ok(())
