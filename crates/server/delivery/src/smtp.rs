@@ -1,5 +1,10 @@
 //! Trusted SMTP relay. Require verified TLS for all authenticated and non-loopback sessions.
-use std::{sync::Arc, time::Duration};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
@@ -125,6 +130,7 @@ impl Transport {
 }
 
 pub(super) struct Mail<'a> {
+    pub workspace: Option<i64>,
     pub subject: &'static str,
     pub event_id: &'a str,
     pub body: &'a str,
@@ -138,6 +144,7 @@ pub(super) async fn send(
     transport: &Transport,
 ) -> Outcome {
     let mail = Mail {
+        workspace: Some(event.workspace),
         subject: "VeriQ workspace event",
         event_id: &event.event_id,
         body: &event.body,
@@ -155,58 +162,50 @@ pub(super) async fn send_mail(
     if !transport.valid(host) {
         return Outcome::Dead;
     }
+    static OUTBOUND: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+    let Ok(_permit) = OUTBOUND.try_acquire() else {
+        return Outcome::Retry;
+    };
     let mut submitted = false;
     let run = async {
-        let socket = TcpStream::connect((host, port))
-            .await
-            .map_err(|_| Outcome::Retry)?;
-        let mode = transport.security(host);
-        if mode == Security::None {
-            return exchange(socket, from, to, event, &mut submitted, true, None).await;
-        }
-        let roots = transport.roots()?;
-        let provider = tokio_rustls::rustls::crypto::CryptoProvider::get_default()
-            .cloned()
-            .unwrap_or_else(|| {
-                #[expect(deprecated, reason = "Use the same ring provider as reqwest and sqlx unless the installation selects another provider")]
-                let provider = tokio_rustls::rustls::crypto::ring::default_provider();
-                Arc::new(provider)
-            });
-        let config = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|_| Outcome::Dead)?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let server = ServerName::try_from(host.to_owned()).map_err(|_| Outcome::Dead)?;
-        let socket = if mode == Security::StartTls {
-            let mut reader = BufReader::new(socket);
-            reply(&mut reader, 220, Outcome::Retry).await?;
-            if !hello(&mut reader).await?.upgrade {
-                return Err(Outcome::Dead);
-            }
-            command(&mut reader, b"STARTTLS\r\n").await?;
-            reply(&mut reader, 220, Outcome::Retry).await?;
-            if !reader.buffer().is_empty() {
-                return Err(Outcome::Dead);
-            }
-            reader.into_inner()
-        } else {
-            socket
-        };
-        let stream = TlsConnector::from(Arc::new(config))
-            .connect(server, socket)
-            .await
-            .map_err(|_| Outcome::Retry)?;
-        exchange(
-            stream,
+        let password = transport.auth.as_ref().map(password).transpose()?;
+        let key = fingerprint(
+            host,
+            port,
             from,
-            to,
             event,
-            &mut submitted,
-            mode == Security::Tls,
-            transport.auth.as_ref(),
-        )
-        .await
+            transport,
+            password.as_deref().map(String::as_str),
+        );
+        let mut session = match checkout(key).await {
+            Some(session) => session,
+            None => {
+                let mut reader = BufReader::new(connect(host, port, transport).await?);
+                if transport.security(host) != Security::StartTls {
+                    reply(&mut reader, 220, Outcome::Retry).await?;
+                }
+                // A pre-upgrade EHLO is never trusted inside the TLS session.
+                let features = hello(&mut reader).await?;
+                if let Some(auth) = &transport.auth {
+                    if !features.plain {
+                        return Err(Outcome::Dead);
+                    }
+                    authenticate(&mut reader, auth, password.as_deref().ok_or(Outcome::Dead)?)
+                        .await?;
+                }
+                Session {
+                    reader,
+                    key,
+                    created: Instant::now(),
+                    idle: Instant::now(),
+                }
+            }
+        };
+        exchange(&mut session.reader, from, to, event, &mut submitted).await?;
+        // Only a complete 250 response may return the connection to the pool.
+        // No awaited operation is allowed after acknowledgement.
+        recycle(session);
+        Ok(())
     };
     match timeout(Duration::from_secs(15), run).await {
         Ok(Ok(())) => Outcome::Sent,
@@ -214,6 +213,149 @@ pub(super) async fn send_mail(
         Err(_) if submitted => Outcome::Unknown,
         Err(_) => Outcome::Retry,
     }
+}
+
+trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+type Socket = Box<dyn Stream>;
+type Key = [u8; 32];
+
+struct Session {
+    reader: BufReader<Socket>,
+    key: Key,
+    created: Instant,
+    idle: Instant,
+}
+
+impl Session {
+    fn reusable(&self) -> bool {
+        self.reader.buffer().is_empty()
+            && self.idle.elapsed() < Duration::from_secs(30)
+            && self.created.elapsed() < Duration::from_secs(300)
+    }
+}
+
+static IDLE: Mutex<Vec<Session>> = Mutex::new(Vec::new());
+
+fn fingerprint(
+    host: &str,
+    port: u16,
+    from: &str,
+    event: &Mail<'_>,
+    transport: &Transport,
+    password: Option<&str>,
+) -> Key {
+    let mut h = Sha256::new();
+    h.update(port.to_be_bytes());
+    h.update([transport.security(host) as u8]);
+    h.update(event.workspace.unwrap_or_default().to_be_bytes());
+    for value in [
+        host,
+        from,
+        event.subject,
+        transport.ca_pem.as_deref().unwrap_or_default(),
+        transport
+            .auth
+            .as_ref()
+            .map_or("", |auth| auth.username.as_str()),
+        transport
+            .auth
+            .as_ref()
+            .map_or("", |auth| auth.password_env.as_str()),
+        password.unwrap_or_default(),
+    ] {
+        h.update((value.len() as u64).to_be_bytes());
+        h.update(value.as_bytes());
+    }
+    h.finalize().into()
+}
+
+fn recycle(mut session: Session) {
+    session.idle = Instant::now();
+    if !session.reusable() {
+        return;
+    }
+    let Ok(mut idle) = IDLE.lock() else { return };
+    idle.retain(Session::reusable);
+    if idle.len() >= 8 || idle.iter().filter(|other| other.key == session.key).count() >= 2 {
+        return;
+    }
+    idle.push(session);
+    static CLEANER: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+    let Ok(mut cleaner) = CLEANER.lock() else {
+        return;
+    };
+    if cleaner.as_ref().is_none_or(|task| task.is_finished()) {
+        *cleaner = Some(tokio::spawn(async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                if let Ok(mut idle) = IDLE.lock() {
+                    idle.retain(Session::reusable);
+                }
+            }
+        }));
+    }
+}
+
+async fn checkout(key: Key) -> Option<Session> {
+    let mut session = {
+        let mut idle = IDLE.lock().ok()?;
+        let i = idle.iter().rposition(|s| s.key == key && s.reusable())?;
+        idle.swap_remove(i)
+    };
+    // Reconnect only before sending a new envelope. Never replay DATA.
+    timeout(Duration::from_secs(1), async {
+        command(&mut session.reader, b"RSET\r\n").await?;
+        reply(&mut session.reader, 250, Outcome::Retry).await
+    })
+    .await
+    .ok()?
+    .ok()?;
+    session.reader.buffer().is_empty().then_some(session)
+}
+
+async fn connect(host: &str, port: u16, transport: &Transport) -> Result<Socket> {
+    let socket = TcpStream::connect((host, port))
+        .await
+        .map_err(|_| Outcome::Retry)?;
+    let mode = transport.security(host);
+    if mode == Security::None {
+        return Ok(Box::new(socket));
+    }
+    let roots = transport.roots()?;
+    let provider = tokio_rustls::rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| {
+                #[expect(deprecated, reason = "Use the same ring provider as reqwest and sqlx unless the installation selects another provider")]
+                let provider = tokio_rustls::rustls::crypto::ring::default_provider();
+                Arc::new(provider)
+            });
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Outcome::Dead)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server = ServerName::try_from(host.to_owned()).map_err(|_| Outcome::Dead)?;
+    let socket = if mode == Security::StartTls {
+        let mut reader = BufReader::new(socket);
+        reply(&mut reader, 220, Outcome::Retry).await?;
+        if !hello(&mut reader).await?.upgrade {
+            return Err(Outcome::Dead);
+        }
+        command(&mut reader, b"STARTTLS\r\n").await?;
+        reply(&mut reader, 220, Outcome::Retry).await?;
+        if !reader.buffer().is_empty() {
+            return Err(Outcome::Dead);
+        }
+        reader.into_inner()
+    } else {
+        socket
+    };
+    let stream = TlsConnector::from(Arc::new(config))
+        .connect(server, socket)
+        .await
+        .map_err(|_| Outcome::Retry)?;
+    Ok(Box::new(stream))
 }
 
 #[derive(Default)]
@@ -288,12 +430,7 @@ async fn hello<S: AsyncRead + AsyncWrite + Unpin>(reader: &mut BufReader<S>) -> 
     reply(reader, 250, Outcome::Retry).await
 }
 
-async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
-    reader: &mut BufReader<S>,
-    auth: &Auth,
-) -> Result<()> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use zeroize::Zeroizing;
+fn password(auth: &Auth) -> Result<Zeroizing<String>> {
     let password = Zeroizing::new(std::env::var(&auth.password_env).map_err(|_| Outcome::Retry)?);
     if password.is_empty()
         || password.chars().any(char::is_control)
@@ -301,7 +438,16 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     {
         return Err(Outcome::Dead);
     }
-    let data = Zeroizing::new(format!("\0{}\0{}", auth.username, password.as_str()));
+    Ok(password)
+}
+
+async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
+    reader: &mut BufReader<S>,
+    auth: &Auth,
+    password: &str,
+) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let data = Zeroizing::new(format!("\0{}\0{}", auth.username, password));
     let mut line = Zeroizing::new(String::with_capacity(512));
     line.push_str("AUTH PLAIN ");
     STANDARD.encode_string(data.as_bytes(), &mut line);
@@ -311,34 +457,20 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
-    socket: S,
+async fn exchange(
+    reader: &mut BufReader<Socket>,
     from: &str,
     to: &str,
     n: &Mail<'_>,
     submitted: &mut bool,
-    greeting: bool,
-    auth: Option<&Auth>,
 ) -> Result<()> {
-    let mut reader = BufReader::new(socket);
-    if greeting {
-        reply(&mut reader, 220, Outcome::Retry).await?;
-    }
-    // Pre-upgrade features are untrusted. Negotiate again inside the encrypted session.
-    let features = hello(&mut reader).await?;
-    if let Some(auth) = auth {
-        if !features.plain {
-            return Err(Outcome::Dead);
-        }
-        authenticate(&mut reader, auth).await?;
-    }
     for (line, code) in [
         (format!("MAIL FROM:<{from}>"), 250),
         (format!("RCPT TO:<{to}>"), 250),
         ("DATA".to_owned(), 354),
     ] {
-        command(&mut reader, format!("{line}\r\n").as_bytes()).await?;
-        reply(&mut reader, code, Outcome::Retry).await?;
+        command(reader, format!("{line}\r\n").as_bytes()).await?;
+        reply(reader, code, Outcome::Retry).await?;
     }
     let message = format!(
         "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: {}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
@@ -348,10 +480,10 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
         n.body
     );
     *submitted = true;
-    command(&mut reader, message.as_bytes())
+    command(reader, message.as_bytes())
         .await
         .map_err(|_| Outcome::Unknown)?;
-    reply(&mut reader, 250, Outcome::Unknown).await?;
+    reply(reader, 250, Outcome::Unknown).await?;
     // No network wait after the definitive acceptance. Even a stalled QUIT must
     // never turn an acknowledged delivery into a retry or ambiguous outcome.
     Ok(())

@@ -54,6 +54,7 @@ try {
         "-extfile",
         "ext",
     );
+    const sockets = new Set();
     let reads = 0,
         quantity = 7;
     source = createServer({ key: file("site.key"), cert: file("site.pem") }, (req, res) => {
@@ -62,6 +63,7 @@ try {
             return res.end();
         }
         if (req.url === "/secret") return res.end(JSON.stringify([{ key: "z", accessToken: "private-value" }]));
+        sockets.add(req.socket);
         reads++;
         res.end(JSON.stringify([{ key: "z", quantity }]));
     });
@@ -71,6 +73,7 @@ try {
     const item = { workspace: 10000, kind: "HTTP", url: url + "/data", caPem: file("ca.pem") };
     const registry = {
         orders: item,
+        separate: item,
         redirection: { ...item, url: url + "/redirect" },
         sensitive: { ...item, url: url + "/secret" },
         untrusted: { ...item, caPem: undefined },
@@ -127,6 +130,11 @@ try {
     request.expectedSha256 = (await action("check-dataset", { source: "orders" })).sha256;
     assert.notEqual(request.expectedSha256, sha256);
     const { id } = await action("import-dataset", request);
+    assert.equal(reads, 4);
+    assert.equal(sockets.size, 1, "one TLS connection across four distinct reads");
+    await action("check-dataset", { source: "separate" });
+    assert.equal(sockets.size, 2, "different source alias has its own client");
+    await action("check-dataset", { source: "untrusted" }, 502);
     quantity = 9;
     assert.deepEqual((await action("get-version", { id })).body.rows, [{ key: "z", quantity: 8 }]);
     console.log(

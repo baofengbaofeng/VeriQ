@@ -3,7 +3,7 @@
 
 use super::*;
 use sha2::{Digest, Sha256};
-use sqlx::Connection;
+pub(crate) mod pools;
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Deserialize)]
@@ -143,7 +143,7 @@ pub(super) fn precheck(request: Rows) -> Result<Value> {
     Ok(json!({"rowCount":request.rows.len()}))
 }
 
-async fn http_rows(source: &Source) -> Result<Vec<Value>> {
+fn http_client(source: &Source) -> Result<reqwest::Client> {
     let url = reqwest::Url::parse(&source.url).map_err(|_| SOURCE_ERROR)?;
     if url.scheme() != "https"
         || !url.username().is_empty()
@@ -167,7 +167,15 @@ async fn http_rows(source: &Source) -> Result<Vec<Value>> {
             .tls_built_in_root_certs(false)
             .add_root_certificate(ca);
     }
-    let client = builder.build().map_err(|_| SOURCE_ERROR)?;
+    builder
+        .pool_max_idle_per_host(2)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|_| SOURCE_ERROR)
+}
+
+async fn http_rows(client: &reqwest::Client, url: &str) -> Result<Vec<Value>> {
     let mut response = client.get(url).send().await.map_err(|_| SOURCE_ERROR)?;
     if !response.status().is_success() {
         return Err(SOURCE_ERROR);
@@ -211,11 +219,8 @@ async fn collect<E>(
 }
 
 #[cfg(feature = "mongodb")]
-async fn mongo(source: &Source) -> Result<Vec<Value>> {
-    use mongodb::{Client, bson::doc};
-    let client = Client::with_uri_str(&source.url)
-        .await
-        .map_err(|_| SOURCE_ERROR)?;
+async fn mongo(client: &mongodb::Client) -> Result<Vec<Value>> {
+    use mongodb::bson::doc;
     let collection = client
         .default_database()
         .ok_or(SOURCE_ERROR)?
@@ -232,19 +237,17 @@ async fn mongo(source: &Source) -> Result<Vec<Value>> {
 }
 
 #[cfg(feature = "oracle")]
-async fn oracle_rows(source: &Source) -> Result<Vec<Value>> {
-    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let permit = SLOTS.try_acquire().map_err(|_| SOURCE_ERROR)?;
-    let url = source.url.clone();
-    let user = source.username.clone().ok_or(SOURCE_ERROR)?;
-    let password = zeroize::Zeroizing::new(source.password.clone().ok_or(SOURCE_ERROR)?);
+static ORACLE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+#[cfg(feature = "oracle")]
+async fn oracle_rows(pool: oracle::pool::Pool) -> Result<Vec<Value>> {
+    let permit = ORACLE_SLOTS.try_acquire().map_err(|_| SOURCE_ERROR)?;
     // Keep a separate permit inside the blocking closure so that a dropped HTTP request
     // cannot bypass the limit while Oracle's native connection setup is still in progress.
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let start = std::time::Instant::now();
-        let conn = oracle::Connection::connect(&user, password.as_str(), &url)
-            .map_err(|_| SOURCE_ERROR)?;
+        let conn = pool.get().map_err(|_| SOURCE_ERROR)?;
         conn.set_call_timeout(Some(Duration::from_secs(5)))
             .map_err(|_| SOURCE_ERROR)?;
         let rows = conn
@@ -266,35 +269,6 @@ async fn oracle_rows(source: &Source) -> Result<Vec<Value>> {
     })
     .await
     .map_err(|_| SOURCE_ERROR)?
-}
-
-async fn read(source: &Source) -> Result<Vec<Value>> {
-    // The operator provisions a read-only view returning a JSON object per row.
-    // The sentinel row turns overflow into an error instead of publishing a truncated table.
-    let statement = "SELECT row_json FROM veriq_dataset ORDER BY row_key LIMIT 10001";
-    if source.ca_pem.is_some() && source.kind != "HTTP" {
-        return Err(SOURCE_ERROR);
-    }
-    match source.kind.as_str() {
-        "HTTP" => http_rows(source).await,
-        #[cfg(feature = "mongodb")]
-        "MONGODB" => mongo(source).await,
-        #[cfg(feature = "oracle")]
-        "ORACLE" => oracle_rows(source).await,
-        "MYSQL" => {
-            let mut db = MySqlConnection::connect(&source.url)
-                .await
-                .map_err(|_| SOURCE_ERROR)?;
-            collect(sqlx::query_scalar(statement).fetch(&mut db)).await
-        }
-        "POSTGRESQL" => {
-            let mut db = sqlx::PgConnection::connect(&source.url)
-                .await
-                .map_err(|_| SOURCE_ERROR)?;
-            collect(sqlx::query_scalar(statement).fetch(&mut db)).await
-        }
-        _ => Err(INVALID),
-    }
 }
 
 #[derive(Deserialize)]
@@ -358,7 +332,7 @@ async fn capture(
         code: "SOURCE_BUSY",
         status: 429,
     })?;
-    let rows = tokio::time::timeout(Duration::from_secs(10), read(source))
+    let rows = tokio::time::timeout(Duration::from_secs(10), pools::read(alias, source))
         .await
         .map_err(|_| SOURCE_ERROR)??;
     validate(&rows)?;

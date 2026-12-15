@@ -149,6 +149,9 @@ report.responses["200"].content = {
     },
 };
 path("get", "/metrics", "bearer");
+paths["/metrics"].get.description =
+    "Installation administrators only. Process-local MySQL pool limits, size and idle connections for API, runtime, transfers and AI, source reads, server lock counters and queue gauges. Deadlock counts are omitted when unavailable.";
+paths["/metrics"].get.responses["200"].content = { "text/plain": { schema: { type: "string" } } };
 path("patch", api + "account/profile", "session", {
     type: "object",
     required: ["displayName"],

@@ -1,8 +1,9 @@
 //! One private database per installation. Never attach the Agent's control database.
 use super::*;
 use sqlx::{
-    Connection, SqliteConnection,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous},
+    Connection, Sqlite, SqliteConnection, SqlitePool,
+    pool::PoolConnection,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
 const SCHEMA: &str =
@@ -53,19 +54,65 @@ fn prepare(root: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-async fn open(root: &Path) -> Result<SqliteConnection> {
-    let path = root.to_owned();
-    let path = tokio::task::spawn_blocking(move || prepare(&path))
-        .await
-        .map_err(|_| IO)??;
-    let opts = SqliteConnectOptions::new()
-        .filename(path)
-        .journal_mode(SqliteJournalMode::Delete)
-        .synchronous(SqliteSynchronous::Full)
-        .pragma("trusted_schema", "OFF")
-        .pragma("temp_store", "MEMORY")
-        .busy_timeout(Duration::from_millis(1250));
-    SqliteConnection::connect_with(&opts).await.map_err(|_| IO)
+// Each owner session is serialized by the host. A larger SQLite pool
+// would only add contention to BEGIN IMMEDIATE and retain extra file handles.
+#[derive(Default)]
+pub(super) struct Store {
+    db: tokio::sync::OnceCell<(FileIdentity, SqlitePool)>,
+}
+
+#[cfg(unix)]
+type FileIdentity = (PathBuf, u64, u64);
+#[cfg(windows)]
+type FileIdentity = (PathBuf, std::time::SystemTime);
+
+fn identity(path: PathBuf) -> Result<FileIdentity> {
+    let meta = path.symlink_metadata().map_err(|_| IO)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok((path, meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        Ok((path, meta.created().map_err(|_| IO)?))
+    }
+}
+
+impl Store {
+    async fn open(&self, root: &Path) -> Result<PoolConnection<Sqlite>> {
+        let root = root.to_owned();
+        // Repeat directory, file, sidecar and ownership checks even on pool hits.
+        let id = tokio::task::spawn_blocking(move || identity(prepare(&root)?))
+            .await
+            .map_err(|_| IO)??;
+        let (original, db) = self
+            .db
+            .get_or_init(|| async {
+                let path = id.0.clone();
+                let opts = SqliteConnectOptions::new()
+                    .filename(path)
+                    .journal_mode(SqliteJournalMode::Delete)
+                    .synchronous(SqliteSynchronous::Full)
+                    .pragma("trusted_schema", "OFF")
+                    .pragma("temp_store", "MEMORY")
+                    .busy_timeout(Duration::from_millis(1250));
+                (
+                    id.clone(),
+                    SqlitePoolOptions::new()
+                        .max_connections(1)
+                        .acquire_timeout(Duration::from_secs(2))
+                        .idle_timeout(Duration::from_secs(60))
+                        .max_lifetime(Duration::from_secs(900))
+                        .connect_lazy_with(opts),
+                )
+            })
+            .await;
+        if *original != id {
+            return Err(DENIED);
+        }
+        db.acquire().await.map_err(|_| IO)
+    }
 }
 
 #[derive(Deserialize)]
@@ -264,13 +311,14 @@ async fn directory(db: &mut SqliteConnection, owner: &str, query: Query) -> Resu
 }
 
 pub(super) async fn execute(
+    store: &Store,
     root: &Path,
     owner: &str,
     actor: &str,
     request: Value,
 ) -> Result<Value> {
     let action: Action = serde_json::from_value(request).map_err(|_| DENIED)?;
-    let mut conn = open(root).await?;
+    let mut conn = store.open(root).await?;
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(|_| IO)?;
     let db = &mut *tx;
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
@@ -371,7 +419,41 @@ mod tests {
             "CANCELLED":[],"annotations":[],"proposals":[]})
     }
     async fn run(d: &tempfile::TempDir, owner: &str, request: Value) -> Result<Value> {
-        execute(d.path(), owner, "editor", request).await
+        execute(&Store::default(), d.path(), owner, "editor", request).await
+    }
+    #[tokio::test]
+    async fn repeated_checkouts_reuse_a_private_session() {
+        let d = root();
+        let store = Store::default();
+        let mut conn = store.open(d.path()).await.unwrap();
+        sqlx::query("CREATE TEMP TABLE reused(v INTEGER)")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        drop(conn);
+        let mut next = store.open(d.path()).await.unwrap();
+        sqlx::query("SELECT * FROM reused")
+            .execute(&mut *next)
+            .await
+            .unwrap();
+        let other = Store::default();
+        let mut isolated = other.open(d.path()).await.unwrap();
+        assert!(
+            sqlx::query("SELECT * FROM reused")
+                .execute(&mut *isolated)
+                .await
+                .is_err()
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                d.path().join("recordings"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+            assert_eq!(store.open(d.path()).await.err(), Some(DENIED));
+        }
     }
     #[tokio::test]
     async fn reopening_conflicts_and_scopes() {
@@ -402,12 +484,12 @@ mod tests {
             run(&d, A, get).await.unwrap(),
             json!({"revision":2,"draft":doc})
         );
-        let mut db = open(d.path()).await.unwrap();
+        let mut db = Store::default().open(d.path()).await.unwrap();
         let audit: (i64, String, String) = sqlx::query_as(
             "SELECT id,created_by,updated_by FROM recording_drafts WHERE owner_key=?",
         )
         .bind(A)
-        .fetch_one(&mut db)
+        .fetch_one(&mut *db)
         .await
         .unwrap();
         assert_eq!(audit, (10000, "editor".to_string(), "editor".to_string()));
@@ -482,21 +564,21 @@ mod tests {
         let outside = d.path().join("outside");
         fs::write(&outside, b"untouched").unwrap();
         symlink(&outside, &db).unwrap();
-        assert!(open(d.path()).await.is_err());
+        assert!(Store::default().open(d.path()).await.is_err());
         assert_eq!(fs::read(&outside).unwrap(), b"untouched");
         fs::remove_file(&db).unwrap();
-        let mut conn = open(d.path()).await.unwrap();
+        let mut conn = Store::default().open(d.path()).await.unwrap();
         assert_eq!(
             fs::metadata(&db).unwrap().permissions().mode() & 0o777,
             0o600
         );
         sqlx::query("PRAGMA user_version = 99")
-            .execute(&mut conn)
+            .execute(&mut *conn)
             .await
             .unwrap();
         drop(conn);
         assert!(run(&d, A, json!({"action":"migration"})).await.is_err());
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(open(d.path()).await.is_err());
+        assert!(Store::default().open(d.path()).await.is_err());
     }
 }

@@ -42,6 +42,34 @@ for (const [role, actor] of Object.entries({
     const scope = await call(a, path, actor.token);
     assert.deepEqual(scope.permissions, original.defaults[role]);
 }
+const metrics = (token) => fetch(a + "/metrics", { headers: { authorization: "Bearer " + token } });
+assert.equal((await metrics(staff.token)).status, 403);
+const sample = await metrics(manager);
+assert.equal(sample.status, 200);
+const values = Object.fromEntries(
+    (await sample.text())
+        .trim()
+        .split("\n")
+        .map((line) => line.split(" ")),
+);
+assert.equal(values.veriq_mysql_pool_max, "24");
+for (const [name, limit] of Object.entries({ api: 12, runtime: 6, transfer: 3, ai: 3 })) {
+    assert.equal(+values["veriq_mysql_" + name + "_pool_max"], limit);
+    assert.ok(+values["veriq_mysql_" + name + "_pool_size"] <= limit);
+}
+assert.ok(+values.veriq_mysql_api_pool_size >= 1);
+assert.ok(+values.veriq_mysql_pool_size >= 1 && +values.veriq_mysql_pool_size <= 24);
+assert.ok(+values.veriq_mysql_pool_idle >= 0);
+for (const metric of [
+    "source_pools",
+    "source_reads",
+    "mysql_row_lock_waits_total",
+    "mysql_row_lock_milliseconds_total",
+    "mysql_deadlocks_available",
+])
+    assert.ok(+values["veriq_" + metric] >= 0, metric);
+if (values.veriq_mysql_deadlocks_available === "1") assert.ok(+values.veriq_mysql_deadlocks_total >= 0);
+else assert.equal(values.veriq_mysql_deadlocks_total, undefined);
 const resource = { id: randomUUID(), parentId: randomUUID() };
 await call(a, path + "/assets/get-source", editor.token, resource, 404);
 await call(b, path + "/assets/get-source", viewer.token, resource, 403);

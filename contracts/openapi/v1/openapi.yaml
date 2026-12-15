@@ -843,7 +843,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -855,7 +862,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Installation administrators only. Process-local MySQL pool limits, size and idle connections for API, runtime, transfers and AI, source reads, server lock counters and queue gauges. Deadlock counts are omitted when unavailable."
       }
     },
     "/api/v1/account/profile": {

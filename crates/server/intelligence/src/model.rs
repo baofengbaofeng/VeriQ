@@ -42,6 +42,8 @@ pub(super) fn providers() -> Result<BTreeMap<String, Provider>> {
 }
 
 pub(super) struct Call {
+    // Acquired before a new reservation, never while waiting for a SQL connection.
+    pub _permit: tokio::sync::SemaphorePermit<'static>,
     pub turn: i64,
     pub provider: Provider,
     pub messages: Vec<Value>,
@@ -139,12 +141,21 @@ impl Call {
     }
 
     async fn stream(&self, pool: &MySqlPool, a: Actor, out: &mut Output) -> Result<()> {
-        let client = Client::builder()
-            .redirect(Policy::none())
-            .no_proxy()
-            .timeout(Duration::from_secs(120))
-            .connect_timeout(Duration::from_secs(10))
-            .build()
+        // Credentials belong to the request. No default headers or cookie jar.
+        static CLIENT: tokio::sync::OnceCell<Client> = tokio::sync::OnceCell::const_new();
+        let client = CLIENT
+            .get_or_try_init(|| async {
+                Client::builder()
+                    .pool_idle_timeout(Duration::from_secs(60))
+                    .pool_max_idle_per_host(4)
+                    .retry(reqwest::retry::never())
+                    .redirect(Policy::none())
+                    .no_proxy()
+                    .timeout(Duration::from_secs(120))
+                    .connect_timeout(Duration::from_secs(10))
+                    .build()
+            })
+            .await
             .map_err(|_| MODEL)?;
         let mut request=client.post(&self.provider.endpoint).json(&json!({
             "model":self.provider.model,"messages":self.messages,"max_tokens":self.limit,"stream":true,

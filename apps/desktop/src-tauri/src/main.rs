@@ -105,6 +105,8 @@ impl Host {
             token: employee_token(),
             login: None,
             client: Client::builder()
+                .pool_max_idle_per_host(4)
+                .pool_idle_timeout(Duration::from_secs(60))
                 .timeout(Duration::from_secs(5))
                 .redirect(reqwest::redirect::Policy::none())
                 .no_proxy()

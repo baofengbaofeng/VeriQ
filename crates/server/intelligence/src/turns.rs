@@ -280,6 +280,10 @@ pub(super) async fn command(
             .fetch_one(&mut *db)
             .await?;
             check(count == 0, error(409, "TURN_RUNNING"))?;
+            static STREAMS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+            let permit = STREAMS
+                .try_acquire()
+                .map_err(|_| error(429, "MODEL_BUSY"))?;
             let held=query("UPDATE ai_budgets SET reserved=reserved+?,updated_by=? WHERE workspace_id=? AND reserved+spent+?<=token_limit")
                 .bind(reserve).bind(a.user).bind(a.w).bind(reserve).execute(&mut *db).await?.rows_affected();
             check(held == 1, error(429, "AI_BUDGET_EXCEEDED"))?;
@@ -295,6 +299,7 @@ pub(super) async fn command(
                 .bind(a.w).bind(turn).bind(reserve).bind(a.user).bind(a.user).execute(&mut *db).await?;
             a.audit(db, "ai.dispatch", &id).await?;
             *pending = Some(Call {
+                _permit: permit,
                 turn,
                 provider,
                 messages,

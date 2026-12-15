@@ -44,7 +44,7 @@ use object_store::ObjectStore;
 pub(super) enum Store {
     Local(PathBuf),
     #[cfg(feature = "s3")]
-    Bucket(Arc<object_store::aws::AmazonS3>),
+    Bucket(Arc<object_store::limit::LimitStore<object_store::aws::AmazonS3>>),
 }
 impl Store {
     pub async fn open() -> anyhow::Result<Self> {
@@ -60,10 +60,15 @@ impl Store {
                     .with_client_options(
                         object_store::ClientOptions::new()
                             .with_allow_http(local)
+                            .with_connect_timeout(Duration::from_secs(5))
+                            .with_pool_idle_timeout(Duration::from_secs(60))
+                            .with_pool_max_idle_per_host(8)
                             .with_timeout(Duration::from_secs(15)),
                     )
                     .build()?;
-                return Ok(Self::Bucket(Arc::new(s3)));
+                return Ok(Self::Bucket(Arc::new(
+                    object_store::limit::LimitStore::new(s3, 8),
+                )));
             }
             #[cfg(not(feature = "s3"))]
             {
@@ -118,8 +123,8 @@ impl Store {
             }
             #[cfg(feature = "s3")]
             Self::Bucket(s3) => {
-                s3.put(&key.into(), bytes.to_vec().into())
-                    .await
+                bounded(s3.put(&key.into(), bytes.to_vec().into()))
+                    .await?
                     .map_err(|_| BUSY)?;
                 let persisted = self.get(key).await?;
                 checked(persisted == bytes, BUSY)?;
@@ -135,7 +140,7 @@ impl Store {
                 Err(_) => Err(BUSY),
             },
             #[cfg(feature = "s3")]
-            Self::Bucket(s3) => match s3.delete(&key.into()).await {
+            Self::Bucket(s3) => match bounded(s3.delete(&key.into())).await? {
                 Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
                 Err(_) => Err(BUSY),
             },
@@ -153,10 +158,19 @@ impl Store {
                 .map_err(|_| Fault(410, "EVIDENCE_MISSING")),
             #[cfg(feature = "s3")]
             Self::Bucket(s3) => {
-                let result = s3.get(&key.into()).await.map_err(|_| BUSY)?;
+                let result = bounded(s3.get(&key.into())).await?.map_err(|_| BUSY)?;
                 checked(result.meta.size <= uploads::MAX_BYTES as u64, BUSY)?;
-                Ok(result.bytes().await.map_err(|_| BUSY)?.to_vec())
+                Ok(bounded(result.bytes()).await?.map_err(|_| BUSY)?.to_vec())
             }
         }
     }
+}
+
+// Include waiting for a transfer permit in the deadline. LimitStore retains
+// the permit for the response stream and releases it on cancellation.
+#[cfg(feature = "s3")]
+async fn bounded<T>(request: impl Future<Output = T>) -> Result<T> {
+    tokio::time::timeout(Duration::from_secs(20), request)
+        .await
+        .map_err(|_| BUSY)
 }

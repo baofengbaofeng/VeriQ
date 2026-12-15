@@ -12,6 +12,7 @@ mod maintenance;
 mod notifications;
 mod organization;
 mod policy;
+mod pools;
 mod preferences;
 mod protocol;
 mod retention;
@@ -121,6 +122,7 @@ impl Fault {
 }
 #[derive(Clone)]
 pub struct App {
+    pools: Option<Arc<pools::Pools>>,
     pool: MySqlPool,
     store: storage::Store,
     origin: String,
@@ -131,7 +133,9 @@ impl App {
     pub async fn connect() -> anyhow::Result<Self> {
         let url = std::env::var("VERIQ_DATABASE_URL")?;
         let pool = MySqlPoolOptions::new()
-            .max_connections(24)
+            .max_connections(pools::Limits::configured()?.api)
+            .idle_timeout(Duration::from_secs(300))
+            .max_lifetime(Duration::from_secs(1800))
             .acquire_timeout(Duration::from_secs(3))
             .after_connect(|conn, _| {
                 Box::pin(async move {
@@ -159,6 +163,7 @@ impl App {
             "invalid origin"
         );
         Ok(Self {
+            pools: None,
             pool,
             store,
             oauth: veriq_identity::oauth::Verifier::configured(
@@ -169,8 +174,12 @@ impl App {
             hashers: Arc::new(tokio::sync::Semaphore::new(4)),
         })
     }
-    pub async fn serve(self, addr: &str) -> anyhow::Result<()> {
+    pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
+        self.pools = Some(Arc::new(pools::Pools::new(
+            &self.pool,
+            pools::Limits::configured()?,
+        )));
         let mut routes = Router::new()
             .route("/live", get(|| async { "ok" }))
             .route(
@@ -286,7 +295,7 @@ impl Request<'_> {
     }
 }
 async fn http(
-    State(app): State<App>,
+    State(mut app): State<App>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
@@ -301,6 +310,7 @@ async fn http(
     let start = std::time::Instant::now();
     async{
  let parts:Vec<_>=uri.path().trim_start_matches("/api/v1/").split('/').collect();
+ if let Some(pools)=&app.pools {app.pool=pools.select(&parts).clone();}
  let label=routes::route_label(&parts);
  tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label,method=method.as_str());
  let req=Request{employee:None,app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};

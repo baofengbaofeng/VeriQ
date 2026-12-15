@@ -11,9 +11,11 @@ const source = 'export default async function test({ page }) { await page.setCon
 const answer = ["```typescript", source, "```"].join("\n");
 let calls = 0;
 let stream;
+const sockets = new Set();
 const provider = createServer((req, res) => {
     req.resume();
     calls++;
+    sockets.add(req.socket);
     res.writeHead(200, { "content-type": "text/event-stream" });
     if (calls === 3) {
         const chunk = { choices: [{ delta: { content: answer }, finish_reason: "stop" }] };
@@ -111,6 +113,7 @@ try {
             assert.equal(budget.policy.reserved, 0);
         }
         assert.equal(calls, 2);
+        assert.equal(sockets.size, 1, "streaming POSTs reuse the connection after EOF");
         await generation({ api, alternate, session, post, conversationId, interrupted, answer, source });
         assert.equal(calls, 3);
         console.log(

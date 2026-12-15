@@ -27,6 +27,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
     let app = App {
+        pools: None,
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),

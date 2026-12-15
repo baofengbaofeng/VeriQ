@@ -351,6 +351,7 @@ pub async fn recording(
 
 #[derive(Default)]
 pub struct Editing {
+    store: store::Store,
     owner: String,
     tables: choices::Tables,
 }
@@ -483,7 +484,14 @@ pub async fn recording_data(
         let map = command.as_object_mut().ok_or(DENIED)?;
         map.remove("owner");
         map.remove("workspaceId");
-        return store::execute(&host.profile, &owner, &format!("USER:{actor}"), command).await;
+        return store::execute(
+            &host.editing.store,
+            &host.profile,
+            &owner,
+            &format!("USER:{actor}"),
+            command,
+        )
+        .await;
     }
     command.as_object_mut().ok_or(DENIED)?.remove("workspaceId");
     host.editing.tables.run(command)

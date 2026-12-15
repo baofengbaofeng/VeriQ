@@ -80,7 +80,25 @@ async fn main() -> std::process::ExitCode {
 
 async fn serve() -> anyhow::Result<()> {
     let token = std::env::var("VERIQ_MCP_TOKEN")?;
-    let pool = MySqlPool::connect_lazy(&std::env::var("VERIQ_DATABASE_URL")?)
+    use std::time::Duration;
+    // The stdio loop handles one tool request at a time.
+    let pool = sqlx::mysql::MySqlPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(3))
+        .idle_timeout(Duration::from_secs(60))
+        .max_lifetime(Duration::from_secs(900))
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET time_zone='+00:00',innodb_lock_wait_timeout=3")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(&std::env::var("VERIQ_DATABASE_URL")?)
         .map_err(|_| anyhow::anyhow!("Invalid installation database configuration"))?;
     let mut input = io::BufReader::new(io::stdin());
     let mut output = io::stdout();

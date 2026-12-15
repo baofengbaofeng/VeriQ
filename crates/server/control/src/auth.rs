@@ -324,7 +324,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             report_scope(&mut tx, r, attempt).await?;
             jobs::report(&mut tx, uid, attempt, r.query).await?
         }
-        ("GET", ["", "metrics"]) => maintenance::metrics(&mut tx, uid).await?,
+        ("GET", ["", "metrics"]) if r.scope().is_none() => {
+            r.bearer()?;
+            maintenance::metrics(&mut tx, uid, r.app.pools.as_deref().ok_or(BUSY)?).await?
+        }
         (_, ["workspaces", wid, rest @ ..]) => {
             // Serialize changes before reading either membership. In particular two
             // owners may not simultaneously retire each other's grant.

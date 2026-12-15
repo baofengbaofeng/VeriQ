@@ -201,7 +201,7 @@ pub(super) fn validate_name(name: &str) -> Result<()> {
         INVALID,
     )
 }
-async fn admin(db: &mut Db, uid: i64) -> Result<()> {
+pub(super) async fn admin(db: &mut Db, uid: i64) -> Result<()> {
     checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
     .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
 }

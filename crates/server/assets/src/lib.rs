@@ -8,6 +8,11 @@ mod requirements;
 mod versions;
 pub use versions::resolve;
 
+/// Aggregate registry size and in-flight reads. Never expose source labels.
+pub fn source_pool_occupancy() -> (usize, usize) {
+    datasets::pools::occupancy()
+}
+
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{MySqlConnection, Row};

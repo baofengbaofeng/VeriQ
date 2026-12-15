@@ -106,6 +106,8 @@ impl Api {
         );
         let client = |s| {
             Client::builder()
+                .pool_max_idle_per_host(8)
+                .pool_idle_timeout(Duration::from_secs(60))
                 .timeout(Duration::from_secs(s))
                 .connect_timeout(Duration::from_secs(3))
                 .redirect(reqwest::redirect::Policy::none())

@@ -165,13 +165,24 @@ struct Notice {
 }
 
 async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
-    let Ok(client) = Client::builder()
-        .redirect(Policy::none())
-        .no_proxy()
-        .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(15))
-        .connect_timeout(Duration::from_secs(5))
-        .build()
+    static HTTP: tokio::sync::OnceCell<Client> = tokio::sync::OnceCell::const_new();
+    static REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+    let Ok(_permit) = REQUESTS.try_acquire() else {
+        return Outcome::Retry;
+    };
+    let Ok(client) = HTTP
+        .get_or_try_init(|| async {
+            Client::builder()
+                .pool_idle_timeout(Duration::from_secs(60))
+                .pool_max_idle_per_host(4)
+                .redirect(Policy::none())
+                .no_proxy()
+                .retry(reqwest::retry::never())
+                .timeout(Duration::from_secs(15))
+                .connect_timeout(Duration::from_secs(5))
+                .build()
+        })
+        .await
     else {
         return Outcome::Retry;
     };
@@ -188,9 +199,28 @@ async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
         .send()
         .await;
     match response {
-        Ok(r) if r.status().is_success() => Outcome::Sent,
-        Ok(r) if r.status().is_server_error() || r.status().as_u16() == 429 => Outcome::Retry,
-        Ok(_) => Outcome::Dead,
+        Ok(mut r) => {
+            let status = r.status();
+            // Drain only small responses for keep-alive. A stalled or malformed
+            // response body cannot change an already acknowledged delivery.
+            let _ = tokio::time::timeout(Duration::from_millis(250), async {
+                let mut remaining = 8192;
+                while let Ok(Some(chunk)) = r.chunk().await {
+                    if chunk.len() > remaining {
+                        break;
+                    }
+                    remaining -= chunk.len();
+                }
+            })
+            .await;
+            if status.is_success() {
+                Outcome::Sent
+            } else if status.is_server_error() || status.as_u16() == 429 {
+                Outcome::Retry
+            } else {
+                Outcome::Dead
+            }
+        }
         Err(e) if e.is_connect() => Outcome::Retry,
         Err(_) => Outcome::Unknown,
     }
@@ -424,6 +454,7 @@ impl IdentityRelay {
             "{instruction}\r\n{link}\r\nIf you did not request this message, you can ignore it."
         ));
         let mail = smtp::Mail {
+            workspace: None,
             event_id: &event,
             subject,
             body: &body,

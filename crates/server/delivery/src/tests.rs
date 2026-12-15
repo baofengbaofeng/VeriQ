@@ -274,3 +274,109 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
 
 #[cfg(target_os = "linux")]
 mod relay;
+
+#[tokio::test]
+async fn acknowledged_mail_reuses_only_a_reset_session_in_the_same_workspace() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let transport = smtp::Transport::default();
+    let receiver = async {
+        let mut active = Vec::new();
+        for deliveries in [2, 1] {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            reader.get_mut().write_all(b"220 relay\r\n").await.unwrap();
+            for n in 0..deliveries {
+                for (want, reply) in [
+                    (if n == 0 { "EHLO veriq.local" } else { "RSET" }, "250 ok"),
+                    ("MAIL FROM:<from@local>", "250 ok"),
+                    ("RCPT TO:<to@local>", "250 ok"),
+                    ("DATA", "354 send"),
+                ] {
+                    let mut command = String::new();
+                    reader.read_line(&mut command).await.unwrap();
+                    assert_eq!(command.trim_end(), want);
+                    reader
+                        .get_mut()
+                        .write_all(format!("{reply}\r\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+                let mut msg = String::new();
+                while !msg.ends_with("\r\n.\r\n") {
+                    assert!(reader.read_line(&mut msg).await.unwrap() > 0);
+                }
+                reader
+                    .get_mut()
+                    .write_all(b"250 accepted\r\n")
+                    .await
+                    .unwrap();
+            }
+            // The previous session remains open while the second workspace connects.
+            active.push(reader);
+        }
+    };
+    let sends = async {
+        for workspace in [3, 3, 4] {
+            let notice = Notice {
+                workspace,
+                ..event()
+            };
+            let result = smtp::send(
+                "127.0.0.1",
+                port,
+                "from@local",
+                "to@local",
+                &notice,
+                &transport,
+            )
+            .await;
+            assert_eq!(result, Outcome::Sent);
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(receiver, sends)
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn webhook_reuses_a_stream_and_signs_each_delivery_independently() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/hook", listener.local_addr().unwrap());
+    let secrets = ["a".repeat(32), "b".repeat(32)];
+    let receiver = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(socket);
+        for secret in &secrets {
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut headers).await.unwrap() > 0);
+            }
+            let mut body = vec![0; event().body.len()];
+            reader.read_exact(&mut body).await.unwrap();
+            let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+            mac.update(&body);
+            assert!(headers.contains(&format!(
+                "x-veriq-signature: sha256={}",
+                hex::encode(mac.finalize().into_bytes())
+            )));
+            reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await
+                .unwrap();
+        }
+    };
+    let sends = async {
+        for secret in &secrets {
+            assert_eq!(webhook(&url, secret, &event()).await, Outcome::Sent);
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(receiver, sends)
+    })
+    .await
+    .unwrap();
+}

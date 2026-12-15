@@ -126,6 +126,19 @@ assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);
 assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
 assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
+const connections = matrix.connections;
+for (const key of ["control", "sources", "metrics", "https", "delivery", "model", "recording"]) {
+    assert.ok(existsSync(join(root, connections[key])));
+}
+const limits = readFileSync(join(root, connections.control), "utf8");
+assert.ok(limits.includes(connections.configuration));
+for (const [lane, limit] of Object.entries(connections.defaults)) {
+    assert.ok(limits.includes(lane + ": " + limit + ","));
+}
+assert.equal(
+    Object.values(connections.defaults).reduce((sum, n) => sum + n, 0),
+    24,
+);
 const sources = matrix.dataSources;
 for (const key of [
     "implementation",
@@ -143,6 +156,8 @@ assert.ok(readFileSync(join(root, sources.offlineInstaller), "utf8").includes(so
 const oauth = matrix.employeeOAuth;
 for (const path of [oauth.implementation, oauth.test, oauth.contract]) assert.ok(existsSync(join(root, path)));
 const spec = JSON.parse(readFileSync(join(root, oauth.contract), "utf8"));
+assert.deepEqual(spec.paths["/metrics"].get.security, [{ bearer: [] }]);
+assert.ok(spec.paths["/metrics"].get.responses["200"].content["text/plain"]);
 assert.deepEqual(spec.paths["/api/v1/auth/oauth/config"].get.security, []);
 assert.ok(spec.components.securitySchemes.bearer.description.includes("workspace_id"));
 for (const op of ["check-dataset", "preview-dataset", "import-dataset"]) {

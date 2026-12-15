@@ -374,11 +374,43 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
     tx.commit().await?;
     Ok(true)
 }
-pub(super) async fn metrics(db: &mut Db, uid: i64) -> Result<Response> {
-    // Never grant global installation metrics to an administrator of only one workspace.
-    let count:i64=query_scalar("SELECT COUNT(*) FROM workspaces w WHERE w.deleted=0 AND NOT EXISTS(SELECT 1 FROM effective_memberships m WHERE m.workspace_id=w.id AND account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace')) AND m.deleted=0)").bind(uid).fetch_one(&mut *db).await?;
-    checked(count == 0, FORBIDDEN)?;
-    let mut output = String::new();
+pub(super) async fn metrics(db: &mut Db, uid: i64, pools: &pools::Pools) -> Result<Response> {
+    // Only installation administrators may observe other workspaces or the database.
+    employees::admin(db, uid).await?;
+    let (sources, readers) = veriq_assets::source_pool_occupancy();
+    let mut output = pools.metrics();
+    output.push_str(&format!(
+        "veriq_source_pools {sources}\nveriq_source_reads {readers}\n"
+    ));
+    // Server-wide counters reset at MySQL restart. Export only this allowlist.
+    let counters=query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')").fetch_all(&mut *db).await?;
+    for row in counters {
+        let name = match row.try_get::<&str, _>(0)? {
+            "Innodb_row_lock_waits" => "row_lock_waits_total",
+            "Innodb_row_lock_time" => "row_lock_milliseconds_total",
+            _ => continue,
+        };
+        if let Ok(value) = row.try_get::<&str, _>(1)?.parse::<u64>() {
+            output.push_str(&format!("veriq_mysql_{name} {value}\n"));
+        }
+    }
+    // Some MySQL accounts lack PROCESS. Keep all other series available and
+    // distinguish denied access from an observed count of zero.
+    let deadlocks = query_scalar::<_,i64>("SELECT CAST(COUNT AS SIGNED) FROM information_schema.INNODB_METRICS WHERE NAME='lock_deadlocks' AND STATUS='enabled'")
+        .fetch_optional(&mut *db).await;
+    match deadlocks {
+        Ok(Some(value)) => output.push_str(&format!(
+            "veriq_mysql_deadlocks_available 1\nveriq_mysql_deadlocks_total {value}\n"
+        )),
+        Ok(None) => output.push_str("veriq_mysql_deadlocks_available 0\n"),
+        Err(sqlx::Error::Database(e))
+            if e.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                .is_some_and(|d| d.number() == 1227) =>
+        {
+            output.push_str("veriq_mysql_deadlocks_available 0\n")
+        }
+        Err(e) => return Err(e.into()),
+    }
     for (name, sql) in [
         (
             "queue_depth",
