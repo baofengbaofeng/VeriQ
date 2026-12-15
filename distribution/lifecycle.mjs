@@ -9,7 +9,12 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 function powershell(path, script) {
     execFileSync(
         join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-        ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop';" + script],
+        [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='Stop';$env:PSModulePath=$PSHOME+'\\Modules';" + script,
+        ],
         { timeout: 30000, env: { ...process.env, VERIQ_CHECK_PATH: path } },
     );
 }
@@ -25,7 +30,7 @@ function realFolder(path, create = false) {
         powershell(
             path,
             `
-          $acl = Get-Acl -LiteralPath $env:VERIQ_CHECK_PATH
+          $acl = [IO.Directory]::GetAccessControl($env:VERIQ_CHECK_PATH)
           $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
           $trusted = @($me,'S-1-5-18','S-1-5-32-544')
           if ($trusted -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { throw 'Untrusted owner' }

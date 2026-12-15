@@ -35,13 +35,13 @@ export function launcher(role, system = native) {
 // their exact text for code signing. No other tree may introduce links.
 export function browserLink(path, root) {
     const link = fs.readlinkSync(path);
-    const inside = (dest) => {
-        const name = relative(root, dest);
+    const inside = (base, dest) => {
+        const name = relative(base, dest);
         assert(name && !isAbsolute(name) && !name.split(sep).includes(".."), "browser link escapes package");
     };
     assert(!isAbsolute(link), "absolute browser link");
-    inside(resolve(dirname(path), link));
-    inside(fs.realpathSync(path));
+    inside(root, resolve(dirname(path), link));
+    inside(fs.realpathSync(root), fs.realpathSync(path));
     return link;
 }
 

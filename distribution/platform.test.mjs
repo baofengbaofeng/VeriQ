@@ -34,10 +34,14 @@ test(
         fs.symlinkSync("1254", join(root, "Versions/Current"));
         fs.symlinkSync("Versions/Current/Resources", join(root, "Resources"));
         assert.equal(browserLink(join(root, "Resources"), root), "Versions/Current/Resources");
+        // macOS places the temporary directory under an alias of /private/var.
+        const alias = join(dir, "alias");
+        fs.symlinkSync("chrome", alias);
+        assert.equal(browserLink(join(alias, "Resources"), alias), "Versions/Current/Resources");
         fs.symlinkSync(dir, join(root, "Absolute"));
         fs.symlinkSync("..", join(root, "Outside"));
         fs.symlinkSync("Outside", join(root, "Chain"));
         for (const name of ["Absolute", "Outside", "Chain"])
-            assert.throws(() => browserLink(join(root, name), root), /browser link/);
+            for (const base of [root, alias]) assert.throws(() => browserLink(join(base, name), base), /browser link/);
     },
 );
