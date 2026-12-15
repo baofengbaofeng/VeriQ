@@ -59,25 +59,65 @@ try {
     }
     console.log("PASS real React resource creation, persisted draft detail, reload and directory search");
     const catalogKey = "catalog_" + randomUUID();
-    await page.goto("/resources/element-catalogs");
-    await button(page, /^(?:新建元素目录|New element catalog)$/).click();
-    await form.getByLabel(/^(?:标识|Key)$/, { exact: true }).fill(catalogKey);
-    await form.getByLabel(/^(?:名称|Name)$/, { exact: true }).fill(catalogKey);
-    const catalogCreated = page.waitForResponse(
-        (r) => r.url().endsWith("/resources") && r.request().method() === "POST",
+    // Separate author and publisher sessions. The receipt alone cannot authorize publication.
+    const workspace = new URL(reply.url()).pathname.split("/")[4];
+    const post = async (path, data, token, status = 200) => {
+        const response = await fetch(new URL("/api/v1/" + path, baseURL), {
+            method: "POST",
+            headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) },
+            body: JSON.stringify(data),
+        });
+        assert.equal(response.status, status, path);
+        return response.json();
+    };
+    const admin = await post("login", { email: "admin@example.test", password: process.env.VERIQ_ADMIN_PASSWORD });
+    const user = { email: randomUUID() + "@example.test", password: randomUUID() };
+    const invite = await post(
+        "workspaces/" + workspace + "/identity/invite",
+        { email: user.email, role: "EDITOR" },
+        admin.token,
     );
-    await submit.click();
-    const catalog = await (await catalogCreated).json();
-    const ok = button(page, /^(?:确定|OK)$/);
-    await ok.click();
-    await expect(page.getByRole("heading", { name: catalogKey, exact: true, level: 1 })).toBeVisible({
+    await post("identity/accept-invite", { token: invite.token, password: user.password });
+    const author = await browser.newPage({ baseURL, locale: "en-US" });
+    author.setDefaultTimeout(15000);
+    await author.goto("/login");
+    await author.getByRole("textbox", { name: "Email" }).fill(user.email);
+    await author.getByLabel("Password").fill(user.password);
+    await button(author, "Sign in").click();
+    await expect(author.locator(".vq-account-sessions-table .vq-account-session-current")).toBeVisible({
         timeout: 12000,
     });
+    await author.goto("/resources/element-catalogs");
+    await button(author, "New element catalog").click();
+    const create = button(author, "Create resource");
+    const entry = author.locator("form").filter({ has: create });
+    await entry.getByLabel("Key", { exact: true }).fill(catalogKey);
+    await entry.getByLabel("Name", { exact: true }).fill(catalogKey);
+    const catalogCreated = author.waitForResponse(
+        (r) => r.url().endsWith("/resources") && r.request().method() === "POST",
+    );
+    await create.click();
+    const catalog = await (await catalogCreated).json();
+    await button(author, "OK").click();
+    const title = { name: catalogKey, exact: true, level: 1 };
+    await expect(author.getByRole("heading", title)).toBeVisible({ timeout: 12000 });
+    await expect(button(author, "Publish version")).toBeDisabled();
+    const draftUrl = author.url();
+    await page.goto(draftUrl);
+    const ok = button(page, /^(?:确定|OK)$/);
+    await expect(page.getByRole("heading", title)).toBeVisible({ timeout: 12000 });
     const receipt = page.waitForResponse((r) => r.url().endsWith("/validation-receipt"), { timeout: 60000 });
     await button(page, /^(?:编译校验|Compile and validate)$/).click();
     const proof = await (await receipt).json();
     assert.equal(proof.resourceId, catalog.id);
     assert.equal(proof.compilerTrust, "MANAGED");
+    const editor = await post("login", user);
+    await post(
+        "workspaces/" + workspace + "/resources/" + catalog.id + "/publish",
+        { revision: proof.revision, validationReceiptId: proof.id },
+        editor.token,
+        403,
+    );
     await expect(page.getByRole("dialog").filter({ hasText: /编译校验通过|Compilation validated/ })).toBeVisible();
     await ok.click();
     const publication = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
@@ -94,7 +134,13 @@ try {
     const latest = await (await reload).json();
     assert.equal(latest.latestVersionId, version.id);
     assert.equal(latest.status, "PUBLISHED");
-    console.log("PASS original React element catalog validation, managed receipt, publish and reload");
+    const authorReload = author.waitForResponse((r) => r.url().endsWith("/resources/" + catalog.id));
+    await author.reload();
+    assert.equal((await (await authorReload).json()).latestVersionId, version.id);
+    await expect(button(author, "Publish version")).toBeDisabled();
+    console.log(
+        "PASS original React editor submission, separate publisher validation, denied author publish and immutable reload",
+    );
 } finally {
     await browser.close();
 }
