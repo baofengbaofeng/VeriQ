@@ -435,11 +435,13 @@ pub async fn resolve(
     identity: &str,
 ) -> Result<Value> {
     readable(identity, 100)?;
-    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,b.identity_hash
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,IF(v.id=b.credential_version,b.identity_hash,f.identity_hash) AS identity_hash,IF(v.id=f.credential_version,1,0) AS fixture
         FROM attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
         LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
+        LEFT JOIN fixture_bindings f ON f.workspace_id=j.workspace_id AND f.job_id=j.id
         JOIN asset_versions v ON v.workspace_id=j.workspace_id AND v.kind='CREDENTIAL'
         AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM publication_assets pa WHERE pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND pa.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND f.deleted=0 AND f.credential_version=v.id AND EXISTS(SELECT 1 FROM asset_versions adapter WHERE adapter.id=f.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0))
             OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM asset_versions adapter WHERE adapter.id=b.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
         JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE a.workspace_id=? AND a.id=? AND v.public_id=? AND a.phase IN ('ACTIVATED','RUNNING')
@@ -455,7 +457,12 @@ pub async fn resolve(
     {
         return Err(FORBIDDEN);
     }
-    if job["identity"].as_str() != Some(identity)
+    let expected = if row.try_get::<i64, _>("fixture")? == 1 {
+        &job["execution"]["environment"]["fixtureIdentity"]["allowedIdentityIds"][0]
+    } else {
+        &job["identity"]
+    };
+    if expected.as_str() != Some(identity)
         || !body["allowedIdentities"]
             .as_array()
             .is_some_and(|list| list.iter().any(|v| v == identity))

@@ -338,19 +338,35 @@ impl Api {
             .acquire(deadline, Duration::from_secs(2))
             .await?;
         let execution = &a.data["execution"];
-        let pin = &execution["secretVersions"][0];
-        let body = json!({"version":pin["versionId"],"identity":a.data["identity"],"leaseToken":a.lease_token,"sessionEpoch":epoch,"fencingToken":a.fencing_token});
-        let request = self
-            .control
-            .post(self.path(&format!("attempts/{}/credentials", a.attempt_id)))
-            .json(&body);
-        let budget =
-            Duration::from_millis(deadline.saturating_sub(boot_ms())).min(Duration::from_secs(8));
-        let secret = tokio::time::timeout(budget, self.send(request, "runtime.credential_resolve"))
-            .await??
-            .ok_or_else(|| anyhow::anyhow!("credential unavailable"))?;
-        ensure!(secret.is_object(), "credential unavailable");
-        Ok(secret)
+        let pins = execution["secretVersions"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("missing credential bindings"))?;
+        ensure!((1..=2).contains(&pins.len()), "invalid credential bindings");
+        // Both reads share a short control permit and deadline. Never transmit
+        // a partial set to the supervisor on timeout or revocation.
+        let deadline = deadline.min(boot_ms().saturating_add(8000));
+        let mut secrets = Vec::new();
+        for (index, pin) in pins.iter().enumerate() {
+            let identity = if index == 0 {
+                &a.data["identity"]
+            } else {
+                &execution["environment"]["fixtureIdentity"]["allowedIdentityIds"][0]
+            };
+            let body = json!({"version":pin["versionId"],"identity":identity,"leaseToken":a.lease_token,"sessionEpoch":epoch,"fencingToken":a.fencing_token});
+            let request = self
+                .control
+                .post(self.path(&format!("attempts/{}/credentials", a.attempt_id)))
+                .json(&body);
+            let budget = Duration::from_millis(deadline.saturating_sub(boot_ms()))
+                .min(Duration::from_secs(8));
+            let secret =
+                tokio::time::timeout(budget, self.send(request, "runtime.credential_resolve"))
+                    .await??
+                    .ok_or_else(|| anyhow::anyhow!("credential unavailable"))?;
+            ensure!(secret.is_object(), "credential unavailable");
+            secrets.push(secret);
+        }
+        Ok(Value::Array(secrets))
     }
     pub async fn call(&self, a: &Assignment, epoch: &str, op: &str, body: Value) -> Result<Reply> {
         let _permit = self

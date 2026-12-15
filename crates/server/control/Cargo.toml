@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-worker-contract = { path = "../../contracts/worker" }
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true

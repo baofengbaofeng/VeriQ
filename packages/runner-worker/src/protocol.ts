@@ -13,6 +13,15 @@ export type Outcome = "FAILED" | "PASSED" | "ERROR";
 export type Event =
     | { type: "READY"; pid: number; engine: string }
     | { type: "STEP_STARTED" | "CANCEL_ACK" }
+    | {
+          type: "CASE_RESULT";
+          result: {
+              businessOutcome: string;
+              cleanupStatus: string;
+              truncated: boolean;
+              steps: { status: string; durationMs: number; assertions: string[] }[];
+          };
+      }
     | { type: "STEP_FINISHED" | "COMPLETED"; outcome: Outcome }
     | { type: "ARTIFACT" | "ARTIFACT_MISSING"; name: "screenshot.png" | "trace.zip" | "video.webm" | "downloads.tar" }
     | { type: "ERROR"; code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR" };

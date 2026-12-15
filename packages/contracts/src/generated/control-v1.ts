@@ -4,6 +4,7 @@ export interface Capabilities {
     arch: "x86_64" | "aarch64";
     engineId: string;
     headless: true;
+    editorProtocol?: 2;
     isolation: "L1" | "L2";
 }
 export interface Claim {
@@ -89,6 +90,10 @@ export const claimSchema = {
                 "headless": {
                     "type": "boolean",
                     "const": true
+                },
+                "editorProtocol": {
+                    "type": "integer",
+                    "const": 2
                 },
                 "isolation": {
                     "type": "string",

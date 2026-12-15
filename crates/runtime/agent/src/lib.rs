@@ -354,7 +354,7 @@ impl Coordinator {
             let request = json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
             "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
                 "os":env::consts::OS,"arch":env::consts::ARCH,"engineId":ENGINE,
-                "headless":true,"isolation":"L1"
+                "headless":true,"isolation":"L1","editorProtocol":2
             }})
             .to_string();
             self.rt.db.reserve(slot, &request).await?;

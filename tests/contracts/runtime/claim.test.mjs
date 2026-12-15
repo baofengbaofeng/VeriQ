@@ -14,6 +14,9 @@ const validate = ajv.compile(claimSchema);
 test("the published schema rejects coercion, future fields and incomplete snapshots", () => {
     assert.deepEqual(claimSchema, schema);
     assert(validate(example));
+    assert(validate({ ...example, capabilities: { ...example.capabilities, editorProtocol: 2 } }));
+    for (const editorProtocol of [1, 3, null, "2", true])
+        assert(!validate({ ...example, capabilities: { ...example.capabilities, editorProtocol } }));
     for (const patch of [
         { requestId: "not an id" },
         { sessionEpoch: 42 },

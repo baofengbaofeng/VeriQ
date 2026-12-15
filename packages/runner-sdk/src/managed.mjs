@@ -56,17 +56,38 @@ export async function run(page, artifact, message) {
         credentials: {
             async resolve(reference, signal) {
                 signal.throwIfAborted();
-                const role = execution.environment.roles.find((r) => r.roleKey === execution.roleKey);
-                if (
-                    reference.workspaceId !== source.workspaceId ||
-                    role?.secretVersionId !== reference.versionId ||
-                    role.secretRef !== reference.secretRef ||
-                    !message.secret
-                )
+                const roles = [
+                    execution.environment.roles.find((r) => r.roleKey === execution.roleKey),
+                    execution.environment.fixtureIdentity,
+                ];
+                const index = roles.findIndex(
+                    (role) => role?.secretVersionId === reference.versionId && role.secretRef === reference.secretRef,
+                );
+                if (reference.workspaceId !== source.workspaceId || index < 0 || !message.secret?.[index])
                     throw Error("UNBOUND_CREDENTIAL");
-                return message.secret;
+                return message.secret[index];
             },
         },
     });
-    return result.outcome === "PASSED" || result.outcome === "FAILED" ? result.outcome : "ERROR";
+    // Project by ordinal. Neither assertion values, user-supplied names nor
+    // raw errors are safe to include in general report events.
+    const summary = {
+        businessOutcome: result.businessOutcome,
+        cleanupStatus: result.cleanupStatus,
+        truncated: result.steps.length > 1024,
+        steps: [],
+    };
+    let remaining = 4096;
+    for (const step of result.steps.slice(0, 1024)) {
+        const assertions = step.assertions.slice(0, remaining).map((item) => item.status);
+        if (assertions.length !== step.assertions.length) summary.truncated = true;
+        remaining -= assertions.length;
+        summary.steps.push({
+            status: step.status,
+            durationMs: Math.min(4294967295, Math.max(0, Math.round(step.durationMs))),
+            assertions,
+        });
+    }
+    const outcome = result.outcome === "PASSED" || result.outcome === "FAILED" ? result.outcome : "ERROR";
+    return { outcome, summary };
 }

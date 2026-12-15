@@ -73,13 +73,29 @@ pub struct Frame {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 pub enum Event {
-    Ready { pid: u32, engine: String },
+    Ready {
+        pid: u32,
+        engine: String,
+    },
     StepStarted {},
-    StepFinished { outcome: Outcome },
-    Artifact { name: String },
-    ArtifactMissing { name: String },
-    Completed { outcome: Outcome },
-    Error { code: ErrorCode },
+    CaseResult {
+        result: veriq_worker_contract::CaseResult,
+    },
+    StepFinished {
+        outcome: Outcome,
+    },
+    Artifact {
+        name: String,
+    },
+    ArtifactMissing {
+        name: String,
+    },
+    Completed {
+        outcome: Outcome,
+    },
+    Error {
+        code: ErrorCode,
+    },
     CancelAck {},
 }
 

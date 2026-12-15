@@ -10302,6 +10302,11 @@
                           "rowKey": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "fixtureIdentity": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
                           }
                         }
                       }

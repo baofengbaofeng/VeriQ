@@ -66,7 +66,9 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     try {
         if (managed) {
             const sdk = await import(new URL("../../runner-sdk/src/managed.mjs", import.meta.url).href);
-            outcome = await sdk.run(page, (data as { artifact: unknown }).artifact, data);
+            const completed = await sdk.run(page, (data as { artifact: unknown }).artifact, data);
+            emit({ type: "CASE_RESULT", result: completed.summary });
+            outcome = completed.outcome;
         } else {
             const test = await import(pathToFileURL(entry).href);
             await test.default({ page, data, expect });

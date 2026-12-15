@@ -8,6 +8,12 @@ pub struct Capabilities {
     pub arch: String,
     pub engine_id: String,
     pub headless: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::required_when_present"
+    )]
+    pub editor_protocol: Option<u8>,
     pub isolation: String,
 }
 #[derive(Debug, Deserialize, Serialize)]

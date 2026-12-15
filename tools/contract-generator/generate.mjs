@@ -12,7 +12,12 @@ function emit(s) {
         types = [];
     if (s.additionalProperties !== false) throw Error(s.title);
     for (const [key, v] of Object.entries(s.properties)) {
-        if (!s.required.includes(key)) throw Error("Unsupported optional " + key);
+        const optional = !s.required.includes(key);
+        if (
+            optional &&
+            !(s.title === "Capabilities" && key === "editorProtocol" && v.type === "integer" && v.const === 2)
+        )
+            throw Error("Unsupported optional " + key);
         if (v.type === "object") emit(v);
         const ty =
             v.type === "object"
@@ -26,9 +31,21 @@ function emit(s) {
                         array: v.items?.type === "string" ? "Vec<String>" : undefined,
                     }[v.type];
         if (!ty) throw Error(key);
-        fields.push("pub " + key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase()) + ": " + ty + ",");
+        // Omission means standalone scripts only. Reject explicit null.
+        if (optional)
+            fields.push(
+                '#[serde(default,skip_serializing_if="Option::is_none",deserialize_with="super::required_when_present")]',
+            );
+        fields.push(
+            "pub " +
+                key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase()) +
+                ": " +
+                (optional ? "Option<" + ty + ">" : ty) +
+                ",",
+        );
         types.push(
             key +
+                (optional ? "?" : "") +
                 ": " +
                 (v.enum?.map((x) => JSON.stringify(x)).join(" | ") ??
                     v.const?.toString() ??
@@ -1340,6 +1357,7 @@ path("post", ws + "runs", "session", {
                         identity: { type: "string", minLength: 1, maxLength: 100 },
                         variables: { type: "object" },
                         rowKey: { type: "string", minLength: 1 },
+                        fixtureIdentity: { type: "string", minLength: 1, maxLength: 100 },
                     },
                 },
             },

@@ -404,12 +404,33 @@ const role = {
     secretVersionId: created.versionId,
     allowedIdentityIds: ["employee"],
 };
-const fixture = await business(rotatedSecret);
+const fixtureSecret = randomUUID();
+const fixtureKey = "service_" + randomUUID();
+const fixtureCredential = await call(
+    b,
+    credentialPath,
+    token,
+    { secretRef: fixtureKey, value: { token: fixtureSecret }, allowedIdentityIds: ["setup"] },
+    201,
+);
+const fixture = await business(rotatedSecret, fixtureSecret);
+const fixtureIdentity = {
+    authAdapterVersionId: identity.versionId,
+    secretRef: fixtureKey,
+    secretVersionId: fixtureCredential.versionId,
+    allowedIdentityIds: ["setup"],
+};
 const envBody = (role) => ({
     ...environment,
     content: {
         kind: "ENVIRONMENT",
-        document: { schemaVersion: "1.0", ...documentSamples.ENVIRONMENT, ...fixture.configuration, roles: [role] },
+        document: {
+            schemaVersion: "1.0",
+            ...documentSamples.ENVIRONMENT,
+            ...fixture.configuration,
+            fixtureIdentity,
+            roles: [role],
+        },
     },
 });
 for (const invalid of [
@@ -445,7 +466,21 @@ const request = {
     publicationId: firstCase.id,
     matrix: [{ environmentVersionId: environmentVersion.id, identity: "employee" }],
 };
+const publishDocument = async (kind, document) => {
+    const key = kind + "_" + randomUUID();
+    const content = {
+        kind,
+        document: { schemaVersion: "1.0", ...document, ...(kind === "CASE" ? { caseKey: key } : {}) },
+    };
+    const record = await call(a, root, token, { kind, key, name: kind + " plan", content }, 201);
+    const path = root + "/" + record.id;
+    return publish(path, await validate(path));
+};
+const setup = await publishDocument("FIXTURE", documentSamples.FIXTURE);
+const withSetup = await publishDocument("CASE", { ...proposed.document, fixtureVersionId: setup.id });
 const trigger = await exercise({
+    withSetup,
+    fixtureSecret,
     a,
     b,
     base,
@@ -458,6 +493,8 @@ const trigger = await exercise({
     fixture,
     secret: rotatedSecret,
 });
+await call(b, credentialPath + "/" + fixtureKey + "/versions/" + fixtureCredential.versionId + "/revoke", token, {});
+await call(a, base + "/plans/trigger", token, { ...trigger, requestId: randomUUID() }, 422);
 const revokedAdapter = await call(b, adapterPath + "/" + identity.versionId + "/revoke", token, {});
 assert.equal(revokedAdapter.revoked, true);
 await call(a, base + "/plans/trigger", token, { ...trigger, requestId: randomUUID() }, 422);

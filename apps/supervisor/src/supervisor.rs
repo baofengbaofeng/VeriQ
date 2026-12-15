@@ -253,6 +253,7 @@ impl Attempt<'_> {
         let mut deadline = boot_ms()? + 10_000;
         let mut ready = false;
         let mut step = false;
+        let mut reported = false;
         loop {
             let now = boot_ms()?;
             if now >= deadline {
@@ -361,7 +362,20 @@ impl Attempt<'_> {
                     }
                     step = true;
                 }
-                Event::StepFinished { outcome } if step && self.observed.is_none() => {
+                Event::CaseResult { result }
+                    if managed.is_some()
+                        && step
+                        && self.observed.is_none()
+                        && !reported
+                        && result.bounded() =>
+                {
+                    reported = true;
+                }
+                Event::StepFinished { outcome }
+                    if step
+                        && self.observed.is_none()
+                        && (managed.is_none() || reported || outcome == Outcome::Error) =>
+                {
                     self.observed = Some(outcome)
                 }
                 Event::ArtifactMissing { name }

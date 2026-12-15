@@ -294,6 +294,7 @@ for (const path of [
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
+    schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
     schema.organization,
@@ -309,8 +310,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 19);
-assert.equal(schema.columns, 905);
+assert.equal(schema.version, 20);
+assert.equal(schema.columns, 916);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -328,6 +329,7 @@ for (const migration of [
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
+    schema.executionBindingsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
@@ -480,6 +482,7 @@ for (const path of [
     drafts.runtime,
     drafts.runtimeTest,
     drafts.suspension,
+    drafts.workerContract,
     drafts.snapshot,
     drafts.sources,
     matrix.schemaUpgrade.script,

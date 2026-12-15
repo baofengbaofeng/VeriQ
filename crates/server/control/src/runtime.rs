@@ -217,7 +217,11 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         c.runtime_id.to_string() == d.did && c.session_epoch == d.epoch.to_string(),
         FORBIDDEN,
     )?;
-    checked((1..=8).contains(&c.available_slots), INVALID)?;
+    checked(
+        (1..=8).contains(&c.available_slots)
+            && c.capabilities.editor_protocol.is_none_or(|v| v == 2),
+        INVALID,
+    )?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     let token = secret();
     if let Some(receipt)=query("SELECT attempt_id,digest FROM claim_receipts WHERE runtime_id=? AND request_key=? FOR UPDATE").bind(d.pk).bind(&request).fetch_optional(&mut *db).await?{
@@ -242,7 +246,10 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
  JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
  WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0
- AND (COALESCE(JSON_CONTAINS(p.inventory,'true','$.editor'),0)=0 OR (dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
+ AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
+ JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
+ WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1))
+ AND (COALESCE(JSON_CONTAINS(p.inventory,'true', '$.editor'),0)=0 OR (?=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
  SELECT 1 FROM execution_bindings b JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version AND s.deleted=0
  JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version AND adapter.deleted=0
  WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0)))
@@ -251,7 +258,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
  SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
  WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
- ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).fetch_all(&mut *db).await?;
+ ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
     let mut granted = None;
     let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
     if let Some((index, pools)) = select_capacity(db, d, &candidates).await? {
@@ -282,6 +289,9 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
         JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
         WHERE a.id=? AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
         AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1))
+        AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
+          JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
+          WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1) FOR SHARE)
         AND NOT EXISTS(SELECT 1 FROM execution_bindings b
           JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version
           JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version
@@ -471,6 +481,7 @@ async fn lifecycle(
                             "READY"
                                 | "STEP_STARTED"
                                 | "STEP_FINISHED"
+                                | "CASE_RESULT"
                                 | "LOG"
                                 | "ARTIFACT"
                                 | "ARTIFACT_MISSING"
@@ -482,6 +493,24 @@ async fn lifecycle(
                     && r.body.len() <= 1_049_600,
                 INVALID,
             )?;
+            if event["type"] == "CASE_RESULT" {
+                checked(
+                    event.as_object().is_some_and(|o| o.len() == 3) && r.body.len() <= 262144,
+                    INVALID,
+                )?;
+                let result: veriq_worker_contract::CaseResult =
+                    serde_json::from_value(event["result"].clone()).map_err(|_| INVALID)?;
+                checked(result.bounded(), INVALID)?;
+                checked(
+                    query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
+                        .bind(d.w)
+                        .bind(a.get::<i64, _>("job_id"))
+                        .fetch_optional(&mut *db)
+                        .await?
+                        .is_some(),
+                    INVALID,
+                )?;
+            }
             if matches!(
                 event["type"].as_str(),
                 Some("ARTIFACT" | "ARTIFACT_MISSING")
@@ -661,6 +690,25 @@ async fn lifecycle(
                 .fetch_optional(&mut *db)
                 .await?;
                 let failed=query("SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type' IN ('STEP_FINISHED','COMPLETED') AND payload->>'$.outcome'='FAILED' LIMIT 1").bind(pk).fetch_optional(&mut *db).await?.is_some();
+                let mut failed = failed;
+                if query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
+                    .bind(d.w)
+                    .bind(a.get::<i64, _>("job_id"))
+                    .fetch_optional(&mut *db)
+                    .await?
+                    .is_some()
+                {
+                    let results:Vec<Value>=query_scalar("SELECT payload->'$.result' FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='CASE_RESULT' ORDER BY sequence_no LIMIT 2").bind(pk).fetch_all(&mut *db).await?;
+                    if let [value] = results.as_slice() {
+                        let summary: veriq_worker_contract::CaseResult =
+                            serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
+                        failed |=
+                            summary.business_outcome == veriq_worker_contract::Business::Failed;
+                        verified &= !summary.truncated && (outcome != "PASSED" || summary.passed());
+                    } else {
+                        verified = false
+                    }
+                }
                 let success =
                     terminal.is_some_and(|t| t["type"] == "COMPLETED" && t["outcome"] == "PASSED");
                 let outcome = if failed {

@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-worker-contract = { path = "../../crates/contracts/worker" }
 anyhow.workspace = true
 hex.workspace = true
 serde.workspace = true

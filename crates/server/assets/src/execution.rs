@@ -100,6 +100,8 @@ pub async fn pins(
 struct Selection {
     environment_version_id: Uuid,
     identity: String,
+    #[serde(default, deserialize_with = "required_when_present")]
+    fixture_identity: Option<String>,
     #[serde(default)]
     variables: serde_json::Map<String, Value>,
     #[serde(default, deserialize_with = "required_when_present")]
@@ -137,12 +139,51 @@ async fn load(db: &mut Db, w: i64, p: i64) -> Result<Option<Case>> {
 }
 
 #[derive(Clone)]
-struct Binding {
-    case: i64,
-    env: i64,
+struct Grant {
     adapter: i64,
     credential: i64,
     identity: Vec<u8>,
+}
+fn single_id(role: &Value) -> Option<&str> {
+    if let [value] = role["allowedIdentityIds"].as_array()?.as_slice() {
+        value.as_str()
+    } else {
+        None
+    }
+}
+fn pin(role: &Value) -> Value {
+    json!({"secretRef":role["secretRef"],"versionId":role["secretVersionId"]})
+}
+async fn authorize(db: &mut Db, w: i64, role: &Value, identity: &str) -> Result<Grant> {
+    checked(
+        !identity.trim().is_empty() && identity.chars().count() <= 100,
+        INVALID,
+    )?;
+    let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
+    let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
+    let grant=query("SELECT s.id AS credential,a.id AS adapter FROM asset_versions s
+            JOIN asset_versions a ON a.workspace_id=s.workspace_id AND a.public_id=? AND a.deleted=0 AND a.kind='AUTH_ADAPTER'
+            WHERE s.workspace_id=? AND s.public_id=? AND s.kind='CREDENTIAL' AND s.deleted=0 AND JSON_CONTAINS(s.body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
+            .bind(adapter).bind(w).bind(secret).bind(identity).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+    checked(
+        role["allowedIdentityIds"]
+            .as_array()
+            .is_none_or(|ids| ids.iter().any(|v| v == identity)),
+        FORBIDDEN,
+    )?;
+
+    Ok(Grant {
+        adapter: grant.try_get("adapter")?,
+        credential: grant.try_get("credential")?,
+        identity: digest(identity),
+    })
+}
+#[derive(Clone)]
+struct Binding {
+    case: i64,
+    env: i64,
+    primary: Grant,
+    fixture: Option<Grant>,
     context: Value,
 }
 impl Case {
@@ -174,29 +215,44 @@ impl Case {
             .iter()
             .find(|role| role["roleKey"] == doc["roleKey"])
             .ok_or(INVALID)?;
-        let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
-        let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
-        let grant=query("SELECT s.id AS credential,a.id AS adapter FROM asset_versions s
-            JOIN asset_versions a ON a.workspace_id=s.workspace_id AND a.public_id=? AND a.deleted=0 AND a.kind='AUTH_ADAPTER'
-            WHERE s.workspace_id=? AND s.public_id=? AND s.kind='CREDENTIAL' AND s.deleted=0 AND JSON_CONTAINS(s.body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
-            .bind(adapter).bind(w).bind(secret).bind(&choice.identity).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
-        checked(
-            role["allowedIdentityIds"]
-                .as_array()
-                .is_none_or(|ids| ids.iter().any(|v| v == &choice.identity)),
-            FORBIDDEN,
-        )?;
+        let primary = authorize(db, w, role, &choice.identity).await?;
+        let mut secrets = vec![pin(role)];
+        let mut scope = env.clone();
+        scope["roles"] = json!([role]);
+        scope["roles"][0]["allowedIdentityIds"] = json!([choice.identity]);
+        let fixture = if doc.get("fixtureVersionId").is_some() {
+            let target = env.get("fixtureIdentity").ok_or(INVALID)?;
+            checked(
+                env["fixtureBaseURL"].is_string()
+                    && target["secretVersionId"] != role["secretVersionId"],
+                INVALID,
+            )?;
+            let identity = choice
+                .fixture_identity
+                .as_deref()
+                .or_else(|| single_id(target))
+                .ok_or(INVALID)?;
+            let grant = authorize(db, w, target, identity).await?;
+            scope["fixtureIdentity"]["allowedIdentityIds"] = json!([identity]);
+            secrets.push(pin(target));
+            Some(grant)
+        } else {
+            checked(choice.fixture_identity.is_none(), INVALID)?;
+            let scoped = scope.as_object_mut().ok_or(INVALID)?;
+            scoped.remove("fixtureIdentity");
+            scoped.remove("fixtureBaseURL");
+            None
+        };
         let execution = json!({"schemaVersion":"1.0","workspaceId":self.wid,"runId":run,"assetSourceHash":self.source["sourceHash"],
-            "environmentVersionId":choice.environment_version_id,"environment":env,"roleKey":role["roleKey"],"browser":"chromium",
-            "secretVersions":[{"secretRef":role["secretRef"],"versionId":secret}],
+            "environmentVersionId":choice.environment_version_id,"environment":scope,"roleKey":role["roleKey"],"browser":"chromium",
+            "secretVersions":secrets,
             "attemptNo":1,"caseVersionId":self.public,"authAdapters":adapters});
         let context = json!({"identity":choice.identity,"execution":execution});
         Ok(Binding {
             case: self.version,
             env: row.try_get("id")?,
-            adapter: grant.try_get("adapter")?,
-            credential: grant.try_get("credential")?,
-            identity: digest(&choice.identity),
+            primary,
+            fixture,
             context,
         })
     }
@@ -236,8 +292,12 @@ impl Case {
 impl Binding {
     async fn persist(self, db: &mut Db, w: i64, uid: i64, job: i64) -> Result<()> {
         query("INSERT INTO execution_bindings(workspace_id,job_id,case_version,environment_version,adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
-            VALUES(?,?,?,?,?,?,?,?,?,?)").bind(w).bind(job).bind(self.case).bind(self.env).bind(self.adapter).bind(self.credential).bind(self.identity)
-            .bind(editor_hash(&self.context)).bind(uid).bind(uid).execute(db).await?;
+            VALUES(?,?,?,?,?,?,?,?,?,?)").bind(w).bind(job).bind(self.case).bind(self.env).bind(self.primary.adapter).bind(self.primary.credential).bind(self.primary.identity)
+            .bind(editor_hash(&self.context)).bind(uid).bind(uid).execute(&mut *db).await?;
+        if let Some(f) = self.fixture {
+            query("INSERT INTO fixture_bindings(workspace_id,job_id,adapter_version,credential_version,identity_hash,created_by,updated_by)
+                VALUES(?,?,?,?,?,?,?)").bind(w).bind(job).bind(f.adapter).bind(f.credential).bind(f.identity).bind(uid).bind(uid).execute(db).await?;
+        }
         Ok(())
     }
 }
@@ -286,7 +346,11 @@ pub async fn prepare(
             !choice.identity.trim().is_empty() && choice.identity.chars().count() <= 100,
             INVALID,
         )?;
-        let key = (choice.environment_version_id, choice.identity.clone());
+        let key = (
+            choice.environment_version_id,
+            choice.identity.clone(),
+            choice.fixture_identity.clone(),
+        );
         let mut binding = match cache.entry(key) {
             std::collections::btree_map::Entry::Vacant(v) => {
                 v.insert(case.resolve(db, w, run, &choice).await?).clone()
