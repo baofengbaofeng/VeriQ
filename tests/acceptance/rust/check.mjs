@@ -126,8 +126,15 @@ for (const path of [
 ]) {
     assert.ok(existsSync(join(root, path)), path);
 }
-assert.equal(matrix.schemaUpgrade.version, 4);
-assert.equal(matrix.schemaUpgrade.columns, 640);
+const schema = matrix.schemaUpgrade;
+for (const path of [schema.migration, schema.organization, schema.workspaceTest])
+    assert.ok(existsSync(join(root, path)));
+assert.equal(schema.version, 5);
+assert.equal(schema.columns, 651);
+assert.match(schema.inventorySha256, /^[0-9a-f]{64}$/);
+assert.ok(
+    readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8").includes(schema.inventorySha256),
+);
 assert.deepEqual([external.receipts, external.attachments, external.hashesVerified, external.published], [2, 2, 2, 2]);
 const editor = matrix.recordingEditor;
 for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe]) {

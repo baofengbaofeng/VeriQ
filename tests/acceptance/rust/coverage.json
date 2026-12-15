@@ -254,12 +254,16 @@
     "scope": "Loopback issuer with ephemeral RSA and P-256 signing keys, live introspection and migrated MySQL. Verified scope mismatch, unknown subjects, modified signatures, unavailable or oversized responses, authorization changes, rejected profile writes, cross-workspace requests, SSE closure, family logout and independent new grants. No external identity provider."
   },
   "schemaUpgrade": {
-    "version": 4,
+    "version": 5,
+    "migration": "database/mysql/migrations/0005_workspace_changes/up.sql",
+    "organization": "crates/server/control/src/organization.rs",
+    "workspaceTest": "tests/integration/server/workspaces.mjs",
+    "inventorySha256": "d877831fd4d1b050582100ef60b62737d7fc3593b15c0e1a17b9cb78b91c9687",
     "drift": "tests/integration/distributed/schema.sh",
     "inventory": "database/mysql/column-inventory.sql",
-    "columns": 640,
+    "columns": 651,
     "script": "tests/integration/distributed/recovery.sh",
-    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2."
+    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes."
   },
   "recovery": {
     "script": "tests/integration/distributed/recovery.sh",
@@ -278,7 +282,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销", "外部身份服务互操作、组织管理和完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、工作区创建与改名、跨区角色和资产隔离", "外部身份服务互操作、员工管理界面和完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、编译及不可变数据依赖", "完整编辑器、审批流和调试统计对照"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4 与 PostgreSQL 17.12 只读数据源、快照版本、工作区与凭据隔离", "Oracle 和 MongoDB 真库与离线驱动安装"],
@@ -286,9 +290,9 @@
     "R06": ["tests/integration/runtime/full-stack.mjs", "步骤、截图、Trace、按设备启用 WebM、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "完整报告视图、证据保留和退役、视频预算、慢链路及大文件并发"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板、暂停恢复、草稿持久化与修订冲突、分阶段选项分页和重启恢复", "其他平台等价宿主、未接入的云端命令、完整调试和升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
-    "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、MCP 审批与失权重放", "外部模型互操作、完整工具权限及生成用例入库流程"],
+    "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放", "外部模型互操作、完整工具权限及生成用例入库流程"],
     "R10": ["crates/server/delivery/src/tests.rs", "SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第四版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第五版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [

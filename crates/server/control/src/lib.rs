@@ -4,6 +4,7 @@ mod device_access;
 mod evidence;
 mod jobs;
 mod maintenance;
+mod organization;
 mod preferences;
 mod protocol;
 mod routes;

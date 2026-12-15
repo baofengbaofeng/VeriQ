@@ -22,11 +22,14 @@ const DEVICE_ACCESS: &str =
 const UPLOADS: &str = include_str!("../../../../database/mysql/migrations/0003_uploads/up.sql");
 const SOURCE_RECEIPTS: &str =
     include_str!("../../../../database/mysql/migrations/0004_source_receipts/up.sql");
-const MIGRATIONS: [(i64, &str); 4] = [
+const WORKSPACE_CHANGES: &str =
+    include_str!("../../../../database/mysql/migrations/0005_workspace_changes/up.sql");
+const MIGRATIONS: [(i64, &str); 5] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
     (4, SOURCE_RECEIPTS),
+    (5, WORKSPACE_CHANGES),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -115,7 +118,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "209c67123120fad3fa1e8e5580a90104c6e4002ddf1cea1722dc65de550ef19e",
+            == "d877831fd4d1b050582100ef60b62737d7fc3593b15c0e1a17b9cb78b91c9687",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

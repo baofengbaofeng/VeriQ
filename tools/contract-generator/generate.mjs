@@ -118,6 +118,22 @@ path("patch", api + "account/profile", "session", {
     additionalProperties: false,
     properties: { displayName: { type: "string", minLength: 1, maxLength: 160 } },
 });
+for (const [method, route] of [
+    ["post", api + "workspaces"],
+    ["patch", api + "workspaces/{wid}"],
+]) {
+    const fields = {
+        requestId: { type: "string", format: "uuid" },
+        name: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" },
+    };
+    if (method === "patch") fields.expectedRevision = { type: "integer", minimum: 1 };
+    path(method, route, "session", {
+        type: "object",
+        required: Object.keys(fields),
+        additionalProperties: false,
+        properties: fields,
+    });
+}
 path("get", ws + "members");
 path("get", ws + "devices/{id}");
 for (const [name, properties] of Object.entries({

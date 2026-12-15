@@ -114,13 +114,13 @@ async fn workspaces(
     size: i64,
     scope: Option<&str>,
 ) -> Result<Value> {
-    let rows=query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?) ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(scope).bind(scope).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let rows=query("SELECT w.public_id,w.name,m.role,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?) ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(scope).bind(scope).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
     let total:i64=query_scalar("SELECT COUNT(*) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)").bind(uid).bind(scope).bind(scope).fetch_one(db).await?;
     let items: Vec<_> = rows.iter().map(workspace).collect();
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
 fn workspace(row: &MySqlRow) -> Value {
-    json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role")})
+    json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"revision":row.get::<i64,_>("revision")})
 }
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
@@ -243,6 +243,8 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                 .await?;
             response(json!({}))
         }
+        ("POST", ["workspaces"]) => organization::change(&mut tx, r, uid, None).await?,
+        ("PATCH", ["workspaces", wid]) => organization::change(&mut tx, r, uid, Some(wid)).await?,
         ("GET", ["workspaces"]) => {
             let (page, size) = r.page()?;
             response(workspaces(&mut tx, uid, page, size, r.scope()).await?)
@@ -255,7 +257,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         (_, ["workspaces", wid, rest @ ..]) => {
             let mut a = access(&mut tx, uid, wid).await?;
             match (r.method,rest){
- ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
  ("POST",["plans",action])=>{
  checked(a.edit,FORBIDDEN)?;
  let result=veriq_plans::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await.map_err(|e|Fault(e.status,e.code))?;

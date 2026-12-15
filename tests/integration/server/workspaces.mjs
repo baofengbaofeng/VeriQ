@@ -1,0 +1,76 @@
+// Run against both API processes on a newly bootstrapped disposable schema.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+const { VERIQ_A: a, VERIQ_B: b, VERIQ_ADMIN_PASSWORD: password } = process.env;
+async function call(base, path, token, body, status = 200, method = body ? "POST" : "GET") {
+    const response = await fetch(base + "/api/v1/" + path, {
+        method,
+        headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) },
+        body: JSON.stringify(body),
+    });
+    assert.equal(response.status, status, path + " status " + response.status);
+    return response.json();
+}
+const session = await call(a, "login", null, { email: "admin@example.test", password });
+const admin = session.token;
+const original = session.workspaces[0].workspaceId;
+const create = { requestId: randomUUID(), name: "交付验收 " + randomUUID() };
+const listing = async (token = admin) => call(b, "workspaces", token);
+const before = await listing();
+for (const invalid of [
+    { name: " " },
+    { name: "x".repeat(201) },
+    { requestId: null },
+    { owner: session.accountId },
+    { name: "X\nY" },
+]) {
+    await call(a, "workspaces", admin, { ...create, ...invalid }, 422);
+}
+assert.deepEqual(await listing(), before);
+const [one, two] = await Promise.all([a, b].map((base) => call(base, "workspaces", admin, create)));
+assert.deepEqual(one, two);
+assert.equal(one.revision, 1);
+assert.equal(one.name, create.name);
+assert.equal(one.role, "ADMIN");
+assert.notEqual(one.workspaceId, original);
+assert.equal((await listing()).total, before.total + 1);
+await call(a, "workspaces", admin, { ...create, name: "different" }, 409);
+const path = "workspaces/" + one.workspaceId;
+const rename = { requestId: randomUUID(), expectedRevision: 1, name: "新版 " + randomUUID() };
+const edit = (base, actor, input, status) => call(base, path, actor, input, status, "PATCH");
+const changed = await edit(b, admin, rename);
+assert.equal(changed.revision, 2);
+assert.equal(changed.name, rename.name);
+assert.deepEqual(await edit(a, admin, rename), changed);
+await edit(a, admin, { ...rename, requestId: randomUUID() }, 409);
+await edit(a, admin, { ...rename, name: "substituted" }, 409);
+assert.deepEqual(await call(a, path, admin), changed);
+assert.deepEqual(await call(a, "workspaces", admin, create), one);
+
+const email = randomUUID() + "@example.test";
+const pwd = randomUUID();
+const invite = async (wid, role) => {
+    const link = await call(a, "workspaces/" + wid + "/identity/invite", admin, { email, role });
+    return call(b, "identity/accept-invite", null, { token: link.token, password: pwd });
+};
+const { accountId } = await invite(original, "EDITOR");
+const { token } = await call(a, "login", null, { email, password: pwd });
+await call(a, path, token, undefined, 403);
+await call(a, "workspaces", token, { requestId: randomUUID(), name: create.name }, 403);
+await invite(one.workspaceId, "VIEWER");
+assert.equal((await listing(token)).total, 2);
+assert.equal((await call(a, path, token)).role, "VIEWER");
+await edit(a, token, { ...rename, expectedRevision: 2, requestId: randomUUID() }, 403);
+const key = randomUUID();
+const file = { name: "journey.md", dataBase64: Buffer.from("Dedicated workspace").toString("base64") };
+const input = { key, title: key, files: [file], expectedRevision: 0 };
+const doc = await call(a, "workspaces/" + original + "/assets/import-requirement", token, input);
+await call(b, path + "/assets/import-requirement", token, input, 403);
+await call(b, path + "/assets/get-version", token, { id: doc.id }, 404);
+assert.deepEqual((await call(b, path + "/assets/list-versions", token, { q: key })).items, []);
+await call(a, path + "/identity/remove-member", admin, { accountId, expectedRevision: 1 });
+await call(b, path, token, undefined, 403);
+assert.equal((await listing(token)).total, 1);
+assert.equal((await call(b, "workspaces/" + original + "/assets/get-version", token, { id: doc.id })).id, doc.id);
+assert.deepEqual(await call(a, path, admin), changed);
+console.log("PASS workspace creation and retry, revision conflict, role isolation, revocation and scoped asset reads");
