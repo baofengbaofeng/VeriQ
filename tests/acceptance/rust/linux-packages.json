@@ -26,8 +26,8 @@
     },
     "desktop": {
       "file": "veriq-desktop-0.1.0-linux-x64.tar.gz",
-      "bytes": 440197819,
-      "sha256": "ff4afa90e173cc23608b03a72606aaa6aa0a667195e976ae2557244dd052242d",
+      "bytes": 442007731,
+      "sha256": "e03f377dfaeecba5df5a32f66c23d18412aff8fdbaa4cf75c009578e40bc7086",
       "files": 2609,
       "roles": [
         "veriq-desktop",
@@ -66,5 +66,5 @@
       "reviewRequired": []
     }
   },
-  "revision": "fb03cf8556aa48f8a2d411562d5b1683c2c71743"
+  "revision": "f88c7dcf1cce4d4fc61f07e24720ce522e2602d8"
 }

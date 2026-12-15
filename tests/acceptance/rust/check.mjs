@@ -39,6 +39,14 @@ assert.deepEqual(
     [true, true, true, false],
 );
 assert.ok(measured.restartMs.every((n) => n > 0 && n <= 10000));
+const editor = matrix.recordingEditor;
+for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe]) {
+    assert.ok(existsSync(join(root, path)), path);
+}
+assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);
+assert.equal(editor.orderedWrites, 3);
+assert.equal(editor.rejectedViewerOperations, 2);
+assert.equal(editor.conflicts, 1);
 const logs = matrix.diagnostics;
 assert.deepEqual(Object.keys(logs.checks), range("LOG", 4));
 for (const path of [logs.baseline, logs.fixture, logs.source, logs.web, logs.native, logs.agent]) {
