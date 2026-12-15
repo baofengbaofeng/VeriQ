@@ -118,7 +118,7 @@ async function withAgent(service, slots, run) {
         if (env[key]) childEnv[key] = env[key];
     }
     const command = env.VERIQ_AGENT ?? resolve(env.CARGO_TARGET_DIR ?? "target", "debug/veriq-agent");
-    let agent, exit;
+    let agent, exit, previousNonce;
     function alive() {
         assert.ok(agent.pid && agent.exitCode === null && agent.signalCode === null, "Unexpected Agent exit");
         return agent.pid;
@@ -127,6 +127,7 @@ async function withAgent(service, slots, run) {
         alive();
         try {
             const nonce = await readFile(join(profile, "nonce"), "utf8");
+            if (nonce === previousNonce) return;
             const socket = createConnection(join(profile, "agent.sock"));
             socket.setTimeout(1500, () => socket.destroy(new Error("IPC timeout")));
             const id = randomUUID();
@@ -159,6 +160,7 @@ async function withAgent(service, slots, run) {
             coldMs: now() - started,
             async restart() {
                 alive();
+                previousNonce = await readFile(join(profile, "nonce"), "utf8");
                 const began = now();
                 agent.kill("SIGKILL");
                 const [, signal] = await exit;

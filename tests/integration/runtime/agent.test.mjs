@@ -262,6 +262,19 @@ test(
         await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
         restarting = true;
         expired = c.attemptId;
+        // A bound profile can already answer status while the owner lease is contested.
+        // Termination during this window must be graceful and leave recovery pending.
+        const blockedExit = start();
+        await until(() => candidate);
+        const recovering = (await call("status")).data;
+        assert.equal(recovering.readOnly, true);
+        assert.equal(recovering.reason, "recovering");
+        assert.equal((await call("resume")).ok, false);
+        agent.kill("SIGTERM");
+        assert.deepEqual((await blockedExit).slice(0, 2), [0, null]);
+        assert.equal(reconciles, 0);
+        assert.equal(complete.has(expired), false);
+        candidate = undefined;
         const lastExit = start();
         await until(() => reconciles === 2);
         await until(async () => !(await call("status")).data.slots.some((slot) => slot.attempt === expired));

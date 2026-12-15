@@ -328,18 +328,17 @@ impl Coordinator {
         Ok(())
     }
 
-    async fn serve(&mut self, mut commands: tokio::sync::mpsc::Receiver<ipc::Call>) -> Result<()> {
-        #[cfg(unix)]
-        let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        #[cfg(windows)]
-        let mut signal = tokio::signal::windows::ctrl_break()?;
+    async fn serve(
+        &mut self,
+        mut commands: tokio::sync::mpsc::Receiver<ipc::Call>,
+        mut stop: std::pin::Pin<&mut impl std::future::Future<Output = ()>>,
+    ) -> Result<()> {
         let mut timer = tokio::time::interval(Duration::from_millis(200));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tracing::info!(target:"veriq.runtime",source="agent",event="agent.started");
         loop {
             tokio::select! {
-                _=signal.recv()=>break,
-                _=tokio::signal::ctrl_c()=>break,
+                _=stop.as_mut()=>break,
                 command=commands.recv()=>self.dispatch(command.context("IPC unavailable")?).await,
                 _=timer.tick()=>self.tick().await?,
             }
@@ -386,7 +385,28 @@ pub async fn run() -> Result<()> {
     let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
     let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
     ensure!(!user.trim().is_empty(), "missing local user");
-    let (presence, commands) = ipc::register(&db, &root, &api, &user).await?;
+    // A restarted profile serves read-only IPC before acquiring the owner lease.
+    // Handle termination throughout registration without settling the previous owner's work.
+    #[cfg(unix)]
+    let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    #[cfg(windows)]
+    let mut signal = tokio::signal::windows::ctrl_break()?;
+    let stop = async {
+        tokio::select! {
+            _ = signal.recv() => {},
+            _ = tokio::signal::ctrl_c() => {},
+        }
+    };
+    tokio::pin!(stop);
+    let (presence, commands) = tokio::select! {
+        biased;
+        _ = &mut stop => {
+            #[cfg(unix)]
+            let _ = std::fs::remove_file(root.join("agent.sock"));
+            return Ok(());
+        }
+        result = ipc::register(&db, &root, &api, &user) => result?,
+    };
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
         .unwrap_or(env::current_exe()?.with_file_name(SUPERVISOR))
@@ -431,7 +451,7 @@ pub async fn run() -> Result<()> {
         quota: presence.quota,
         offline_upload: None,
     };
-    let result = agent.serve(commands).await;
+    let result = agent.serve(commands, stop).await;
     agent.shutdown().await;
     result
 }
