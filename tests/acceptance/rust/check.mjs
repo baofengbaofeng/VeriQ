@@ -194,6 +194,16 @@ for (const suffix of ["/{id}/read", "/{id}/accept", "/read-all", "/agent-seen", 
     assert.equal(operation.requestBody.content["application/json"].schema.additionalProperties, false);
 }
 assert.ok(spec.paths[notices + "/stream"].post.responses["200"].content["text/event-stream"]);
+for (const key of ["source", "directory", "recovery", "browser"])
+    assert.ok(existsSync(join(root, matrix.employees[key])));
+const employeesApi = spec.paths["/api/v1/admin/users"];
+assert.ok(employeesApi.post.responses["201"]);
+assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);
+assert.equal(
+    spec.paths["/api/v1/admin/users/{id}"].patch.requestBody.content["application/json"].schema.minProperties,
+    1,
+);
+assert.deepEqual(spec.paths["/api/v1/auth/password-reset/confirm"].post.security, []);
 const sessions = matrix.accountSessions;
 for (const key of ["server", "test", "csrf", "browser"]) assert.ok(existsSync(join(root, sessions[key])));
 for (const [verb, path] of [
@@ -209,6 +219,7 @@ const schema = matrix.schemaUpgrade;
 for (const path of [
     schema.keyMigration,
     schema.auditMigration,
+    schema.notificationsMigration,
     schema.migration,
     schema.organization,
     schema.clientAudit,
@@ -223,8 +234,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 10);
-assert.equal(schema.columns, 722);
+assert.equal(schema.version, 11);
+assert.equal(schema.columns, 746);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -233,6 +244,7 @@ for (const migration of [
     schema.generationMigration,
     schema.keyMigration,
     schema.auditMigration,
+    schema.notificationsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));

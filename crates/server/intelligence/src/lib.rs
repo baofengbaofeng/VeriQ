@@ -80,9 +80,10 @@ impl Actor {
 async fn authorize(db: &mut MySqlConnection, token: &[u8], w: i64, user: i64) -> Result<Actor> {
     let row=query("SELECT m.role,m.revision,s.csrf_hash FROM sessions s
         JOIN accounts a ON a.id=s.account_id AND a.deleted=0
+        LEFT JOIN account_security sec ON sec.account_id=a.id
         JOIN memberships m ON m.account_id=a.id AND m.deleted=0
         JOIN workspaces w ON w.id=m.workspace_id AND w.deleted=0
-        WHERE s.token_hash=? AND s.account_id=? AND m.workspace_id=?
+        WHERE IFNULL(sec.disabled,0)=0 AND s.token_hash=? AND s.account_id=? AND m.workspace_id=?
         AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND m.role IN ('ADMIN','EDITOR') FOR SHARE")
         .bind(token).bind(user).bind(w).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
     Ok(Actor {
@@ -138,9 +139,10 @@ pub async fn mcp(pool: &MySqlPool, token: &str, action: &str, input: Value) -> R
     let row = query(
         "SELECT g.id,g.workspace_id,g.created_by,g.membership_revision FROM mcp_grants g
         JOIN accounts a ON a.id=g.created_by AND a.deleted=0
+        LEFT JOIN account_security sec ON sec.account_id=a.id
         JOIN workspaces w ON w.id=g.workspace_id AND w.deleted=0
         JOIN memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND m.deleted=0
-        WHERE g.token_hash=? AND g.deleted=0 AND g.expires_at>UTC_TIMESTAMP(6)
+        WHERE IFNULL(sec.disabled,0)=0 AND g.token_hash=? AND g.deleted=0 AND g.expires_at>UTC_TIMESTAMP(6)
         AND m.role IN ('ADMIN','EDITOR') AND g.membership_revision=m.revision FOR SHARE",
     )
     .bind(hash(token))

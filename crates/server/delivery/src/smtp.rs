@@ -124,12 +124,32 @@ impl Transport {
     }
 }
 
+pub(super) struct Mail<'a> {
+    pub subject: &'static str,
+    pub event_id: &'a str,
+    pub body: &'a str,
+}
 pub(super) async fn send(
     host: &str,
     port: u16,
     from: &str,
     to: &str,
     event: &Notice,
+    transport: &Transport,
+) -> Outcome {
+    let mail = Mail {
+        subject: "VeriQ workspace event",
+        event_id: &event.event_id,
+        body: &event.body,
+    };
+    send_mail(host, port, from, to, &mail, transport).await
+}
+pub(super) async fn send_mail(
+    host: &str,
+    port: u16,
+    from: &str,
+    to: &str,
+    event: &Mail<'_>,
     transport: &Transport,
 ) -> Outcome {
     if !transport.valid(host) {
@@ -295,7 +315,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     socket: S,
     from: &str,
     to: &str,
-    n: &Notice,
+    n: &Mail<'_>,
     submitted: &mut bool,
     greeting: bool,
     auth: Option<&Auth>,
@@ -321,9 +341,10 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
         reply(&mut reader, code, Outcome::Retry).await?;
     }
     let message = format!(
-        "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: VeriQ workspace event\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
+        "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: {}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
         chrono::Utc::now().to_rfc2822(),
         n.event_id,
+        n.subject,
         n.body
     );
     *submitted = true;

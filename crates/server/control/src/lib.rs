@@ -4,6 +4,7 @@ mod audit_read;
 mod auth;
 mod client_audit;
 mod device_access;
+mod employees;
 mod evidence;
 mod jobs;
 mod maintenance;
@@ -146,6 +147,11 @@ impl App {
             std::env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:3000".into());
         anyhow::ensure!(
             origin.starts_with("https://") || origin.starts_with("http://127.0.0.1:"),
+            "invalid origin"
+        );
+        let parsed = reqwest::Url::parse(&origin).map_err(|_| anyhow::anyhow!("invalid origin"))?;
+        anyhow::ensure!(
+            parsed.origin().ascii_serialization() == origin && origin.len() <= 768,
             "invalid origin"
         );
         Ok(Self {
@@ -340,6 +346,9 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
                 veriq_identity::redeem(&r.app.pool, action, parse(r.body)?).await?,
             ))
         }
+        ("POST", ["auth", "password-reset"]) => employees::request_reset(r).await,
+        (_, ["admin", "users", rest @ ..]) => employees::handle(r, rest).await,
+        ("POST", ["auth", "password-reset", "confirm"]) => employees::confirm(r).await,
         ("POST", ["login"]) => auth::login(r).await,
         ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
         (_, ["uploads", aid, hash]) => uploads::dispatch(r, aid, hash).await,

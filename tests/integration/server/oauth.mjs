@@ -208,6 +208,13 @@ try {
     await api("me", issue({ exp: now + 450 }), 401);
     await api("account/profile", issue({ exp: now + 500 }), 401, { displayName: "must not be saved" }, "PATCH");
     assert.equal((await api("me", issue({ grant_id: randomUUID() }))).displayName, me.displayName);
+    const local = await api("login", null, 200, {
+        email: "admin@example.test",
+        password: process.env.VERIQ_ADMIN_PASSWORD,
+    });
+    const unseen = issue({ grant_id: randomUUID() });
+    await api("account/sessions/revoke", local.token, 200, {});
+    await api("me", unseen, 401);
     assert.ok(!output.includes(good) && !output.includes(password));
     console.log("Employee OAuth signatures, live revocation, stream closure and grant family logout passed");
 } finally {

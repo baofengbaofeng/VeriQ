@@ -192,11 +192,7 @@ pub(super) async fn change(
             .execute(&mut *tx)
             .await?;
     } else {
-        query("UPDATE sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
-            .bind(uid)
-            .bind(uid)
-            .execute(&mut *tx)
-            .await?;
+        veriq_identity::invalidate(&mut tx, uid, uid, action == ["password"]).await?;
     }
     tx.commit().await?;
     Ok(response(json!({})))

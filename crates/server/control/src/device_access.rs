@@ -155,7 +155,7 @@ pub(super) async fn handle(
             checked(g.user_ids.len() <= 100, INVALID)?;
             let mut members = std::collections::BTreeSet::new();
             for id in g.user_ids {
-                let uid:i64=query_scalar("SELECT m.account_id FROM memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 FOR SHARE")
+                let uid:i64=query_scalar("SELECT m.account_id FROM memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                     .bind(a.w).bind(&id).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
                 if uid != owner {
                     checked(!g.shared_with_workspace && members.insert(id), INVALID)?;
@@ -243,8 +243,7 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
             && (1..=100).contains(&size)
             && search.len() <= 512
             && uid.len() <= 45
-            && input.active != Some(false)
-            && input.user_disabled != Some(true),
+            && input.active != Some(false),
         INVALID,
     )?;
     let order = match input.sort.as_deref() {
@@ -254,18 +253,21 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     };
     let cond = " FROM memberships m JOIN accounts a ON a.id=m.account_id AND a.deleted=0
         LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
-        WHERE m.workspace_id=? AND m.deleted=0 AND (?='' OR a.public_id=?)
+        LEFT JOIN account_security sec ON sec.account_id=a.id
+        WHERE m.workspace_id=? AND m.deleted=0 AND (? IS NULL OR IFNULL(sec.disabled,0)=?) AND (?='' OR a.public_id=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',a.email,p.display_name)))>0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
         .bind(a.w)
+        .bind(input.user_disabled)
+        .bind(input.user_disabled)
         .bind(&uid)
         .bind(&uid)
         .bind(&search)
         .fetch_one(&mut *db)
         .await?;
-    let rows=query(&format!("SELECT a.public_id,a.email,COALESCE(p.display_name,a.email) AS label,m.role{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
-        .bind(a.w).bind(&uid).bind(&uid).bind(&search).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
-    let items=rows.iter().map(|v|json!({"userId":v.get::<String,_>("public_id"),"email":v.get::<String,_>("email"),"displayName":v.get::<String,_>("label"),"role":v.get::<String,_>("role"),"status":"ACTIVE","userDisabled":false})).collect::<Vec<_>>();
+    let rows=query(&format!("SELECT a.public_id,a.email,COALESCE(p.display_name,a.email) AS label,CAST(IFNULL(sec.disabled,0) AS SIGNED) AS blocked,m.role{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
+        .bind(a.w).bind(input.user_disabled).bind(input.user_disabled).bind(&uid).bind(&uid).bind(&search).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let items=rows.iter().map(|v|json!({"userId":v.get::<String,_>("public_id"),"email":v.get::<String,_>("email"),"displayName":v.get::<String,_>("label"),"role":v.get::<String,_>("role"),"status":"ACTIVE","userDisabled":v.get::<i64,_>("blocked")==1})).collect::<Vec<_>>();
     Ok(response(
         json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
     ))

@@ -41,7 +41,7 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
     let token = secret();
     let csrf = secret();
     let web = r.headers.contains_key("origin");
-    let inserted=query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM accounts WHERE deleted=0 AND id=? AND password_hash=?")
+    let inserted=query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM accounts WHERE deleted=0 AND id=? AND password_hash=? AND NOT EXISTS (SELECT 1 FROM account_security sec WHERE sec.account_id=accounts.id AND sec.disabled=1)")
  .bind(digest(&token)).bind(web.then(||digest(&csrf))).bind(uid).bind(row.get::<String,_>("password_hash")).execute(&mut *tx).await?;
     checked(inserted.rows_affected() == 1, UNAUTH)?;
     let mut data = me(&mut tx, uid, &token, None).await?;
@@ -91,7 +91,7 @@ pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     } else {
         "FOR SHARE"
     };
-    let session=query(&format!("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 {lock}")).bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
+    let session=query(&format!("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) {lock}")).bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
     checked(
         bound.is_none_or(|uid| uid == session.get::<i64, _>("account_id")),
         UNAUTH,

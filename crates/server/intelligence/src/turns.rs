@@ -214,7 +214,9 @@ pub(super) async fn command(
             let cid = conversation(db, a, p.conversation_id).await?;
             let fingerprint =
                 hash(json!([p.purpose, p.prompt, p.manual_id, p.context_digest]).to_string());
-            if let Some(prior)=query("SELECT public_id,digest,state FROM turns WHERE conversation_id=? AND request_key=?")
+            // Read the committed receipt after acquiring the workspace budget
+            // lock, even if authorization already opened a consistent snapshot.
+            if let Some(prior)=query("SELECT public_id,digest,state FROM turns WHERE conversation_id=? AND request_key=? FOR SHARE")
                 .bind(cid).bind(p.request_key.to_string()).fetch_optional(&mut *db).await? {
                 check(action=="send" && prior.get::<Vec<u8>,_>("digest")==fingerprint,STALE)?;
                 return Ok(json!({"turnId":prior.get::<String,_>("public_id"),"status":prior.get::<String,_>("state")}));

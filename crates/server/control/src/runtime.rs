@@ -244,9 +244,9 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let jobs=query("SELECT j.id,j.fence,p.resource_key FROM jobs j JOIN publications p ON j.publication_id=p.id WHERE j.workspace_id=? AND j.state='QUEUED' AND p.engine=?
  AND EXISTS (SELECT 1 FROM device_permissions dp
  JOIN memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND m.role IN ('ADMIN','EDITOR')
- JOIN accounts u ON u.id=m.account_id AND u.deleted=0
+ JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
  WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0
- AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
+ AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
  AND NOT EXISTS (
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
  SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
@@ -278,9 +278,9 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
 async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
     let allowed=query("SELECT dp.id FROM attempts a JOIN jobs j ON a.job_id=j.id
         JOIN memberships m ON m.workspace_id=j.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND m.role IN ('ADMIN','EDITOR')
-        JOIN accounts u ON u.id=m.account_id AND u.deleted=0
+        JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
         JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
-        WHERE a.id=? AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
+        WHERE a.id=? AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
         AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1)) FOR SHARE")
         .bind(pk).bind(credential).fetch_optional(db).await?;
     checked(allowed.is_some(), FORBIDDEN)

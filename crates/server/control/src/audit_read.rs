@@ -109,6 +109,9 @@ const RECORDS:&str="WITH records AS (
  FROM audit_events e LEFT JOIN accounts a ON a.public_id=e.actor
  LEFT JOIN accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,NULL) AS UNSIGNED)
  LEFT JOIN runtimes d ON d.workspace_id=e.workspace_id AND d.public_id=e.actor WHERE e.deleted=0
+ UNION ALL
+ SELECT e.public_id,NULL,'domain',e.operation,e.created_at,'success',e.actor_id,NULL,t.public_id
+ FROM administration_events e JOIN accounts t ON t.id=e.target_id WHERE e.deleted=0
 ), visible AS (
  SELECT r.pid,r.source,r.action,r.seen,r.outcome,r.target,COALESCE(a.public_id,r.device) AS actor,
  p.display_name AS actor_name,w.name AS workspace_name,w.public_id AS wid

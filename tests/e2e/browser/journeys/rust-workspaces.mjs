@@ -89,6 +89,20 @@ try {
     assert.ok(records.total > 0);
     await expect(first.locator(".vq-operation-audit-table tbody tr").first().locator("td").nth(1)).toBeVisible();
     await expect(first.locator(".vq-audit-query-error")).toHaveCount(0);
+    await first.goto("/admin/users");
+    await expect(first.locator(".vq-admin-user-table")).toBeVisible();
+    await first.locator(".vq-admin-user-create-trigger").click();
+    const employee = randomUUID() + "@example.test";
+    await first.locator("#new-user-email").fill(employee);
+    await first.locator("#new-user-name").fill("Test colleague");
+    await first.locator("#new-user-password").fill(randomUUID());
+    const result = first.waitForResponse(
+        (r) => r.url() === baseURL + "/api/v1/admin/users" && r.request().method() === "POST",
+    );
+    await first.locator(".vq-admin-user-create button[type=submit]").click();
+    assert.equal((await result).status(), 201);
+    await success(first);
+    await expect(first.locator(".vq-admin-user-email").filter({ hasText: employee })).toBeVisible();
     await first.goto("/notifications");
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);

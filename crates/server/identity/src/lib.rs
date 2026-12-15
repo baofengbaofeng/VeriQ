@@ -109,7 +109,8 @@ fn parse<T: DeserializeOwned>(input: Value) -> Result<T> {
     serde_json::from_value(input).map_err(|_| INVALID)
 }
 
-fn email(input: &str) -> Result<String> {
+/// Canonical interactive email. Service principals have a reserved namespace.
+pub fn email(input: &str) -> Result<String> {
     let (local, domain) = input.split_once('@').ok_or(INVALID)?;
     if local.is_empty()
         || local.len() > 64
@@ -165,7 +166,7 @@ async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
         "SELECT m.revision FROM memberships m JOIN accounts a ON a.id=m.account_id
         JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
-        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role='ADMIN' FOR SHARE",
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role='ADMIN' AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
     )
     .bind(w)
     .bind(actor)
@@ -202,6 +203,18 @@ async fn target(
 // A workspace administrator must never take over an employee from another workspace.
 // This recovery path excludes administrators, service accounts and shared accounts.
 async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()> {
+    if query(
+        "SELECT a.id FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id
+          LEFT JOIN account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0
+          AND IFNULL(s.disabled,0)=0 AND IFNULL(p.system_admin,0)=0 FOR SHARE",
+    )
+    .bind(uid)
+    .fetch_optional(&mut *db)
+    .await?
+    .is_none()
+    {
+        return Err(DENIED);
+    }
     let memberships: Vec<(i64, i64, String)> = sqlx::query_as(
         "SELECT workspace_id,revision,role FROM memberships
         WHERE account_id=? AND deleted=0 FOR UPDATE",
@@ -477,4 +490,22 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
         return Err(DENIED);
     }
     Ok(row.try_get("account_id")?)
+}
+
+/// Invalidate sessions and previously unseen OAuth grants under the caller's
+/// transaction. Credential changes supersede any outstanding recovery link.
+pub async fn invalidate(db: &mut Db, uid: i64, actor: i64, clear_reset: bool) -> Result<()> {
+    query("INSERT INTO account_security(account_id,revoked_at,created_by,updated_by)
+    VALUES(?,UTC_TIMESTAMP(6),?,?) ON DUPLICATE KEY UPDATE revoked_at=UTC_TIMESTAMP(6),updated_by=?")
+    .bind(uid).bind(actor).bind(actor).bind(actor).execute(&mut *db).await?;
+    if clear_reset {
+        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,mail_requested_at=NULL WHERE account_id=?")
+        .bind(uid).execute(&mut *db).await?;
+    }
+    query("UPDATE sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
+        .bind(actor)
+        .bind(uid)
+        .execute(db)
+        .await?;
+    Ok(())
 }

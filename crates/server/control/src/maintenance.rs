@@ -34,7 +34,8 @@ const OBSERVATIONS: &str =
     include_str!("../../../../database/mysql/migrations/0009_client_audit/up.sql");
 const NOTIFICATIONS: &str =
     include_str!("../../../../database/mysql/migrations/0010_notifications/up.sql");
-const MIGRATIONS: [(i64, &str); 10] = [
+const EMPLOYEES: &str = include_str!("../../../../database/mysql/migrations/0011_employees/up.sql");
+const MIGRATIONS: [(i64, &str); 11] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -45,6 +46,7 @@ const MIGRATIONS: [(i64, &str); 10] = [
     (8, WORKSPACE_KEYS),
     (9, OBSERVATIONS),
     (10, NOTIFICATIONS),
+    (11, EMPLOYEES),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -133,7 +135,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "9db6c9377954ee266d4481cccc448a4d04876fc1560a1eca3f40bcea3052a693",
+            == "6c7ff5abdcd7f7250dac1d99c0539f9f9119bb51f2555086ec8f583855479462",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -247,7 +249,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
     let mut tx = app.pool.begin().await?;
-    let allowed=query("SELECT m.id FROM memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
+    let allowed=query("SELECT m.id FROM memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let current=query("SELECT * FROM compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
@@ -396,6 +398,10 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
     if uploads::cleanup(app).await.is_err() {
         tracing::warn!(target:"veriq",event="upload.cleanup_failed");
     }
+    let recovery = employees::deliver_reset(app).await.unwrap_or_else(|_| {
+        tracing::error!(target:"veriq",event="recovery.unavailable");
+        false
+    });
     let delivered = veriq_delivery::deliver(&app.pool)
         .await
         .unwrap_or_else(|_| {
@@ -403,7 +409,7 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
             false
         });
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered)};
+    let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
     query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
     query("UPDATE outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))

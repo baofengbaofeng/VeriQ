@@ -108,12 +108,15 @@ impl Employee {
             JOIN memberships m ON m.account_id=a.id AND m.deleted=0
             JOIN workspaces w ON w.id=m.workspace_id AND w.deleted=0
             WHERE w.public_id=? AND a.public_id=? AND a.deleted=0 AND UTC_TIMESTAMP(6)<FROM_UNIXTIME(?)
+            AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id
+                AND (s.disabled=1 OR s.revoked_at>=FROM_UNIXTIME(?)) FOR SHARE)
             AND NOT EXISTS(SELECT 1 FROM access_links l WHERE l.email=a.email AND l.purpose='RESET'
-              AND l.consumed_at>=FROM_UNIXTIME(?)) FOR SHARE",
+              AND l.consumed_at>=FROM_UNIXTIME(?) FOR SHARE) FOR SHARE",
         )
         .bind(&self.workspace)
         .bind(self.account.to_string())
         .bind(self.exp)
+        .bind(self.authorized)
         .bind(self.authorized)
         .fetch_optional(&mut *db)
         .await?

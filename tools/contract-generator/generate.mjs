@@ -348,6 +348,99 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         });
     }
 }
+{
+    const directory = api + "admin/users";
+    const identifier = { type: "string", format: "uuid" };
+    const email = { type: "string", format: "email", maxLength: 254 };
+    const password = { type: "string", minLength: 12, maxLength: 512, pattern: "\\S", writeOnly: true };
+    const displayName = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
+    const bool = { type: "boolean" };
+    const date = { type: "string", format: "date-time" };
+    const object = (properties) => ({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required: Object.keys(properties),
+    });
+    const person = object({ id: identifier, email, displayName, systemAdmin: bool, disabled: bool, createdAt: date });
+    const count = { type: "integer", minimum: 0 };
+    const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"];
+    const page = object({
+        page: count,
+        size: count,
+        total: count,
+        totalPages: count,
+        items: {
+            type: "array",
+            items: object({
+                ...person.properties,
+                role: { type: ["string", "null"], enum: [...roles, null] },
+                isMember: bool,
+            }),
+        },
+    });
+    const patch = {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: { disabled: bool, systemAdmin: bool },
+    };
+    for (const [verb, suffix, body, output] of [
+        ["get", "", undefined, page],
+        ["post", "", object({ email, password, displayName, systemAdmin: bool }), person],
+        ["patch", "/{id}", patch, person],
+        ["post", "/{id}/reset-link", object({}), object({ url: { type: "string", format: "uri" }, expiresAt: date })],
+        ["post", "/{id}/sessions/revoke", object({}), object({})],
+    ]) {
+        const status = verb === "post" && !suffix ? "201" : "200";
+        path(verb, directory + suffix, "session", body, status);
+        const op = paths[directory + suffix][verb];
+        if (suffix) op.parameters[0].schema = identifier;
+        op.responses[status].content = { "application/json": { schema: output } };
+    }
+    const multi = (values) => ({
+        type: "array",
+        minItems: 1,
+        uniqueItems: true,
+        items: { type: "string", enum: values },
+    });
+    const groups = multi(["administrator", "standard"]);
+    for (const [name, schema] of Object.entries({
+        page: { type: "integer", minimum: 1, maximum: 10000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        disabled: bool,
+        systemAdmin: bool,
+        permissions: groups,
+        accountRole: groups,
+        workspaceId: identifier,
+        role: multi(roles),
+        membership: { type: "string", enum: ["member", "non-member"] },
+        sort: {
+            type: "string",
+            pattern:
+                "^(?:(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc)(?:,(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc))*)?$",
+        },
+    })) {
+        paths[directory].get.parameters.push({
+            name,
+            in: "query",
+            schema,
+            ...(schema.type === "array" ? { style: "form", explode: false } : {}),
+        });
+    }
+    const reset = api + "auth/password-reset";
+    path("post", reset, "public", object({ email }));
+    path(
+        "post",
+        reset + "/confirm",
+        "public",
+        object({
+            token: { type: "string", pattern: "^(?:vq_link_)?[0-9a-fA-F]{64}$", writeOnly: true },
+            newPassword: password,
+        }),
+    );
+}
 const clientActions = {
     ui: [
         "viewAccount",

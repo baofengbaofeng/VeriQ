@@ -1,0 +1,482 @@
+//! Installation employee management. A workspace grant alone never authorizes
+//! these operations. Credentials and reset URLs stay out of the event feed.
+use super::*;
+use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+use sqlx::{MySql, QueryBuilder};
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+struct Filter {
+    page: Option<i64>,
+    size: Option<i64>,
+    q: String,
+    sort: String,
+    disabled: Option<bool>,
+    system_admin: Option<bool>,
+    account_role: Option<String>,
+    permissions: Option<String>,
+    workspace_id: Option<Uuid>,
+    role: Option<String>,
+    membership: Option<String>,
+}
+const FIELDS:&str="a.public_id,a.email,COALESCE(NULLIF(p.display_name,''),a.email) AS display_name,
+ CAST(IFNULL(p.system_admin,0) AS SIGNED) AS is_admin,CAST(IFNULL(s.disabled,0) AS SIGNED) AS blocked,a.created_at";
+const PEOPLE: &str =
+    " FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
+ LEFT JOIN account_security s ON s.account_id=a.id";
+const BASE: &str = " WHERE a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'";
+
+fn person(row: &MySqlRow) -> Value {
+    json!({"id":row.get::<String,_>("public_id"),"email":row.get::<String,_>("email"),"displayName":row.get::<String,_>("display_name"),
+ "createdAt":timestamp(row.get("created_at")),"disabled":row.get::<i64,_>("blocked")==1,"systemAdmin":row.get::<i64,_>("is_admin")==1})
+}
+fn choices(raw: &str, allowed: &[&str]) -> Result<()> {
+    let mut names = std::collections::HashSet::new();
+    checked(
+        raw.split(',')
+            .all(|v| allowed.contains(&v) && names.insert(v)),
+        INVALID,
+    )
+}
+impl Filter {
+    fn order(&self) -> Result<String> {
+        let mut fields = std::collections::HashSet::new();
+        let mut terms = Vec::new();
+        for term in self.sort.split(',').filter(|_| !self.sort.is_empty()) {
+            let (name, dir) = term.split_once(':').ok_or(INVALID)?;
+            checked(fields.insert(name), INVALID)?;
+            let col = match name {
+                "createdAt" => "a.created_at",
+                "disabled" => "blocked",
+                "systemAdmin" => "is_admin",
+                "role" if self.workspace_id.is_some() => "m.role",
+                "membership" if self.workspace_id.is_some() => "(m.id IS NOT NULL)",
+                _ => return Err(INVALID),
+            };
+            let direction = match dir {
+                "asc" => "ASC",
+                "desc" => "DESC",
+                _ => return Err(INVALID),
+            };
+            terms.push(format!("{col} {direction}"));
+        }
+        terms.push("a.id DESC".to_owned());
+        Ok(terms.join(","))
+    }
+    fn sql(&self, count: bool) -> Result<QueryBuilder<'static, MySql>> {
+        let mut q = QueryBuilder::new("SELECT ");
+        if count {
+            q.push("COUNT(*)");
+        } else {
+            q.push(FIELDS).push(",m.role");
+        }
+        q.push(PEOPLE).push(" LEFT JOIN workspaces w ON w.public_id=").push_bind(self.workspace_id.map(|v|v.to_string()))
+        .push(" AND w.deleted=0 LEFT JOIN memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND m.deleted=0").push(BASE);
+        if !self.q.is_empty() {
+            q.push(" AND LOCATE(LOWER(")
+                .push_bind(self.q.trim().to_string())
+                .push("),LOWER(CONCAT_WS(' ',a.email,p.display_name)))>0");
+        }
+        if let Some(disabled) = self.disabled {
+            q.push(" AND IFNULL(s.disabled,0)=").push_bind(disabled);
+        }
+        if let Some(admin) = self.system_admin {
+            q.push(" AND IFNULL(p.system_admin,0)=").push_bind(admin);
+        }
+        for value in [&self.account_role, &self.permissions]
+            .into_iter()
+            .flatten()
+        {
+            choices(value, &["administrator", "standard"])?;
+            if !value.contains(',') {
+                q.push(" AND IFNULL(p.system_admin,0)=")
+                    .push_bind(value == "administrator");
+            }
+        }
+        if let Some(role) = &self.role {
+            choices(role, &["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])?;
+            if self.workspace_id.is_some() {
+                q.push(" AND FIND_IN_SET(m.role,")
+                    .push_bind(role.clone())
+                    .push(")>0");
+            }
+        }
+        if let Some(value) = &self.membership {
+            checked(matches!(value.as_str(), "member" | "non-member"), INVALID)?;
+            if self.workspace_id.is_some() {
+                q.push(if value == "member" {
+                    " AND m.id IS NOT NULL"
+                } else {
+                    " AND m.id IS NULL"
+                });
+            }
+        }
+        Ok(q)
+    }
+}
+async fn list(db: &mut Db, args: &str) -> Result<Response> {
+    let f: Filter = serde_urlencoded::from_str(args).map_err(|_| INVALID)?;
+    let (page, size) = (f.page.unwrap_or(1), f.size.unwrap_or(25));
+    checked(
+        (1..=10_000_000).contains(&page) && (1..=100).contains(&size) && f.q.len() <= 512,
+        INVALID,
+    )?;
+    let order = f.order()?;
+    let total: i64 = f
+        .sql(true)?
+        .build_query_scalar()
+        .fetch_one(&mut *db)
+        .await?;
+    let rows = f
+        .sql(false)?
+        .push(" ORDER BY ")
+        .push(order)
+        .push(" LIMIT ")
+        .push_bind(size)
+        .push(" OFFSET ")
+        .push_bind((page - 1) * size)
+        .build()
+        .fetch_all(db)
+        .await?;
+    let items: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let mut value = person(row);
+            let role: Option<String> = row.get("role");
+            value["isMember"] = json!(role.is_some());
+            value["role"] = json!(role);
+            value
+        })
+        .collect();
+    Ok(response(
+        json!({"items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Create {
+    email: String,
+    display_name: String,
+    password: String,
+    system_admin: bool,
+}
+fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Change {
+    #[serde(default, deserialize_with = "flag")]
+    disabled: Option<bool>,
+    #[serde(default, deserialize_with = "flag")]
+    system_admin: Option<bool>,
+}
+async fn password_hash(app: &App, password: String) -> Result<String> {
+    checked(
+        password.trim().chars().count() >= 12 && password.len() <= 512,
+        INVALID,
+    )?;
+    let permit = app
+        .hashers
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Fault(429, "IDENTITY_BUSY"))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let salt = SaltString::generate(&mut rand::rngs::OsRng);
+        Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|v| v.to_string())
+            .map_err(|_| BUSY)
+    })
+    .await
+    .map_err(|_| BUSY)?
+}
+
+async fn admin(db: &mut Db, uid: i64) -> Result<()> {
+    checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
+    .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
+}
+async fn audit_change(db: &mut Db, uid: i64, target: i64, action: &str) -> Result<()> {
+    query("INSERT INTO administration_events(public_id,actor_id,target_id,operation,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+    .bind(id()).bind(uid).bind(target).bind(action).bind(uid).bind(uid).execute(db).await?;
+    Ok(())
+}
+async fn employee(db: &mut Db, target: i64) -> Result<Value> {
+    let row = query(&format!("SELECT {FIELDS}{PEOPLE}{BASE} AND a.id=?"))
+        .bind(target)
+        .fetch_one(db)
+        .await?;
+    Ok(person(&row))
+}
+async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Response> {
+    let pk=query("INSERT INTO accounts(public_id,email,password_hash,created_by,updated_by) VALUES(?,?,?,?,?)")
+    .bind(id()).bind(new.email).bind(hash).bind(uid).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
+    query("INSERT INTO account_profiles(account_id,display_name,system_admin,created_by,updated_by) VALUES(?,?,?,?,?)")
+    .bind(pk).bind(new.display_name.trim()).bind(new.system_admin).bind(uid).bind(uid).execute(&mut *db).await?;
+    audit_change(db, uid, pk, "user.created").await?;
+    Ok((StatusCode::CREATED, Json(employee(db, pk).await?)).into_response())
+}
+async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
+    // ADMIN is the highest authority on installations predating explicit owner grants.
+    let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
+    WHERE m.account_id=? AND m.role IN ('ADMIN','OWNER') AND m.deleted=0 AND w.deleted=0 ORDER BY w.id FOR UPDATE")
+    .bind(target).fetch_all(&mut *db).await?;
+    for workspace in held {
+        checked(
+            query(
+                "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
+        LEFT JOIN account_security s ON s.account_id=a.id
+        WHERE m.workspace_id=? AND m.account_id<>? AND m.role IN ('ADMIN','OWNER') AND m.deleted=0
+        AND a.deleted=0 AND IFNULL(s.disabled,0)=0 ORDER BY m.id LIMIT 1 FOR SHARE",
+            )
+            .bind(workspace)
+            .bind(target)
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some(),
+            Fault(409, "LAST_OWNER"),
+        )?;
+    }
+    Ok(())
+}
+async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Response> {
+    checked(
+        patch.disabled.is_some() || patch.system_admin.is_some(),
+        INVALID,
+    )?;
+    if patch.disabled == Some(true) {
+        ensure_replacement(db, target).await?;
+        query("UPDATE memberships SET revision=revision+1,updated_by=? WHERE account_id=? AND deleted=0")
+        .bind(uid).bind(target).execute(&mut *db).await?;
+    }
+    if let Some(value) = patch.system_admin {
+        query("INSERT INTO account_profiles(account_id,system_admin,created_by,updated_by) VALUES(?,?,?,?)
+        ON DUPLICATE KEY UPDATE system_admin=?,updated_by=?")
+        .bind(target).bind(value).bind(uid).bind(uid).bind(value).bind(uid).execute(&mut *db).await?;
+    }
+    if let Some(value) = patch.disabled {
+        query("INSERT INTO account_security(account_id,disabled,created_by,updated_by) VALUES(?,?,?,?)
+        ON DUPLICATE KEY UPDATE disabled=?,updated_by=?")
+        .bind(target).bind(value).bind(uid).bind(uid).bind(value).bind(uid).execute(&mut *db).await?;
+    }
+    // Self-modification is refused and this transaction holds the acting admin's
+    // live account and system_admin grant, so at least that administrator remains.
+    if patch.disabled == Some(true) || patch.system_admin == Some(false) {
+        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,updated_by=? WHERE reset_issuer=?")
+        .bind(uid).bind(target).execute(&mut *db).await?;
+    }
+    query("UPDATE access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    AND email=(SELECT email FROM accounts WHERE id=?)").bind(uid).bind(target).execute(&mut *db).await?;
+    veriq_identity::invalidate(db, target, uid, true).await?;
+    audit_change(db, uid, target, "user.updated").await?;
+    Ok(response(employee(db, target).await?))
+}
+async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Response> {
+    let token = secret();
+    query("INSERT INTO account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=account_security.id")
+    .bind(target).bind(uid).bind(uid).execute(&mut *db).await?;
+    let issued = query(
+        "UPDATE account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
+    reset_issuer=?,updated_by=? WHERE account_id=? AND disabled=0",
+    )
+    .bind(digest(&token))
+    .bind(uid)
+    .bind(uid)
+    .bind(target)
+    .execute(&mut *db)
+    .await?;
+    checked(issued.rows_affected() == 1, Fault(409, "USER_DISABLED"))?;
+    let expiry = query_scalar("SELECT reset_expiry FROM account_security WHERE account_id=?")
+        .bind(target)
+        .fetch_one(&mut *db)
+        .await?;
+    audit_change(db, uid, target, "reset.issued").await?;
+    Ok(response(
+        json!({"url":format!("{origin}/reset/confirm#token={token}"),"expiresAt":timestamp(expiry)}),
+    ))
+}
+
+pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
+    checked(r.employee.is_none(), FORBIDDEN)?;
+    let mut tx = r.app.pool.begin().await?;
+    let uid = auth::actor(&mut tx, r).await?;
+    admin(&mut tx, uid).await?;
+    if r.method == "GET" && rest.is_empty() {
+        let reply = list(&mut tx, r.query).await?;
+        tx.commit().await?;
+        return Ok(reply);
+    }
+    checked(r.query.is_empty(), INVALID)?;
+    tx.commit().await?;
+    // No password work while holding database locks. Recheck the originating
+    // session and installation grant in the transaction that commits the change.
+    let mut new = None;
+    if r.method == "POST" && rest.is_empty() {
+        let mut input: Create = parse(r.body)?;
+        input.email = veriq_identity::email(&input.email)?;
+        checked(
+            (1..=160).contains(&input.display_name.trim().chars().count())
+                && !input.display_name.chars().any(char::is_control),
+            INVALID,
+        )?;
+        let hash = password_hash(r.app, std::mem::take(&mut input.password)).await?;
+        new = Some((input, hash));
+    }
+    let mut tx = r.app.pool.begin().await?;
+    // Serialize competing administrator changes on the installation bootstrap row.
+    query("SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE")
+        .fetch_one(&mut *tx)
+        .await?;
+    checked(auth::actor(&mut tx, r).await? == uid, UNAUTH)?;
+    admin(&mut tx, uid).await?;
+    let reply = if let Some((input, hash)) = new {
+        create(&mut tx, uid, input, hash).await?
+    } else {
+        let key = Uuid::parse_str(rest.first().ok_or(MISSING)?).map_err(|_| INVALID)?;
+        let target:i64=query_scalar("SELECT id FROM accounts WHERE public_id=? AND deleted=0 AND password_hash<>'SERVICE_DISABLED' FOR UPDATE")
+        .bind(key.to_string()).fetch_one(&mut *tx).await?;
+        checked(uid != target, Fault(409, "SELF_USER_OPERATION_FORBIDDEN"))?;
+        match (r.method, &rest[1..]) {
+            ("PATCH", []) => change(&mut tx, uid, target, parse(r.body)?).await?,
+            ("POST", ["reset-link"]) => {
+                let _: Empty = parse(r.body)?;
+                issue(&mut tx, uid, target, &r.app.origin).await?
+            }
+            ("POST", ["sessions", "revoke"]) => {
+                let _: Empty = parse(r.body)?;
+                veriq_identity::invalidate(&mut tx, target, uid, false).await?;
+                audit_change(&mut tx, uid, target, "sessions.revoked").await?;
+                response(json!({}))
+            }
+            _ => return Err(MISSING),
+        }
+    };
+    tx.commit().await?;
+    Ok(reply)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Reset {
+    token: String,
+    new_password: String,
+}
+
+pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
+    checked(r.query.is_empty(), INVALID)?;
+    let input: Reset = parse(r.body)?;
+    if input.token.starts_with("vq_link_") {
+        let _permit = r
+            .app
+            .hashers
+            .try_acquire()
+            .map_err(|_| Fault(429, "IDENTITY_BUSY"))?;
+        veriq_identity::redeem(
+            &r.app.pool,
+            "reset-password",
+            json!({"token":input.token,"password":input.new_password}),
+        )
+        .await?;
+        return Ok(response(json!({})));
+    }
+    checked(
+        input.token.len() == 64 && input.token.bytes().all(|v| v.is_ascii_hexdigit()),
+        INVALID,
+    )?;
+    let token = digest(&input.token);
+    let target:i64=query_scalar("SELECT account_id FROM account_security WHERE reset_hash=? AND disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)")
+    .bind(&token).fetch_optional(&r.app.pool).await?.ok_or(FORBIDDEN)?;
+    let password = password_hash(r.app, input.new_password).await?;
+    let mut tx = r.app.pool.begin().await?;
+    query("SELECT id FROM accounts WHERE id=? AND deleted=0 FOR UPDATE")
+        .bind(target)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(FORBIDDEN)?;
+    query("UPDATE access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    AND email=(SELECT email FROM accounts WHERE id=?)").bind(target).bind(target).execute(&mut *tx).await?;
+    let row=query("SELECT s.reset_issuer FROM account_security s JOIN accounts a ON s.account_id=a.id
+    WHERE s.account_id=? AND a.deleted=0 AND s.reset_hash=? AND s.disabled=0 AND s.reset_expiry>UTC_TIMESTAMP(6) FOR UPDATE")
+    .bind(target).bind(&token).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+    if let Some(issuer) = row.get::<Option<i64>, _>("reset_issuer") {
+        admin(&mut tx, issuer).await?;
+    }
+    query("UPDATE accounts SET password_hash=?,updated_by=? WHERE id=?")
+        .bind(password)
+        .bind(target)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    veriq_identity::invalidate(&mut tx, target, target, true).await?;
+    audit_change(&mut tx, target, target, "password.reset").await?;
+    tx.commit().await?;
+    Ok(response(json!({})))
+}
+
+pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Email {
+        email: String,
+    }
+    checked(r.query.is_empty(), INVALID)?;
+    let input: Email = parse(r.body)?;
+    let email = veriq_identity::email(&input.email)?;
+    // Do not let the response reveal existence, suspension or relay status.
+    // Limit concurrent lookups and coalesce duplicate requests on all nodes.
+    static LOOKUPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+    if let Ok(permit) = LOOKUPS.try_acquire() {
+        let pool = r.app.pool.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let result=query("INSERT INTO account_security(account_id,mail_requested_at,created_by,updated_by)
+                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM accounts a WHERE a.email=? AND a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'
+                ON DUPLICATE KEY UPDATE mail_requested_at=IF(disabled=0 AND (mail_requested_at IS NULL OR mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
+                    AND (reset_hash IS NULL OR reset_expiry<=UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6),mail_requested_at)")
+                .bind(email).execute(&pool).await;
+            if result.is_err() {
+                tracing::error!(target:"veriq",event="recovery.queue_failed");
+            }
+        });
+    }
+    Ok(response(json!({})))
+}
+
+pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
+    let Some(relay) = veriq_delivery::RecoveryRelay::configured()? else {
+        return Ok(false);
+    };
+    let mut tx = app.pool.begin().await?;
+    let Some(row)=query("SELECT s.account_id,a.email FROM account_security s JOIN accounts a ON a.id=s.account_id
+        WHERE a.deleted=0 AND s.disabled=0 AND s.mail_requested_at>UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
+        AND (s.mail_processed_at IS NULL OR s.mail_requested_at>s.mail_processed_at)
+        AND (s.reset_hash IS NULL OR s.reset_expiry<=UTC_TIMESTAMP(6))
+        ORDER BY s.mail_requested_at,s.id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        .fetch_optional(&mut *tx).await? else{tx.commit().await?;return Ok(false)};
+    let target: i64 = row.get("account_id");
+    let token = secret();
+    let hash = digest(&token);
+    query(
+        "UPDATE account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
+        reset_issuer=NULL,mail_processed_at=UTC_TIMESTAMP(6),updated_by=? WHERE account_id=?",
+    )
+    .bind(&hash)
+    .bind(target)
+    .bind(target)
+    .execute(&mut *tx)
+    .await?;
+    audit_change(&mut tx, target, target, "reset.mail.issued")
+        .await
+        .map_err(|_| anyhow::anyhow!("Recovery audit unavailable"))?;
+    tx.commit().await?;
+    // SMTP never holds a database transaction. An uncertain handoff cannot
+    // invalidate a newer link, or be retried with the same credential.
+    let url = format!("{}/reset/confirm#token={token}", app.origin);
+    if relay.send(row.get("email"), &url).await.is_err() {
+        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL WHERE account_id=? AND reset_hash=?")
+            .bind(target).bind(hash).execute(&app.pool).await?;
+    }
+    Ok(true)
+}

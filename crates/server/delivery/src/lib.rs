@@ -354,5 +354,66 @@ async fn process(pool: &MySqlPool, targets: &[Target]) -> Result<bool> {
     Ok(false)
 }
 
+/// Recovery uses a separate installation relay. No workspace notification
+/// target can redirect a recovery link or receive it via a webhook.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryRelay {
+    host: String,
+    port: u16,
+    from: String,
+    #[serde(default)]
+    transport: smtp::Transport,
+}
+impl RecoveryRelay {
+    pub fn configured() -> Result<Option<Self>> {
+        let Ok(raw) = env::var("VERIQ_RECOVERY_SMTP") else {
+            return Ok(None);
+        };
+        let relay: Self =
+            serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid recovery relay"))?;
+        ensure!(
+            relay.port > 0
+                && smtp::valid_host(&relay.host)
+                && smtp::mailbox(&relay.from)
+                && relay.transport.valid(&relay.host),
+            "Invalid recovery relay"
+        );
+        Ok(Some(relay))
+    }
+    pub async fn send(&self, to: &str, link: &str) -> Result<()> {
+        ensure!(
+            smtp::mailbox(to) && link.len() <= 900 && !link.chars().any(char::is_control),
+            "Invalid recovery mail"
+        );
+        let event = Uuid::new_v4().to_string();
+        let body = zeroize::Zeroizing::new(format!(
+            "Reset your VeriQ password within 15 minutes.\r\n{link}\r\nIf you did not request this message, you can ignore it."
+        ));
+        let mail = smtp::Mail {
+            event_id: &event,
+            subject: "VeriQ password reset",
+            body: &body,
+        };
+        let started = std::time::Instant::now();
+        let outcome = smtp::send_mail(
+            &self.host,
+            self.port,
+            &self.from,
+            to,
+            &mail,
+            &self.transport,
+        )
+        .await;
+        let proc_time = started.elapsed().as_secs_f64();
+        if outcome != Outcome::Sent {
+            tracing::error!(target:"veriq",tag="_com_smtp_failure",event="recovery.failed",uri="account.recovery",proc_time,errno=outcome.name(),errmsg="Recovery delivery was not acknowledged");
+            return Err(anyhow!("Recovery delivery was not acknowledged"));
+        }
+        tracing::info!(target:"veriq",tag="_com_smtp_success",event="recovery.sent",uri="account.recovery",proc_time);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests;

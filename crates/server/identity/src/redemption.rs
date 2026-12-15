@@ -132,6 +132,15 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
     .fetch_optional(&mut *db)
     .await?;
     let (uid, public) = if let Some(row) = account {
+        let current: i64 = row.try_get("id")?;
+        if query("SELECT id FROM account_security WHERE account_id=? AND disabled=1 FOR SHARE")
+            .bind(current)
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some()
+        {
+            return Err(DENIED);
+        }
         if proof.previous.as_deref() != Some(row.try_get::<&str, _>("password_hash")?) {
             return Err(DENIED);
         }
@@ -164,11 +173,7 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             .bind(uid)
             .execute(&mut *db)
             .await?;
-        query("UPDATE sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
-            .bind(uid)
-            .bind(uid)
-            .execute(&mut *db)
-            .await?;
+        invalidate(db, uid, uid, true).await?;
         "password.reset"
     } else {
         let current: Option<(i64, i8)> = sqlx::query_as(
