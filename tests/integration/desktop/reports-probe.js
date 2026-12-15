@@ -61,6 +61,11 @@ window.addEventListener("load", async () => {
             (await bridge.lifecycle("stop").then(() => "unexpected", String)) === "AGENT_SCOPE_DENIED",
             "viewer cannot stop",
         );
+        check(
+            (await bridge.local({ operation: "onlineStart" }).then(() => "unexpected", String)) ===
+                "AGENT_SCOPE_DENIED",
+            "viewer cannot start",
+        );
         const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
         const preview = (local, id) => bridge.artifact({ local, runId, attemptId, artifactId: id, action: "preview" });
         check(
@@ -102,6 +107,23 @@ window.addEventListener("load", async () => {
         await bridge.lifecycle("stop");
         const stopped = (await bridge.state()).agent;
         check(stopped.pid === 0 && !stopped.online, "stopped");
+        const started = await bridge.local({ operation: "onlineStart" });
+        const replacement = (await bridge.state()).agent;
+        check(
+            replacement.online &&
+                replacement.pid > 0 &&
+                replacement.pid !== status.pid &&
+                replacement.device.id === device.id &&
+                started.paused === false &&
+                started.settings.revision === 5 &&
+                replacement.historyCount === 1,
+            "restarted paused then resumed",
+        );
+        await bridge.local({ operation: "onlineStop" });
+        await bridge.local({ operation: "onlineStart" });
+        check((await bridge.state()).agent.pid === replacement.pid, "resume without respawn");
+        await bridge.lifecycle("stop");
+        check((await bridge.state()).agent.pid === 0, "second stop");
         await bridge.logout();
         for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) > 0; i++) {
             await new Promise((resolve) => setTimeout(resolve, 20));

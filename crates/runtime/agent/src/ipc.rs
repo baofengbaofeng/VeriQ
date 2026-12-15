@@ -275,7 +275,9 @@ pub async fn register(
         sqlx::query_as("SELECT binding,settings FROM desired_state ORDER BY id DESC LIMIT 1")
             .fetch_optional(&db.0)
             .await?;
+    let restarting = std::env::var_os("VERIQ_START_PAUSED").is_some();
     let Some((binding, raw)) = stored else {
+        ensure!(!restarting, "cannot restart an unbound profile");
         return Ok((api.register().await?, listen(root)?));
     };
     let (server, workspace, device, owner): (String, Uuid, Uuid, String) =
@@ -284,6 +286,14 @@ pub async fn register(
         server == api.server && user == owner,
         "profile scope mismatch"
     );
+    if restarting {
+        ensure!(
+            std::env::var("VERIQ_START_PAUSED")? == "1"
+                && std::env::var("VERIQ_DEVICE")? == device.to_string()
+                && std::env::var("VERIQ_WORKSPACE")? == workspace.to_string(),
+            "profile scope mismatch"
+        );
+    }
     let settings: Settings = serde_json::from_str(&raw)?;
     settings.validate()?;
     let active = db.active().await?;

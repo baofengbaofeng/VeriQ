@@ -468,7 +468,17 @@ pub async fn run() -> Result<()> {
     let limit = env::var("VERIQ_LIMIT")
         .unwrap_or_else(|_| "1".into())
         .parse()?;
-    let (settings, paused) = db.policy(&binding, limit).await?;
+    let (mut settings, mut paused) = db.policy(&binding, limit).await?;
+    // A desktop restart must recover outstanding work, but cannot take new
+    // claims until the host has revalidated the session and sent resume.
+    if env::var_os("VERIQ_START_PAUSED").is_some() && !paused {
+        settings.revision = settings
+            .revision
+            .checked_add(1)
+            .context("settings revision overflow")?;
+        paused = true;
+        db.update(&binding, &settings, paused).await?;
+    }
     let metrics = Metrics::read(&root, Metrics::default())?;
     let rotation = presence.rotation()?;
     let rt = Runtime {

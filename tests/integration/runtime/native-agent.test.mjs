@@ -30,6 +30,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         : null;
     const imageId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let reads = 0;
+    let registrations = 0;
     let revoked = false;
     const reportReceipt = randomUUID();
     const cursors = new Map();
@@ -109,10 +110,12 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             return res.end(JSON.stringify(cursor));
         }
         const body = JSON.parse(Buffer.concat(chunks));
-        if (req.url.endsWith("/presence"))
+        if (req.url.endsWith("/presence")) {
+            registrations++;
             return res.end(
                 JSON.stringify({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", engineId, quota: 1 }),
             );
+        }
         if (req.url.endsWith("/offline")) {
             for (const { sha256, size } of body.manifest.artifacts) {
                 if (!cursors.has(sha256))
@@ -193,6 +196,14 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         const identity = (await exec("whoami.exe")).stdout.trim();
         await exec("icacls.exe", [env.VERIQ_TOKEN_FILE, "/setowner", identity]);
     }
+    await assert.rejects(
+        exec(agent, [], {
+            env: { ...env, VERIQ_START_PAUSED: "1", VERIQ_DEVICE: randomUUID() },
+            timeout: 10000,
+        }),
+        (e) => e.code > 0 && !e.killed,
+    );
+    assert.equal(registrations, 0, "a mismatched restart cannot acquire a remote lease");
     child = spawn(agent, [], { env, stdio: ["ignore", "ignore", "inherit"] });
     const invoke = async (op, vars = env) =>
         JSON.parse((await exec(binary("veriq"), ["local", op], { env: vars, timeout: 10000 })).stdout);
@@ -228,6 +239,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
                     XDG_CACHE_HOME: join(dir, "cache"),
                     XDG_CONFIG_HOME: join(dir, "config"),
                     VERIQ_ORIGIN: origin,
+                    VERIQ_SERVER: origin,
+                    VERIQ_TOKEN_FILE: env.VERIQ_TOKEN_FILE,
+                    VERIQ_AGENT: agent,
                     VERIQ_LOG_PROBE: "1",
                     VERIQ_REPORT_HOST_TEST: "1",
                     VERIQ_EMPLOYEE_TOKEN_FILE: file,
@@ -251,6 +265,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "timeline",
             "artifacts",
             "viewer cannot stop",
+            "viewer cannot start",
             "preview mismatch",
             "isolated preview",
             "isolated trace",
@@ -263,6 +278,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "denied",
             "denied",
             "stopped",
+            "restarted paused then resumed",
+            "resume without respawn",
+            "second stop",
             "preview closed",
         ]);
         assert.equal(child.exitCode, 0);
@@ -289,7 +307,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
         assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS isolated screenshot and Playwright trace actions with dark theme and logout cleanup, confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS isolated screenshot and Playwright trace actions with dark theme and logout cleanup, confirmed stop, scope-checked restart and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
 });

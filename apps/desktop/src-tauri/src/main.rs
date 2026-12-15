@@ -11,6 +11,7 @@ mod lifecycle;
 mod operations;
 mod preview;
 mod recording;
+mod restart;
 mod trace;
 mod update;
 
@@ -491,6 +492,9 @@ async fn agent(
     command: Command,
 ) -> Result<Value> {
     check(&window)?;
+    if matches!(command, Command::Resume) {
+        return restart::resume(&window, session, scope).await;
+    }
     let host = session.lock().await;
     if matches!(command, Command::Report { .. })
         || host.binding != scope

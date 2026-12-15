@@ -188,6 +188,22 @@ pub async fn maintenance(
     Ok((lock, backup.ok_or("AGENT_STOP_UNCONFIRMED")?))
 }
 
+pub(super) fn owner_file(root: &Path) -> Result<std::fs::File> {
+    #[cfg(unix)]
+    let lock = std::fs::File::open(root).map_err(|_| "AGENT_PROFILE_DENIED")?;
+    #[cfg(windows)]
+    let lock = {
+        let path = root.join("owner.lock");
+        veriq_platform_native::private_path(&path, false).map_err(|_| "AGENT_PROFILE_DENIED")?;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|_| "AGENT_PROFILE_DENIED")?
+    };
+    Ok(lock)
+}
+
 async fn shutdown(
     root: &Path,
     scope: &Scope,
@@ -234,18 +250,7 @@ async fn shutdown(
             None
         };
         drop(socket);
-        #[cfg(unix)]
-        let lock = std::fs::File::open(root).map_err(|_| FAILED)?;
-        #[cfg(windows)]
-        let lock = {
-            let path = root.join("owner.lock");
-            veriq_platform_native::private_path(&path, false).map_err(|_| FAILED)?;
-            std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(path)
-                .map_err(|_| FAILED)?
-        };
+        let lock = owner_file(root)?;
         loop {
             if read_nonce(root)? != expected {
                 return Err(FAILED);
@@ -275,9 +280,13 @@ async fn exchange(
     scope: &Scope,
     id: &str,
     mut payload: Value,
+    expected: Option<&str>,
 ) -> Result<Value> {
     let status = payload["op"] == "status";
     let nonce = read_nonce(root)?;
+    if expected.is_some_and(|value| value != nonce) {
+        return Err("AGENT_SCOPE_DENIED");
+    }
     payload["nonce"] = json!(nonce.trim());
     if status {
         payload["keepAlive"] = json!(true);
@@ -366,6 +375,15 @@ fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
 }
 
 pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> Result<Value> {
+    send_bound(pool, root, scope, command, None).await
+}
+pub(super) async fn send_bound(
+    pool: &Pool,
+    root: &Path,
+    scope: &Scope,
+    command: Command,
+    expected: Option<&str>,
+) -> Result<Value> {
     if let Command::Report { request } = &command
         && !request.valid(&scope.workspace)
     {
@@ -383,7 +401,7 @@ pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> 
     payload["v"] = json!(1);
     tokio::time::timeout(
         std::time::Duration::from_secs(4),
-        exchange(pool, root, scope, &id, payload),
+        exchange(pool, root, scope, &id, payload, expected),
     )
     .await
     .map_err(|_| {
