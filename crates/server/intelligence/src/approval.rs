@@ -180,3 +180,63 @@ pub(super) async fn command(
     a.audit(db, "defect.apply", &id).await?;
     Ok(receipt)
 }
+
+/// The HTTP adapter has already bound the employee cookie and, for a write,
+/// validated Origin and CSRF. Re-check entitlement on this same transaction.
+pub async fn review_mcp(
+    db: &mut MySqlConnection,
+    token: &[u8],
+    workspace: i64,
+    user: i64,
+    id: Uuid,
+    decision: Option<(String, bool)>,
+) -> Result<Value> {
+    let actor = authorize(db, token, workspace, user).await?;
+    check(actor.web, FORBIDDEN)?;
+    // A native Web proposal must not become reviewable at the MCP URL.
+    let row = query("SELECT w.public_id,w.name,COALESCE(k.workspace_key,w.public_id) AS directory_key,
+        DATE_FORMAT(p.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS expires,
+        CAST(p.expires_at<=UTC_TIMESTAMP(6) AS SIGNED) AS expired
+        FROM approvals p JOIN workspaces w ON w.id=p.workspace_id AND w.deleted=0
+        LEFT JOIN workspace_keys k ON k.workspace_id=w.id AND k.deleted=0
+        WHERE p.workspace_id=? AND p.public_id=? AND p.created_by=? AND p.grant_id IS NOT NULL AND p.deleted=0
+        FOR UPDATE OF p")
+        .bind(workspace).bind(id.to_string()).bind(user).fetch_optional(&mut *db).await?.ok_or(MISSING)?;
+    check(
+        row.get::<i64, _>("expired") == 0,
+        error(410, "OPERATION_EXPIRED"),
+    )?;
+    let reading = decision.is_none();
+    let result = match decision {
+        None => command(db, actor, "approval", json!({"id":id})).await?,
+        Some((digest, approve)) => {
+            command(
+                db,
+                actor,
+                "decide",
+                json!({"id":id,"digest":digest,"approve":approve}),
+            )
+            .await?
+        }
+    };
+    let state = match result["state"].as_str().ok_or(STORAGE)? {
+        "PENDING" => "PENDING_APPROVAL",
+        s @ ("APPROVED" | "REJECTED" | "APPLIED") => s,
+        _ => return Err(STORAGE),
+    };
+    let mut data = json!({"operationId":id,"action":"open-defect","status":state,"expiresAt":row.get::<String,_>("expires")});
+    if reading {
+        let change = &result["change"];
+        data["workspaceId"] = json!(row.get::<String, _>("public_id"));
+        data["workspaceName"] = json!(row.get::<String, _>("name"));
+        data["workspaceKey"] = json!(row.get::<String, _>("directory_key"));
+        data["summary"] = json!(format!(
+            "Open a defect for manual test revision {}.",
+            change["expectedRevision"]
+        ));
+        data["diff"] = json!([{"path":"title","changeType":"ADD","before":null,"after":change["title"],"redacted":false}]);
+        data["referenceIds"] = json!([change["manualId"]]);
+        data["payloadHash"] = result["digest"].clone();
+    }
+    Ok(data)
+}

@@ -14423,6 +14423,118 @@
         "description": "Correlate the frozen execution with the approved equality lookup. Requires both database evidence grants. Reuse requestId for retries. A revision change invalidates earlier observations."
       }
     },
+    "/api/v1/workspaces/{wid}/mcp-operations/{id}": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_mcp_operations_id_",
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../packages/contracts/openapi/platform.yaml#/components/schemas/McpOperationReviewEnvelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{wid}/mcp-operations/{id}/decision": {
+      "post": {
+        "operationId": "post__api_v1_workspaces_wid_mcp_operations_id_decision",
+        "security": [
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../../../packages/contracts/openapi/platform.yaml#/components/schemas/McpOperationDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../packages/contracts/openapi/platform.yaml#/components/schemas/McpOperationStateEnvelope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Confirm the exact digest in the originating employee Web session. Applying the change requires the original MCP grant."
+      }
+    },
     "/api/v1/workspaces/{wid}/ai/providers": {
       "get": {
         "operationId": "get__api_v1_workspaces_wid_ai_providers",

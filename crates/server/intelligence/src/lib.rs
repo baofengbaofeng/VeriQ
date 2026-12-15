@@ -1,5 +1,6 @@
 //! Private model turns and reviewable writes shared by HTTP and MCP.
 mod approval;
+pub use approval::review_mcp;
 mod generation;
 mod model;
 mod turns;
@@ -140,7 +141,7 @@ pub async fn mcp(pool: &MySqlPool, token: &str, action: &str, input: Value) -> R
     )?;
     let mut tx = pool.begin().await?;
     let row = query(
-        "SELECT g.id,g.workspace_id,g.created_by,g.membership_revision FROM mcp_grants g
+        "SELECT g.id,g.workspace_id,g.created_by,g.membership_revision,w.public_id AS workspace FROM mcp_grants g
         JOIN accounts a ON a.id=g.created_by AND a.deleted=0
         LEFT JOIN account_security sec ON sec.account_id=a.id
         JOIN workspaces w ON w.id=g.workspace_id AND w.deleted=0
@@ -160,7 +161,14 @@ pub async fn mcp(pool: &MySqlPool, token: &str, action: &str, input: Value) -> R
         admin: false,
         web: false,
     };
-    let result = approval::command(&mut tx, actor, action, input).await?;
+    let mut result = approval::command(&mut tx, actor, action, input).await?;
+    if matches!(action, "propose" | "approval") {
+        let workspace = row.get::<String, _>("workspace");
+        let operation = result["id"].as_str().ok_or(STORAGE)?;
+        result["reviewPath"] = json!(format!(
+            "/integrations/mcp/review?workspaceId={workspace}&operationId={operation}"
+        ));
+    }
     tx.commit().await?;
     Ok(result)
 }

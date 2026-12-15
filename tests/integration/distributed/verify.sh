@@ -55,6 +55,7 @@ node tests/integration/server/rotation.mjs
 node tests/integration/server/documents.mjs
 node tests/integration/server/resources.mjs
 node tests/integration/server/manual.mjs
+node tests/integration/server/mcp.mjs
 node tests/integration/assets/http-preview.mjs "$bin/veriq-server"
 node tests/integration/server/dataset-copies.mjs
 node tests/integration/server/tables.mjs

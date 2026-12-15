@@ -284,6 +284,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "runs", _, "database-evidence", "verify-v2"] => {
             "/api/v1/workspaces/{id}/runs/{id}/database-evidence/verify-v2"
         }
+        ["workspaces", _, "mcp-operations", _] => "/api/v1/workspaces/{id}/mcp-operations/{id}",
+        ["workspaces", _, "mcp-operations", _, "decision"] => {
+            "/api/v1/workspaces/{id}/mcp-operations/{id}/decision"
+        }
         ["workspaces", _, "ai", "providers", _] => "/api/v1/workspaces/{id}/ai/providers/{id}",
         ["workspaces", _, "ai", "providers", _, "connection-tests"] => {
             "/api/v1/workspaces/{id}/ai/providers/{id}/connection-tests"

@@ -467,6 +467,28 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return providers::assistant::handle(r,&a,wid,tail).await
  },
+ ("GET",["mcp-operations",id]) | ("POST",["mcp-operations",id,"decision"])=>{
+    checked(a.edit && r.scope().is_none() && !r.headers.contains_key("authorization"),FORBIDDEN)?;
+    checked(r.query.is_empty(),INVALID)?;
+    let id=Uuid::parse_str(id).map_err(|_|INVALID)?;
+    let decision=if r.method=="POST" {
+        #[derive(Deserialize)]
+        #[serde(rename_all="UPPERCASE")]
+        enum Decision { Approve, Reject }
+        #[derive(Deserialize)]
+        #[serde(rename_all="camelCase",deny_unknown_fields)]
+        struct Input { decision:Decision, payload_hash:String }
+        let value:Input=parse(r.body)?;
+        checked(value.payload_hash.len()==64 && value.payload_hash.bytes().all(|b|b.is_ascii_hexdigit()&&!b.is_ascii_uppercase()),INVALID)?;
+        Some((value.payload_hash,matches!(value.decision,Decision::Approve)))
+    } else {
+        checked(r.body.is_empty(),INVALID)?;
+        None
+    };
+    let data=veriq_intelligence::review_mcp(&mut tx,&digest(token),a.w,uid,id,decision)
+        .await.map_err(|e|Fault(e.status,e.code))?;
+    response(json!({"requestId":r.rid,"data":data}))
+ },
  ("POST",["ai",action])=>{
  let value=parse(r.body)?;
  tx.commit().await?;

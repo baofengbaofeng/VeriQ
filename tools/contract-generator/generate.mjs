@@ -1846,6 +1846,15 @@ for (const op of [
         $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/" + name,
     });
     const aiJson = (name) => ({ "application/json": { schema: aiRef(name) } });
+    const review = ws + "mcp-operations/{id}";
+    path("get", review, "cookie");
+    paths[review].get.responses[200].content = aiJson("McpOperationReviewEnvelope");
+    const decision = review + "/decision";
+    path("post", decision, "cookie", aiRef("McpOperationDecision"));
+    paths[decision].post.security = [{ cookie: [], csrf: [] }];
+    paths[decision].post.responses[200].content = aiJson("McpOperationStateEnvelope");
+    paths[decision].post.description =
+        "Confirm the exact digest in the originating employee Web session. Applying the change requires the original MCP grant.";
     const providers = "ai/providers";
     read(providers, {
         ...table("enabled|createdAt"),

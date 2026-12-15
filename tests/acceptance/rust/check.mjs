@@ -156,6 +156,16 @@ assert.ok(readFileSync(join(root, sources.offlineInstaller), "utf8").includes(so
 const oauth = matrix.employeeOAuth;
 for (const path of [oauth.implementation, oauth.test, oauth.contract]) assert.ok(existsSync(join(root, path)));
 const spec = JSON.parse(readFileSync(join(root, oauth.contract), "utf8"));
+for (const key of ["api", "domain", "stdio", "integration", "browser"]) {
+    assert.ok(existsSync(join(root, matrix.mcpReview[key])));
+}
+{
+    const review = "/api/v1/workspaces/{wid}/mcp-operations/{id}";
+    const decide = spec.paths[review + "/decision"].post;
+    assert.deepEqual(spec.paths[review].get.security, [{ cookie: [] }]);
+    assert.deepEqual(decide.security, [{ cookie: [], csrf: [] }]);
+    assert.match(decide.requestBody.content["application/json"].schema.$ref, /McpOperationDecision$/);
+}
 assert.deepEqual(spec.paths["/metrics"].get.security, [{ bearer: [] }]);
 assert.ok(spec.paths["/metrics"].get.responses["200"].content["text/plain"]);
 assert.deepEqual(spec.paths["/api/v1/auth/oauth/config"].get.security, []);
