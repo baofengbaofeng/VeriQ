@@ -507,6 +507,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     response(data)
  },
  ("GET",["members"])=>device_access::members(&mut tx,r,&a).await?,
+ (_,["offline-packages",path @ ..])=>offline::handle(&mut tx,r,&a,wid,path).await?,
  (_,["devices",path @ ..])=>devices(&mut tx,r,&a,path).await?,
  _=>jobs::workspace(&mut tx,r,&a,rest).await?
  }

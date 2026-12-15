@@ -17,6 +17,7 @@ mod jobs;
 mod maintenance;
 mod manual;
 mod notifications;
+mod offline;
 mod organization;
 mod plan_tokens;
 mod policy;
@@ -145,6 +146,7 @@ pub struct App {
     pool: MySqlPool,
     store: storage::Store,
     origin: String,
+    signing: Option<Arc<ring::signature::Ed25519KeyPair>>,
     oauth: Option<Arc<veriq_identity::oauth::Verifier>>,
     hashers: Arc<tokio::sync::Semaphore>,
 }
@@ -183,6 +185,7 @@ impl App {
         );
         Ok(Self {
             pools: None,
+            signing: None,
             pool,
             store,
             oauth: veriq_identity::oauth::Verifier::configured(
@@ -195,6 +198,7 @@ impl App {
     }
     pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
+        self.signing = offline::key()?;
         self.pools = Some(Arc::new(pools::Pools::new(
             &self.pool,
             pools::Limits::configured()?,

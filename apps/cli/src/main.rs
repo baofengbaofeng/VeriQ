@@ -57,6 +57,20 @@ enum Command {
     Compilation {
         id: Uuid,
     },
+    /// Export a signed, self-contained publication to a new private file.
+    OfflinePackage {
+        publication: Uuid,
+        runtime: Uuid,
+        output: PathBuf,
+        #[arg(long)]
+        request_id: Uuid,
+        #[arg(long, default_value_t = 3600)]
+        valid_seconds: u32,
+    },
+    /// Retrieve this employee's offline package status and imported report.
+    OfflineReport {
+        package: Uuid,
+    },
     Run {
         #[arg(long)]
         debug: bool,
@@ -202,7 +216,31 @@ fn client() -> Result<reqwest::Client> {
     Ok(client)
 }
 async fn execute(op: Command) -> Result<Value> {
+    let mut export = None;
     let (route, data) = match op {
+        Command::OfflinePackage {
+            publication,
+            runtime,
+            output,
+            request_id,
+            valid_seconds,
+        } => {
+            ensure!(
+                (120..=86400).contains(&valid_seconds),
+                "Invalid validity period"
+            );
+            export = Some(output);
+            (
+                format!("workspaces/{}/offline-packages", workspace()?),
+                Some(
+                    json!({"requestId":request_id,"publicationId":publication,"runtimeId":runtime,"validSeconds":valid_seconds}),
+                ),
+            )
+        }
+        Command::OfflineReport { package } => (
+            format!("workspaces/{}/offline-packages/{package}", workspace()?),
+            None,
+        ),
         Command::Local { command } => {
             return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
         }
@@ -324,6 +362,29 @@ async fn execute(op: Command) -> Result<Value> {
         json["code"],
         json["requestId"]
     );
+    if let Some(file) = export {
+        use std::io::Write;
+        let envelope = serde_json::to_vec(&json)?;
+        ensure!(
+            envelope.len() <= 768 * 1024
+                && json["signature"].as_str().is_some_and(|s| s.len() == 128),
+            "invalid package"
+        );
+        let payload: Value =
+            serde_json::from_str(json["payload"].as_str().context("missing package")?)?;
+        let package: Uuid = serde_json::from_value(payload["packageId"].clone())?;
+        let mut options = std::fs::File::options();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut output = options.open(file)?;
+        output.write_all(&envelope)?;
+        output.sync_all()?;
+        return Ok(json!({"packageId":package,"expiresAt":payload["expiresAt"]}));
+    }
     Ok(json)
 }
 #[tokio::main]

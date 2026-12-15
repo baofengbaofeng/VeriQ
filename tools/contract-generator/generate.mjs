@@ -2074,7 +2074,40 @@ for (const op of [
 }
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
-path("post", rt + "offline", "device");
+{
+    const sealed = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+    const content = (schema) => ({ "application/json": { schema } });
+    const route = ws + "offline-packages";
+    path("post", route, "session", sealed({
+        requestId: uuid, publicationId: uuid, runtimeId: uuid,
+        validSeconds: { type: "integer", minimum: 120, maximum: 86400 },
+    }));
+    paths[route].post.responses[200].content = content(sealed({
+        payload: { type: "string" }, signature: { type: "string", pattern: "^[a-f0-9]{128}$" },
+    }));
+    const sha = { type: "string", pattern: "^[a-f0-9]{64}$" };
+    const time = { type: "string", format: "date-time" };
+    const outcome = { enum: ["PASSED", "FAILED", "ERROR", "CANCELLED", "INCOMPLETE"] };
+    const manifest = sealed({
+        source: { const: "OFFLINE" }, packageSha256: sha, scriptSha256: sha,
+        reason: { enum: ["COMPLETED", "DEADLINE_EXCEEDED", "TERMINATED", "CANCELLED", "AGENT_DISCONNECTED", "BROWSER_CRASH", "ENGINE_MISMATCH", "ENGINE_UNAVAILABLE", "SCRIPT_ERROR", "WORKER_OR_PROTOCOL_FAILURE"] },
+        artifacts: { type: "array", maxItems: 4, items: sealed({
+            name: { enum: ["screenshot.png", "trace.zip", "video.webm", "downloads.tar"] },
+            size: { type: "integer", minimum: 1, maximum: 134217728 }, sha256: sha,
+        }) },
+    });
+    const get = route + "/{id}";
+    path("get", get);
+    paths[get].get.responses[200].content = content(sealed({
+        packageId: uuid, runtimeId: uuid, publicationId: uuid, expiresAt: time,
+        packageSha256: sha, source: { const: "OFFLINE_IMPORT" },
+        report: { oneOf: [{ type: "null" }, sealed({ receipt: uuid, attemptId: uuid, outcome, manifest, importedAt: time })] },
+    }));
+    const upload = rt + "offline";
+    path("post", upload, "device", sealed({ packageId: uuid, attemptId: uuid, outcome, manifest, proof: { type: "object" } }));
+    paths[upload].post.parameters.push({ in: "header", name: "x-veriq-instance", required: true, schema: uuid });
+    paths[upload].post.responses[200].content = content(sealed({ receipt: uuid }));
+}
 {
     const object = (properties) => ({
         type: "object",

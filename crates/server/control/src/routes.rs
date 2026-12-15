@@ -148,6 +148,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "table-queries", "import-preview"] => {
             "/api/v1/workspaces/{id}/table-queries/import-preview"
         }
+        ["workspaces", _, "offline-packages"] => "/api/v1/workspaces/{id}/offline-packages",
         ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
         ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
         ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
@@ -310,6 +311,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "runs", _, "events", "stream"] => {
             "/api/v1/workspaces/{id}/runs/{id}/events/stream"
         }
+        ["workspaces", _, "offline-packages", _] => "/api/v1/workspaces/{id}/offline-packages/{id}",
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
         [
             "workspaces",

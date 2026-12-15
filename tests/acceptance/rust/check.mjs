@@ -453,6 +453,7 @@ for (const path of [
     schema.datasetReadMigration,
     schema.workspaceProviderMigration,
     schema.assistantMigration,
+    schema.approvalMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -469,8 +470,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 31);
-assert.equal(schema.columns, 1175);
+assert.equal(schema.version, 32);
+assert.equal(schema.columns, 1192);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -499,6 +500,7 @@ for (const migration of [
     schema.datasetReadMigration,
     schema.workspaceProviderMigration,
     schema.assistantMigration,
+    schema.approvalMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -538,6 +540,13 @@ assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);
 assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
+const offline = matrix.offlinePackages;
+for (const file of [offline.server, offline.agent, offline.test]) assert.ok(existsSync(join(root, file)), file);
+const packages = spec.paths["/api/v1/workspaces/{wid}/offline-packages"].post;
+assert.equal(packages.requestBody.content["application/json"].schema.properties.validSeconds.maximum, offline.maxValiditySeconds);
+const sync = spec.paths["/api/v1/runtime/offline"].post;
+assert.ok(sync.parameters.some((p) => p.name === "x-veriq-instance" && p.required));
+assert.equal(sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const, "OFFLINE");
 const nativeAssistant = matrix.desktopAssistant;
 for (const path of [nativeAssistant.host, nativeAssistant.bridge, nativeAssistant.fixture, nativeAssistant.probe]) {
     assert.ok(existsSync(join(root, path)), path);

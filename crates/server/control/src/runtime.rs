@@ -807,21 +807,41 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let proof: Proof = serde_json::from_value(data.proof.clone()).map_err(|_| INVALID)?;
     let aid = data.attempt_id.to_string();
     proof.validate(d, &aid)?;
+    checked(
+        proof.fence == 1
+            && Uuid::parse_str(&proof.nonce).is_ok_and(|n| !n.is_nil())
+            && !data.attempt_id.is_nil(),
+        INVALID,
+    )?;
+    let package=query("SELECT id,payload_hash,script_hash,report_id FROM offline_packages WHERE workspace_id=? AND public_id=? AND runtime_id=? AND deleted=0 FOR UPDATE")
+        .bind(d.w).bind(data.package_id.to_string()).bind(d.pk).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+    super::offline::manifest(&package, &data.manifest)?;
+    let linked: Option<i64> = package.try_get("report_id")?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
-    if let Some(old) =
-        query("SELECT public_id,digest FROM offline_reports WHERE runtime_id=? AND attempt_key=?")
-            .bind(d.pk)
-            .bind(&aid)
-            .fetch_optional(&mut *db)
-            .await?
+    if let Some(old) = query(
+        "SELECT id,public_id,digest FROM offline_reports WHERE runtime_id=? AND attempt_key=?",
+    )
+    .bind(d.pk)
+    .bind(&aid)
+    .fetch_optional(&mut *db)
+    .await?
     {
-        checked(old.get::<Vec<u8>, _>("digest") == hash, CONFLICT)?;
+        checked(
+            linked == Some(old.get::<i64, _>("id")) && old.get::<Vec<u8>, _>("digest") == hash,
+            CONFLICT,
+        )?;
         return Ok(response(
             json!({"receipt":old.get::<String,_>("public_id")}),
         ));
     }
     let receipt = id();
-    query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?;
+    checked(linked.is_none(), CONFLICT)?;
+    let pk=query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?.last_insert_id();
+    query("UPDATE offline_packages SET report_id=? WHERE id=? AND report_id IS NULL")
+        .bind(pk)
+        .bind(package.get::<i64, _>("id"))
+        .execute(&mut *db)
+        .await?;
     audit(db, d.w, &d.did, "offline.report", &aid, r.rid).await?;
     Ok(response(json!({"receipt":receipt})))
 }

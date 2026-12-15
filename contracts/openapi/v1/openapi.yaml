@@ -17254,6 +17254,325 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/offline-packages": {
+      "post": {
+        "operationId": "post__api_v1_workspaces_wid_offline_packages",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "publicationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "runtimeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "validSeconds": {
+                    "type": "integer",
+                    "minimum": 120,
+                    "maximum": 86400
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "publicationId",
+                  "runtimeId",
+                  "validSeconds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "payload": {
+                      "type": "string"
+                    },
+                    "signature": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{128}$"
+                    }
+                  },
+                  "required": [
+                    "payload",
+                    "signature"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{wid}/offline-packages/{id}": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_offline_packages_id_",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "packageId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    },
+                    "runtimeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    },
+                    "publicationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "packageSha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "source": {
+                      "const": "OFFLINE_IMPORT"
+                    },
+                    "report": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "receipt": {
+                              "type": "string",
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              }
+                            },
+                            "attemptId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              }
+                            },
+                            "outcome": {
+                              "enum": [
+                                "PASSED",
+                                "FAILED",
+                                "ERROR",
+                                "CANCELLED",
+                                "INCOMPLETE"
+                              ]
+                            },
+                            "manifest": {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "const": "OFFLINE"
+                                },
+                                "packageSha256": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
+                                "scriptSha256": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
+                                "reason": {
+                                  "enum": [
+                                    "COMPLETED",
+                                    "DEADLINE_EXCEEDED",
+                                    "TERMINATED",
+                                    "CANCELLED",
+                                    "AGENT_DISCONNECTED",
+                                    "BROWSER_CRASH",
+                                    "ENGINE_MISMATCH",
+                                    "ENGINE_UNAVAILABLE",
+                                    "SCRIPT_ERROR",
+                                    "WORKER_OR_PROTOCOL_FAILURE"
+                                  ]
+                                },
+                                "artifacts": {
+                                  "type": "array",
+                                  "maxItems": 4,
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "enum": [
+                                          "screenshot.png",
+                                          "trace.zip",
+                                          "video.webm",
+                                          "downloads.tar"
+                                        ]
+                                      },
+                                      "size": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 134217728
+                                      },
+                                      "sha256": {
+                                        "type": "string",
+                                        "pattern": "^[a-f0-9]{64}$"
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "size",
+                                      "sha256"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "packageSha256",
+                                "scriptSha256",
+                                "reason",
+                                "artifacts"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "importedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "receipt",
+                            "attemptId",
+                            "outcome",
+                            "manifest",
+                            "importedAt"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "packageId",
+                    "runtimeId",
+                    "publicationId",
+                    "expiresAt",
+                    "packageSha256",
+                    "source",
+                    "report"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runtime/offline": {
       "post": {
         "operationId": "post__api_v1_runtime_offline",
@@ -17262,10 +17581,159 @@
             "device": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-veriq-instance",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "packageId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "attemptId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "outcome": {
+                    "enum": [
+                      "PASSED",
+                      "FAILED",
+                      "ERROR",
+                      "CANCELLED",
+                      "INCOMPLETE"
+                    ]
+                  },
+                  "manifest": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "const": "OFFLINE"
+                      },
+                      "packageSha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "scriptSha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "reason": {
+                        "enum": [
+                          "COMPLETED",
+                          "DEADLINE_EXCEEDED",
+                          "TERMINATED",
+                          "CANCELLED",
+                          "AGENT_DISCONNECTED",
+                          "BROWSER_CRASH",
+                          "ENGINE_MISMATCH",
+                          "ENGINE_UNAVAILABLE",
+                          "SCRIPT_ERROR",
+                          "WORKER_OR_PROTOCOL_FAILURE"
+                        ]
+                      },
+                      "artifacts": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "enum": [
+                                "screenshot.png",
+                                "trace.zip",
+                                "video.webm",
+                                "downloads.tar"
+                              ]
+                            },
+                            "size": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 134217728
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "size",
+                            "sha256"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "packageSha256",
+                      "scriptSha256",
+                      "reason",
+                      "artifacts"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "proof": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "packageId",
+                  "attemptId",
+                  "outcome",
+                  "manifest",
+                  "proof"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receipt": {
+                      "type": "string",
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "required": [
+                    "receipt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",

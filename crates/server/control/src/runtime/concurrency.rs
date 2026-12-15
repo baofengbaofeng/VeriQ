@@ -27,6 +27,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
     let app = App {
+        signing: None,
         pools: None,
         oauth: None,
         pool: pool.clone(),
@@ -208,6 +209,7 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
     let app = App {
+        signing: None,
         pools: None,
         oauth: None,
         pool: pool.clone(),
