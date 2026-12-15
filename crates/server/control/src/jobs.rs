@@ -111,16 +111,55 @@ pub(super) async fn workspace(
         _ => Err(MISSING),
     }
 }
-pub(super) async fn report(db: &mut Db, uid: i64, aid: &str) -> Result<Response> {
-    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
+pub(super) async fn report(
+    db: &mut Db,
+    uid: i64,
+    aid: &str,
+    query_string: &str,
+) -> Result<Response> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cursor {
+        after: Option<i64>,
+        limit: Option<i64>,
+    }
+    let cursor: Cursor = serde_urlencoded::from_str(query_string).map_err(|_| INVALID)?;
+    let after = cursor.after.unwrap_or(0);
+    let limit = cursor.limit.unwrap_or(100);
+    checked(after >= 0 && (1..=100).contains(&limit), INVALID)?;
+    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND a.deleted=0 AND j.deleted=0 AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
+    let count: i64 = row.get("sequence_no");
+    let pk: i64 = row.get("id");
+    checked(after <= count, INVALID)?;
+    // The attempt lock fixes the high-water mark. Size the page before reading the
+    // JSON so a hundred near-maximum log events never fill one API allocation.
+    let sizes:Vec<(i64,i64)>=sqlx::query_as("SELECT sequence_no,CAST(OCTET_LENGTH(CAST(payload AS CHAR CHARACTER SET utf8mb4)) AS SIGNED)
+        FROM execution_events WHERE attempt_id=? AND sequence_no>? AND sequence_no<=? ORDER BY sequence_no LIMIT ?")
+        .bind(pk).bind(after).bind(count).bind(limit).fetch_all(&mut *db).await?;
+    let mut next = after;
+    let mut bytes = 0;
+    for (seq, size) in sizes {
+        checked(seq == next + 1, BUSY)?;
+        if next != after && bytes + size > 4 * 1024 * 1024 {
+            break;
+        }
+        bytes += size;
+        next = seq;
+    }
+    checked(next == count || next > after, BUSY)?;
     let events: Vec<Value> = query_scalar(
-        "SELECT payload FROM execution_events WHERE attempt_id=? ORDER BY sequence_no LIMIT 100",
+        "SELECT payload FROM execution_events WHERE attempt_id=? AND sequence_no>? AND sequence_no<=? ORDER BY sequence_no",
+    ).bind(pk).bind(after).bind(next).fetch_all(&mut *db).await?;
+    checked(events.len() as i64 == next - after, BUSY)?;
+    let artifacts: Vec<Value> = query_scalar(
+        "SELECT JSON_OBJECT('id',public_id,'sha256',LOWER(HEX(digest)),'size',size_bytes)
+        FROM artifacts WHERE attempt_id=? AND deleted=0 ORDER BY id",
     )
-    .bind(row.get::<i64, _>("id"))
+    .bind(pk)
     .fetch_all(db)
     .await?;
     Ok(response(
-        json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":row.get::<i64,_>("sequence_no")}),
+        json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":count,"nextCursor":next,"hasMore":next<count,"artifacts":artifacts}),
     ))
 }
 pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {

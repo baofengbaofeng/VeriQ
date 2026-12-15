@@ -1,3 +1,4 @@
+import { cli } from "./cli.mjs";
 // Run against two API processes sharing an isolated, freshly bootstrapped database.
 import { isolatedApi } from "../distributed/isolated-api.mjs";
 import { strict as assert } from "node:assert";
@@ -116,6 +117,10 @@ await act(b, "events", { sequence: 1, event: { seq: 1, type: "COMPLETED" } }, 40
 const missing = { seq: 2, type: "ARTIFACT_MISSING", name: "video.webm" };
 await act(a, "events", { sequence: 2, event: { ...missing, name: "../other" } }, 422);
 await act(b, "events", { sequence: 2, event: missing });
+// A long report must remain readable in order across nodes, even after settlement.
+for (let seq = 3; seq <= 104; seq++) {
+    await act(seq % 2 ? a : b, "events", { sequence: seq, event: { seq, type: "LOG", message: String(seq) } });
+}
 await act(a, "stop", { proof: {} }, 422);
 const proof = {
     device_id: runtimeId,
@@ -130,13 +135,13 @@ const proof = {
     scope: "linux_subreaper",
     gate_closed: true,
     drained: true,
-    sequence: 3,
+    sequence: 105,
 };
 await act(a, "stop", { proof: { ...proof, sequence: 2 } }, 409);
 await act(b, "stop", { proof: { ...proof, attempt_id: randomUUID() } }, 409);
 await act(b, "stop", { proof: { ...proof, scope: "windows_job" } }, 409);
 await act(a, "stop", { proof: { ...proof, scope: "macos_controlled" } }, 409);
-const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 2 } };
+const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 104 } };
 await act(a, "complete", done, 409);
 const stopped = await act(b, "stop", { proof });
 assert.equal(stopped.capacity, "RELEASED");
@@ -148,6 +153,27 @@ await act(b, "complete", { ...done, outcome: "PASSED" }, 409);
 const failedReport = await call(a, "reports/" + attemptId, token);
 assert.equal(failedReport.outcome, "FAILED");
 assert.equal(failedReport.evidence, "INCOMPLETE");
+assert.equal(failedReport.eventCount, 104);
+assert.equal(failedReport.events.length, 100);
+assert.equal(failedReport.nextCursor, 100);
+assert.equal(failedReport.hasMore, true);
+const more = (host, query, status) => call(host, "reports/" + attemptId + "?" + query, token, undefined, status);
+const middle = await more(b, "after=100&limit=2");
+assert.equal(middle.receipt, failedReport.receipt);
+assert.deepEqual(await cli(a, ws, token, "report", attemptId, "--after", "100", "--limit", "2"), middle);
+assert.equal(middle.hasMore, true);
+assert.equal(middle.nextCursor, 102);
+const last = await more(a, "after=102");
+assert.equal(last.hasMore, false);
+assert.equal(last.nextCursor, 104);
+assert.deepEqual(
+    [...failedReport.events, ...middle.events, ...last.events].map((e) => e.seq),
+    Array.from({ length: 104 }, (_, i) => i + 1),
+);
+assert.deepEqual((await more(b, "after=104")).events, []);
+for (const bad of ["after=-1", "after=105", "limit=0", "limit=101", "after=1&after=2", "cursor=0"])
+    await more(a, bad, 422);
+console.log("PASS complete 104-event report replay across APIs and invalid cursor rejection");
 await call(a, "reports/" + attemptId, device.token, undefined, 401);
 console.log("PASS two-node authorization, publication, claim, fencing, stop and receipt tests");
 // Real byte integrity across nodes, wrong digest rejected before metadata becomes visible.
@@ -310,6 +336,11 @@ const cancelled = await operation(a, delegated, "complete", 200, {
     manifest: { artifacts: [], eventCount: 0 },
 });
 assert.ok(cancelled.receipt);
+const evidenceReport = await call(b, "reports/" + second.attemptId, token);
+assert.equal(evidenceReport.artifacts.length, 1);
+const file = evidenceReport.artifacts[0];
+assert.deepEqual(file, { id: file.id, sha256: hash, size: whole.length });
+assert.match(file.id, /^[a-f0-9-]{36}$/);
 await call(b, "logout", member.token, {});
 console.log("PASS private claim denied, delegated claim activated and revocation held capacity until proof");
 

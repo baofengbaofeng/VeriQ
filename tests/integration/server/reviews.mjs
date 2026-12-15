@@ -1,3 +1,4 @@
+import { cli } from "./cli.mjs";
 // Two API processes, a live compiler and an isolated workspace.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -39,6 +40,8 @@ assert.deepEqual(one, two);
 const cid = one.compilationId;
 assert.equal((await list()).total, 1);
 assert.equal((await list()).items[0].compilationId, cid);
+const command = (...args) => cli(b, workspace.workspaceId, admin, ...args);
+assert.deepEqual(await command("reviews", "--size", "5"), await list());
 await submit(b, { ...draft, source: "changed" }, 409);
 const frozen = await view(cid);
 assert.equal(frozen.state, "PENDING_REVIEW");
@@ -55,6 +58,10 @@ assert.deepEqual(await view(cid), frozen);
 const [approved, replay] = await Promise.all([a, b].map((base) => api(base, root + route, admin, decision)));
 assert.deepEqual(replay, approved);
 assert.equal(approved.decision, "APPROVED");
+assert.deepEqual(
+    await command("review", cid, "approve", "--request-id", decision.requestId, "--sha256", decision.expectedSha256),
+    approved,
+);
 await api(a, root + route, admin, { ...decision, decision: "REJECTED" }, 409);
 assert.equal((await list()).total, 0);
 for (let i = 0; i < 240; ++i) {
@@ -73,7 +80,16 @@ const fresh = async () => (await submit(a, { ...draft, requestId: randomUUID() }
 const decline = await fresh();
 const rejected = { ...decision, requestId: randomUUID(), decision: "REJECTED" };
 const rejectPath = root + "compilations/" + decline + "/review";
-await api(b, rejectPath, admin, rejected);
+const declined = await command(
+    "review",
+    decline,
+    "reject",
+    "--request-id",
+    rejected.requestId,
+    "--sha256",
+    rejected.expectedSha256,
+);
+assert.deepEqual(await api(b, rejectPath, admin, rejected), declined);
 await api(a, rejectPath, admin, decision, 409);
 assert.equal((await view(decline)).state, "REJECTED");
 assert.equal((await view(decline)).publicationId, null);

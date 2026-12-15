@@ -111,6 +111,42 @@ for (const name of ["login", "identity/accept-invite", "identity/reset-password"
     path("post", api + name, "public");
 for (const name of ["me", "workspaces", "workspaces/{wid}", "events", "reports/{id}", "reports/{id}/artifacts/{hash}"])
     path("get", api + name);
+const report = paths[api + "reports/{id}"].get;
+report.parameters.push(
+    { name: "after", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+    { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 100 } },
+);
+report.description =
+    "Read events after a committed sequence. Continue with nextCursor while hasMore is true. Large events may shorten a page.";
+report.responses["200"].content = {
+    "application/json": {
+        schema: {
+            type: "object",
+            required: ["attemptId", "debug", "events", "eventCount", "nextCursor", "hasMore", "artifacts"],
+            properties: {
+                attemptId: { type: "string", format: "uuid" },
+                debug: { type: "boolean" },
+                events: { type: "array", maxItems: 100, items: { type: "object" } },
+                eventCount: { type: "integer", minimum: 0 },
+                nextCursor: { type: "integer", minimum: 0 },
+                hasMore: { type: "boolean" },
+                artifacts: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        additionalProperties: false,
+                        required: ["id", "sha256", "size"],
+                        properties: {
+                            id: { type: "string", format: "uuid" },
+                            sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+                            size: { type: "integer", minimum: 1 },
+                        },
+                    },
+                },
+            },
+        },
+    },
+};
 path("get", "/metrics", "bearer");
 path("patch", api + "account/profile", "session", {
     type: "object",

@@ -251,7 +251,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("GET", ["reports", attempt]) => {
             report_scope(&mut tx, r, attempt).await?;
-            jobs::report(&mut tx, uid, attempt).await?
+            jobs::report(&mut tx, uid, attempt, r.query).await?
         }
         ("GET", ["", "metrics"]) => maintenance::metrics(&mut tx, uid).await?,
         (_, ["workspaces", wid, rest @ ..]) => {

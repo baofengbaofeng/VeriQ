@@ -21,11 +21,37 @@ enum Command {
     Publish {
         title: String,
         source: PathBuf,
+        #[arg(long)]
+        request_id: Option<Uuid>,
+    },
+    /// Submit an exact saved case revision and its immutable dependencies.
+    PublishCase {
+        version: Uuid,
+        #[arg(long)]
+        request_id: Uuid,
+    },
+    /// List pending publication requests as a workspace administrator.
+    Reviews {
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+        #[arg(long, default_value_t = 25,value_parser=clap::value_parser!(u8).range(1..=100))]
+        size: u8,
+    },
+    /// Decide on the full input digest returned by the compilation command.
+    Review {
+        compilation: Uuid,
+        decision: ReviewDecision,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        request_id: Uuid,
     },
     Compilation {
         id: Uuid,
     },
     Run {
+        #[arg(long)]
+        debug: bool,
         publication: Uuid,
         matrix: PathBuf,
         #[arg(long)]
@@ -36,8 +62,13 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         page: u32,
     },
+    /// Read a report page. Continue from nextCursor while hasMore is true.
     Report {
         attempt: Uuid,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u8).range(1..=100))]
+        limit: u8,
     },
     Cancel {
         attempt: Uuid,
@@ -52,6 +83,11 @@ enum Command {
         #[command(subcommand)]
         command: Local,
     },
+}
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ReviewDecision {
+    Approve,
+    Reject,
 }
 #[derive(Subcommand)]
 enum Local {
@@ -137,28 +173,74 @@ async fn execute(op: Command) -> Result<Value> {
             return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
         }
         Command::Me => ("me".into(), None),
-        Command::Report { attempt } => (format!("reports/{attempt}"), None),
+        Command::Report {
+            attempt,
+            after,
+            limit,
+        } => (
+            format!("reports/{attempt}?after={after}&limit={limit}"),
+            None,
+        ),
         Command::Devices { page } => (
             format!("workspaces/{}/devices?page={page}", workspace()?),
             None,
         ),
-        Command::Publish { title, source } => (
+        Command::PublishCase {
+            version,
+            request_id,
+        } => (
             format!("workspaces/{}/publications", workspace()?),
-            Some(json!({"title":title,"source":std::fs::read_to_string(source)?})),
+            Some(json!({"caseVersionId":version,"requestId":request_id})),
+        ),
+        Command::Reviews { page, size } => (
+            format!(
+                "workspaces/{}/compilations?page={page}&size={size}",
+                workspace()?
+            ),
+            None,
+        ),
+        Command::Review {
+            compilation,
+            decision,
+            sha256,
+            request_id,
+        } => (
+            format!(
+                "workspaces/{}/compilations/{compilation}/review",
+                workspace()?
+            ),
+            Some(
+                json!({"decision":match decision {ReviewDecision::Approve=>"APPROVED",ReviewDecision::Reject=>"REJECTED"},"requestId":request_id,"expectedSha256":sha256}),
+            ),
+        ),
+        Command::Publish {
+            title,
+            source,
+            request_id,
+        } => (
+            format!("workspaces/{}/publications", workspace()?),
+            Some(
+                json!({"title":title,"source":std::fs::read_to_string(source)?,"requestId":request_id.unwrap_or_else(Uuid::new_v4)}),
+            ),
         ),
         Command::Compilation { id } => (
             format!("workspaces/{}/compilations/{id}", workspace()?),
             None,
         ),
         Command::Run {
+            debug,
             publication,
             matrix,
             request_id,
         } => (
             format!("workspaces/{}/runs", workspace()?),
-            Some(
-                json!({"publicationId":publication,"requestId":request_id,"matrix":input(matrix)?}),
-            ),
+            Some({
+                let mut body = json!({"publicationId":publication,"requestId":request_id,"matrix":input(matrix)?});
+                if debug {
+                    body["debug"] = json!(true);
+                }
+                body
+            }),
         ),
         Command::Poll { run, page } => (
             format!("workspaces/{}/runs/{run}?page={page}", workspace()?),

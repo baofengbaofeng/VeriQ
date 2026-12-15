@@ -1,3 +1,4 @@
+import { cli } from "./cli.mjs";
 // Use the isolated provider and authenticated servers from model-stream.mjs.
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
@@ -62,6 +63,16 @@ export async function generation({ api, alternate, session, post, conversationId
     const request = { caseVersionId: one.id, requestId: randomUUID() };
     await call("publications", { ...request, source: "replacement" }, 422);
     const { compilationId } = await call("publications", request, 202);
+    const replay = await cli(
+        api,
+        session.workspaces[0].workspaceId,
+        session.token,
+        "publish-case",
+        one.id,
+        "--request-id",
+        request.requestId,
+    );
+    assert.deepEqual(replay, { compilationId });
     for (let i = 0; i < 300; i++) {
         const result = await call("compilations/" + compilationId);
         assert.notEqual(result.state, "FAILED");
