@@ -29,7 +29,12 @@ shutdown() {
 trap shutdown EXIT
 trap 'exit 0' INT TERM
 for role in server scheduler worker compiler; do
-    "$root/bin/veriq-$role" &
+    if [[ $role == server && -n ${VERIQ_ORACLE_CLIENT:-} ]]; then
+        [[ $VERIQ_ORACLE_CLIENT == /* && $VERIQ_ORACLE_CLIENT != *:* && -f $VERIQ_ORACLE_CLIENT/libclntsh.so ]]
+        LD_LIBRARY_PATH="$VERIQ_ORACLE_CLIENT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$root/bin/veriq-server" &
+    else
+        "$root/bin/veriq-$role" &
+    fi
     pids+=("$!")
 done
 wait -n

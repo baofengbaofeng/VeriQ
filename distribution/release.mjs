@@ -183,7 +183,9 @@ function cargoInventory(manifest, roles, stage, components) {
             target,
             "--manifest-path",
             manifest,
-            ...(roles.includes("veriq-server") ? ["--features", "veriq-server/s3"] : []),
+            ...(roles.includes("veriq-server")
+                ? ["--features", "veriq-server/s3,veriq-server/mongodb,veriq-server/oracle"]
+                : []),
         ]),
     );
     const packages = new Map(meta.packages.map((p) => [p.id, p]));
@@ -364,7 +366,7 @@ function stageProduct(product, stage) {
         tree(web, join(stage, "web"));
         tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
         tree(join(root, "deploy/recovery"), join(stage, "deploy/recovery"));
-        for (const name of ["start.sh", "install.sh"]) {
+        for (const name of ["start.sh", "install.sh", "install-oracle.sh"]) {
             copy(join(root, "deploy/standalone", name), join(stage, "deploy/standalone", name), 0o755);
         }
     }

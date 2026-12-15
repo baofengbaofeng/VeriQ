@@ -1,10 +1,12 @@
-// Run against an isolated PostgreSQL view and a freshly initialized loopback API.
+// Run against an isolated read-only database view and a freshly initialized loopback API.
 // Register "orders" for the test workspace and "foreign" for another workspace.
-// The view exposes row_key and row_json (JSONB) for the two rows asserted below.
-// Only its owner populates the view. The API account has SELECT on that view alone.
+// Relational views expose row_key and row_json. MongoDB projects the two public fields.
+// The API reader can read the projection while its owner manages the underlying rows.
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
 
+const kind = process.argv[2] ?? "POSTGRESQL";
+assert.ok(["POSTGRESQL", "MONGODB", "ORACLE"].includes(kind));
 const { VERIQ_A, VERIQ_ADMIN_PASSWORD } = process.env;
 assert(VERIQ_A && VERIQ_ADMIN_PASSWORD);
 const base = new URL(VERIQ_A);
@@ -19,7 +21,10 @@ async function call(path, body, expected, token) {
     });
     assert.equal(response.status, expected, path + " returned " + response.status);
     const payload = await response.text();
-    assert.ok(!/postgres(ql)?:\/\/|veriq_reader/i.test(payload), "database identity must stay private");
+    assert.ok(
+        !/(postgres(ql)?|mongodb|oracle):\/\/|veriq_reader/i.test(payload),
+        "database identity must stay private",
+    );
     return JSON.parse(payload);
 }
 const login = await call("login", { email: "admin@example.test", password: VERIQ_ADMIN_PASSWORD }, 200);
@@ -33,7 +38,7 @@ assert.deepEqual((await asset("list-versions", { q: key })).items, []);
 const saved = await asset("import-dataset", request);
 await asset("import-dataset", request, 409);
 const original = await asset("get-version", { id: saved.id });
-assert.equal(original.body.provenance.kind, "POSTGRESQL");
+assert.equal(original.body.provenance.kind, kind);
 assert.equal(original.body.provenance.policy, "SNAPSHOT");
 assert.deepEqual(original.body.rows, [
     { key: "a", quantity: 3 },
@@ -43,4 +48,4 @@ const next = await asset("import-dataset", { ...request, expectedRevision: 1 });
 assert.notEqual(next.id, saved.id);
 assert.equal(next.revision, 2);
 assert.deepEqual((await asset("get-version", { id: saved.id })).body, original.body);
-console.log("PASS PostgreSQL view, workspace denial, server-owned connection, ordered JSONB and immutable snapshots");
+console.log("PASS", kind, "view, workspace denial, server-owned connection, ordered rows and immutable snapshots");

@@ -32,7 +32,7 @@ for name in "${products[@]}"; do
     case $name in
         cli) cargo build --release --locked -p veriq ;;
         server)
-            cargo build --release --locked -p veriq-server -p veriq-mcp --features veriq-server/s3 --bins
+            cargo build --release --locked -p veriq-server -p veriq-mcp --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle --bins
             pnpm --filter @veriq/web build
             ;;
         runtime)

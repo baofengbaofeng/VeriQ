@@ -53,9 +53,9 @@ jobs:
       - run: |
           echo "VERIQ_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           echo "VERIQ_ASSET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          cargo clippy --locked --workspace --all-targets --features veriq-server/s3 -- -D warnings
-          cargo build --locked --workspace --features veriq-server/s3
-          cargo test --locked --workspace --features veriq-server/s3
+          cargo clippy --locked --workspace --all-targets --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- -D warnings
+          cargo build --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
+          cargo test --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
       - name: Exercise loopback fixtures on the disposable runner
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
@@ -72,8 +72,31 @@ jobs:
         run: |
           MYSQL_PWD=local-ci-only mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_plans_test COLLATE utf8mb4_0900_as_cs'
           target/debug/veriq-admin migrate
-          cargo test --locked --workspace --features veriq-server/s3 -- --ignored --test-threads=1
+          cargo test --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- --ignored --test-threads=1
 
+      - name: Validate read-only document and relational snapshots on isolated databases
+        env:
+          MYSQL_PWD: local-ci-only
+        run: |
+          for connector in postgres mongo; do
+            db="veriq_${connector}_ci_test"
+            mysql --host=127.0.0.1 --user=root -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
+            VERIQ_DATABASE_URL="mysql://root:local-ci-only@127.0.0.1:3306/$db" bash "tests/integration/assets/$connector.sh"
+          done
+      - name: Verify offline Oracle client and isolated read-only snapshot
+        env:
+          MYSQL_PWD: local-ci-only
+          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_oracle_ci_test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libaio1t64 unzip
+          mkdir -p "$RUNNER_TEMP/oci-libs"
+          ln -s /usr/lib/x86_64-linux-gnu/libaio.so.1t64 "$RUNNER_TEMP/oci-libs/libaio.so.1"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/oci-libs"
+          export ORACLE_ZIP="$RUNNER_TEMP/instantclient.zip"
+          curl -fsS --retry 3 --proto '=https' https://download.oracle.com/otn_software/linux/instantclient/2326200/instantclient-basiclite-linux.x64-23.26.2.0.0.zip -o "$ORACLE_ZIP"
+          mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_oracle_ci_test COLLATE utf8mb4_0900_as_cs'
+          bash tests/integration/assets/oracle.sh
       - name: Detect drift outside the migration ledger
         env:
           VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_drift_ci_test

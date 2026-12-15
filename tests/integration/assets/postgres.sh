@@ -40,9 +40,9 @@ export VERIQ_ASSET_SOURCES=$(node -e '
 const source = { kind: "POSTGRESQL", url: "postgres://veriq_reader:" + process.env.PGROLE_SECRET + "@127.0.0.1:15547/postgres?sslmode=disable" };
 console.log(JSON.stringify({orders: {...source, workspace: 10000}, foreign: {...source, workspace: 20000}}));')
 unset PGROLE_SECRET
-env -u VERIQ_ADMIN_PASSWORD "$bin/veriq-server" --listen 127.0.0.1:13549 &
+env -u VERIQ_ADMIN_PASSWORD -u MYSQL_PWD "$bin/veriq-server" --listen 127.0.0.1:13549 &
 pid=$!
 unset VERIQ_ASSET_SOURCES
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$VERIQ_ORIGIN/ready"
 kill -0 "$pid"
-node tests/integration/assets/postgres.mjs
+node tests/integration/assets/snapshot.mjs
