@@ -12,6 +12,11 @@ import { controlInput, controlRoute, controlView } from "./control";
 import { tracedFetch } from "./traced-fetch";
 export { inheritAgentFormSignal, scopeAgentFormSignal } from "./agent-form-origin";
 let csrfToken = "";
+function currentCsrf() {
+    return (
+        (typeof document === "undefined" ? "" : /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(document.cookie)?.[1]) || csrfToken
+    );
+}
 let sessionOwner = 0;
 let authRequest: AbortController | undefined;
 let pendingSessionEnd: { owner: number; observedExpiry: boolean } | undefined;
@@ -189,7 +194,7 @@ export async function request<T>(
         const route = conversation?.route ?? controlRoute(path, method);
         const verb = conversation ? "POST" : method;
         const input = conversation?.data ?? controlInput(path, method, data);
-        const csrf = typeof document === "undefined" ? "" : /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(document.cookie)?.[1];
+        const csrf = currentCsrf();
         const response = await tracedFetch("web.api.json", route, {
             method: verb,
             credentials: "same-origin",
@@ -197,7 +202,7 @@ export async function request<T>(
             headers: {
                 ...requestHeaders,
                 "Content-Type": "application/json",
-                ...(verb !== "GET" ? { "X-CSRF-Token": csrf || csrfToken } : {}),
+                ...(verb !== "GET" ? { "X-CSRF-Token": csrf } : {}),
             },
             ...(input === undefined
                 ? {}
@@ -252,7 +257,7 @@ export async function streamRequest(path: string, data: unknown, signal: AbortSi
         method: "POST",
         credentials: "same-origin",
         signal,
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": currentCsrf() },
         body: JSON.stringify(data),
     });
     if (!response.ok) {

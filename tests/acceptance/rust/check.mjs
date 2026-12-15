@@ -184,6 +184,16 @@ for (const base of ["admin", "workspaces/{wid}"]) {
         assert.ok(fields.includes(suffix ? "field" : "period"));
     }
 }
+for (const key of ["source", "inbox", "model", "plan", "browser"])
+    assert.ok(existsSync(join(root, matrix.notifications[key])));
+const notices = "/api/v1/notifications";
+assert.ok(spec.paths[notices].get);
+for (const suffix of ["/{id}/read", "/{id}/accept", "/read-all", "/agent-seen", "/stream"]) {
+    const operation = spec.paths[notices + suffix].post;
+    assert.deepEqual(operation.security, [{ bearer: [] }, { cookie: [], csrf: [] }]);
+    assert.equal(operation.requestBody.content["application/json"].schema.additionalProperties, false);
+}
+assert.ok(spec.paths[notices + "/stream"].post.responses["200"].content["text/event-stream"]);
 const sessions = matrix.accountSessions;
 for (const key of ["server", "test", "csrf", "browser"]) assert.ok(existsSync(join(root, sessions[key])));
 for (const [verb, path] of [
@@ -198,6 +208,7 @@ for (const [verb, path] of [
 const schema = matrix.schemaUpgrade;
 for (const path of [
     schema.keyMigration,
+    schema.auditMigration,
     schema.migration,
     schema.organization,
     schema.clientAudit,
@@ -212,8 +223,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 9);
-assert.equal(schema.columns, 698);
+assert.equal(schema.version, 10);
+assert.equal(schema.columns, 722);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -221,6 +232,7 @@ for (const migration of [
     schema.reviewMigration,
     schema.generationMigration,
     schema.keyMigration,
+    schema.auditMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));

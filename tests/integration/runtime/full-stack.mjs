@@ -273,16 +273,32 @@ try {
     const revision = { id: defect.id, expectedRevision: 1 };
     await asset("record-retest", { ...revision, manualId: manual.id }, 409);
     await asset("record-retest", { ...revision, attemptId: final[1].attemptId }, 409);
-    const retry = await api(root + "runs", {
+    const planName = "Checkout " + randomUUID();
+    const plan = await api(root + "plans/create", {
+        name: planName,
+        at: "02:30",
+        timeZone: "UTC",
+        fold: "SECOND",
+        missed: "CATCH_UP",
         publicationId: publication.publicationId,
-        requestId: randomUUID(),
+        sequential: true,
         matrix: [matrix[1]],
     });
+    const trigger = { planId: plan.planId, revision: 1, requestId: randomUUID() };
+    const retry = await api(root + "plans/trigger", trigger);
+    assert.deepEqual(await api(root + "plans/trigger", trigger), retry);
+    await api(root + "plans/setEnabled", { planId: plan.planId, revision: 1, enabled: false });
     const passed = await poll("new passing attempt", async () => {
         const [row] = (await api(root + "runs/" + retry.runId)).items;
         return row.phase === "CLOSED" && row;
     });
     assert.equal(passed.outcome, "PASSED");
+    const notices = await api("notifications?kinds=RUN_STARTED,RUN_FINISHED&q=" + encodeURIComponent(planName));
+    assert.equal(notices.total, 2);
+    assert.ok(notices.items.every((n) => n.runId === retry.runId && n.planName === planName));
+    assert.equal(notices.items.find((n) => n.kind === "RUN_FINISHED").outcome, "PASSED");
+    assert.equal(notices.items.find((n) => n.kind === "RUN_STARTED").outcome, null);
+    console.log("PASS manual plan trigger, replay, real worker and start and finish notifications");
     await asset("record-retest", { ...revision, attemptId: passed.attemptId });
     const detail = await asset("get-defect", { id: defect.id });
     assert.equal(detail.state, "CLOSED");

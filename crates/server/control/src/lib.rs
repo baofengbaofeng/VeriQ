@@ -7,6 +7,7 @@ mod device_access;
 mod evidence;
 mod jobs;
 mod maintenance;
+mod notifications;
 mod organization;
 mod preferences;
 mod protocol;
@@ -346,6 +347,7 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
         ("GET", ["reports", attempt, "artifacts", hash]) => {
             storage::download(r, attempt, hash).await
         }
+        ("POST", ["notifications", "stream"]) => notifications::stream(r).await,
         ("GET", ["events"]) => jobs::stream(r).await,
         _ => auth::authorized(r, p).await,
     }

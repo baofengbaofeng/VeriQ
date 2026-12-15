@@ -85,6 +85,28 @@ pub async fn redeem(pool: &MySqlPool, action: &str, input: Value) -> Result<Valu
     Ok(response)
 }
 
+/// An already authenticated account may accept only its own pending invitation.
+/// Reuse the single-use path, including issuer revision and audit checks.
+pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> {
+    let row = query(
+        "SELECT l.token_hash,a.password_hash FROM access_links l JOIN accounts a ON a.email=l.email
+        WHERE a.id=? AND a.deleted=0 AND l.id=? AND l.purpose='INVITE' AND l.deleted=0
+        AND l.expires_at>UTC_TIMESTAMP(6) AND l.consumed_at IS NULL FOR UPDATE",
+    )
+    .bind(uid)
+    .bind(link)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let hash: Vec<u8> = row.try_get("token_hash")?;
+    let proof = Proof {
+        previous: Some(row.try_get("password_hash")?),
+        replacement: None,
+    };
+    consume(db, &hash, "INVITE", proof).await?;
+    Ok(())
+}
+
 async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Result<Value> {
     let link = query(
         "SELECT id,workspace_id,email,role,created_by,issuer_revision,target_revision

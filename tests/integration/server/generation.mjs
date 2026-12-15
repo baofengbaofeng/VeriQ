@@ -43,6 +43,17 @@ export async function generation({ api, alternate, session, post, conversationId
     await call("identity/accept-invite", { token: invite.token, password }, 200, api, session.token, "/api/v1/");
     const other = await call("login", { email, password }, 200, api, session.token, "/api/v1/");
     await save(submit, 404, alternate, other.token);
+    const notify = (path, body, status, token = session.token) =>
+        call("notifications" + path, body, status, alternate, token, "/api/v1/");
+    const replies = await notify("?kinds=AGENT_REPLY&unread=true");
+    const message = replies.items.find((r) => r.turnId === turnId);
+    assert.equal(message.sessionId, conversationId);
+    assert.ok(!replies.items.some((r) => r.turnId === interrupted));
+    const seen = { sessionId: conversationId, turnId, workspaceId: session.workspaces[0].workspaceId };
+    await notify("/" + message.id, undefined, 404, other.token);
+    await notify("/agent-seen", seen, 404, other.token);
+    for (let i = 0; i < 2; i++) assert.equal((await notify("/agent-seen", seen)).acknowledged, true);
+    assert.ok((await notify("/" + message.id)).readAt);
     await save({ ...submit, turnId: interrupted }, 409);
     await save({ ...submit, expectedSha256: "0".repeat(64) }, 409);
     await save({ ...submit, source: "changed" }, 400);

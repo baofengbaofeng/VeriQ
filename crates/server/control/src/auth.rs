@@ -206,6 +206,9 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     let uid = actor(&mut tx, r).await?;
     let token = r.bearer().or_else(|_| cookie(r))?;
     let res = match (r.method, p) {
+        ("GET" | "POST", ["notifications", rest @ ..]) => {
+            notifications::handle(&mut tx, r, uid, rest).await?
+        }
         ("GET", ["admin", "audit"] | ["admin", "audit", "options"]) => {
             audit_read::read(&mut tx, r, uid, None, p.len() == 3).await?
         }

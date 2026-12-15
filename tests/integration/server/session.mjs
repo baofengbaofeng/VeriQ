@@ -26,6 +26,8 @@ const csrf = cookies
     .split("=")[1];
 const web = { cookie, origin, "x-csrf-token": csrf };
 await send("account/sessions/revoke", {}, { cookie, origin }, 403);
+await send("notifications/stream", {}, { cookie, origin }, 403);
+await send("notifications/read-all", { through: "00000000-0000-0000-0000-000000000000" }, { cookie, origin }, 403);
 const verifier = randomBytes(32).toString("hex");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 await send("desktop/authorize", { challenge }, { cookie, origin }, 403);

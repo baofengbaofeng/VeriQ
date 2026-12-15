@@ -54,7 +54,7 @@ test("transport side effects belong to the current session and request lifetime"
                 if (url.endsWith("/old-stream")) return oldStream.response;
                 if (url.endsWith("/old-binary")) return oldBinary.response;
                 if (url.endsWith("/setup")) return oldSetup.response;
-                if (url.endsWith("/auth/login")) return envelope({ csrfToken: "current-token" });
+                if (url.endsWith("/api/v1/login")) return envelope({ csrfToken: "current-token" });
                 sentToken = new Headers(init?.headers).get("X-CSRF-Token");
                 return envelope({});
             });
@@ -77,6 +77,25 @@ test("transport side effects belong to the current session and request lifetime"
             assert.equal(sentToken, "current-token");
             assert.equal(expiries, 0);
         });
+        await context.test("JSON and stream writes follow the current Rust CSRF cookie on each request", async (t) => {
+            const old = Object.getOwnPropertyDescriptor(globalThis, "document");
+            const jar = { cookie: "unrelated=1; veriq_csrf=first-cookie" };
+            const sent: (string | null)[] = [];
+            try {
+                Object.defineProperty(globalThis, "document", { value: jar, configurable: true });
+                t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
+                    sent.push(new Headers(init?.headers).get("X-CSRF-Token"));
+                    return Response.json({});
+                });
+                await request("/notifications/read-all", "POST", {});
+                jar.cookie = "veriq_csrf=replaced-cookie; ignored=1";
+                await streamRequest("/notifications/stream", {}, new AbortController().signal);
+                assert.deepEqual(sent, ["first-cookie", "replaced-cookie"]);
+            } finally {
+                if (old) Object.defineProperty(globalThis, "document", old);
+                else Reflect.deleteProperty(globalThis, "document");
+            }
+        });
         for (const [path, data] of [
             ["/workspaces/receipt/table-queries", {}],
             ["/workspaces/receipt/resources/resource/http-preview", { samplePage: {} }],
@@ -92,7 +111,7 @@ test("transport side effects belong to the current session and request lifetime"
                 });
                 t.mock.method(globalThis, "fetch", async (url: string) => {
                     calls.push(url);
-                    return url.endsWith("/auth/login") ? envelope({ csrfToken: "new-owner" }) : response.response;
+                    return url.endsWith("/api/v1/login") ? envelope({ csrfToken: "new-owner" }) : response.response;
                 });
                 await assert.rejects(request(path, "POST", data, AbortSignal.abort()), { name: "AbortError" });
                 assert.equal(calls.length, 0);
@@ -126,7 +145,7 @@ test("transport side effects belong to the current session and request lifetime"
             "SSE expiry is a domain end and authentication frames retain request ownership",
             async (t) => {
                 t.mock.method(globalThis, "fetch", async (url: string) =>
-                    url.endsWith("/auth/login")
+                    url.endsWith("/api/v1/login")
                         ? envelope({ csrfToken: "stream-owner-token" })
                         : new Response("", { status: 200 }),
                 );
@@ -190,7 +209,7 @@ test("transport side effects belong to the current session and request lifetime"
             const pending = deferred();
             let logoutSignal: AbortSignal | undefined;
             t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
-                if (url.endsWith("/auth/logout")) {
+                if (url.endsWith("/api/v1/logout")) {
                     logoutSignal = init?.signal ?? undefined;
                     return pending.response;
                 }

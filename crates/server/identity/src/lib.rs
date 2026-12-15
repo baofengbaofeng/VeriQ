@@ -3,7 +3,7 @@
 
 pub mod oauth;
 mod redemption;
-pub use redemption::redeem;
+pub use redemption::{accept_for_account, redeem};
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};

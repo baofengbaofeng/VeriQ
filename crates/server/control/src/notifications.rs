@@ -1,0 +1,363 @@
+//! Account-scoped inbox. Only identifiers and read markers are persisted here.
+//! Read content through the live business object and its current access grant.
+use super::*;
+use axum::response::sse::{Event, KeepAlive, Sse};
+
+const DUE:&str="WITH due AS (
+ SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS run_id,l.created_at AS happened
+ FROM access_links l JOIN accounts a ON l.email=a.email
+ WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
+ UNION ALL
+ SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,t.updated_at
+ FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
+ WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0 AND c.deleted=0 AND m.deleted=0
+ UNION ALL
+ SELECT r.workspace_id,k.kind,NULL,NULL,r.id,
+ IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM jobs j WHERE j.run_id=r.id))
+ FROM plan_runs pr JOIN runs r ON r.id=pr.run_id JOIN memberships m ON m.workspace_id=r.workspace_id
+ CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
+ WHERE m.account_id=? AND m.deleted=0 AND pr.deleted=0 AND r.deleted=0 AND m.created_at<=r.created_at
+ AND EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
+ AND (k.kind='RUN_STARTED' OR NOT EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.state<>'CLOSED' AND j.deleted=0))
+)
+SELECT d.* FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
+WHERE NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=? AND n.kind=d.kind
+ AND (n.link_id=d.link_id OR n.turn_id=d.turn_id OR n.run_id=d.run_id))
+ORDER BY happened,kind DESC,link_id,turn_id,run_id LIMIT 100";
+
+async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
+    // This lock precedes the first consistent read. Reverse commit ordering
+    // cannot insert an unseen item below an already issued read watermark.
+    query("INSERT INTO notification_cursors(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=notification_cursors.id")
+        .bind(uid).bind(uid).bind(uid).execute(&mut *db).await?;
+    let mut position: i64 =
+        query_scalar("SELECT through_seq FROM notification_cursors WHERE account_id=? FOR UPDATE")
+            .bind(uid)
+            .fetch_one(&mut *db)
+            .await?;
+    let rows = query(DUE)
+        .bind(uid)
+        .bind(uid)
+        .bind(uid)
+        .bind(uid)
+        .fetch_all(&mut *db)
+        .await?;
+    if !rows.is_empty() {
+        let mut batch = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,link_id,turn_id,run_id,occurred_at,created_by,updated_by) ",
+        );
+        batch.push_values(rows, |mut fields, row| {
+            position += 1;
+            fields
+                .push_bind(id())
+                .push_bind(uid)
+                .push_bind(row.get::<i64, _>("workspace_id"))
+                .push_bind(position)
+                .push_bind(row.get::<String, _>("kind"))
+                .push_bind(row.get::<Option<i64>, _>("link_id"))
+                .push_bind(row.get::<Option<i64>, _>("turn_id"))
+                .push_bind(row.get::<Option<i64>, _>("run_id"))
+                .push_bind(row.get::<NaiveDateTime, _>("happened"))
+                .push_bind(uid)
+                .push_bind(uid);
+        });
+        batch.build().execute(&mut *db).await?;
+        query("UPDATE notification_cursors SET through_seq=? WHERE account_id=?")
+            .bind(position)
+            .bind(uid)
+            .execute(db)
+            .await?;
+    }
+    Ok(position)
+}
+
+const JOINS: &str = "
+ JOIN accounts a ON a.id=n.account_id AND a.deleted=0
+ JOIN workspaces w ON w.id=n.workspace_id AND w.deleted=0
+ LEFT JOIN memberships m ON m.workspace_id=n.workspace_id AND m.account_id=a.id AND m.deleted=0
+ LEFT JOIN access_links l ON l.id=n.link_id AND l.email=a.email AND l.purpose='INVITE'
+ LEFT JOIN memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
+ LEFT JOIN account_profiles profile ON profile.account_id=l.created_by AND profile.deleted=0
+ LEFT JOIN turns t ON t.id=n.turn_id AND t.created_by=a.id AND t.deleted=0 AND t.state='COMPLETED'
+ LEFT JOIN conversations c ON c.id=t.conversation_id AND c.created_by=a.id AND c.deleted=0
+ LEFT JOIN runs r ON r.id=n.run_id AND r.deleted=0
+ LEFT JOIN plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
+ LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
+const SCOPE: &str = " WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))";
+const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
+ WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR issuer.role<>'ADMIN' OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
+ WHEN l.expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE 'PENDING' END";
+fn projection() -> String {
+    format!("SELECT n.public_id,n.kind,n.sequence_no,n.occurred_at,n.read_at,w.public_id AS wid,w.name,n.link_id,
+    l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
+    c.public_id AS session_id,c.title,t.public_id AS turn,LEFT(t.answer,160) AS preview,
+    p.name AS plan,r.public_id AS run,
+    (SELECT atp.outcome FROM jobs j JOIN attempts atp ON atp.job_id=j.id AND atp.fence=j.fence
+    WHERE j.run_id=r.id AND j.deleted=0 AND atp.deleted=0 ORDER BY FIELD(atp.outcome,'ERROR','FAILED','INCOMPLETE','CANCELLED','PASSED','SKIPPED') LIMIT 1) AS outcome  FROM account_notifications n {JOINS} {SCOPE}")
+}
+fn item(row: &MySqlRow, delivery: bool) -> Value {
+    let field = |name: &str| row.get::<Option<String>, _>(name);
+    let kind: &str = row.get("kind");
+    let mut data = json!({"id":field("public_id"),"kind":kind,"workspaceId":field("wid"),"workspaceName":field("name"),
+ "occurredAt":timestamp(row.get("occurred_at")),"readAt":row.get::<Option<NaiveDateTime>,_>("read_at").map(timestamp)});
+    if delivery {
+        data["deliverySequence"] = json!(row.get::<i64, _>("sequence_no").to_string());
+    }
+    let values = match kind {
+        "WORKSPACE_INVITED" => {
+            json!({"invitationId":field("invitation"),"invitationRole":field("role"),"invitationStatus":field("invitation_status"),"actorName":field("issuer_name")})
+        }
+        "AGENT_REPLY" => {
+            json!({"sessionId":field("session_id"),"turnId":field("turn"),"sessionTitle":field("title"),"preview":field("preview").unwrap_or_default()})
+        }
+        _ => {
+            json!({"runId":field("run"),"planName":field("plan"),"outcome":if kind=="RUN_FINISHED"{field("outcome")}else{None}})
+        }
+    };
+    data.as_object_mut()
+        .unwrap()
+        .extend(values.as_object().unwrap().clone());
+    data
+}
+
+async fn stats(db: &mut Db, uid: i64, position: i64) -> Result<(String, i64)> {
+    let row=query(&format!("SELECT COUNT(*) AS total,COUNT(*)-COUNT(n.read_at) AS unread,
+    CAST(BIT_XOR(CRC32(CONCAT_WS('/',n.sequence_no,n.read_at IS NULL,w.name,{STATUS},c.title,p.name))) AS CHAR) AS marker  FROM account_notifications n {JOINS} {SCOPE}"))
+        .bind(uid).fetch_one(db).await?;
+    let unread = row.get::<i64, _>("unread");
+    Ok((
+        format!(
+            "{position}-{}-{unread}-{}",
+            row.get::<i64, _>("total"),
+            row.get::<String, _>("marker")
+        ),
+        unread,
+    ))
+}
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+struct Page {
+    page: Option<i64>,
+    size: Option<i64>,
+    unread: bool,
+    delivery_order: bool,
+    q: String,
+    kinds: String,
+    sort: String,
+}
+impl Page {
+    fn order(&self) -> Result<String> {
+        if self.delivery_order {
+            checked(self.sort.is_empty(), INVALID)?;
+            return Ok("n.sequence_no DESC".into());
+        }
+        let mut terms = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if self.sort.is_empty() {
+            terms.push("n.occurred_at DESC".to_string());
+        } else {
+            for term in self.sort.split(',') {
+                let (key, direction) = term.split_once(':').ok_or(INVALID)?;
+                checked(seen.insert(key), INVALID)?;
+                let column = match key {
+                    "time" => "n.occurred_at",
+                    "kind" => "n.kind",
+                    "read" => "(n.read_at IS NOT NULL)",
+                    _ => return Err(INVALID),
+                };
+                let dir = match direction {
+                    "asc" => "ASC",
+                    "desc" => "DESC",
+                    _ => return Err(INVALID),
+                };
+                terms.push(format!("{column} {dir}"));
+            }
+        }
+        terms.push("n.sequence_no DESC".into());
+        Ok(terms.join(","))
+    }
+}
+async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Response> {
+    let f: Page = serde_urlencoded::from_str(args).map_err(|_| INVALID)?;
+    let page = f.page.unwrap_or(1);
+    let size = f.size.unwrap_or(25);
+    checked(
+        (1..=10000000).contains(&page)
+            && (1..=100).contains(&size)
+            && f.q.len() <= 512
+            && (f.kinds.is_empty()
+                || f.kinds.split(',').all(|v| {
+                    matches!(
+                        v,
+                        "WORKSPACE_INVITED" | "AGENT_REPLY" | "RUN_STARTED" | "RUN_FINISHED"
+                    )
+                })),
+        INVALID,
+    )?;
+    let order = f.order()?;
+    let (revision, unread) = stats(db, uid, position).await?;
+    let filter=" AND (?=0 OR n.read_at IS NULL) AND (?='' OR FIND_IN_SET(n.kind,?)>0)
+    AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',w.name,n.kind,p.name,c.title,profile.display_name,LEFT(t.answer,160))))>0";
+    let total: i64 = query_scalar(&format!(
+        "SELECT COUNT(*)  FROM account_notifications n {JOINS} {SCOPE}{filter}"
+    ))
+    .bind(uid)
+    .bind(f.unread)
+    .bind(&f.kinds)
+    .bind(&f.kinds)
+    .bind(f.q.trim())
+    .fetch_one(&mut *db)
+    .await?;
+    let rows = query(&format!(
+        "{}{filter} ORDER BY {order} LIMIT ? OFFSET ?",
+        projection()
+    ))
+    .bind(uid)
+    .bind(f.unread)
+    .bind(&f.kinds)
+    .bind(&f.kinds)
+    .bind(f.q.trim())
+    .bind(size)
+    .bind((page - 1) * size)
+    .fetch_all(&mut *db)
+    .await?;
+    let through: Option<String> = query_scalar(
+        "SELECT public_id FROM account_notifications WHERE account_id=? AND sequence_no=?",
+    )
+    .bind(uid)
+    .bind(position)
+    .fetch_optional(db)
+    .await?;
+    let items: Vec<_> = rows.iter().map(|row| item(row, f.delivery_order)).collect();
+    let mut data = json!({"items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"unreadCount":unread,"readThrough":through.unwrap_or_else(||Uuid::nil().to_string())});
+    if f.delivery_order {
+        data["deliveryThrough"] = json!(position.to_string());
+        data["deliveryRevision"] = json!(revision);
+    }
+    Ok(response(data))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Through {
+    through: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Seen {
+    workspace_id: Uuid,
+    session_id: Uuid,
+    turn_id: Uuid,
+}
+async fn detail(db: &mut Db, uid: i64, key: &str) -> Result<MySqlRow> {
+    let id = Uuid::parse_str(key).map_err(|_| INVALID)?;
+    Ok(query(&format!("{} AND n.public_id=?", projection()))
+        .bind(uid)
+        .bind(id.to_string())
+        .fetch_one(db)
+        .await?)
+}
+
+pub(super) async fn handle(
+    db: &mut Db,
+    r: &Request<'_>,
+    uid: i64,
+    path: &[&str],
+) -> Result<Response> {
+    checked(r.employee.is_none(), FORBIDDEN)?;
+    let position = deliver(db, uid).await?;
+    if r.method == "GET" && path.is_empty() {
+        return list(db, uid, r.query, position).await;
+    }
+    checked(r.query.is_empty(), INVALID)?;
+    match (r.method, path) {
+        ("POST", ["read-all"]) => {
+            let p: Through = parse(r.body)?;
+            let through: i64 = if p.through.is_nil() {
+                0
+            } else {
+                query_scalar("SELECT sequence_no FROM account_notifications WHERE account_id=? AND public_id=?")
+            .bind(uid).bind(p.through.to_string()).fetch_one(&mut *db).await?
+            };
+            let sql = format!(
+                "UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=n.account_id {SCOPE}"
+            );
+            let count = query(&format!("{sql} AND n.sequence_no<=? AND n.read_at IS NULL"))
+                .bind(uid)
+                .bind(through)
+                .execute(db)
+                .await?
+                .rows_affected();
+            Ok(response(json!({"updated":count})))
+        }
+        ("POST", ["agent-seen"]) => {
+            let input: Seen = parse(r.body)?;
+            let key: String = query_scalar(&format!(
+                "SELECT n.public_id  FROM account_notifications n {JOINS} {SCOPE} AND w.public_id=? AND c.public_id=? AND t.public_id=?"
+            ))
+            .bind(uid)
+            .bind(input.workspace_id.to_string())
+            .bind(input.session_id.to_string())
+            .bind(input.turn_id.to_string())
+            .fetch_one(&mut *db)
+            .await?;
+            mark(db, uid, &key).await?;
+            Ok(response(json!({"acknowledged":true})))
+        }
+        ("GET", [key]) => Ok(response(item(&detail(db, uid, key).await?, false))),
+        ("POST", [key, action @ ("read" | "accept")]) => {
+            let _: Empty = parse(r.body)?;
+            let row = detail(db, uid, key).await?;
+            if *action == "accept" {
+                let link = row.get::<Option<i64>, _>("link_id").ok_or(INVALID)?;
+                veriq_identity::accept_for_account(db, uid, link).await?;
+                mark(db, uid, row.get("public_id")).await?;
+                Ok(response(json!({"workspaceId":row.get::<String,_>("wid")})))
+            } else {
+                mark(db, uid, row.get("public_id")).await?;
+                Ok(response(item(&detail(db, uid, key).await?, false)))
+            }
+        }
+        _ => Err(MISSING),
+    }
+}
+async fn mark(db: &mut Db, uid: i64, key: &str) -> Result<()> {
+    query("UPDATE account_notifications SET read_at=UTC_TIMESTAMP(6),updated_by=? WHERE account_id=? AND public_id=? AND read_at IS NULL")
+ .bind(uid).bind(uid).bind(key).execute(db).await?;
+    Ok(())
+}
+
+// This stream intentionally carries no item bodies or identifiers.
+async fn revision(r: &Request<'_>) -> Result<(i64, String)> {
+    let mut tx = r.app.pool.begin().await?;
+    let uid = auth::actor(&mut tx, r).await?;
+    let position = deliver(&mut tx, uid).await?;
+    let (revision, _) = stats(&mut tx, uid, position).await?;
+    tx.commit().await?;
+    Ok((uid, revision))
+}
+pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
+    let _: Empty = parse(r.body)?;
+    checked(r.employee.is_none() && r.query.is_empty(), FORBIDDEN)?;
+    let (uid, first) = revision(r).await?;
+    let headers = r.headers.clone();
+    let app = r.app.clone();
+    let events = async_stream::stream! {
+       let request=Request{employee:None,app:&app,headers:&headers,rid:"notifications",query:"",method:"POST",body:b"{}"};
+       let mut previous=String::new();
+       let mut current=first;
+       loop{
+           if current!=previous {
+               yield Ok::<_,std::convert::Infallible>(Event::default().event("inbox").data(json!({"revision":current}).to_string()));
+               previous=current;
+           }
+           tokio::time::sleep(Duration::from_secs(2)).await;
+           let Ok((owner,next))=revision(&request).await else { break };
+           if owner!=uid{break;}
+           current=next;
+       }
+    };
+    Ok(Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response())
+}

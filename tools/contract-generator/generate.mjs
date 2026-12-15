@@ -260,6 +260,94 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             });
     }
 }
+{
+    const notices = api + "notifications";
+    const identifier = { type: "string", format: "uuid" };
+    const names = ["WORKSPACE_INVITED", "AGENT_REPLY", "RUN_STARTED", "RUN_FINISHED"];
+    const object = (properties) => ({
+        type: "object",
+        required: Object.keys(properties),
+        additionalProperties: false,
+        properties,
+    });
+    const notice = {
+        type: "object",
+        required: ["id", "kind", "workspaceId", "workspaceName", "occurredAt", "readAt"],
+        properties: {
+            id: identifier,
+            kind: { type: "string", enum: names },
+            workspaceId: identifier,
+            workspaceName: { type: "string" },
+            occurredAt: { type: "string", format: "date-time" },
+            readAt: { type: ["string", "null"], format: "date-time" },
+            deliverySequence: { type: "string", pattern: "^[0-9]+$" },
+            invitationId: identifier,
+            invitationRole: { type: "string" },
+            invitationStatus: { type: "string" },
+            actorName: { type: "string" },
+            sessionId: identifier,
+            turnId: identifier,
+            sessionTitle: { type: "string" },
+            preview: { type: "string" },
+            runId: identifier,
+            planName: { type: "string" },
+            outcome: { type: ["string", "null"] },
+        },
+        additionalProperties: false,
+    };
+    const count = { type: "integer", minimum: 0 };
+    const page = object({
+        page: count,
+        size: count,
+        total: count,
+        totalPages: count,
+        unreadCount: count,
+        readThrough: identifier,
+        items: { type: "array", items: notice },
+    });
+    page.properties.deliveryThrough = { type: "string", pattern: "^[0-9]+$" };
+    page.properties.deliveryRevision = { type: "string" };
+    for (const [method, suffix, input, output] of [
+        ["get", "", undefined, page],
+        ["get", "/{id}", undefined, notice],
+        ["post", "/{id}/read", object({}), notice],
+        ["post", "/{id}/accept", object({}), object({ workspaceId: identifier })],
+        ["post", "/read-all", object({ through: identifier }), object({ updated: count })],
+        [
+            "post",
+            "/agent-seen",
+            object({ workspaceId: identifier, sessionId: identifier, turnId: identifier }),
+            object({ acknowledged: { type: "boolean" } }),
+        ],
+        ["post", "/stream", object({}), undefined],
+    ]) {
+        path(method, notices + suffix, "session", input);
+        const op = paths[notices + suffix][method];
+        if (suffix.includes("{id}")) op.parameters[0].schema = identifier;
+        op.responses["200"].content = output
+            ? { "application/json": { schema: output } }
+            : { "text/event-stream": { schema: { type: "string" } } };
+    }
+    for (const [name, schema] of Object.entries({
+        page: { type: "integer", minimum: 1, maximum: 10000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        unread: { type: "boolean" },
+        deliveryOrder: { type: "boolean" },
+        sort: {
+            type: "string",
+            pattern: "^(?:(?:time|read|kind):(?:asc|desc)(?:,(?:time|read|kind):(?:asc|desc))*)?$",
+        },
+        kinds: { type: "array", items: { type: "string", enum: names } },
+    })) {
+        paths[notices].get.parameters.push({
+            name,
+            in: "query",
+            schema,
+            ...(name === "kinds" ? { style: "form", explode: false } : {}),
+        });
+    }
+}
 const clientActions = {
     ui: [
         "viewAccount",

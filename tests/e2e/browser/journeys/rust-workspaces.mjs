@@ -17,6 +17,7 @@ try {
     await first.goto("/login");
     await first.getByRole("textbox", { name: "Email" }).fill("admin@example.test");
     await first.getByLabel("Password").fill(process.env.VERIQ_ADMIN_PASSWORD);
+    const liveInbox = first.waitForResponse((r) => r.url() === baseURL + "/api/v1/notifications/stream");
     const audit = first.waitForResponse(
         (r) => r.url() === baseURL + "/api/v1/audit/ui-events" && r.request().method() === "POST",
     );
@@ -24,6 +25,7 @@ try {
     await expect(first.locator(".vq-account-sessions-table .vq-account-session-current")).toHaveAccessibleName(
         /^(?:当前会话|This session)$/,
     );
+    assert.equal((await liveInbox).status(), 200);
     const receipt = await audit;
     assert.equal(receipt.status(), 200);
     const sent = receipt.request().postDataJSON().events;
@@ -83,12 +85,15 @@ try {
     await first.goto("/admin/audit");
     const loaded = await report;
     assert.equal(loaded.status(), 200);
-    const records = await loaded.json();
+    const records = await (await context.request.get(loaded.url())).json();
     assert.ok(records.total > 0);
     await expect(first.locator(".vq-operation-audit-table tbody tr").first().locator("td").nth(1)).toBeVisible();
     await expect(first.locator(".vq-audit-query-error")).toHaveCount(0);
+    await first.goto("/notifications");
+    await expect(first.locator(".vq-notification-table")).toBeVisible();
+    await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);
     console.log(
-        "PASS built React current session, audit receipt and table, workspace creation, immutable key, two-tab rename and stale revision refusal",
+        "PASS built React current session, notifications and stream, audit receipt and table, workspace creation, immutable key, two-tab rename and stale revision refusal",
     );
 } finally {
     await browser.close();
