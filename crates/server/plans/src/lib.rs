@@ -1,0 +1,401 @@
+//! Durable daily triggers. The control plane owns the transaction around dispatch.
+//! A scheduler tick consumes at most one trigger or sequential dependency.
+use chrono::{LocalResult, NaiveDateTime, NaiveTime, TimeZone};
+use chrono_tz::Tz;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{MySqlConnection as Db, MySqlPool, Row, mysql::MySqlRow, query, query_scalar};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy)]
+pub struct PlanError {
+    pub status: u16,
+    pub code: &'static str,
+}
+impl std::fmt::Display for PlanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code)
+    }
+}
+impl std::error::Error for PlanError {}
+type Result<T> = std::result::Result<T, PlanError>;
+const INPUT: PlanError = PlanError {
+    status: 422,
+    code: "INVALID_PLAN",
+};
+const CONFLICT: PlanError = PlanError {
+    status: 409,
+    code: "PLAN_CONFLICT",
+};
+const MISSING: PlanError = PlanError {
+    status: 404,
+    code: "PLAN_TARGET_MISSING",
+};
+const DENIED: PlanError = PlanError {
+    status: 403,
+    code: "PLAN_FORBIDDEN",
+};
+impl From<sqlx::Error> for PlanError {
+    fn from(e: sqlx::Error) -> Self {
+        if matches!(e, sqlx::Error::RowNotFound) {
+            MISSING
+        } else if e
+            .as_database_error()
+            .is_some_and(|v| v.is_unique_violation())
+        {
+            CONFLICT
+        } else {
+            PlanError {
+                status: 503,
+                code: "PLAN_STORAGE_UNAVAILABLE",
+            }
+        }
+    }
+}
+fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
+    serde_json::from_value(value).map_err(|_| INPUT)
+}
+fn id() -> String {
+    Uuid::new_v4().to_string()
+}
+fn hash(value: Value) -> Vec<u8> {
+    Sha256::digest(value.to_string()).to_vec()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Create {
+    name: String,
+    publication_id: Uuid,
+    matrix: Vec<serde_json::Map<String, Value>>,
+    time_zone: String,
+    at: String,
+    fold: String,
+    missed: String,
+    sequential: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Trigger {
+    plan_id: Uuid,
+    revision: i64,
+    request_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Enable {
+    plan_id: Uuid,
+    revision: i64,
+    enabled: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    #[serde(default = "first")]
+    page: i64,
+    #[serde(default = "size")]
+    size: i64,
+}
+fn first() -> i64 {
+    1
+}
+fn size() -> i64 {
+    25
+}
+
+// Gap hours have no occurrence. A repeated wall time resolves to exactly one instant.
+fn next(now: NaiveDateTime, zone: &str, time: NaiveTime, fold: &str) -> Result<NaiveDateTime> {
+    let zone = zone.parse::<Tz>().map_err(|_| INPUT)?;
+    let mut date = now.and_utc().with_timezone(&zone).date_naive();
+    for _ in 0..4 {
+        let candidate = match zone.from_local_datetime(&date.and_time(time)) {
+            LocalResult::Single(v) => Some(v),
+            LocalResult::Ambiguous(first, second) => {
+                Some(if fold == "FIRST" { first } else { second })
+            }
+            LocalResult::None => None,
+        };
+        if let Some(value) = candidate
+            && value.naive_utc() > now
+        {
+            return Ok(value.naive_utc());
+        }
+        date = date.succ_opt().ok_or(INPUT)?;
+    }
+    Err(INPUT)
+}
+fn following(p: &MySqlRow, now: NaiveDateTime) -> Result<NaiveDateTime> {
+    next(
+        now,
+        p.get("zone_name"),
+        p.get("wall_time"),
+        p.get("fold_policy"),
+    )
+}
+async fn authorized(db: &mut Db, w: i64, uid: i64) -> Result<bool> {
+    Ok(query("SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 FOR SHARE")
+        .bind(w).bind(uid).fetch_optional(db).await?.is_some())
+}
+async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str) -> Result<()> {
+    let event=query("INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key) VALUES(?,?,?,?,?,?)")
+        .bind(id()).bind(w).bind(uid.to_string()).bind(op).bind(target).bind(key).execute(&mut *db).await?.last_insert_id();
+    query("INSERT INTO outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))")
+        .bind(w).bind(event).execute(db).await?;
+    Ok(())
+}
+async fn locked(db: &mut Db, w: i64, key: Uuid, revision: i64) -> Result<MySqlRow> {
+    let row=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+        .bind(w).bind(key.to_string()).fetch_one(db).await?;
+    if revision != row.get::<i64, _>("revision") {
+        return Err(CONFLICT);
+    }
+    Ok(row)
+}
+
+pub async fn dispatch(
+    db: &mut Db,
+    workspace: i64,
+    actor: i64,
+    action: &str,
+    input: Value,
+) -> Result<Value> {
+    if !authorized(db, workspace, actor).await? {
+        return Err(DENIED);
+    }
+    match action {
+        "create" => {
+            let p: Create = parse(input)?;
+            if p.name.trim().is_empty()
+                || p.name.len() > 200
+                || p.at.len() != 5
+                || !matches!(p.fold.as_str(), "FIRST" | "SECOND")
+                || !matches!(p.missed.as_str(), "SKIP" | "CATCH_UP")
+                || !(1..=100).contains(&p.matrix.len())
+                || p.matrix.iter().any(|m| json!(m).to_string().len() > 131072)
+            {
+                return Err(INPUT);
+            }
+            let time = NaiveTime::parse_from_str(&p.at, "%H:%M").map_err(|_| INPUT)?;
+            let (publication,now):(i64,NaiveDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
+                .bind(workspace).bind(p.publication_id.to_string()).fetch_one(&mut *db).await?;
+            let due = next(now, &p.time_zone, time, &p.fold)?;
+            let plan = id();
+            query("INSERT INTO execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                .bind(&plan).bind(workspace).bind(publication).bind(p.name).bind(json!(p.matrix)).bind(p.sequential)
+                .bind(p.time_zone).bind(time).bind(p.fold).bind(p.missed).bind(due).bind(actor).bind(actor).execute(&mut *db).await?;
+            audit(db, workspace, actor, "plan.create", &plan, &plan).await?;
+            Ok(json!({"planId":plan,"revision":1,"nextAt":due.and_utc()}))
+        }
+        "setEnabled" => {
+            let cmd: Enable = parse(input)?;
+            let plan = locked(db, workspace, cmd.plan_id, cmd.revision).await?;
+            let due = following(&plan, plan.get("utc_now"))?;
+            query("UPDATE execution_plans SET enabled=?,revision=revision+1,next_at=?,updated_by=? WHERE id=?")
+                .bind(cmd.enabled).bind(due).bind(actor).bind(plan.get::<i64,_>("id")).execute(&mut *db).await?;
+            audit(
+                db,
+                workspace,
+                actor,
+                "plan.enable",
+                &cmd.plan_id.to_string(),
+                &id(),
+            )
+            .await?;
+            Ok(
+                json!({"planId":cmd.plan_id,"revision":cmd.revision+1,"enabled":cmd.enabled,"nextAt":due.and_utc()}),
+            )
+        }
+        "trigger" => {
+            let cmd: Trigger = parse(input)?;
+            let plan = locked(db, workspace, cmd.plan_id, cmd.revision).await?;
+            if !plan.get::<bool, _>("enabled") {
+                return Err(CONFLICT);
+            }
+            enqueue(db, &plan, actor, format!("manual:{}", cmd.request_id), None).await
+        }
+        "list" => {
+            let Page { page, size } = parse(input)?;
+            if !(1..=100).contains(&size) || page < 1 || page > i32::MAX.into() {
+                return Err(INPUT);
+            }
+            let total: i64 = query_scalar(
+                "SELECT COUNT(*) FROM execution_plans WHERE workspace_id=? AND deleted=0",
+            )
+            .bind(workspace)
+            .fetch_one(&mut *db)
+            .await?;
+            let rows=query("SELECT p.*,v.public_id AS publication FROM execution_plans p JOIN publications v ON v.id=p.publication_id WHERE p.workspace_id=? AND p.deleted=0 ORDER BY p.id DESC LIMIT ? OFFSET ?")
+                .bind(workspace).bind(size).bind((page-1)*size).fetch_all(db).await?;
+            let items:Vec<Value>=rows.iter().map(|r|json!({
+                "planId":r.get::<&str,_>("public_id"),"publicationId":r.get::<&str,_>("publication"),
+                "name":r.get::<&str,_>("name"),"revision":r.get::<i64,_>("revision"),"enabled":r.get::<bool,_>("enabled"),
+                "timeZone":r.get::<&str,_>("zone_name"),"at":r.get::<NaiveTime,_>("wall_time").format("%H:%M").to_string(),
+                "fold":r.get::<&str,_>("fold_policy"),"missed":r.get::<&str,_>("missed_policy"),
+                "sequential":r.get::<bool,_>("sequential"),"nextAt":r.get::<NaiveDateTime,_>("next_at").and_utc()
+            })).collect();
+            Ok(json!({"page":page,"size":size,"total":total,"items":items}))
+        }
+        _ => Err(MISSING),
+    }
+}
+async fn enqueue(
+    db: &mut Db,
+    p: &MySqlRow,
+    uid: i64,
+    key: String,
+    scheduled: Option<NaiveDateTime>,
+) -> Result<Value> {
+    let w: i64 = p.get("workspace_id");
+    let version: i64 = p.get("revision");
+    let plan: i64 = p.get("id");
+    let publication: i64 = p.get("publication_id");
+    let matrix: Value = p.get("matrix");
+    let sequential: bool = p.get("sequential");
+    query("SELECT id FROM publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE")
+        .bind(publication)
+        .bind(w)
+        .fetch_one(&mut *db)
+        .await?;
+    let digest = hash(json!([
+        plan,
+        version,
+        publication,
+        scheduled,
+        matrix,
+        sequential
+    ]));
+    let run = id();
+    query("INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id,created_by) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
+        .bind(w).bind(&run).bind(&key).bind(&digest).bind(publication).bind(uid).execute(&mut *db).await?;
+    let (pk,original,old):(i64,String,Vec<u8>)=sqlx::query_as("SELECT id,public_id,digest FROM runs WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE")
+        .bind(w).bind(uid).bind(&key).fetch_one(&mut *db).await?;
+    if digest != old {
+        return Err(CONFLICT);
+    }
+    if original == run {
+        query("INSERT INTO plan_runs(workspace_id,plan_id,plan_revision,run_id,scheduled_at,matrix_hash,sequential,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
+            .bind(w).bind(plan).bind(version).bind(pk).bind(scheduled).bind(hash(matrix.clone())).bind(sequential).bind(uid).bind(uid).execute(&mut *db).await?;
+        for (index, data) in matrix.as_array().ok_or(INPUT)?.iter().enumerate() {
+            query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
+                .bind(w).bind(id()).bind(pk).bind(publication).bind(index as i32).bind(data)
+                .bind(if sequential && index>0{"WAITING"}else{"QUEUED"}).bind(uid).execute(&mut *db).await?;
+        }
+        audit(db, w, uid, "plan.trigger", &run, &key).await?;
+    }
+    Ok(json!({"runId":original}))
+}
+
+pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    // The plan row and clock movement share the enqueue transaction. A dropped
+    // connection rolls both back, so a new scheduler never inherits an open lease.
+    let plan=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE enabled=1 AND deleted=0 AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        .fetch_optional(&mut *tx).await?;
+    if let Some(plan) = plan {
+        let uid: i64 = plan.get("created_by");
+        let w: i64 = plan.get("workspace_id");
+        let now: NaiveDateTime = plan.get("utc_now");
+        let due: NaiveDateTime = plan.get("next_at");
+        let pk: i64 = plan.get("id");
+        let key = format!(
+            "scheduled:{pk}:{}:{}",
+            plan.get::<i64, _>("revision"),
+            due.and_utc().timestamp_micros()
+        );
+        let enabled = authorized(&mut tx, w, uid).await?
+            && query(
+                "SELECT id FROM publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE",
+            )
+            .bind(plan.get::<i64, _>("publication_id"))
+            .bind(w)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+        if !enabled {
+            query(
+                "UPDATE execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?",
+            )
+            .bind(pk)
+            .execute(&mut *tx)
+            .await?;
+            audit(&mut tx, w, 0, "plan.suspended", plan.get("public_id"), &key).await?;
+        } else {
+            // CATCH_UP coalesces any number of missed days to one run.
+            if (now - due).num_seconds() < 60 || plan.get::<&str, _>("missed_policy") == "CATCH_UP"
+            {
+                enqueue(&mut tx, &plan, uid, key, Some(due)).await?;
+            } else {
+                audit(&mut tx, w, 0, "plan.missed", plan.get("public_id"), &key).await?;
+            }
+            query("UPDATE execution_plans SET next_at=?,updated_by=0 WHERE id=?")
+                .bind(following(&plan, now)?)
+                .bind(pk)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        return Ok(true);
+    }
+    let waiting=query("SELECT j.id,j.workspace_id,j.run_id,j.created_by,j.public_id,a.outcome FROM jobs j
+        JOIN plan_runs pr ON pr.run_id=j.run_id AND pr.sequential=1
+        JOIN jobs prev ON prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1
+        JOIN attempts a ON a.job_id=prev.id AND a.fence=prev.fence
+        WHERE j.state='WAITING' AND prev.state='CLOSED' AND a.phase='CLOSED' AND a.capacity='RELEASED'
+        ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        .fetch_optional(&mut *tx).await?;
+    if let Some(row) = waiting {
+        let w: i64 = row.get("workspace_id");
+        let uid: i64 = row.get("created_by");
+        let passed = row.get::<Option<&str>, _>("outcome") == Some("PASSED")
+            && authorized(&mut tx, w, uid).await?;
+        if passed {
+            query("UPDATE jobs SET state='QUEUED' WHERE id=? AND state='WAITING'")
+                .bind(row.get::<i64, _>("id"))
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            query("UPDATE jobs SET state='SKIPPED' WHERE run_id=? AND state='WAITING'")
+                .bind(row.get::<i64, _>("run_id"))
+                .execute(&mut *tx)
+                .await?;
+        }
+        audit(
+            &mut tx,
+            w,
+            0,
+            if passed { "plan.advance" } else { "plan.skip" },
+            row.get("public_id"),
+            &id(),
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(true);
+    }
+    tx.commit().await?;
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn new_york_gap_and_fold() {
+        let dt = |t: &str| NaiveDateTime::parse_from_str(t, "%F %R").unwrap();
+        let zone = "America/New_York";
+        let early = dt("2026-11-01 01:30");
+        assert_eq!(
+            next(early, zone, early.time(), "FIRST").unwrap(),
+            dt("2026-11-01 05:30")
+        );
+        assert_eq!(
+            next(early, zone, early.time(), "SECOND").unwrap(),
+            dt("2026-11-01 06:30")
+        );
+        let missing = dt("2026-03-08 02:30");
+        assert_eq!(
+            next(missing, zone, missing.time(), "FIRST").unwrap(),
+            dt("2026-03-09 06:30")
+        );
+    }
+}
