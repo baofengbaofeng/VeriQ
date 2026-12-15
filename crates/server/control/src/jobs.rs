@@ -8,8 +8,20 @@ struct Run {
     publication_id: Uuid,
     matrix: Vec<serde_json::Map<String, Value>>,
     #[serde(default)]
+    minimum_isolation: Minimum,
+
+    #[serde(default)]
     debug: bool,
 }
+#[derive(Default, Deserialize)]
+enum Minimum {
+    #[default]
+    L1 = 1,
+    L2,
+    L3,
+    L4,
+}
+
 pub(super) async fn workspace(
     db: &mut Db,
     r: &Request<'_>,
@@ -59,8 +71,9 @@ pub(super) async fn workspace(
                 let rows =
                     veriq_assets::execution::prepare(db, w, pub_id, &rid, &json!(input.matrix))
                         .await?;
+                let minimum = input.minimum_isolation as i8;
                 for (index, job) in rows.into_iter().enumerate() {
-                    let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").bind(w).bind(&job.id).bind(row.get::<i64,_>("id")).bind(job.publication).bind(index as i32).bind(job.payload()).bind(input.debug).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+                    let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,minimum_isolation,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?,?)").bind(w).bind(&job.id).bind(row.get::<i64,_>("id")).bind(job.publication).bind(index as i32).bind(job.payload()).bind(input.debug).bind(minimum).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
                     job.persist(db, w, a.uid, pk).await?;
                 }
                 audit(db, w, &actor, "run.create", &rid, &request).await?;
@@ -76,7 +89,7 @@ pub(super) async fn workspace(
                 .await?;
             let mut status = reports::status(db, w, run).await?;
             let total:i64=query_scalar("SELECT COUNT(*) FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=?").bind(run).fetch_one(&mut *db).await?;
-            let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,
+            let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,j.minimum_isolation,a.isolation_level,
             JSON_OBJECT('entry',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
                 'row',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key')) AS axes,a.public_id AS attempt,a.phase,a.capacity,a.outcome,a.evidence,a.fence FROM jobs j LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=? ORDER BY j.matrix_index,a.fence LIMIT ? OFFSET ?").bind(run).bind(size).bind((page-1)*size).fetch_all(db).await?;
             let items = list
@@ -88,6 +101,8 @@ pub(super) async fn workspace(
                         "debug":row.try_get::<bool,_>("debug")?,
                         "jobId":row.try_get::<String,_>("job")?,
                         "state":row.try_get::<String,_>("state")?,
+                        "minimumIsolation":format!("L{}",row.try_get::<i8,_>("minimum_isolation")?),
+                        "isolation":row.try_get::<Option<i8>,_>("isolation_level")?.map(|level|format!("L{level}")),
                         "matrixIndex":row.try_get::<i32,_>("matrix_index")?,
                         "attemptId":row.try_get::<Option<String>,_>("attempt")?,
                         "phase":row.try_get::<Option<String>,_>("phase")?,

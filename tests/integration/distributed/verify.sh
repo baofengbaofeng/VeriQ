@@ -79,6 +79,7 @@ if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/retention.sh
 fi
 node tests/integration/server/stream.mjs
+node tests/integration/server/isolation.mjs
 node tests/integration/server/control.mjs
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
 

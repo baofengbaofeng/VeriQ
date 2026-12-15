@@ -256,17 +256,23 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  return assignment(db,pk,token).await
  }
     let cap = c.capabilities;
+    let level: i8 = match cap.isolation.as_str() {
+        "L1" => 1,
+        "L2" => 2,
+        "L3" if cap.os == "linux" => 3,
+        "L4" if cap.os == "linux" => 4,
+        _ => return Err(Fault(422, "INCOMPATIBLE_ENGINE")),
+    };
     checked(
         cap.engine_id == d.engine
             && platform(&d.engine).is_some_and(|(os, arch, _)| {
                 cap.os == os && cap.arch == arch && (os != "macos" || cap.isolation == "L1")
             })
-            && cap.headless
-            && matches!(cap.isolation.as_str(), "L1" | "L2"),
+            && cap.headless,
         Fault(422, "INCOMPATIBLE_ENGINE"),
     )?;
     let jobs=query("SELECT j.id,j.fence,COALESCE(p.resource_key,tr.resource_key) AS resource_key FROM jobs j LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
- WHERE j.workspace_id=? AND j.state='QUEUED' AND COALESCE(p.engine,tr.engine)=? AND (p.deleted=0 OR (tr.runtime_id=? AND tr.cancelled=0))
+ WHERE j.workspace_id=? AND j.minimum_isolation<=? AND j.state='QUEUED' AND COALESCE(p.engine,tr.engine)=? AND (p.deleted=0 OR (tr.runtime_id=? AND tr.cancelled=0))
  AND NOT EXISTS(SELECT 1 FROM console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
    AND (route.cancelled=1 OR route.deleted=1 OR NOT JSON_CONTAINS(route.devices,JSON_QUOTE(?))
      OR EXISTS(SELECT 1 FROM console_triggers earlier JOIN jobs prev ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
@@ -281,7 +287,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     AND EXISTS(SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
         SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1))))
  JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
- WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0
+ WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0 AND (?<3 OR dp.managed=1)
  AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
  JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
  WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1))
@@ -294,7 +300,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
  SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
  WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
- ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).bind(&d.did).bind(d.pk).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
+ ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(level).bind(&d.engine).bind(d.pk).bind(&d.did).bind(d.pk).bind(level).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
     let mut granted = None;
     let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
     if let Some((index, pools)) = select_capacity(db, d, &candidates).await? {
@@ -307,7 +313,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             .execute(&mut *db)
             .await?;
         let aid = id();
-        let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING')").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).execute(&mut *db).await?.last_insert_id() as i64;
+        let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,isolation_level) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING',?)").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).bind(level).execute(&mut *db).await?.last_insert_id() as i64;
         hold_capacity(db, d.w, pk, &pools).await?;
         audit(db, d.w, &d.did, "attempt.claim", &aid, &request).await?;
         granted = Some(pk);
@@ -330,7 +336,8 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
         SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1 FOR SHARE) FOR SHARE)))
         JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
         JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
-        WHERE a.id=? AND (j.publication_id IS NOT NULL OR (j.debug=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
+        WHERE a.id=? AND a.isolation_level>=j.minimum_isolation
+        AND (a.isolation_level<3 OR dp.managed=1) AND (j.publication_id IS NOT NULL OR (j.debug=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
             SELECT 1 FROM draft_trials tr WHERE tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND tr.runtime_id=a.runtime_id AND tr.deleted=0 AND tr.cancelled=0 FOR SHARE)))
         AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
         AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1))
@@ -363,7 +370,7 @@ async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
         );
     }
     Ok(response(
-        json!({"jobId":v.get::<String,_>("job_uuid"),"attemptId":v.get::<String,_>("public_id"),"leaseToken":token,"fencingToken":v.get::<i64,_>("fence").to_string(),"nonce":v.get::<String,_>("nonce"),"serverTime":timestamp(v.get("server_time")),"expiresAt":timestamp(v.get("expires_at")),"title":v.get::<String,_>("title"),"script":v.get::<String,_>("script"),"sha256":hex::encode(v.get::<Vec<u8>,_>("digest")),"data":data,"timeoutMs":v.get::<i32,_>("timeout_ms"),"requiresActivation":true}),
+        json!({"isolation":format!("L{}",v.get::<i8,_>("isolation_level")),"jobId":v.get::<String,_>("job_uuid"),"attemptId":v.get::<String,_>("public_id"),"leaseToken":token,"fencingToken":v.get::<i64,_>("fence").to_string(),"nonce":v.get::<String,_>("nonce"),"serverTime":timestamp(v.get("server_time")),"expiresAt":timestamp(v.get("expires_at")),"title":v.get::<String,_>("title"),"script":v.get::<String,_>("script"),"sha256":hex::encode(v.get::<Vec<u8>,_>("digest")),"data":data,"timeoutMs":v.get::<i32,_>("timeout_ms"),"requiresActivation":true}),
     ))
 }
 #[derive(Deserialize)]
@@ -379,11 +386,39 @@ struct Proof {
     worker_start: u64,
     boot_id: Uuid,
     scope: String,
+    #[serde(default)]
+    sandbox: Option<Destruction>,
     gate_closed: bool,
     drained: bool,
     sequence: u64,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Destruction {
+    id: String,
+    level: String,
+    destroyed: bool,
+}
 impl Proof {
+    fn validate_isolation(&self, level: i8) -> Result<()> {
+        checked(
+            match (&self.sandbox, level) {
+                (None, 1 | 2) => true,
+                (Some(record), 3 | 4) => {
+                    record.destroyed
+                        && record.level == format!("L{level}")
+                        && record.id.len() == 64
+                        && record
+                            .id
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }
+                _ => false,
+            },
+            CONFLICT,
+        )
+    }
+
     fn validate(&self, d: &Device, aid: &str) -> Result<()> {
         checked(
             self.device_id == d.did
@@ -617,6 +652,7 @@ async fn lifecycle(
             checked(body.is_empty(), INVALID)?;
             let parsed: Proof = serde_json::from_value(proof.clone()).map_err(|_| INVALID)?;
             parsed.validate(d, aid)?;
+            parsed.validate_isolation(a.get("isolation_level"))?;
             checked(
                 parsed.nonce == a.get::<String, _>("nonce")
                     && parsed.fence == a.get::<i64, _>("fence"),
@@ -829,6 +865,7 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let proof: Proof = serde_json::from_value(data.proof.clone()).map_err(|_| INVALID)?;
     let aid = data.attempt_id.to_string();
     proof.validate(d, &aid)?;
+    proof.validate_isolation(1)?;
     checked(
         proof.fence == 1
             && Uuid::parse_str(&proof.nonce).is_ok_and(|n| !n.is_nil())

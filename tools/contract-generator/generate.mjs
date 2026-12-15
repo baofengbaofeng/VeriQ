@@ -1536,6 +1536,7 @@ path("post", ws + "runs", "session", {
         requestId: uuid,
         publicationId: uuid,
         debug: { type: "boolean", default: false },
+        minimumIsolation: { type: "string", enum: ["L1", "L2", "L3", "L4"], default: "L1" },
         matrix: {
             type: "array",
             minItems: 1,

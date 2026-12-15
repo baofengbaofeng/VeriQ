@@ -5,7 +5,7 @@ export interface Capabilities {
     engineId: string;
     headless: true;
     editorProtocol?: 2;
-    isolation: "L1" | "L2";
+    isolation: "L1" | "L2" | "L3" | "L4";
 }
 export interface Claim {
     requestId: string;
@@ -99,7 +99,9 @@ export const claimSchema = {
                     "type": "string",
                     "enum": [
                         "L1",
-                        "L2"
+                        "L2",
+                        "L3",
+                        "L4"
                     ]
                 }
             }

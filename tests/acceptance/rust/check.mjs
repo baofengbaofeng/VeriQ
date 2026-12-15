@@ -456,6 +456,7 @@ for (const path of [
     schema.approvalMigration,
     schema.offlineMigration,
     schema.transferMigration,
+    schema.trialMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -472,8 +473,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 34);
-assert.equal(schema.columns, 1227);
+assert.equal(schema.version, 35);
+assert.equal(schema.columns, 1229);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -505,6 +506,7 @@ for (const migration of [
     schema.approvalMigration,
     schema.offlineMigration,
     schema.transferMigration,
+    schema.trialMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -545,7 +547,7 @@ assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
 const localReports = matrix.localReports;
-for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "save", "stop", "restart", "enrollment", "enrollmentTest", "enrollmentProbe", "enrollmentPolicy", "reattach", "reattachProbe", "sampler", "cgroup", "delegation", "launcher", "preview", "trace"]) {
+for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "save", "stop", "restart", "enrollment", "enrollmentTest", "enrollmentProbe", "enrollmentPolicy", "reattach", "reattachProbe", "sampler", "cgroup", "isolationPolicy", "delegation", "launcher", "preview", "trace"]) {
     assert.ok(existsSync(join(root, localReports[key])), key);
 }
 const offline = matrix.offlinePackages;

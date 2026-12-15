@@ -20,7 +20,7 @@
                 "engineId": { "type": "string", "minLength": 1, "maxLength": 100 },
                 "headless": { "type": "boolean", "const": true },
                 "editorProtocol": { "type": "integer", "const": 2 },
-                "isolation": { "type": "string", "enum": ["L1", "L2"] }
+                "isolation": { "type": "string", "enum": ["L1", "L2", "L3", "L4"] }
             }
         }
     }
