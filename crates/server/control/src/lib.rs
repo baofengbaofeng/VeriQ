@@ -7,6 +7,7 @@ mod maintenance;
 mod organization;
 mod preferences;
 mod protocol;
+mod reviews;
 mod routes;
 mod runtime;
 mod storage;

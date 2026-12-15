@@ -43,7 +43,6 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "ai", _] => "/api/v1/workspaces/{id}/ai/{action}",
         ["workspaces", _, "identity", _] => "/api/v1/workspaces/{id}/identity/{action}",
         ["workspaces", _, "plans", _] => "/api/v1/workspaces/{id}/plans/{action}",
-        ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["workspaces", _, "devices", _, "revoke"] => "/api/v1/workspaces/{id}/devices/{id}/revoke",
         ["workspaces", _, "attempts", _, "cancel"] => {
             "/api/v1/workspaces/{id}/attempts/{id}/cancel"
@@ -53,6 +52,11 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/attempts/{id}/verify-shutdown"
         }
         ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
+        ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
+        ["workspaces", _, "compilations", _, "review"] => {
+            "/api/v1/workspaces/{id}/compilations/{id}/review"
+        }
+        ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["runtime", "claims"] => "/api/v1/runtime/claims",
         ["runtime", "presence"] => "/api/v1/runtime/presence",
         ["runtime", "offline"] => "/api/v1/runtime/offline",

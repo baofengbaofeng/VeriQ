@@ -204,7 +204,6 @@ for (const name of [
     "ai/{action}",
     "identity/{action}",
     "plans/{action}",
-    "runs",
     "devices",
     "devices/{id}/revoke",
     "attempts/{id}/cancel",
@@ -212,7 +211,67 @@ for (const name of [
     "attempts/{id}/verify-shutdown",
 ])
     path("post", ws + name);
-path("post", ws + "publications", "session", undefined, 202);
+const uuid = { type: "string", format: "uuid", not: { const: "00000000-0000-0000-0000-000000000000" } };
+path(
+    "post",
+    ws + "publications",
+    "session",
+    {
+        type: "object",
+        additionalProperties: false,
+        required: ["title", "source"],
+        properties: {
+            requestId: uuid,
+            title: { ...source, maxLength: 200 },
+            source: { ...source, maxLength: 262144, description: "UTF-8, maximum 262144 bytes" },
+            engineId: {
+                type: ["string", "null"],
+                enum: [
+                    null,
+                    ...["linux-x64", "darwin-arm64", "darwin-x64", "win32-x64"].map(
+                        (os) => "node24-playwright1.65.0-chromium1254-" + os,
+                    ),
+                ],
+            },
+            timeoutMs: { type: ["integer", "null"], minimum: 1000, maximum: 3600000 },
+            resourceKey: { type: ["string", "null"], minLength: 1, maxLength: 200, pattern: "^\\S(?:[\\s\\S]*\\S)?$" },
+            dependencies: {
+                type: "array",
+                maxItems: 128,
+                uniqueItems: true,
+                items: { type: "string", format: "uuid" },
+            },
+        },
+    },
+    202,
+);
+paths[ws + "publications"].post.description =
+    "Editors submit for review. Administrators can publish directly. Reuse requestId on retry.";
+path("get", ws + "compilations");
+paths[ws + "compilations"].get.parameters.push(
+    ...["page", "size"].map((name) => ({
+        name,
+        in: "query",
+        schema: { type: "integer", minimum: 1, maximum: name === "size" ? 100 : 10000000 },
+    })),
+);
+path("post", ws + "compilations/{id}/review", "session", {
+    type: "object",
+    additionalProperties: false,
+    required: ["requestId", "expectedSha256", "decision"],
+    properties: { requestId: uuid, expectedSha256: sha256, decision: { enum: ["APPROVED", "REJECTED"] } },
+});
+path("post", ws + "runs", "session", {
+    type: "object",
+    additionalProperties: false,
+    required: ["requestId", "publicationId", "matrix"],
+    properties: {
+        requestId: uuid,
+        publicationId: uuid,
+        debug: { type: "boolean", default: false },
+        matrix: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+    },
+});
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
 for (const name of ["presence", "offline"]) path("post", rt + name, "device");

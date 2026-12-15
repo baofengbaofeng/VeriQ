@@ -3,17 +3,6 @@ use auth::Access;
 use axum::response::sse::{Event, KeepAlive, Sse};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Publication {
-    engine_id: Option<String>,
-    title: String,
-    source: String,
-    timeout_ms: Option<i32>,
-    resource_key: Option<String>,
-    #[serde(default)]
-    dependencies: Vec<Uuid>,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Run {
     request_id: Uuid,
     publication_id: Uuid,
@@ -31,40 +20,16 @@ pub(super) async fn workspace(
     let actor = a.uid.to_string();
     checked(r.method == "GET" || a.edit, FORBIDDEN)?;
     match (r.method, p) {
-        ("POST", ["publications"]) => {
-            let input: Publication = parse(r.body)?;
-            let engine = input.engine_id.as_deref().unwrap_or(ENGINE);
-            checked(platform(engine).is_some(), INVALID)?;
-            let timeout = input.timeout_ms.unwrap_or(60000);
-            checked(
-                (1000..=3600000).contains(&timeout)
-                    && !input.title.trim().is_empty()
-                    && input.title.len() <= 200
-                    && !input.source.trim().is_empty()
-                    && input.source.len() <= 262144
-                    && input.dependencies.len() <= 128
-                    && input
-                        .resource_key
-                        .as_ref()
-                        .is_none_or(|k| !k.trim().is_empty() && k.trim() == k && k.len() <= 200),
-                INVALID,
-            )?;
-            let cid = id();
-            query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,resource_key,timeout_ms,state,engine,created_by) VALUES(?,?,?,?,?,?,?,'QUEUED',?,?)")
- .bind(w).bind(&cid).bind(input.title).bind(input.source).bind(json!(input.dependencies)).bind(input.resource_key).bind(timeout).bind(engine).bind(a.uid).execute(&mut *db).await?;
-            audit(db, w, &actor, "compile.submit", &cid, r.rid).await?;
-            Ok((StatusCode::ACCEPTED, Json(json!({"compilationId":cid}))).into_response())
-        }
-        ("GET", ["compilations", cid]) => {
-            let row=query("SELECT c.state,c.diagnostics,p.public_id,p.digest,p.inventory FROM compilations c LEFT JOIN publications p ON p.compilation_id=c.id WHERE c.workspace_id=? AND c.public_id=?").bind(w).bind(cid).fetch_one(db).await?;
-            Ok(response(
-                json!({"state":row.get::<String,_>("state"),"diagnostics":row.get::<Option<String>,_>("diagnostics"),"publicationId":row.get::<Option<String>,_>("public_id"),"sha256":row.get::<Option<Vec<u8>>,_>("digest").map(hex::encode),"inventory":row.get::<Option<Value>,_>("inventory")}),
-            ))
-        }
+        ("POST", ["publications"]) => reviews::submit(db, r, a).await,
+        ("GET", ["compilations"]) => reviews::pending(db, r, a).await,
+        ("GET", ["compilations", cid]) => reviews::detail(db, a, cid).await,
+        ("POST", ["compilations", cid, "review"]) => reviews::decide(db, r, a, cid).await,
         ("POST", ["runs"]) => {
             let input: Run = parse(r.body)?;
             checked(
-                !input.matrix.is_empty()
+                !input.request_id.is_nil()
+                    && !input.publication_id.is_nil()
+                    && !input.matrix.is_empty()
                     && input.matrix.len() <= 100
                     && input
                         .matrix

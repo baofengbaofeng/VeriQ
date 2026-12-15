@@ -69,7 +69,7 @@ fn unique(ids: &[Uuid]) -> Result<()> {
     Ok(())
 }
 
-struct Version {
+pub(super) struct Version {
     internal: i64,
     public: String,
     key: String,
@@ -114,7 +114,11 @@ impl Context<'_> {
 
     // Traverse iteratively to avoid recursive async futures and bound memory even for
     // corrupt graphs. A revision of the root cannot depend on an older version of itself.
-    async fn closure(&mut self, roots: &[Uuid], owner: Option<&str>) -> Result<Vec<Version>> {
+    pub(super) async fn closure(
+        &mut self,
+        roots: &[Uuid],
+        owner: Option<&str>,
+    ) -> Result<Vec<Version>> {
         unique(roots)?;
         let mut order = Vec::new();
         let mut visiting = HashMap::new();

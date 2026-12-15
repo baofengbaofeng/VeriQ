@@ -149,6 +149,23 @@ pub async fn prepare(workspace: i64, action: &str, input: Value) -> Result<Value
     }
 }
 
+/// Check the same dependency graph before requesting review as when sealing a publication.
+pub async fn validate_dependencies(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    actor: i64,
+    ids: &[Uuid],
+) -> Result<()> {
+    Context {
+        tx,
+        workspace,
+        actor,
+    }
+    .closure(ids, None)
+    .await?;
+    Ok(())
+}
+
 /// Seal a prevalidated publication and the resolved version closure in the same transaction.
 /// Return the ordered frozen payload for the execution inventory. Secrets never enter this array.
 pub async fn seal(

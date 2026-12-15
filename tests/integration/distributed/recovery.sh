@@ -43,19 +43,22 @@ v2=database/mysql/migrations/0002_device_access/up.sql
 v3=database/mysql/migrations/0003_uploads/up.sql
 v4=database/mysql/migrations/0004_source_receipts/up.sql
 v5=database/mysql/migrations/0005_workspace_changes/up.sql
+v6=database/mysql/migrations/0006_publication_reviews/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
 source_db veriq_dr_test < "$v3"
 source_db veriq_dr_test < "$v4"
 source_db veriq_dr_test < "$v5"
+source_db veriq_dr_test < "$v6"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
  (2,UNHEX('$(sha256sum < "$v2" | cut -d' ' -f1)')),
  (3,UNHEX('$(sha256sum < "$v3" | cut -d' ' -f1)')),
  (4,UNHEX('$(sha256sum < "$v4" | cut -d' ' -f1)')),
- (5,UNHEX('$(sha256sum < "$v5" | cut -d' ' -f1)'));
+ (5,UNHEX('$(sha256sum < "$v5" | cut -d' ' -f1)')),
+ (6,UNHEX('$(sha256sum < "$v6" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
 SQL
 mkdir "$root/kit" "$root/store"

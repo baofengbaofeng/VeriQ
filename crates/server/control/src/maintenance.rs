@@ -24,12 +24,15 @@ const SOURCE_RECEIPTS: &str =
     include_str!("../../../../database/mysql/migrations/0004_source_receipts/up.sql");
 const WORKSPACE_CHANGES: &str =
     include_str!("../../../../database/mysql/migrations/0005_workspace_changes/up.sql");
-const MIGRATIONS: [(i64, &str); 5] = [
+const REVIEWS: &str =
+    include_str!("../../../../database/mysql/migrations/0006_publication_reviews/up.sql");
+const MIGRATIONS: [(i64, &str); 6] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
     (4, SOURCE_RECEIPTS),
     (5, WORKSPACE_CHANGES),
+    (6, REVIEWS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -118,7 +121,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "d877831fd4d1b050582100ef60b62737d7fc3593b15c0e1a17b9cb78b91c9687",
+            == "c7afa127237b1a6d1a897b1ccaa5f15370e9a7fe8640313e90577e2a798ff838",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -237,10 +240,12 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let Some(current) = current else {
         return Ok(false);
     };
+    let approval = reviews::verified_digest(&mut tx, &current).await?;
     let mut diagnostics = output["diagnostics"].to_string();
     let mut state = "FAILED";
     let engine = current.get::<String, _>("engine");
-    if allowed
+    if let Some(approved) = &approval
+        && allowed
         && current.get::<String, _>("source") == source
         && platform(&engine).is_some()
         && output["diagnostics"] == json!([])
@@ -248,6 +253,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     {
         let publication = id();
         let mut inventory = output["inventory"].clone();
+        inventory["reviewSha256"] = json!(approved);
         inventory["engineId"] = json!(engine);
         inventory["inputSha256"] = json!(hex::encode(digest(&source)));
         let deps: Vec<String> = serde_json::from_value(current.get("dependencies"))?;
@@ -271,6 +277,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         }
     } else if !allowed {
         diagnostics = "PERMISSION_REVOKED".into()
+    } else if approval.is_none() {
+        diagnostics = "REVIEW_INVALID".into()
     }
     let changed=query("UPDATE compilations SET state=?,diagnostics=? WHERE id=? AND fence=? AND deadline>UTC_TIMESTAMP(6)").bind(state).bind(diagnostics).bind(pk).bind(next).execute(&mut *tx).await?;
     ensure!(changed.rows_affected() == 1, "Expired compile grant");

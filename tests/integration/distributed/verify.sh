@@ -41,6 +41,7 @@ done
 node tests/integration/assets/http.mjs
 node tests/integration/server/session.mjs
 node tests/integration/server/workspaces.mjs
+node tests/integration/server/reviews.mjs
 node tests/integration/server/model-stream.mjs
 node tests/contracts/logging/live.mjs
 node tests/integration/runtime/full-stack.mjs
