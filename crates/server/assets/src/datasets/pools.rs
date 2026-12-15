@@ -29,7 +29,7 @@ enum Driver {
 
 struct Slot {
     driver: OnceCell<Driver>,
-    readers: Semaphore,
+    readers: Arc<Semaphore>,
 }
 
 type Key = [u8; 32];
@@ -39,6 +39,12 @@ static POOLS: Mutex<Registry> = Mutex::new(BTreeMap::new());
 fn key(alias: &str, source: &Source) -> Key {
     let mut h = Sha256::new();
     h.update(source.workspace.to_be_bytes());
+    if let Some(ip) = source.address {
+        h.update([1]);
+        h.update(ip.to_string().as_bytes());
+    } else {
+        h.update([0]);
+    }
     for value in [
         Some(alias),
         Some(&source.kind),
@@ -78,7 +84,7 @@ fn checkout(key: Key) -> Result<Arc<Slot>> {
     };
     let slot = Arc::new(Slot {
         driver: OnceCell::new(),
-        readers: Semaphore::new(WIDTH as usize),
+        readers: Arc::new(Semaphore::new(WIDTH as usize)),
     });
     entries.insert(key, (Instant::now(), slot.clone()));
     drop(entries);
@@ -169,6 +175,18 @@ async fn connect(source: &Source) -> Result<Driver> {
         }
         _ => Err(INVALID),
     }
+}
+
+pub(super) async fn http(
+    alias: &str,
+    source: &Source,
+) -> Result<(reqwest::Client, impl Send + use<>)> {
+    let slot = checkout(key(alias, source))?;
+    let guard = slot.readers.clone().try_acquire_owned().map_err(|_| BUSY)?;
+    let Driver::Http(client) = slot.driver.get_or_try_init(|| connect(source)).await? else {
+        return Err(SOURCE_ERROR);
+    };
+    Ok((client.clone(), (slot, guard)))
 }
 
 pub(super) async fn read(alias: &str, source: &Source) -> Result<Vec<Value>> {

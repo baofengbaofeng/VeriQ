@@ -83,7 +83,7 @@ fn mismatch(field: &Value, value: &Value) -> Option<&'static str> {
     };
     (!ok).then_some("DATASET_FIELD_TYPE_MISMATCH")
 }
-pub(super) fn inspect(rows: &[Value], fields: &Fields, tree: bool) -> Result<Vec<Value>> {
+pub(crate) fn inspect(rows: &[Value], fields: &Fields, tree: bool) -> Result<Vec<Value>> {
     let mut issues = vec![];
     let mut index = BTreeMap::new();
     let schema = if tree { &TREE } else { &FLAT };

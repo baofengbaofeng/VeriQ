@@ -1736,6 +1736,66 @@ for (const op of [
     }).description =
         "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
 
+    const httpPreview = ws + "resources/{id}/http-preview";
+    const probe = closed({
+        at: { type: "string", format: "date-time" },
+        expected: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    });
+    const masked = closed({ fields: { type: "array", maxItems: 64, items: { type: "string", maxLength: 100 } } });
+    const samplePage = {
+        oneOf: [
+            closed({}),
+            closed(
+                {
+                    id: uuid,
+                    revision,
+                    page: paging.page,
+                    size: { ...paging.size, default: 25 },
+                    sort: { enum: ["position:asc", "position:desc"] },
+                    q: { type: "string", maxLength: 254 },
+                },
+                ["id", "revision"],
+            ),
+        ],
+    };
+    path("post", httpPreview, "session", {
+        ...closed(
+            {
+                document: { $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/DatasetV2" },
+                arguments: { type: "object", maxProperties: 32 },
+                verifySignature: probe,
+                samplePage,
+            },
+            ["document", "arguments"],
+        ),
+        not: { required: ["samplePage", "verifySignature"] },
+    });
+    const count = { type: "integer", minimum: 0, maximum: 10000 };
+    paths[httpPreview].post.description =
+        "Use an operator-approved connection and credential version. Signature verification never contacts the source. An empty samplePage creates a private context bound to the resource, declaration and arguments. Samples contain field names only.";
+    paths[httpPreview].post.responses[200].content = {
+        "application/json": {
+            schema: {
+                oneOf: [
+                    closed({ signatureMatches: { type: "boolean" } }),
+                    closed({ rowCount: count, sample: { type: "array", maxItems: 10, items: masked } }),
+                    closed({ rowCount: count, context: closed({ id: uuid, revision, expiresAt: date }) }),
+                    closed({
+                        items: {
+                            type: "array",
+                            maxItems: 10,
+                            items: closed({ id: { type: "string" }, value: masked }),
+                        },
+                        page: paging.page,
+                        size: paging.size,
+                        total: count,
+                        totalPages: count,
+                        revision,
+                    }),
+                ],
+            },
+        },
+    };
     const copies = "resources/dataset-copies";
     const listCopies = read(copies, { ...paging, q: { type: "string", maxLength: 512 }, sourceWorkspaceId: uuid });
     listCopies.parameters.find((p) => p.name === "sourceWorkspaceId").required = true;

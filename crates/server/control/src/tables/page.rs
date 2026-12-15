@@ -115,6 +115,10 @@ impl Page {
 }
 
 pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> Result<Response> {
+    if r.method=="DELETE" && r.query.is_empty() && query("DELETE FROM http_preview_samples WHERE workspace_id=? AND created_by=? AND public_id=?")
+        .bind(a.w).bind(a.uid).bind(id).execute(&mut *db).await?.rows_affected()==1{
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let context = lock(db, a, id).await?;
     let pk: i64 = context.try_get("id")?;
     if r.method == "DELETE" {

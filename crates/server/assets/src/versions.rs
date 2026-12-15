@@ -469,6 +469,27 @@ pub async fn resolve(
     {
         return Err(FORBIDDEN);
     }
+    decrypt(workspace, &row)
+}
+pub(crate) fn sample_digest(hash: &[u8]) -> Result<Vec<u8>> {
+    use hmac::{Hmac, Mac};
+    let key = Zeroizing::new(std::env::var("VERIQ_ASSET_KEY").map_err(|_| VAULT_ERROR)?);
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key.as_bytes()).map_err(|_| VAULT_ERROR)?;
+    mac.update(b"veriq-http-preview-v1");
+    mac.update(hash);
+    Ok(mac.finalize().into_bytes().to_vec())
+}
+pub(crate) async fn dataset_secret(
+    db: &mut MySqlConnection,
+    workspace: i64,
+    version: &str,
+) -> Result<Value> {
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext FROM asset_versions v JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
+        WHERE v.public_id=? AND v.workspace_id=? AND v.deleted=0 AND v.kind='CREDENTIAL' AND s.deleted=0 FOR SHARE")
+        .bind(version).bind(workspace).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+    decrypt(workspace, &row)
+}
+fn decrypt(workspace: i64, row: &sqlx::mysql::MySqlRow) -> Result<Value> {
     let id: i64 = row.try_get("version_id")?;
     let nonce: [u8; 12] = row
         .try_get::<Vec<u8>, _>("nonce")?

@@ -223,6 +223,18 @@ assert.deepEqual(
     assert.deepEqual(schema.required, ["sourceWorkspaceId", "sourceDatasetVersionId", "key", "name"]);
     assert.ok(copy.post.responses[201]);
 }
+{
+    for (const key of ["api", "permissions", "wire", "signing", "mapping", "integration", "browser"])
+        assert.ok(existsSync(join(root, matrix.httpPreviews[key])));
+    const op = spec.paths["/api/v1/workspaces/{wid}/resources/{id}/http-preview"].post;
+    const body = op.requestBody.content["application/json"].schema;
+    assert.equal(body.additionalProperties, false);
+    assert.deepEqual(body.not.required, ["samplePage", "verifySignature"]);
+    const replies = op.responses[200].content["application/json"].schema.oneOf;
+    assert.equal(replies.length, 4);
+    assert.deepEqual(Object.keys(replies[1].properties.sample.items.properties), ["fields"]);
+    assert.equal(replies[1].properties.sample.items.additionalProperties, false);
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -396,6 +408,7 @@ for (const path of [
     schema.executionTokensMigration,
     schema.manualSourcesMigration,
     schema.defectDetailsMigration,
+    schema.editorQueriesMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -412,8 +425,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 25);
-assert.equal(schema.columns, 1013);
+assert.equal(schema.version, 26);
+assert.equal(schema.columns, 1025);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -436,6 +449,7 @@ for (const migration of [
     schema.executionTokensMigration,
     schema.manualSourcesMigration,
     schema.defectDetailsMigration,
+    schema.editorQueriesMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

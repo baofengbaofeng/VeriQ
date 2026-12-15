@@ -3,6 +3,7 @@
 
 use super::*;
 use sha2::{Digest, Sha256};
+pub mod http;
 pub(crate) mod pools;
 use std::collections::{BTreeMap, HashSet};
 
@@ -12,6 +13,7 @@ struct Source {
     workspace: i64,
     kind: String,
     url: String,
+    address: Option<std::net::IpAddr>,
     #[serde(rename = "caPem")]
     ca_pem: Option<String>,
     #[cfg(feature = "oracle")]
@@ -156,6 +158,12 @@ fn http_client(source: &Source) -> Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
         .no_proxy();
+    if let (Some(ip), Some(host)) = (source.address, url.domain()) {
+        builder = builder.resolve(
+            host,
+            std::net::SocketAddr::new(ip, url.port_or_known_default().ok_or(SOURCE_ERROR)?),
+        );
+    }
     // A private root applies only to this registered endpoint. Disable public
     // roots in this mode so that a public certificate cannot replace the pin.
     if let Some(pem) = &source.ca_pem {

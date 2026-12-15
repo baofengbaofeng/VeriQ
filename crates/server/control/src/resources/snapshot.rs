@@ -182,6 +182,16 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
     }
     let mut adapters = BTreeMap::new();
     for item in &assets {
+        if item["kind"] == "DATASET" && item["document"]["source"]["kind"] == "HTTP" {
+            veriq_assets::HttpPreview::authorize_publication(
+                db,
+                a.w,
+                wid,
+                a.uid,
+                &item["document"],
+            )
+            .await?;
+        }
         for adapter in environment_identity::pins(db, a.w, wid, item, false).await? {
             adapters.insert(
                 adapter["versionId"].as_str().ok_or(INVALID)?.to_owned(),

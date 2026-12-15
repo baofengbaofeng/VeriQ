@@ -375,6 +375,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return tables::write(r,&a,wid,tail).await
  },
+ ("POST",["resources",rid,"http-preview"]) if r.query.is_empty()=>{
+    checked(a.edit,FORBIDDEN)?;
+    tx.commit().await?;
+    return resources::http_preview::run(r,&a,wid,rid).await
+ },
  ("GET",["resources","dataset-copies"])=>resources::copies::catalog(&mut tx,r,&a).await?,
  ("POST",["resources","dataset-copies"])=>{
     checked(a.edit&&r.scope().is_none(),FORBIDDEN)?;

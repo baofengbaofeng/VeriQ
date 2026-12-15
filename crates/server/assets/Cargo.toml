@@ -13,6 +13,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 chrono.workspace = true
 hex.workspace = true
+hmac = "0.12"
 reqwest.workspace = true
 roxmltree = "0.21"
 serde.workspace = true

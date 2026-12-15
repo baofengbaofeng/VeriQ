@@ -1,6 +1,6 @@
 //! The same draft schema is consumed by the original React editor and the
 //! server. No network, filesystem or client-selected schema resolution.
-mod preflight;
+pub(crate) mod preflight;
 use super::*;
 pub use preflight::preflight;
 use std::{collections::BTreeSet, sync::LazyLock};
@@ -97,41 +97,46 @@ fn validate(kind: &str, content: &Value) -> Result<()> {
 /// Do not change the historical encoding used by unrelated signed protocols.
 pub fn editor_hash(value: &Value) -> Vec<u8> {
     use sha2::{Digest, Sha256};
-    fn feed(d: &mut Sha256, v: &Value) {
+    Sha256::digest(canonical(value)).to_vec()
+}
+pub(crate) fn canonical(value: &Value) -> Vec<u8> {
+    fn feed(d: &mut Vec<u8>, v: &Value) {
         match v {
             Value::Object(obj) => {
-                d.update(b"{");
+                d.extend_from_slice(b"{");
                 let mut entries: Vec<_> = obj.iter().collect();
                 entries.sort_unstable_by(|(k, _), (l, _)| k.encode_utf16().cmp(l.encode_utf16()));
                 for (i, (key, item)) in entries.into_iter().enumerate() {
                     if i > 0 {
-                        d.update(b",");
+                        d.extend_from_slice(b",");
                     }
-                    d.update(serde_json::to_string(key).expect("UTF-8 key"));
-                    d.update(b":");
+                    d.extend_from_slice(serde_json::to_string(key).expect("UTF-8 key").as_bytes());
+                    d.extend_from_slice(b":");
                     feed(d, item);
                 }
-                d.update(b"}");
+                d.extend_from_slice(b"}");
             }
             Value::Array(items) => {
-                d.update(b"[");
+                d.extend_from_slice(b"[");
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 {
-                        d.update(b",");
+                        d.extend_from_slice(b",");
                     }
                     feed(d, item);
                 }
-                d.update(b"]");
+                d.extend_from_slice(b"]");
             }
-            Value::Number(n) if n.is_f64() => d.update(
-                ryu_js::Buffer::new().format_finite(n.as_f64().expect("finite JSON number")),
+            Value::Number(n) if n.is_f64() => d.extend_from_slice(
+                ryu_js::Buffer::new()
+                    .format_finite(n.as_f64().expect("finite JSON number"))
+                    .as_bytes(),
             ),
-            _ => d.update(v.to_string()),
+            _ => d.extend_from_slice(v.to_string().as_bytes()),
         }
     }
-    let mut sha = Sha256::new();
-    feed(&mut sha, value);
-    sha.finalize().to_vec()
+    let mut bytes = vec![];
+    feed(&mut bytes, value);
+    bytes
 }
 
 /// Validate the caller's submitted DTO before holding a transaction. Saturated
