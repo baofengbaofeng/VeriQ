@@ -1,6 +1,7 @@
 // Validate the recorded evidence and optionally compare it with a local test build.
 // node tests/acceptance/rust/check.mjs [directory-of-packages trusted-public-key]
 import assert from "node:assert/strict";
+import { slots } from "./samples.mjs";
 import { createHash, verify } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -24,6 +25,31 @@ for (const [path, observed, pending] of Object.values(matrix.requirements)) {
 }
 for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
 assert.ok(existsSync(join(root, matrix.environment.nativeSmoke)));
+const measured = slots();
+assert.deepEqual(measured, load("linux-slots.json"));
+const capacity = matrix.linuxSlots.finalDatabase;
+assert.equal(capacity.closedPassed, measured.attempts);
+assert.equal(capacity.receipts, measured.receipts);
+assert.equal(capacity.artifacts, measured.files);
+assert.equal(capacity.releasedReservations, 4 * measured.attempts);
+assert.equal(capacity.occupied, 0);
+assert.equal(capacity.frozen, 0);
+assert.deepEqual(
+    measured.table.map((r) => r.observedInAllRounds),
+    [true, true, true, false],
+);
+assert.ok(measured.restartMs.every((n) => n > 0 && n <= 10000));
+const logs = matrix.diagnostics;
+assert.deepEqual(Object.keys(logs.checks), range("LOG", 4));
+for (const path of [logs.baseline, logs.fixture, logs.source, logs.web, logs.native, logs.agent]) {
+    assert.ok(existsSync(join(root, path)), path);
+}
+assert.equal(logs.parallelRequests, 12);
+assert.equal(logs.serverPairs, logs.parallelRequests);
+assert.equal(logs.browserConsoleProbes, 6);
+assert.equal(logs.rendererConsoleProbes, 6);
+assert.ok(logs.nativeHttpRecords >= 2);
+assert.equal(kits.revision, matrix.revision);
 const stream = matrix.modelStream;
 assert.ok(existsSync(join(root, stream.script)));
 assert.equal(stream.calls, 2);

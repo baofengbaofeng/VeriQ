@@ -47,6 +47,7 @@ jobs:
           node tools/architecture-check/check.mjs
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
+          node tests/acceptance/rust/check.mjs
       - run: |
           echo "VERIQ_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           echo "VERIQ_ASSET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"

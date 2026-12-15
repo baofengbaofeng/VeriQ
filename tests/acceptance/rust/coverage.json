@@ -1,6 +1,6 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "baa8b6658540e99d4ac792a6512e98d71e9db269",
+  "revision": "fb03cf8556aa48f8a2d411562d5b1683c2c71743",
   "release": "BLOCKED",
   "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],
   "environment": {
@@ -8,14 +8,14 @@
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
-    "databaseTests": "Five ignored Rust tests on a new migrated test database and the plan test on veriq_plans_test. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
-    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49517317754",
-    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49513058764",
-    "nativeCIScope": "Windows Server 2025 and macOS 15 at bb16c47 passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
+    "databaseTests": "All seven database-dependent Rust tests on the dedicated migrated veriq_plans_test instance, including the concurrent capacity recheck. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49519922925",
+    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49517317754",
+    "nativeCIScope": "Windows Server 2025 and macOS 15 at baa8b66 passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
-    "packagedRepeat": "Replayed all 12 attempts against the unpacked Server and Runtime, including a lost S3 connection during the 34-part upload. Rechecked migrations, doctor, MCP, bundled Web, relocated browser and compiler startup.",
+    "packagedRepeat": "Replayed all 12 attempts against the unpacked Server and Runtime, including a lost S3 connection during the 34-part upload. Rechecked migrations, doctor, MCP, bundled Web, relocated browser and compiler startup. The packaged Tauri app opened a 1280×800 window and the headed recorder captured navigation and a click under Xvfb.",
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
@@ -33,6 +33,46 @@
     "survivingApiVerifiedTrace": true,
     "inboxCursorReplay": "tests/integration/server/stream.mjs",
     "dependencyOutage": "tests/integration/distributed/outage.mjs"
+  },
+  "linuxSlots": {
+    "source": "tests/acceptance/rust/samples.mjs",
+    "fixture": "benchmarks/runtime.mjs",
+    "report": "tests/acceptance/rust/linux-slots.json",
+    "releaseAgent": "baa8b6658540e99d4ac792a6512e98d71e9db269",
+    "scheduler": "2b712fb400ca5a76f69c05f2361d62e14d0548c1",
+    "environment": "Linux x64, 4 vCPU and 16 GiB cgroup, FILE storage, MySQL 8.4.13 shared instance. Optimized Agent, debug server and Supervisor. Shared with compilation, packaging, tests and idle sampling. The API and Supervisor included the in-progress HTTP telemetry change before the final route-label fix. No hardware qualification.",
+    "poolSetup": "Fresh isolated schema. Set ceilings of 0:browser, 1:<workspace> and 3:<workspace>:default to 8 before starting. Device quotas 1, 2, 4, 8. No override of CPU, disk or RAM admission.",
+    "firstRun": "An earlier run with the original scheduler froze three consistent pools during concurrent settlement after 27 attempts. Aborted that run and kept the schema isolated. Repeated from a fresh schema with the lock-based recheck.",
+    "finalDatabase": {
+      "closedPassed": 128,
+      "receipts": 128,
+      "artifacts": 256,
+      "releasedReservations": 512,
+      "pools": 7,
+      "occupied": 0,
+      "frozen": 0
+    }
+  },
+  "diagnostics": {
+    "baseline": "tests/contracts/logging/baseline.json",
+    "fixture": "packages/contracts/fixtures/log-format.json",
+    "source": "tests/contracts/logging/sources.test.mjs",
+    "web": "tests/contracts/logging/live.mjs",
+    "native": "tests/contracts/logging/native.sh",
+    "agent": "tests/integration/runtime/agent.test.mjs",
+    "checks": {
+      "LOG01": "原日志样例保持不变。TypeScript 诊断、Rust stderr 和 Web 控制台均已复核。",
+      "LOG02": "Rust 与 TypeScript 对照原字节样例，覆盖级别映射、字段顺序、脱敏、转义、空值及 4096 字节截断。",
+      "LOG03": "Agent 三次执行使用独立上下文。对照请求与响应头、父子追踪标识和秒计时，验证成功、拒绝、网络断开及取消。",
+      "LOG04": "Linux 下真实 Rust 服务、Chromium 浏览器控制台、Tauri 宿主与 WebKitGTK 渲染层已采样。全部平台及最终候选包复验待完成。"
+    },
+    "parallelRequests": 12,
+    "serverPairs": 12,
+    "browserConsoleProbes": 6,
+    "rendererConsoleProbes": 6,
+    "nativeHttpRecords": 2,
+    "security": "Only generated route templates enter request logs. Unknown paths, malformed identifiers, tokens, URLs and query text are excluded.",
+    "scope": "Compiled Tauri renderer under Xvfb with a test-only collector and local HTTP fixture. Chromium loads the actual Web transport modules via an isolated fixture against a live API. Release builds do not contain the collector."
   },
   "modelStream": {
     "script": "tests/integration/server/model-stream.mjs",
@@ -146,19 +186,19 @@
   ],
   "milestones": {
     "M0": "原版复拍两处像素差异。新协议固定数据复核 9 个状态，修复后 9 个结构一致，1 张图仍有像素差异。完整权限矩阵待复核。",
-    "M1": "Linux 构建、数据库、日志与协议测试已运行。完整契约覆盖和所有安装环境待验。",
+    "M1": "Linux 构建、数据库、协议及 LOG01 至 LOG03 回归已运行，LOG04 已采集 Linux 三端日志。全面契约和各平台安装验证待完成。",
     "M2": "主旅程在 Linux 上通过。各阶段中断恢复仍需逐一验证。",
     "M3": "Linux x64、Windows x64、macOS x64/arm64 已接入 Agent、本地控制、平台停止证明与资源采样。Windows 11 和 macOS 整体验收延期。",
     "M4": "主旅程通过接口和浏览器测试。各 R 项的剩余范围见 requirements。",
     "M5": "同机双进程已验证。同机已恢复版本化 S3 对象并回放两个 binlog 文件。双主机、L3/L4 和负载档位仍有缺口。",
-    "M6": "全量故障、性能、UI05、LOG04、签名公证及安装升级验收未通过。按附录 B 保留原知识库和 README。"
+    "M6": "故障注入、性能、UI05、最终候选三端日志、签名公证及安装升级验收仍有缺口。按附录 B 保留原知识库和 README。"
   },
   "performance": {
     "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。尚无三轮各 30 分钟的记录。",
-    "P02": "Linux 空队列三次强退后均在 10 秒内恢复只读状态查询。接单需另等服务端确认。",
-    "P03": "Linux 1 和 2 槽各一轮冷启动、三轮稳定期，每轮 3 项。构建并行占用资源，仅供观察。4 和 8 槽待验。",
-    "P04": "短测有超出延时目标的轮次。缺少四个规模及重连、集中完成负载。",
-    "P05": "采集部分资源样本，缺少同条件对照和中型档稳定负载。",
+    "P02": "Linux 空队列强退三次后，首次恢复状态查询分别耗时 161.97、107.879、108.211 ms。查询可用后接单仍需等待服务端对账。",
+    "P03": "同机四档各 1 冷 3 热、每轮 8 个真实浏览器任务，共 128 项全部完成。1、2、4 槽均达到请求并发，8 槽实际峰值 4，不放开 8 槽。共享负载观测，未作独占硬件认证。",
+    "P04": "1、2、4 槽稳定期最差轮次领取 p95 在 120 ms 内，8 槽请求最差轮次 436.906 ms，超过 200 ms 目标。短任务没有心跳样本。四种设备规模、集中重连与完成突发负载待验。",
+    "P05": "保留各轮 API CPU 秒、角色 RSS、MySQL 连接与全局锁等待、证据存储成本。仍需同条件回归和中型规模稳定负载。",
     "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
     "P07": "已演练 FILE、S3 固定版本至 FILE 恢复和 MySQL 检查点回放。UI05 和异机灾备仍待验。"
   }
