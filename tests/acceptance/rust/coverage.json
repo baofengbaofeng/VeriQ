@@ -13,6 +13,12 @@
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49548327535",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 17b3f2a passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
+  "firstAdministrator": {
+    "source": "crates/server/control/src/setup.rs",
+    "test": "tests/integration/server/setup.mjs",
+    "observed": "Two fresh MySQL schemas on loopback. Two API processes racing to initialize returned 201 and 409. On the second schema the built React form created the first administrator, redirected to login and the other API authenticated that account. CLI reinitialization failed in both cases. Missing, symlinked and public secret files, wrong credentials, foreign origin, absent cookie, incorrect CSRF and invalid fields did not initialize either schema.",
+    "limits": "Web setup requires an operator-provided absolute VERIQ_INSTALLATION_SECRET_FILE with 32 to 256 printable non-space ASCII characters. The Linux test checks owner-only access. The operator can remove the file after the first administrator exists."
+  },
   "employees": {
     "source": "crates/server/control/src/employees.rs",
     "directory": "tests/integration/server/employees.mjs",
@@ -368,7 +374,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、工作区成员管理及完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、工作区成员管理及完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器、可视审批及编译器制品外存"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、预检与分页、快照摘要、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "全功能离线发行包复验"],

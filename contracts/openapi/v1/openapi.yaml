@@ -56,7 +56,23 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "initialized": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "initialized"
+                  ]
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -68,7 +84,129 @@
               }
             }
           }
-        }
+        },
+        "description": "When uninitialized, issue a short-lived SameSite=Strict veriq_csrf cookie for the installation form."
+      },
+      "post": {
+        "operationId": "post__api_v1_setup",
+        "security": [
+          {
+            "setupCookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "installationSecret": {
+                    "type": "string",
+                    "pattern": "^[!-~]{32,256}$",
+                    "writeOnly": true
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "writeOnly": true
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "\\S"
+                  }
+                },
+                "required": [
+                  "installationSecret",
+                  "email",
+                  "password",
+                  "displayName"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "maxLength": 254
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "\\S"
+                    },
+                    "systemAdmin": {
+                      "type": "boolean"
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "displayName",
+                    "systemAdmin",
+                    "disabled",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires the configured Origin, matching cookie and header, and the operator secret. The initial administrator can be created once across all API nodes and the maintenance CLI."
       }
     },
     "/api/v1/auth/oauth/config": {
@@ -5979,6 +6117,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "veriq_session"
+      },
+      "setupCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "veriq_csrf"
       },
       "csrf": {
         "type": "apiKey",

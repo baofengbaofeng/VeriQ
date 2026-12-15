@@ -196,6 +196,14 @@ for (const suffix of ["/{id}/read", "/{id}/accept", "/read-all", "/agent-seen", 
 assert.ok(spec.paths[notices + "/stream"].post.responses["200"].content["text/event-stream"]);
 for (const key of ["source", "directory", "recovery", "browser"])
     assert.ok(existsSync(join(root, matrix.employees[key])));
+for (const key of ["source", "test"]) assert.ok(existsSync(join(root, matrix.firstAdministrator[key])));
+const setupApi = spec.paths["/api/v1/setup"];
+assert.deepEqual(setupApi.post.security, [{ setupCookie: [], csrf: [] }]);
+assert.equal(
+    setupApi.post.requestBody.content["application/json"].schema.properties.installationSecret.writeOnly,
+    true,
+);
+assert.ok(setupApi.post.responses["201"]);
 const employeesApi = spec.paths["/api/v1/admin/users"];
 assert.ok(employeesApi.post.responses["201"]);
 assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);

@@ -37,6 +37,9 @@ veriq-plans = {path="../plans"}
 veriq-delivery = {path="../delivery"}
 object_store = {version="0.12", default-features=false,features=["aws"], optional=true}
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [features]
 oracle = ["veriq-assets/oracle"]
 mongodb = ["veriq-assets/mongodb"]

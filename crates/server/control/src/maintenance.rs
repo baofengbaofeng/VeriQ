@@ -1,6 +1,5 @@
 use super::*;
 use anyhow::ensure;
-use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
 use std::process::Stdio;
 use tokio::{io::AsyncWriteExt, process::Command};
 
@@ -140,63 +139,6 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     );
     app.store.ready().await?;
     Ok(())
-}
-pub async fn bootstrap(app: &App, email: &str) -> anyhow::Result<Value> {
-    doctor(app).await?;
-    let password = std::env::var("VERIQ_ADMIN_PASSWORD")?;
-    ensure!(
-        email.contains('@')
-            && email.len() <= 255
-            && password.trim().chars().count() >= 12
-            && password.len() <= 512,
-        "Invalid administrator"
-    );
-    let hash = Argon2::default()
-        .hash_password(
-            password.as_bytes(),
-            &SaltString::generate(&mut rand::rngs::OsRng),
-        )
-        .map_err(|_| anyhow::anyhow!("hashing failed"))?
-        .to_string();
-    let mut tx = app.pool.begin().await?;
-    query("SELECT id FROM schema_versions WHERE version=1 FOR UPDATE")
-        .fetch_one(&mut *tx)
-        .await?;
-    let n: i64 = query_scalar("SELECT COUNT(*) FROM accounts")
-        .fetch_one(&mut *tx)
-        .await?;
-    ensure!(n == 0, "Already initialized");
-    let uid = id();
-    let wid = id();
-    let account = query("INSERT INTO accounts(public_id,email,password_hash) VALUES(?,?,?)")
-        .bind(&uid)
-        .bind(email.to_lowercase())
-        .bind(hash)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-    query("INSERT INTO account_profiles(account_id,system_admin,created_by) VALUES(?,1,?)")
-        .bind(account)
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
-    let workspace = query("INSERT INTO workspaces(public_id,name,created_by) VALUES(?,'VeriQ',?)")
-        .bind(&wid)
-        .bind(account)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-    query("INSERT INTO memberships(account_id,workspace_id,role,created_by) VALUES(?,?,'ADMIN',?)")
-        .bind(account)
-        .bind(workspace)
-        .bind(account)
-        .execute(&mut *tx)
-        .await?;
-    audit(&mut tx, workspace as i64, &uid, "bootstrap", &wid, &id())
-        .await
-        .map_err(|_| anyhow::anyhow!("audit failed"))?;
-    tx.commit().await?;
-    Ok(json!({"accountId":uid,"workspaceId":wid}))
 }
 async fn compile(source: &str) -> anyhow::Result<Value> {
     let script = std::env::var("VERIQ_COMPILER")

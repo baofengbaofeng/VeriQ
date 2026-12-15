@@ -363,6 +363,22 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         required: Object.keys(properties),
     });
     const person = object({ id: identifier, email, displayName, systemAdmin: bool, disabled: bool, createdAt: date });
+    const setup = api + "setup";
+    const installationSecret = { type: "string", pattern: "^[!-~]{32,256}$", writeOnly: true };
+    path("post", setup, "public", object({ installationSecret, email, password, displayName }), "201");
+    paths[setup].get.responses["200"].content = { "application/json": { schema: object({ initialized: bool }) } };
+    paths[setup].get.description =
+        "When uninitialized, issue a short-lived SameSite=Strict veriq_csrf cookie for the installation form.";
+    paths[setup].post.description =
+        "Requires the configured Origin, matching cookie and header, and the operator secret. The initial administrator can be created once across all API nodes and the maintenance CLI.";
+    paths[setup].post.parameters.push({
+        in: "header",
+        name: "Origin",
+        required: true,
+        schema: { type: "string", format: "uri" },
+    });
+    paths[setup].post.security = [{ setupCookie: [], csrf: [] }];
+    paths[setup].post.responses["201"].content = { "application/json": { schema: person } };
     const count = { type: "integer", minimum: 0 };
     const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"];
     const page = object({
@@ -809,6 +825,7 @@ const securitySchemes = {
     },
     device: { type: "http", scheme: "bearer" },
     cookie: { type: "apiKey", in: "cookie", name: "veriq_session" },
+    setupCookie: { type: "apiKey", in: "cookie", name: "veriq_csrf" },
     csrf: { type: "apiKey", in: "header", name: "x-csrf-token" },
 };
 const schemas = {

@@ -16,6 +16,7 @@ mod retention;
 mod reviews;
 mod routes;
 mod runtime;
+mod setup;
 mod storage;
 mod uploads;
 use axum::{
@@ -27,10 +28,11 @@ use axum::{
     routing::{any, get},
 };
 use chrono::NaiveDateTime;
-pub use maintenance::{bootstrap, compiler, doctor, migrate, sweep, worker};
+pub use maintenance::{compiler, doctor, migrate, sweep, worker};
 pub use retention::retire_evidence;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+pub use setup::bootstrap;
 use sha2::{Digest, Sha256};
 use sqlx::{
     MySqlConnection, MySqlPool, Row,
@@ -335,7 +337,8 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
                 .ok_or(Fault(404, "OAUTH_NOT_CONFIGURED"))?
                 .public(),
         )),
-        ("GET", ["setup"]) => Ok(response(json!({"initialized":true}))),
+        ("GET", ["setup"]) => setup::status(r).await,
+        ("POST", ["setup"]) => setup::install(r).await,
         ("POST", ["identity", action @ ("accept-invite" | "reset-password")]) => {
             let _permit = r
                 .app

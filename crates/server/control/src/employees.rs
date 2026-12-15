@@ -172,7 +172,7 @@ struct Change {
     #[serde(default, deserialize_with = "flag")]
     system_admin: Option<bool>,
 }
-async fn password_hash(app: &App, password: String) -> Result<String> {
+pub(super) async fn password_hash(app: &App, password: String) -> Result<String> {
     checked(
         password.trim().chars().count() >= 12 && password.len() <= 512,
         INVALID,
@@ -194,6 +194,12 @@ async fn password_hash(app: &App, password: String) -> Result<String> {
     .map_err(|_| BUSY)?
 }
 
+pub(super) fn validate_name(name: &str) -> Result<()> {
+    checked(
+        (1..=160).contains(&name.trim().chars().count()) && !name.chars().any(char::is_control),
+        INVALID,
+    )
+}
 async fn admin(db: &mut Db, uid: i64) -> Result<()> {
     checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
     .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
@@ -203,7 +209,7 @@ async fn audit_change(db: &mut Db, uid: i64, target: i64, action: &str) -> Resul
     .bind(id()).bind(uid).bind(target).bind(action).bind(uid).bind(uid).execute(db).await?;
     Ok(())
 }
-async fn employee(db: &mut Db, target: i64) -> Result<Value> {
+pub(super) async fn employee(db: &mut Db, target: i64) -> Result<Value> {
     let row = query(&format!("SELECT {FIELDS}{PEOPLE}{BASE} AND a.id=?"))
         .bind(target)
         .fetch_one(db)
@@ -316,11 +322,7 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
     if r.method == "POST" && rest.is_empty() {
         let mut input: Create = parse(r.body)?;
         input.email = veriq_identity::email(&input.email)?;
-        checked(
-            (1..=160).contains(&input.display_name.trim().chars().count())
-                && !input.display_name.chars().any(char::is_control),
-            INVALID,
-        )?;
+        validate_name(&input.display_name)?;
         let hash = password_hash(r.app, std::mem::take(&mut input.password)).await?;
         new = Some((input, hash));
     }
