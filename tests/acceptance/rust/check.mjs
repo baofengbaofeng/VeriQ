@@ -1,0 +1,72 @@
+// Validate the recorded evidence and optionally compare it with a local test build.
+// node tests/acceptance/rust/check.mjs [directory-of-packages trusted-public-key]
+import assert from "node:assert/strict";
+import { createHash, verify } from "node:crypto";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const load = (name) => JSON.parse(readFileSync(join(import.meta.dirname, name), "utf8"));
+const matrix = load("coverage.json");
+const probe = load("linux-probes.json");
+const kits = load("linux-packages.json");
+const root = resolve(import.meta.dirname, "../../..");
+const range = (prefix, n, start = 1, digits = 2) =>
+    Array.from({ length: n }, (_, i) => prefix + String(i + start).padStart(digits, "0"));
+assert.deepEqual(Object.keys(matrix.requirements), range("R", 12));
+assert.deepEqual(Object.keys(matrix.performance), range("P", 7));
+assert.deepEqual(Object.keys(matrix.milestones), range("M", 7, 0, 1));
+assert.deepEqual(
+    matrix.faultGroups.flatMap((g) => g.slice(0, 3)),
+    range("F", 30),
+);
+for (const [path, observed, pending] of Object.values(matrix.requirements)) {
+    assert.ok(observed && pending && existsSync(join(root, path)), path);
+}
+for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
+const journey = matrix.journey;
+assert.equal(
+    journey.receipts + journey.externalShutdownReviews,
+    journey.browser.length + journey.controlFixtures.length,
+);
+assert.equal(journey.occupiedAfterSettlement, 0);
+assert.equal(journey.frozenAfterSettlement, 0);
+assert.ok(journey.survivingApiVerifiedTrace);
+for (const [slots, runs] of Object.entries(probe.slots)) {
+    assert.equal(runs.length, 4);
+    for (const [i, run] of runs.entries()) {
+        assert.equal(run.cold, i === 0);
+        assert.equal(run.peak, Number(slots));
+        assert.equal(run.successes, probe.tasksPerRound);
+        assert.equal(run.failureRate, 0);
+        for (const [metric, route, rank, target] of [
+            ["claimP95", "claim", "p95", 200],
+            ["queryP95", "query", "p95", 200],
+            ["heartbeatP99", "heartbeat", "p99", 500],
+        ]) {
+            const measurements = run.requestTimesMs[route];
+            assert.equal(run.withinTargets[metric], measurements === null ? null : measurements[rank] <= target);
+        }
+    }
+}
+assert.ok(existsSync(join(root, journey.inboxCursorReplay)));
+assert.equal(probe.shortSoak.completed, probe.shortSoak.verifiedReceipts);
+assert.equal(probe.shortSoak.fullDuration, probe.shortSoak.elapsedMs >= 168 * 3600000);
+assert.equal(probe.statusQueryAfterRestartMs.after.length, 3);
+assert.ok(probe.statusQueryAfterRestartMs.after.every((ms) => ms > 0 && ms <= 10000));
+assert.equal(kits.publicRelease, false);
+assert.deepEqual(Object.keys(kits.products).sort(), ["cli", "desktop", "runtime", "server"]);
+const [directory, publicKey] = process.argv.slice(2);
+assert.equal(Boolean(directory), Boolean(publicKey), "Provide both archive directory and trusted public key");
+for (const info of Object.values(kits.products)) {
+    assert.match(info.sha256, /^[a-f0-9]{64}$/);
+    if (!directory) continue;
+    const archive = join(directory, info.file);
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(archive)) hash.update(chunk);
+    assert.equal(hash.digest("hex"), info.sha256);
+    const checksum = readFileSync(archive + ".sha256");
+    assert.equal(checksum.toString(), info.sha256 + "  " + info.file + "\n");
+    assert.ok(verify(null, checksum, readFileSync(publicKey), readFileSync(archive + ".sig")));
+    console.log("Signature and digest matched", info.file);
+}
+console.log("Evidence inventory checked for", matrix.revision, "Release status", matrix.release);

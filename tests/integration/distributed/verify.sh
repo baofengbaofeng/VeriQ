@@ -33,6 +33,7 @@ done
 node tests/integration/assets/http.mjs
 node tests/integration/server/session.mjs
 node tests/integration/runtime/full-stack.mjs
+node tests/integration/server/stream.mjs
 node tests/integration/server/control.mjs
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
 
