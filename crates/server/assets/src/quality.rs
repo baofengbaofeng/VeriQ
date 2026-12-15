@@ -231,7 +231,7 @@ impl Context<'_> {
             (None,Some(id))=>("SELECT a.id,j.publication_id,a.outcome FROM attempts a JOIN jobs j
                 ON a.job_id=j.id AND a.workspace_id=j.workspace_id
                 WHERE a.workspace_id=? AND a.public_id=? AND j.debug=0 AND a.deleted=0 AND j.deleted=0
-                AND a.outcome IN ('PASSED','ERROR','FAILED')",id),
+                AND a.evidence NOT IN ('RETIRING','RETIRED') AND a.outcome IN ('PASSED','ERROR','FAILED') FOR SHARE",id),
             _=>return Err(INVALID),
         };
         let (internal, publication, outcome): (i64, i64, String) = sqlx::query_as(query)

@@ -45,6 +45,9 @@ node tests/integration/server/reviews.mjs
 node tests/integration/server/model-stream.mjs
 node tests/contracts/logging/live.mjs
 node tests/integration/runtime/full-stack.mjs
+if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then
+    MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/retention.sh
+fi
 node tests/integration/server/stream.mjs
 node tests/integration/server/control.mjs
 for pid in "${pids[@]}"; do kill -0 "$pid"; done

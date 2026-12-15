@@ -7,6 +7,7 @@ mod maintenance;
 mod organization;
 mod preferences;
 mod protocol;
+mod retention;
 mod reviews;
 mod routes;
 mod runtime;
@@ -22,6 +23,7 @@ use axum::{
 };
 use chrono::NaiveDateTime;
 pub use maintenance::{bootstrap, compiler, doctor, migrate, sweep, worker};
+pub use retention::retire_evidence;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

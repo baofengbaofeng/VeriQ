@@ -152,6 +152,16 @@ for (const op of ["check-dataset", "preview-dataset", "import-dataset"]) {
     assert.ok(body.required.includes("source") && !Object.hasOwn(body.properties, "url"));
     if (op === "preview-dataset") assert.ok(body.required.includes("expectedSha256"));
 }
+const reports = matrix.reports;
+for (const key of ["pageTest", "cli", "download", "limits", "retention", "interruption", "visibility"])
+    assert.ok(existsSync(join(root, reports[key])));
+assert.deepEqual(reports.events, [100, 2, 2]);
+const report = spec.paths["/api/v1/reports/{id}"].get;
+assert.deepEqual(
+    report.parameters.map((p) => p.name),
+    ["id", "after", "limit"],
+);
+assert.ok(report.responses["200"].content["application/json"].schema.required.includes("nextCursor"));
 const external = matrix.externalEvidence;
 assert.match(external.revision, /^[0-9a-f]{40}$/);
 for (const path of [

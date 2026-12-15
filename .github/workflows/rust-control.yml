@@ -63,7 +63,9 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
           VERIQ_TRUSTED_TESTS: "1"
         run: |
-          tests/integration/distributed/verify.sh
+          umask 077
+          printf '[client]\nuser=root\npassword=local-ci-only\n' > "$RUNNER_TEMP/veriq-retention.cnf"
+          VERIQ_TEST_RETENTION_DEFAULTS="$RUNNER_TEMP/veriq-retention.cnf" tests/integration/distributed/verify.sh
           node --test tests/fault-injection/worker/isolated.test.mjs
           node --test tests/integration/runtime/agent.test.mjs
           VERIQ_AGENT="$PWD/target/debug/veriq-agent" node --test tests/stability/*.test.mjs

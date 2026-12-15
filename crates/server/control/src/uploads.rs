@@ -328,7 +328,7 @@ pub(super) async fn cleanup(app: &App) -> Result<()> {
         .await?;
     tx.commit().await?;
     for i in 0..u.chunks.len() {
-        app.store.remove_part(&u.key(i)).await?;
+        app.store.remove_object(&u.key(i)).await?;
     }
     query("UPDATE uploads SET deleted=1,cleanup_at=NULL WHERE id=?")
         .bind(u.pk)
@@ -427,8 +427,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(assemble(&store, &u, &hash).await.unwrap_err().0, 410);
-        store.remove_part(&key).await.unwrap();
-        store.remove_part(&key).await.unwrap();
+        store.remove_object(&key).await.unwrap();
+        store.remove_object(&key).await.unwrap();
         assert_eq!(assemble(&store, &u, &hash).await.unwrap_err().0, 410);
         tokio::fs::remove_dir_all(root).await.unwrap();
     }
