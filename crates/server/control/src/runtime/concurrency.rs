@@ -91,3 +91,109 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     assert!(matches!(contested, Err(Fault(409, "DEVICE_BUSY"))));
     assert_ne!(other.unwrap().pk, device.pk);
 }
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
+    let url = std::env::var("VERIQ_TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("_test"));
+    let mut db = <Db as sqlx::Connection>::connect(&url).await.unwrap();
+    // Session-local tables shadow the global limits. The HTTP suite uses the real
+    // foreign keys and exercises approval, expiry, stop and quota reduction.
+    query("CREATE TEMPORARY TABLE capacity_pools (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,pool_key VARCHAR(255) UNIQUE,
+        ceiling INT NOT NULL,occupied INT NOT NULL DEFAULT 0,frozen TINYINT DEFAULT 0,deleted TINYINT DEFAULT 0)")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    query(
+        "CREATE TEMPORARY TABLE capacity_reservations (
+        workspace_id BIGINT,attempt_id BIGINT,pool_id BIGINT,state VARCHAR(16),
+        UNIQUE(attempt_id,pool_id))",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let d = Device {
+        engine: ENGINE.into(),
+        pk: 1,
+        w: 42,
+        did: id(),
+        epoch: 1,
+        quota: 2,
+    };
+    let candidates = [
+        Some("busy".to_owned()),
+        Some("busy".to_owned()),
+        Some("free".to_owned()),
+        None,
+    ];
+    query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES('4:busy',1,1)")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let mut tx = sqlx::Connection::begin(&mut db).await.unwrap();
+    let (index, pools) = select_capacity(&mut tx, &d, &candidates)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((index, pools.len()), (2, 5));
+    hold_capacity(&mut tx, d.w, 10, &pools).await.unwrap();
+    let (index, pools) = select_capacity(&mut tx, &d, &candidates)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((index, pools.len()), (3, 4));
+    hold_capacity(&mut tx, d.w, 11, &pools).await.unwrap();
+    assert!(
+        select_capacity(&mut tx, &d, &candidates)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let counts: (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), CAST(SUM(occupied) AS SIGNED) FROM capacity_pools")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(counts, (6, 10));
+    release(&mut tx, 10).await.unwrap();
+    assert!(release(&mut tx, 10).await.is_err());
+    query("UPDATE capacity_pools SET frozen=1 WHERE pool_key='4:free'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        select_capacity(&mut tx, &d, &candidates[..3])
+            .await
+            .unwrap()
+            .is_none()
+    );
+    release(&mut tx, 11).await.unwrap();
+    for name in [
+        "0:browser".into(),
+        "1:42".into(),
+        format!("2:{}", d.did),
+        "3:42:default".into(),
+    ] {
+        query("UPDATE capacity_pools SET frozen=(pool_key=?)")
+            .bind(&name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(
+            select_capacity(&mut tx, &d, &candidates)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(
+        query_scalar::<_, i64>("SELECT COUNT(*) FROM capacity_reservations WHERE state='RELEASED'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        9
+    );
+    tx.rollback().await.unwrap();
+}

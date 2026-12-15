@@ -99,33 +99,120 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     tx.commit().await?;
     Ok(result)
 }
-async fn reserve(db: &mut Db, d: &Device, resource: Option<String>) -> Result<Option<Vec<i64>>> {
-    let mut keys = vec![
-        ("0:browser".to_owned(), 4),
+// All candidates share the first four limits. Acquire them once in canonical
+// order and retain the locks through the attempt, audit and receipt writes.
+async fn select_capacity(
+    db: &mut Db,
+    d: &Device,
+    candidates: &[Option<String>],
+) -> Result<Option<(usize, Vec<i64>)>> {
+    use std::collections::BTreeMap;
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    let common = [
+        (String::from("0:browser"), 4),
         (format!("1:{}", d.w), 2),
         (format!("2:{}", d.did), d.quota),
         (format!("3:{}:default", d.w), 2),
     ];
-    if let Some(key) = resource {
-        keys.push((format!("4:{key}"), 1))
-    }
-    let mut pools = Vec::new();
-    for (key, ceiling) in keys {
-        query("INSERT INTO capacity_pools(pool_key,ceiling) VALUES(?,?) ON DUPLICATE KEY UPDATE id=id").bind(&key).bind(ceiling).execute(&mut *db).await?;
-        let row = query(
-            "SELECT id,occupied,ceiling,frozen FROM capacity_pools WHERE pool_key=? FOR UPDATE",
-        )
-        .bind(key)
-        .fetch_one(&mut *db)
+    // INSERT ... ON DUPLICATE locks each existing row exclusively, in VALUES
+    // order. Never replace ceilings set by the administrator.
+    let mut init =
+        sqlx::QueryBuilder::<sqlx::MySql>::new("INSERT INTO capacity_pools(pool_key,ceiling) ");
+    init.push_values(&common, |mut row, (key, default)| {
+        row.push_bind(key).push_bind(*default);
+    });
+    init.push(" ON DUPLICATE KEY UPDATE id=id")
+        .build()
+        .execute(&mut *db)
         .await?;
-        if row.get::<i32, _>("occupied") >= row.get::<i32, _>("ceiling")
-            || row.get::<i8, _>("frozen") != 0
-        {
-            return Ok(None);
-        }
-        pools.push(row.get("id"));
+    let pools: Vec<i64> = query_scalar(
+        "SELECT id FROM capacity_pools
+        WHERE pool_key IN (?,?,?,?) AND occupied<ceiling AND frozen=0 AND deleted=0
+        ORDER BY pool_key FOR UPDATE",
+    )
+    .bind(&common[0].0)
+    .bind(&common[1].0)
+    .bind(&common[2].0)
+    .bind(&common[3].0)
+    .fetch_all(&mut *db)
+    .await?;
+    if pools.len() != common.len() {
+        return Ok(None);
     }
-    Ok(Some(pools))
+
+    // Nothing after the first unrestricted candidate can win. Lock the
+    // remaining distinct resource keys in stable order, independent of job order.
+    let mut resources = BTreeMap::new();
+    for key in candidates {
+        let Some(key) = key else { break };
+        resources.insert(key, None);
+    }
+    if !resources.is_empty() {
+        let keys: Vec<_> = resources.keys().map(|name| format!("4:{name}")).collect();
+        let mut insert =
+            sqlx::QueryBuilder::<sqlx::MySql>::new("INSERT INTO capacity_pools(pool_key,ceiling) ");
+        insert.push_values(&keys, |mut row, key| {
+            row.push_bind(key).push("1");
+        });
+        insert
+            .push(" ON DUPLICATE KEY UPDATE id=id")
+            .build()
+            .execute(&mut *db)
+            .await?;
+        // Use MySQL's pool_key collation for matching, even if two input strings
+        // have different Unicode representations. A blocked key yields NULL.
+        let available: Vec<Option<i64>> = query_scalar(
+            "SELECT p.id FROM JSON_TABLE(?, '$[*]' COLUMNS (
+              position_id FOR ORDINALITY,
+              name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$'
+             )) AS candidates
+             LEFT JOIN capacity_pools p ON p.pool_key=candidates.name AND p.occupied<p.ceiling
+               AND p.frozen=0 AND p.deleted=0
+             ORDER BY candidates.position_id FOR UPDATE OF p",
+        )
+        .bind(sqlx::types::Json(keys))
+        .fetch_all(&mut *db)
+        .await?;
+        checked(available.len() == resources.len(), CONFLICT)?;
+        for (slot, id) in resources.values_mut().zip(available) {
+            *slot = id;
+        }
+    }
+    let mut pools = pools;
+    for (i, candidate) in candidates.iter().enumerate() {
+        if let Some(key) = candidate {
+            let Some(pk) = resources[key] else { continue };
+            pools.push(pk);
+        }
+        return Ok(Some((i, pools)));
+    }
+    Ok(None)
+}
+
+async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Result<()> {
+    checked(matches!(pools.len(), 4 | 5), CONFLICT)?;
+    let mut update = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "UPDATE capacity_pools SET occupied=occupied+1 WHERE occupied<ceiling AND frozen=0 AND deleted=0 AND id IN (",
+    );
+    let mut list = update.separated(",");
+    for id in pools {
+        list.push_bind(*id);
+    }
+    let changed = update.push(")").build().execute(&mut *db).await?;
+    checked(changed.rows_affected() == pools.len() as u64, CONFLICT)?;
+    let mut insert = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "INSERT INTO capacity_reservations(workspace_id,attempt_id,pool_id,state) ",
+    );
+    insert.push_values(pools, |mut row, pk| {
+        row.push_bind(w)
+            .push_bind(attempt)
+            .push_bind(*pk)
+            .push("'HELD'");
+    });
+    insert.build().execute(&mut *db).await?;
+    Ok(())
 }
 async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let c: Claim = parse(r.body)?;
@@ -166,10 +253,9 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
  ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).fetch_all(&mut *db).await?;
     let mut granted = None;
-    for j in jobs {
-        let Some(pools) = reserve(db, d, j.get("resource_key")).await? else {
-            continue;
-        };
+    let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
+    if let Some((index, pools)) = select_capacity(db, d, &candidates).await? {
+        let j = &jobs[index];
         let job: i64 = j.get("id");
         let fence = j.get::<i64, _>("fence") + 1;
         query("UPDATE jobs SET state='CLAIMED',fence=? WHERE id=?")
@@ -179,16 +265,9 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             .await?;
         let aid = id();
         let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING')").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).execute(&mut *db).await?.last_insert_id() as i64;
-        for pool in pools {
-            query("UPDATE capacity_pools SET occupied=occupied+1 WHERE id=?")
-                .bind(pool)
-                .execute(&mut *db)
-                .await?;
-            query("INSERT INTO capacity_reservations(workspace_id,attempt_id,pool_id,state) VALUES(?,?,?,'HELD')").bind(d.w).bind(pk).bind(pool).execute(&mut *db).await?;
-        }
+        hold_capacity(db, d.w, pk, &pools).await?;
         audit(db, d.w, &d.did, "attempt.claim", &aid, &request).await?;
         granted = Some(pk);
-        break;
     }
     query("INSERT INTO claim_receipts(workspace_id,runtime_id,request_key,digest,attempt_id) VALUES(?,?,?,?,?)").bind(d.w).bind(d.pk).bind(request).bind(hash).bind(granted).execute(&mut *db).await?;
     match granted {
