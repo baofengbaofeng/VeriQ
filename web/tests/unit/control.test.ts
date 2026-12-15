@@ -45,3 +45,56 @@ test("desktop sign-in rejects injected destinations, duplicate parameters and ma
         "http://127.0.0.1:5000/callback?code=code&state=" + "b".repeat(32),
     );
 });
+
+import { conversationRequest, conversationView } from "../../src/transport/conversations";
+
+test("preference projections preserve client language, sorts and timezone", () => {
+    const value = { language: "zh", timeZone: "Asia/Shanghai", sorts: { sessions: "createdAt:desc" } };
+    for (const method of ["GET", "PATCH"]) assert.equal(controlView("/account/preferences", method, value), value);
+});
+
+test("provider state follows the authorized policy and active aliases", () => {
+    const view = (policy: null | { provider: string }) =>
+        conversationView("ws", "providers", { providers: ["example"], policy });
+    assert.deepEqual(view(null), {
+        defaultProviderId: null,
+        agentProviderId: null,
+        resolvedProviderId: null,
+        providerStatus: "UNCONFIGURED",
+    });
+    assert.deepEqual(view({ provider: "example" }), {
+        defaultProviderId: "example",
+        agentProviderId: null,
+        resolvedProviderId: "example",
+        providerStatus: "READY",
+    });
+    assert.deepEqual(view({ provider: "removed" }), {
+        defaultProviderId: "removed",
+        agentProviderId: null,
+        resolvedProviderId: "removed",
+        providerStatus: "UNAVAILABLE",
+    });
+});
+
+test("private conversation paging keeps search, archive and session scope", () => {
+    const root = "/workspaces/ws/agent/sessions";
+    const result = conversationRequest(root + "?archived=true&page=2&size=10&q=project+scope", "GET");
+    assert.equal(result?.route, "/workspaces/ws/ai/conversations");
+    assert.deepEqual(result?.data, { archived: true, page: 2, size: 10, q: "project scope" });
+    const page = { items: [{ id: "one", title: "Project scope", archived: 1 }], page: 2, size: 10, total: 11 };
+    assert.deepEqual(result?.project(page), {
+        ...page,
+        items: [{ id: "one", title: "Project scope", workspaceId: "ws", archived: true }],
+        totalPages: 2,
+    });
+    assert.deepEqual(conversationRequest(root + "/one", "PATCH", { title: "new", id: "two" })?.data, {
+        id: "one",
+        title: "new",
+    });
+    assert.deepEqual(conversationRequest(root + "/one/turns?page=2&size=50", "GET")?.data, {
+        conversationId: "one",
+        page: 2,
+        size: 50,
+    });
+    assert.equal(conversationRequest(root + "/one/turns", "POST"), undefined);
+});

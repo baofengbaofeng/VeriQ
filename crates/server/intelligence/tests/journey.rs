@@ -104,6 +104,40 @@ async fn run() {
         .await
         .unwrap()["id"]
         .clone();
+    let draft = call("create-conversation", json!({"title":"Private draft"}))
+        .await
+        .unwrap();
+    assert!(draft["createdAt"].as_str().unwrap().ends_with('Z'));
+    let probe = json!({"id":draft["id"]});
+    for action in ["conversation", "archive-conversation"] {
+        assert_eq!(
+            dispatch(&pool, other_token.clone(), w, other, action, probe.clone())
+                .await
+                .unwrap_err()
+                .status,
+            404
+        );
+    }
+    let renamed = call(
+        "rename-conversation",
+        json!({"id":draft["id"],"title":"Renamed"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(renamed["title"], "Renamed");
+    call("archive-conversation", probe.clone()).await.unwrap();
+    let archived = call("conversation", probe).await.unwrap();
+    assert_eq!(archived["archived"], 1);
+    for (archived, count) in [(false, 0), (true, 1)] {
+        let page = call(
+            "conversations",
+            json!({"archived":archived,"page":1,"size":1,"q":"RENAMED"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page["total"], count);
+    }
+    assert_eq!(call("preview",json!({"conversationId":draft["id"],"prompt":"Follow up","purpose":"generate","requestKey":Uuid::new_v4()})).await.unwrap_err().status,409);
     let mut ask =
         json!({"conversationId":cid,"prompt":" ","purpose":"generate","requestKey":Uuid::new_v4()});
     for action in ["preview", "send"] {

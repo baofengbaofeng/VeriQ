@@ -12,6 +12,7 @@ function useLabel() {
 }
 
 const reasons: Record<string, [string, string]> = {
+    recovering: ["正在恢复设备会话", "Recovering device session"],
     stop_unconfirmed: ["尚未证实已停止", "Stop unconfirmed"],
     limit: ["本机上限", "Local limit"],
     quota: ["管理员上限", "Administrator quota"],

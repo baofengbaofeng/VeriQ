@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod console;
 mod guides;
 mod ipc;
 mod recording;
@@ -115,11 +116,15 @@ impl Host {
 
     async fn request(&self, path: &str) -> Result<Value> {
         let url = format!("{}/api/v1/{path}", self.origin);
-        let mut request = if path == "logout" {
+        let request = if path == "logout" {
             self.client.post(url).json(&json!({}))
         } else {
             self.client.get(url)
         };
+        self.send(request).await
+    }
+
+    async fn send(&self, mut request: reqwest::RequestBuilder) -> Result<Value> {
         let trace = veriq_telemetry::TraceContext::new();
         for (name, value) in trace.headers() {
             request = request.header(name, value);
@@ -344,10 +349,10 @@ async fn agent(
         return Err("AGENT_SCOPE_DENIED");
     }
     let mut snapshot = ipc::send(&host.profile, &scope, command).await?;
-    snapshot["readOnly"] = json!(!matches!(
-        selected["role"].as_str(),
-        Some("ADMIN" | "OWNER")
-    ));
+    snapshot["readOnly"] = json!(
+        snapshot["readOnly"] == true
+            || !matches!(selected["role"].as_str(), Some("ADMIN" | "OWNER"))
+    );
     Ok(snapshot)
 }
 
@@ -452,6 +457,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            console::preferences,
+            console::conversations,
             recording::recording,
             recording::recording_data,
             attempt_report,

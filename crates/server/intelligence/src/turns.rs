@@ -30,6 +30,8 @@ struct Ask {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Page {
     conversation_id: Option<Uuid>,
+    archived: Option<bool>,
+    q: Option<String>,
     page: i64,
     size: i64,
 }
@@ -38,6 +40,31 @@ struct Page {
 struct Events {
     turn_id: Uuid,
     after: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Session {
+    id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rename {
+    id: Uuid,
+    title: String,
+}
+
+async fn session_view(db: &mut MySqlConnection, a: Actor, id: Uuid) -> Result<Value> {
+    Ok(query_scalar(
+        "SELECT JSON_OBJECT('id',public_id,'title',title,'archived',archived,
+        'createdAt',DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s.%fZ')) FROM conversations
+        WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0 FOR SHARE",
+    )
+    .bind(a.w)
+    .bind(a.user)
+    .bind(id.to_string())
+    .fetch_one(db)
+    .await?)
 }
 
 pub(super) async fn command(
@@ -91,10 +118,26 @@ pub(super) async fn command(
         "create-conversation" => {
             let title = parse::<Title>(input)?.title;
             text(&title, 200)?;
-            let id = Uuid::new_v4().to_string();
+            let id = Uuid::new_v4();
             query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)")
-                .bind(a.w).bind(&id).bind(title).bind(a.user).bind(a.user).execute(db).await?;
-            Ok(json!({"id":id}))
+                .bind(a.w).bind(id.to_string()).bind(title).bind(a.user).bind(a.user).execute(&mut *db).await?;
+            session_view(db, a, id).await
+        }
+        "conversation" => session_view(db, a, parse::<Session>(input)?.id).await,
+        "rename-conversation" => {
+            let Rename { id, title } = parse(input)?;
+            text(&title, 200)?;
+            let key = conversation(db, a, id).await?;
+            query("UPDATE conversations SET title=?,updated_by=? WHERE id=? AND workspace_id=? AND created_by=?")
+                .bind(title).bind(a.user).bind(key).bind(a.w).bind(a.user).execute(&mut *db).await?;
+            session_view(db, a, id).await
+        }
+        "archive-conversation" => {
+            let id = parse::<Session>(input)?.id;
+            let key = conversation(db, a, id).await?;
+            query("UPDATE conversations SET archived=1,updated_by=? WHERE id=? AND workspace_id=? AND created_by=?")
+                .bind(a.user).bind(key).bind(a.w).bind(a.user).execute(&mut *db).await?;
+            session_view(db, a, id).await
         }
         "history" | "conversations" => {
             let p: Page = parse(input)?;
@@ -104,9 +147,10 @@ pub(super) async fn command(
             )?;
             let offset = (p.page - 1) * p.size;
             let (items, total): (Vec<Value>, i64) = if action == "history" {
+                check(p.q.is_none() && p.archived.is_none(), INVALID)?;
                 let id = conversation(db, a, p.conversation_id.ok_or(INVALID)?).await?;
                 let items=query_scalar("SELECT JSON_OBJECT('turnId',public_id,'prompt',prompt,'answer',answer,
-                    'purpose',purpose,'status',state) FROM turns WHERE conversation_id=? AND deleted=0 ORDER BY id DESC LIMIT ? OFFSET ?")
+                    'purpose',purpose,'status',state,'createdAt',DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s.%fZ')) FROM turns WHERE conversation_id=? AND deleted=0 ORDER BY id DESC LIMIT ? OFFSET ?")
                     .bind(id).bind(p.size).bind(offset).fetch_all(&mut *db).await?;
                 let count = query_scalar(
                     "SELECT COUNT(*) FROM turns WHERE conversation_id=? AND deleted=0",
@@ -116,12 +160,17 @@ pub(super) async fn command(
                 .await?;
                 (items, count)
             } else {
-                check(p.conversation_id.is_none(), INVALID)?;
-                let items=query_scalar("SELECT JSON_OBJECT('id',public_id,'title',title) FROM conversations
-                    WHERE workspace_id=? AND created_by=? AND deleted=0 ORDER BY id DESC LIMIT ? OFFSET ?")
-                    .bind(a.w).bind(a.user).bind(p.size).bind(offset).fetch_all(&mut *db).await?;
-                let count=query_scalar("SELECT COUNT(*) FROM conversations WHERE workspace_id=? AND created_by=? AND deleted=0")
-                    .bind(a.w).bind(a.user).fetch_one(db).await?;
+                let archived = p.archived.unwrap_or(false);
+                let q = p.q.unwrap_or_default();
+                check(p.conversation_id.is_none() && q.len() <= 512, INVALID)?;
+                let items=query_scalar("SELECT JSON_OBJECT('id',public_id,'title',title,'archived',archived,
+                    'createdAt',DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s.%fZ')) FROM conversations
+                    WHERE workspace_id=? AND created_by=? AND deleted=0 AND archived=? AND LOCATE(LOWER(?),LOWER(title))>0
+                    ORDER BY id DESC LIMIT ? OFFSET ?")
+                    .bind(a.w).bind(a.user).bind(archived).bind(&q).bind(p.size).bind(offset).fetch_all(&mut *db).await?;
+                let count=query_scalar("SELECT COUNT(*) FROM conversations WHERE workspace_id=? AND created_by=? AND deleted=0
+                    AND archived=? AND LOCATE(LOWER(?),LOWER(title))>0")
+                    .bind(a.w).bind(a.user).bind(archived).bind(q).fetch_one(db).await?;
                 (items, count)
             };
             Ok(json!({"items":items,"page":p.page,"size":p.size,"total":total}))
@@ -156,6 +205,12 @@ pub(super) async fn command(
                 check(action=="send" && prior.get::<Vec<u8>,_>("digest")==fingerprint,STALE)?;
                 return Ok(json!({"turnId":prior.get::<String,_>("public_id"),"status":prior.get::<String,_>("state")}));
             }
+            let archived: i8 =
+                query_scalar("SELECT archived FROM conversations WHERE id=? FOR UPDATE")
+                    .bind(cid)
+                    .fetch_one(&mut *db)
+                    .await?;
+            check(archived == 0, STALE)?;
             let model = policy.ok_or(error(409, "MODEL_UNCONFIGURED"))?;
             let alias: String = model.get("provider");
             let provider = providers()?

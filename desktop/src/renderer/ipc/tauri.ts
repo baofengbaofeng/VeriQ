@@ -1,3 +1,4 @@
+import { conversationView } from "@veriq/web/conversations";
 import { recordingBridge } from "./recording";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
@@ -15,6 +16,46 @@ const api: Partial<DesktopBridge> = {
     workspaces: (query) => invoke("workspaces", { query: query ?? {} }),
     cloud: async (command) => {
         switch (command.operation) {
+            case "getAccountPreferences":
+                return invoke("preferences");
+            case "updateAccountPreferences":
+                return invoke("preferences", { patch: command.data });
+            case "getAgentSettings":
+            case "listAgentSessions":
+            case "getAgentSession":
+            case "createAgentSession":
+            case "archiveAgentSession":
+            case "renameAgentSession":
+            // biome-ignore lint/suspicious/noFallthroughSwitchClause: Every label above returns in the nested discriminated-union switch.
+            case "listAgentTurns": {
+                const workspace = command.params.workspaceId;
+                const call = async (action: string, payload: object = {}) =>
+                    conversationView(
+                        workspace,
+                        action,
+                        await invoke("conversations", { workspace, request: { action, ...payload } }),
+                    );
+                switch (command.operation) {
+                    case "getAgentSettings":
+                        return call("providers");
+                    case "createAgentSession":
+                        return call("create-conversation", { title: command.data.title ?? "New conversation" });
+                    case "getAgentSession":
+                        return call("conversation", { id: command.params.sessionId });
+                    case "renameAgentSession":
+                        return call("rename-conversation", { id: command.params.sessionId, title: command.data.title });
+                    case "archiveAgentSession":
+                        return call("archive-conversation", { id: command.params.sessionId });
+                    case "listAgentSessions": {
+                        const { page = 1, size = 10, q = "", archived = false } = command.query ?? {};
+                        return call("conversations", { page, size, q, archived });
+                    }
+                    case "listAgentTurns": {
+                        const { page = 1, size = 10 } = command.query ?? {};
+                        return call("history", { page, size, conversationId: command.params.sessionId });
+                    }
+                }
+            }
             case "listResourceVersionOptions": {
                 const { kind = "ENVIRONMENT", page = 1, size = 10, q = "" } = command.query ?? {};
                 return invoke("recording", {

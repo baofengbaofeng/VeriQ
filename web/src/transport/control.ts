@@ -45,6 +45,7 @@ export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
         route === "/desktop/authorize" ||
+        route === "/account/preferences" ||
         route === "/setup" ||
         route === "/auth/logout" ||
         /^\/workspaces\/[^/]+\/devices\/[^/]+\/quota$/.test(route)
