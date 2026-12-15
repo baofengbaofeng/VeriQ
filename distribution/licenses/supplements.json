@@ -1,0 +1,26 @@
+{
+    "pkg:cargo/alloc-stdlib@0.3.0": {
+        "directory": "alloc-stdlib",
+        "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+    },
+    "pkg:cargo/dlopen2@0.8.2": {
+        "directory": "dlopen2",
+        "source": "https://github.com/OpenByteDev/dlopen2/blob/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE"
+    },
+    "pkg:cargo/dlopen2_derive@0.4.3": {
+        "directory": "dlopen2",
+        "source": "https://github.com/OpenByteDev/dlopen2/blob/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE"
+    },
+    "pkg:cargo/libappindicator-sys@0.10.0": {
+        "directory": "libappindicator",
+        "source": "libappindicator 0.10.0 LICENSE-MIT and LICENSE-APACHE, same repository commit d9cfa26a20f9f1f91869d0253acd7d5adeda9999"
+    },
+    "pkg:cargo/selectors@0.41.0": {
+        "directory": "selectors",
+        "source": "MPL 2.0 text from Debian common-licenses/MPL-2.0, as referenced in selectors/parser.rs"
+    },
+    "pkg:npm/react-compiler-runtime@1.0.0": {
+        "directory": "react-compiler-runtime",
+        "source": "https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE"
+    }
+}

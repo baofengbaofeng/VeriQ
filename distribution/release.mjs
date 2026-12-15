@@ -11,6 +11,7 @@ import { parseArgs } from "node:util";
 
 const root = resolve(import.meta.dirname, "..");
 const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
+const supplementalNotices = JSON.parse(fs.readFileSync(join(root, "distribution/licenses/supplements.json")));
 const target = "x86_64-unknown-linux-gnu";
 const optionNames = ["product", "out", "key", "archive", "bin", "desktop", "supervisor", "browsers", "web", "verified"];
 const {
@@ -58,7 +59,7 @@ function frontendInventory(product, stage, components) {
         const ref = `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`;
         if (!components.has(ref)) {
             const licenseDir = join(stage, "licenses", "npm", `${pkg.name}-${pkg.version}`);
-            notices(dir, licenseDir);
+            notices(dir, licenseDir, ref);
             components.set(ref, {
                 type: "library",
                 name: pkg.name,
@@ -134,12 +135,19 @@ function collect(dir, base = dir) {
     return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function notices(source, dest) {
+function notices(source, dest, ref) {
     for (const file of fs.readdirSync(source, { withFileTypes: true })) {
         if (!/^(license|licence|copying|copyright|notice|thirdpartynotices)/i.test(file.name)) continue;
         const name = join(source, file.name);
         if (file.isFile()) copy(name, join(dest, file.name));
         else if (file.isDirectory()) tree(name, join(dest, file.name));
+    }
+    // A few upstream repositories publish a license at their root but omit it
+    // from the package tarball. Never infer attribution from a license name.
+    const extra = supplementalNotices[ref];
+    if (!fs.existsSync(dest) && extra) {
+        tree(join(root, "distribution/licenses/upstream", extra.directory), dest);
+        json(join(dest, "provenance.json"), { purl: ref, source: extra.source });
     }
 }
 
@@ -168,7 +176,7 @@ function cargoInventory(manifest, roles, stage, components) {
         const ref = `pkg:cargo/${pkg.name}@${pkg.version}`;
         if (!components.has(ref)) {
             const dir = join(stage, "licenses", "cargo", `${pkg.name}-${pkg.version}`);
-            notices(dirname(pkg.manifest_path), dir);
+            notices(dirname(pkg.manifest_path), dir, ref);
             components.set(ref, {
                 type: "library",
                 name: pkg.name,
@@ -204,8 +212,9 @@ function javascript(packages, stage, components) {
         seen.set(pkg.name, pkg.version);
         tree(source, dest, ["node_modules", ".git", "coverage", ".cache"]);
         const licenseDir = join(stage, "licenses", "npm", `${pkg.name}-${pkg.version}`);
-        notices(source, licenseDir);
-        components.set(`pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`, {
+        const ref = `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`;
+        notices(source, licenseDir, ref);
+        components.set(ref, {
             type: "library",
             name: pkg.name,
             version: pkg.version,

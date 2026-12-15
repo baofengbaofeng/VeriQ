@@ -1,2 +1,3 @@
 # Retain the exact upstream license bytes checked by the package builder.
 licenses/node/LICENSE-v24.22.3 -text whitespace=-space-before-tab
+licenses/upstream/selectors/LICENSE-MPL-2.0 -text whitespace=-blank-at-eol
