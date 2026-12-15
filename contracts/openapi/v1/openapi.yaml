@@ -1223,7 +1223,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceV1"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -1302,7 +1309,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceV1"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -1371,7 +1385,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceV1"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -1437,7 +1458,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceV1"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -9325,11 +9353,102 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "At most 512 UTF-8 bytes"
+            }
+          },
+          {
+            "name": "excludeStatus",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "",
+                "REVOKED",
+                "PENDING",
+                "ONLINE",
+                "OFFLINE"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "",
+                "createdAt:asc",
+                "createdAt:desc",
+                "name:asc",
+                "name:desc",
+                "lastSeenAt:asc",
+                "lastSeenAt:desc"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "page",
+                    "size",
+                    "total",
+                    "items"
+                  ],
+                  "properties": {
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000000
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DeviceV1"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -19062,6 +19181,131 @@
   },
   "components": {
     "schemas": {
+      "DeviceV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtimeId",
+          "name",
+          "engineId",
+          "capabilities",
+          "quota",
+          "revision",
+          "online",
+          "enrolled",
+          "ownerId",
+          "ownerType",
+          "canManage",
+          "sharedWithWorkspace",
+          "sharedWithUserIds",
+          "trustStatus",
+          "allowCredentialDelivery",
+          "lastSeenAt"
+        ],
+        "properties": {
+          "runtimeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engineId": {
+            "type": "string"
+          },
+          "capabilities": {
+            "description": "Platform of an accepted headless claim. Null without a receipt. Does not certify live availability.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "os",
+                  "arch",
+                  "browsers"
+                ],
+                "properties": {
+                  "os": {
+                    "enum": [
+                      "linux",
+                      "macos",
+                      "windows"
+                    ]
+                  },
+                  "arch": {
+                    "enum": [
+                      "x64",
+                      "arm64"
+                    ]
+                  },
+                  "browsers": {
+                    "const": [
+                      "chromium"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "quota": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "enrolled": {
+            "type": "boolean"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerType": {
+            "enum": [
+              "USER",
+              "SERVICE_ACCOUNT"
+            ]
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "sharedWithWorkspace": {
+            "type": "boolean"
+          },
+          "sharedWithUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "trustStatus": {
+            "enum": [
+              "MANAGED",
+              "USER_REGISTERED"
+            ]
+          },
+          "allowCredentialDelivery": {
+            "type": "boolean"
+          },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "WorkspaceRoleGrants": {
         "type": "object",
         "additionalProperties": false,

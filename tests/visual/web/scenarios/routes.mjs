@@ -81,26 +81,31 @@ function controlResponse(path, current) {
     if (path === `${base}/service-accounts`) return { json: paged() };
     if (path === "/workspaces") return { json: list(membership) };
     if (path === base) return { json: membership };
-    if (path === `${base}/devices`)
-        return {
-            json: list({
-                runtimeId: runtime.id,
-                ownerId: runtime.ownerId,
-                ownerType: runtime.ownerType,
-                canManage: runtime.canManage,
-                sharedWithWorkspace: runtime.sharedWithWorkspace,
-                sharedWithUserIds: runtime.sharedWithUserIds,
-                trustStatus: runtime.trustStatus,
-                allowCredentialDelivery: runtime.allowCredentialDelivery,
-                lastSeenAt: runtime.lastSeenAt,
-                enrolled: true,
-                name: runtime.name,
-                online: false,
-                engineId: "0.1",
-                quota: 1,
-                revision: 1,
-            }),
-        };
+    if (path === `${base}/members`) return { json: paged() };
+    const device = {
+        runtimeId: runtime.id,
+        ownerId: runtime.ownerId,
+        ownerType: runtime.ownerType,
+        canManage: runtime.canManage,
+        sharedWithWorkspace: runtime.sharedWithWorkspace,
+        sharedWithUserIds: runtime.sharedWithUserIds,
+        trustStatus: runtime.trustStatus,
+        allowCredentialDelivery: runtime.allowCredentialDelivery,
+        lastSeenAt: runtime.lastSeenAt,
+        enrolled: true,
+        name: runtime.name,
+        online: false,
+        engineId: runtime.capabilities.engineVersion,
+        capabilities: {
+            os: runtime.capabilities.os,
+            arch: runtime.capabilities.arch,
+            browsers: runtime.capabilities.browsers,
+        },
+        quota: 1,
+        revision: 1,
+    };
+    if (path === `${base}/devices`) return { json: list(device) };
+    if (path === `${base}/devices/${runtime.id}`) return { json: device };
 }
 
 async function serve(route, dist, state) {
@@ -112,6 +117,10 @@ async function serve(route, dist, state) {
         const error = (status, code) => route.fulfill({ status, json: { code, message: code } });
         if (request.method() !== "GET") return error(405, "METHOD_NOT_ALLOWED");
         if (state.control) {
+            if (path === `${base}/devices` && url.searchParams.has("q")) {
+                await state.loading.promise;
+                return route.fulfill({ json: paged() });
+            }
             const response = controlResponse(path, state.route);
             if (response) return route.fulfill(response);
         }
@@ -149,6 +158,11 @@ async function deviceJourney(page, profile, capture, state) {
     await button("Cancel").last().click();
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "hidden" });
+    // Closing the dialog unmounts it before the focus-restoration callback
+    // runs. Observe the actual focus without moving it on behalf of the UI.
+    await page.waitForFunction((node) => document.activeElement === node, await manage.elementHandle(), {
+        timeout: 2000,
+    });
     assert(await manage.evaluate((node) => node === document.activeElement));
     const search = page.getByRole("searchbox", { name: "Search devices" });
     await search.fill("missing");
@@ -234,7 +248,8 @@ export async function captureWeb({
                 const name = route.slice(1).replace(/:\w+/, "missing").replaceAll("/", "-") || "root";
                 await capture(page, profile, name, `Navigate ${route}`);
                 if (profile !== profiles[0]) continue;
-                if (!subset && route === "/runtimes") await deviceJourney(page, profile, capture, state);
+                if (route === "/runtimes" && (!subset || process.env.VERIQ_VISUAL_DEVICE_JOURNEY === "1"))
+                    await deviceJourney(page, profile, capture, state);
                 if (route === "/login") {
                     await page.keyboard.press("Tab");
                     await page.keyboard.press("Enter");

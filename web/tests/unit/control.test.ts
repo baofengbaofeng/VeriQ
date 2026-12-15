@@ -124,6 +124,14 @@ test("employee identity and personal device policy survive the control projectio
     ] as const)
         assert.deepEqual(device[field], item[field]);
     assert.deepEqual(controlView(path + "/grants", "PUT", item), device);
+    const reported = { os: "linux", arch: "x64", browsers: ["chromium"] };
+    const withInventory = { ...item, engineId: "0.1", capabilities: reported };
+    assert.deepEqual((controlView(path, "GET", withInventory) as Record<string, unknown>).capabilities, {
+        ...reported,
+        engineVersion: "0.1",
+    });
+    const pending = controlView(path, "GET", { ...withInventory, capabilities: null }) as Record<string, unknown>;
+    assert.deepEqual(pending.capabilities, { engineVersion: "0.1", browsers: [] });
 });
 
 test("workspace receipts preserve the immutable key, server timestamp and displayed revision", () => {

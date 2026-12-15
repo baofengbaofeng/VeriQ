@@ -35,6 +35,7 @@ type Device = {
     name: string;
     online: boolean;
     engineId: string;
+    capabilities?: { os: string; arch: string; browsers: string[] } | null;
     lastSeenAt?: string | null;
     enrolled?: boolean;
     ownerId?: string;
@@ -80,7 +81,11 @@ function device(item: Device, workspaceId: string) {
         sharedWithUserIds: item.sharedWithUserIds ?? [],
         trustStatus: item.trustStatus ?? "USER_REGISTERED",
         lastSeenAt: item.lastSeenAt ?? undefined,
-        capabilities: { engineVersion: item.engineId, browsers: [] },
+        capabilities: {
+            engineVersion: item.engineId,
+            ...(item.capabilities && { os: item.capabilities.os, arch: item.capabilities.arch }),
+            browsers: item.capabilities?.browsers ?? [],
+        },
         allowCredentialDelivery: item.allowCredentialDelivery === true,
         canManage: item.canManage === true,
     };

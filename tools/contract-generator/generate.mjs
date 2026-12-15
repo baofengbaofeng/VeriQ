@@ -2287,7 +2287,69 @@ const securitySchemes = {
     setupCookie: { type: "apiKey", in: "cookie", name: "veriq_csrf" },
     csrf: { type: "apiKey", in: "header", name: "x-csrf-token" },
 };
+const deviceOutput = (() => {
+    const uuid = { type: "string", format: "uuid" };
+    const bool = { type: "boolean" };
+    const closed = (properties) => ({
+        type: "object",
+        additionalProperties: false,
+        required: Object.keys(properties),
+        properties,
+    });
+    const ref = { $ref: "#/components/schemas/DeviceV1" };
+    const json = (schema) => ({ "application/json": { schema } });
+    const directory = paths[ws + "devices"].get;
+    const page = { type: "integer", minimum: 1, maximum: 10000000 };
+    const size = { type: "integer", minimum: 1, maximum: 100 };
+    const filters = {
+        page,
+        size,
+        q: { type: "string", maxLength: 512, description: "At most 512 UTF-8 bytes" },
+        excludeStatus: { enum: ["", "REVOKED", "PENDING", "ONLINE", "OFFLINE"] },
+        sort: {
+            enum: ["", "createdAt:asc", "createdAt:desc", "name:asc", "name:desc", "lastSeenAt:asc", "lastSeenAt:desc"],
+        },
+    };
+    for (const [name, schema] of Object.entries(filters)) directory.parameters.push({ name, in: "query", schema });
+    directory.responses[200].content = json(
+        closed({ page, size, total: { type: "integer", minimum: 0 }, items: { type: "array", items: ref } }),
+    );
+    paths[ws + "devices/{id}"].get.responses[200].content = json(ref);
+    for (const action of ["grants", "trust", "credential-delivery"]) {
+        paths[ws + "devices/{id}/" + action].put.responses[200].content = json(ref);
+    }
+    return closed({
+        runtimeId: uuid,
+        name: { type: "string" },
+        engineId: { type: "string" },
+        capabilities: {
+            description:
+                "Platform of an accepted headless claim. Null without a receipt. Does not certify live availability.",
+            oneOf: [
+                { type: "null" },
+                closed({
+                    os: { enum: ["linux", "macos", "windows"] },
+                    arch: { enum: ["x64", "arm64"] },
+                    browsers: { const: ["chromium"] },
+                }),
+            ],
+        },
+        quota: { type: "integer", minimum: 1, maximum: 8 },
+        revision: { type: "integer", minimum: 1 },
+        online: bool,
+        enrolled: bool,
+        ownerId: uuid,
+        ownerType: { enum: ["USER", "SERVICE_ACCOUNT"] },
+        canManage: bool,
+        sharedWithWorkspace: bool,
+        sharedWithUserIds: { type: "array", items: uuid },
+        trustStatus: { enum: ["MANAGED", "USER_REGISTERED"] },
+        allowCredentialDelivery: bool,
+        lastSeenAt: { type: ["string", "null"], format: "date-time" },
+    });
+})();
 const schemas = {
+    DeviceV1: deviceOutput,
     ...policySchemas,
     Error: {
         type: "object",

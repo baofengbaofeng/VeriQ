@@ -3,6 +3,8 @@ use super::*;
 use auth::Access;
 
 const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.enrolled,d.last_seen,d.quota,d.revision,
+ CAST(EXISTS(SELECT 1 FROM claim_receipts cr WHERE cr.workspace_id=d.workspace_id
+   AND cr.runtime_id=d.id AND cr.deleted=0) AS SIGNED) AS reported,
  CAST(IFNULL(d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online,
  dp.owner_id,u.public_id AS owner,CAST(u.password_hash='SERVICE_DISABLED' AS SIGNED) AS machine,dp.member_ids,dp.workspace_access,dp.managed,dp.credential_delivery";
 const SCOPE:&str=" FROM runtimes d
@@ -19,9 +21,25 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
     } else {
         json!([])
     };
+    // The configured engine alone is not a device report. A claim receipt
+    // (including a no-work reply) follows strict OS, architecture, headless
+    // and engine validation against this immutable enrollment.
+    let engine = v.get::<String, _>("engine");
+    let reported = if v.get::<i64, _>("reported") == 1 {
+        platform(&engine).map(|(os, arch, _)| {
+            let arch = match arch {
+                "x86_64" => "x64",
+                "aarch64" => "arm64",
+                other => other,
+            };
+            json!({"os":os,"arch":arch,"browsers":["chromium"]})
+        })
+    } else {
+        None
+    };
     json!({
         "runtimeId":v.get::<String,_>("public_id"),"name":v.get::<String,_>("name"),
-        "engineId":v.get::<String,_>("engine"),"quota":v.get::<i32,_>("quota"),
+        "engineId":engine,"capabilities":reported,"quota":v.get::<i32,_>("quota"),
         "revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0,
         "enrolled":v.get::<bool,_>("enrolled"),"ownerId":v.get::<String,_>("owner"),
         "ownerType":if v.get::<i64,_>("machine")==1 {"SERVICE_ACCOUNT"}else{"USER"},"canManage":own&&a.edit,

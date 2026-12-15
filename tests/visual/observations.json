@@ -138,6 +138,11 @@
         "review": "web/review/review.json",
         "format": "Hashes are ordered by baseline, candidate and three original recaptures. Each pixel lists x, y, baseline RGBA, candidate RGBA and exact original recurrence. Amber marks recurrence and red marks new values."
     },
+    "deviceJourney": {
+        "driver": "tests/visual/web-pair.sh",
+        "scope": "Expanded software comparison to 14 states. A device claim reports the approved platform and Chromium. Details, sharing, confirm, filter pending and empty results were added. An initial rerun checked focus too early. The repeat now waits up to two seconds for focus to return on its own.",
+        "result": "14 archived original structures matched the stored baseline. Both candidate runs matched all 14 original PNGs, structures and interactions byte for byte."
+    },
     "desktop": {
         "scope": "Electron 45.3.1 source workbench in Xvfb. Tray creation and hide then menu restore exercised with KDE selected. Browser OAuth uses the local issuer and an isolated keyring.",
         "deviceAndEnroll": "Chromium renderer with a fixed offline state projection for controls hidden in source mode.",
