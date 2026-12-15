@@ -1723,6 +1723,83 @@ for (const op of [
         period: { type: "string", enum: ["24H", "7D", "30D", "12M", "ALL"] },
     }).description =
         "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
+
+    const contexts = "table-queries";
+    const context = contexts + "/{id}";
+    const entries = {
+        type: "array",
+        maxItems: 500000,
+        items: closed({ id: { type: "string", minLength: 1, maxLength: 160 }, value: {} }),
+    };
+    const projection = {
+        type: "string",
+        enum: [
+            "FORM_ROWS",
+            "DATASET_FIELDS",
+            "DATASET_ROWS",
+            "IMPORT_MAPPING",
+            "MESSAGE_TABLE",
+            "V1_UNDECLARED_FIELDS",
+            "EDITOR_CHOICES",
+        ],
+    };
+    path("post", ws + contexts, "session", {
+        ...closed({ kind: projection, rows: entries, draft: closed({ resourceId: uuid, revision }) }, ["kind"]),
+        oneOf: [{ required: ["rows"] }, { required: ["draft"], properties: { kind: { const: "DATASET_ROWS" } } }],
+        description:
+            "Private to the editor for 30 minutes after last use. Use either rows or a pinned static dataset draft. Maximum 32 active queries and 128 MiB per account.",
+    });
+    path("put", ws + context, "session", closed({ revision, rows: entries }));
+    path("delete", ws + context, "session", undefined, "204");
+    const query = read(context, {
+        ...table("position|type|exact|order|value\\.[^,:]+"),
+        revision,
+        rowType: { type: "string", minLength: 1, maxLength: 64 },
+        choiceField: {
+            type: "string",
+            enum: [
+                "pages",
+                "afterPages",
+                "sources",
+                "bindings",
+                "parameters",
+                "checkpoints",
+                "requests",
+                "responses",
+                "network",
+            ],
+        },
+        stepIndex: { type: "integer", minimum: 0 },
+        exactChoice: { type: "string" },
+    });
+    query.parameters.find((p) => p.name === "revision").required = true;
+    query.description =
+        "Row type is restricted to forms. Editor choices require a selector and a zero-based step index except for global bindings, parameters and checkpoints.";
+    path(
+        "post",
+        ws + contexts + "/import-preview",
+        "session",
+        closed({
+            dataset: {
+                type: "object",
+                properties: {
+                    schemaVersion: { const: "2.0" },
+                    shape: { enum: ["TREE", "TABLE"] },
+                    fields: { type: "object" },
+                    source: closed({ kind: { const: "STATIC" }, rows: { type: "array", items: { type: "object" } } }),
+                },
+                required: ["schemaVersion", "shape", "fields", "source"],
+            },
+            columns: {
+                type: "array",
+                items: closed({
+                    header: { type: "string", minLength: 1, maxLength: 4096 },
+                    field: { type: "string" },
+                    type: { type: "string" },
+                }),
+            },
+        }),
+    );
     const stream = ws + "runs/{id}/events/stream";
     path("post", stream, "session", {
         type: "object",

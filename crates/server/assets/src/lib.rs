@@ -3,8 +3,9 @@
 
 mod authoring;
 pub mod execution;
-pub use authoring::{editor_hash, validate_adapter, validate_draft};
+pub use authoring::{editor_hash, portable, preflight, validate_adapter, validate_draft};
 mod datasets;
+pub use datasets::public_field;
 mod import;
 pub use import::File as Attachment;
 pub use quality::{Attachments, open_defect, select_retest};

@@ -32,6 +32,7 @@ mod runtime;
 mod service_accounts;
 mod setup;
 mod storage;
+mod tables;
 mod uploads;
 use axum::{
     Json, Router,
@@ -211,6 +212,18 @@ impl App {
             )
             .route("/api/v1/{*path}", any(http))
             .route(
+                "/api/v1/workspaces/{wid}/table-queries",
+                axum::routing::post(tables::receive),
+            )
+            .route(
+                "/api/v1/workspaces/{wid}/table-queries/{id}",
+                get(http).put(tables::receive).delete(http),
+            )
+            .route(
+                "/api/v1/workspaces/{wid}/table-queries/import-preview",
+                axum::routing::post(tables::receive),
+            )
+            .route(
                 "/api/v1/workspaces/{wid}/test-defects",
                 get(http).post(defects::upload),
             )
@@ -352,6 +365,8 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
     let r = &req;
     checked(
         r.body.len() <= 16 * 1024 * 1024
+            || (matches!(p, ["workspaces", _, "table-queries", ..])
+                && r.body.len() <= tables::LIMIT)
             || r.method == "PUT"
             || (matches!(p, ["workspaces", _, "test-defects"])
                 && r.method == "POST"

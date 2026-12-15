@@ -54,8 +54,10 @@ node tests/integration/server/rotation.mjs
 node tests/integration/server/documents.mjs
 node tests/integration/server/resources.mjs
 node tests/integration/server/manual.mjs
+node tests/integration/server/tables.mjs
 if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-plan.sh
+    MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-expiry.sh
 fi
 node tests/integration/server/invitations.mjs
 node tests/integration/server/reviews.mjs

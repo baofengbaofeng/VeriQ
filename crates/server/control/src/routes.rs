@@ -130,6 +130,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/test-defects/execution-options"
         }
         ["workspaces", _, "quality", "dashboard"] => "/api/v1/workspaces/{id}/quality/dashboard",
+        ["workspaces", _, "table-queries"] => "/api/v1/workspaces/{id}/table-queries",
+        ["workspaces", _, "table-queries", "import-preview"] => {
+            "/api/v1/workspaces/{id}/table-queries/import-preview"
+        }
         ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
         ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
         ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
@@ -246,6 +250,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "test-defects", _, "repair-context"] => {
             "/api/v1/workspaces/{id}/test-defects/{id}/repair-context"
         }
+        ["workspaces", _, "table-queries", _] => "/api/v1/workspaces/{id}/table-queries/{id}",
         ["workspaces", _, "runs", _, "events", "stream"] => {
             "/api/v1/workspaces/{id}/runs/{id}/events/stream"
         }

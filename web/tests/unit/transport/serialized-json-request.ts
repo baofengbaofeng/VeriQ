@@ -12,7 +12,7 @@ test("serialized table requests retain exact JSON and normal host payloads", asy
     let sent: RequestInit | undefined;
     globalThis.fetch = async (_input, init) => {
         sent = init;
-        return Response.json({ data: { id: "table", revision: 1 } });
+        return Response.json({ id: "table", revision: 1 });
     };
     try {
         assert.deepEqual(await requestSerialized("/workspaces/ws/table-queries", "POST", body), {

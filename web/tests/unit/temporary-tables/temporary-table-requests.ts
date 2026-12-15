@@ -66,12 +66,9 @@ test("message tables send page and size and render the backend search result", a
             if (request.method() === "POST") {
                 return route.fulfill({
                     json: {
-                        data: {
-                            id: "22222222-2222-4222-8222-222222222222",
-                            revision: 1,
-                            expiresAt: "2099-01-01T00:00:00Z",
-                        },
-                        requestId: "create",
+                        id: "22222222-2222-4222-8222-222222222222",
+                        revision: 1,
+                        expiresAt: "2099-01-01T00:00:00Z",
                     },
                 });
             }
@@ -100,15 +97,12 @@ test("message tables send page and size and render the backend search result", a
                   ];
             return route.fulfill({
                 json: {
-                    data: {
-                        items: rows,
-                        page: number,
-                        size: 10,
-                        total: search ? 1 : 61,
-                        totalPages: search ? 1 : 7,
-                        revision: 1,
-                    },
-                    requestId: "query",
+                    items: rows,
+                    page: number,
+                    size: 10,
+                    total: search ? 1 : 61,
+                    totalPages: search ? 1 : 7,
+                    revision: 1,
                 },
             });
         });
@@ -120,6 +114,8 @@ test("message tables send page and size and render the backend search result", a
         await page.addScriptTag({ content: bundle.code });
         await page.getByText("Server page 1", { exact: true }).waitFor({ timeout: 10000 });
         assert.equal(requests[0]?.searchParams.get("size"), "10");
+        assert.equal(requests[0]?.searchParams.get("revision"), "1");
+        assert.ok(requests[0]?.pathname.endsWith("/table-queries/22222222-2222-4222-8222-222222222222"));
         await page.getByRole("navigation").getByRole("button", { name: "3", exact: true }).click();
         await page.getByText("Server page 3", { exact: true }).waitFor();
         assert.equal(requests.at(-1)?.searchParams.get("page"), "3");

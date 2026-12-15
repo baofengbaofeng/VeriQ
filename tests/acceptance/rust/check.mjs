@@ -202,6 +202,18 @@ assert.deepEqual(
         .enum,
     ["24H", "7D", "30D", "12M", "ALL"],
 );
+{
+    for (const key of ["api", "projection", "page", "preflight", "integration", "expiry", "browser"])
+        assert.ok(existsSync(join(root, matrix.temporaryTables[key])));
+    const base = "/api/v1/workspaces/{wid}/table-queries";
+    const item = spec.paths[base + "/{id}"];
+    for (const op of [spec.paths[base].post, spec.paths[base + "/import-preview"].post, item.put]) {
+        assert.equal(op.requestBody.content["application/json"].schema.additionalProperties, false);
+    }
+    assert.equal(spec.paths[base].post.requestBody.content["application/json"].schema.properties.kind.enum.length, 7);
+    assert.ok(item.get.parameters.find((p) => p.name === "revision" && p.required));
+    assert.ok(item.delete.responses[204]);
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -374,6 +386,7 @@ for (const path of [
     schema.consolePlansMigration,
     schema.executionTokensMigration,
     schema.manualSourcesMigration,
+    schema.defectDetailsMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -390,8 +403,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 24);
-assert.equal(schema.columns, 990);
+assert.equal(schema.version, 25);
+assert.equal(schema.columns, 1013);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -413,6 +426,7 @@ for (const migration of [
     schema.consolePlansMigration,
     schema.executionTokensMigration,
     schema.manualSourcesMigration,
+    schema.defectDetailsMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

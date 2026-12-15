@@ -78,7 +78,7 @@ const SOURCE_ERROR: AssetError = AssetError {
 };
 const LIMIT: AssetError = bad("DATASET_LIMIT");
 
-pub(super) fn public_field(name: &str) -> Result<()> {
+pub fn public_field(name: &str) -> Result<()> {
     readable(name, 100)?;
     let normalized = name
         .chars()

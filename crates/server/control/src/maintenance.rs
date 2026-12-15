@@ -60,7 +60,9 @@ const MANUAL_SOURCES: &str =
     include_str!("../../../../database/mysql/migrations/0023_manual_sources/up.sql");
 const DEFECT_DETAILS: &str =
     include_str!("../../../../database/mysql/migrations/0024_defect_details/up.sql");
-const MIGRATIONS: [(i64, &str); 24] = [
+const EDITOR_QUERIES: &str =
+    include_str!("../../../../database/mysql/migrations/0025_editor_queries/up.sql");
+const MIGRATIONS: [(i64, &str); 25] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -85,6 +87,7 @@ const MIGRATIONS: [(i64, &str); 24] = [
     (22, EXECUTION_TOKENS),
     (23, MANUAL_SOURCES),
     (24, DEFECT_DETAILS),
+    (25, EDITOR_QUERIES),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -181,7 +184,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "4c6ef4130659987e5500a48a5ebfcdf7fc6951330ebaf4d5dee0b29590125986",
+            == "169bde4e4494b9cd60fb2053644fedcc0bd21664c1a7898b33f9fb18b99b5aab",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -404,6 +407,9 @@ async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Optio
 }
 
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
+    if tables::cleanup(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="editor.cleanup_failed");
+    }
     if uploads::cleanup(app).await.is_err() {
         tracing::warn!(target:"veriq",event="upload.cleanup_failed");
     }

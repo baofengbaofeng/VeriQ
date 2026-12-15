@@ -1,6 +1,8 @@
 //! The same draft schema is consumed by the original React editor and the
 //! server. No network, filesystem or client-selected schema resolution.
+mod preflight;
 use super::*;
+pub use preflight::preflight;
 use std::{collections::BTreeSet, sync::LazyLock};
 
 static SCHEMA: LazyLock<Option<jsonschema::Validator>> =
@@ -27,7 +29,7 @@ pub fn validate_adapter(value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn portable(value: &Value, depth: usize) -> bool {
+pub fn portable(value: &Value, depth: usize) -> bool {
     if depth > 64 {
         return false;
     }
@@ -78,37 +80,10 @@ fn validate(kind: &str, content: &Value) -> Result<()> {
                     datasets::public_field(header.0)?;
                 }
             } else if source["kind"] == "STATIC" {
-                distinct(&source["rows"], "key")?;
                 let fields = doc["fields"].as_object().ok_or(INVALID)?;
-                for row in source["rows"].as_array().ok_or(INVALID)? {
-                    let values = row["values"].as_object().ok_or(INVALID)?;
-                    if values.keys().any(|key| !fields.contains_key(key)) {
-                        return Err(INVALID);
-                    }
-                    for (key, field) in fields {
-                        let Some(cell) = values.get(key) else {
-                            if field["required"] == true {
-                                return Err(INVALID);
-                            }
-                            continue;
-                        };
-                        let valid = if cell.is_null() {
-                            field["nullable"] == true
-                        } else {
-                            match field["type"].as_str() {
-                                Some("string") => cell.is_string(),
-                                Some("number") => cell.is_number(),
-                                Some("boolean") => cell.is_boolean(),
-                                Some("integer") => cell.as_i64().is_some(),
-                                Some("object") => cell.is_object(),
-                                Some("array") => cell.is_array(),
-                                _ => false,
-                            }
-                        };
-                        if !valid {
-                            return Err(INVALID);
-                        }
-                    }
+                let rows = source["rows"].as_array().ok_or(INVALID)?;
+                if !preflight::inspect(rows, fields, doc["shape"] == "TREE")?.is_empty() {
+                    return Err(INVALID);
                 }
             }
         }
