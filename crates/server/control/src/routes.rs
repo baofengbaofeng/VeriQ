@@ -98,6 +98,12 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["admin", "users", _, "reset-link"] => "/api/v1/admin/users/{id}/reset-link",
         ["admin", "users", _, "sessions", "revoke"] => "/api/v1/admin/users/{id}/sessions/revoke",
         ["account", "sessions", _] => "/api/v1/account/sessions/{id}",
+        ["workspaces", _, "requirement-documents"] => {
+            "/api/v1/workspaces/{id}/requirement-documents"
+        }
+        ["workspaces", _, "resource-version-options"] => {
+            "/api/v1/workspaces/{id}/resource-version-options"
+        }
         ["workspaces", _, "devices"] => "/api/v1/workspaces/{id}/devices",
         ["workspaces", _, "assets", "check-dataset"] => {
             "/api/v1/workspaces/{id}/assets/check-dataset"
@@ -136,6 +142,18 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "members", _] => "/api/v1/workspaces/{id}/members/{id}",
         ["workspaces", _, "invitations", _] => "/api/v1/workspaces/{id}/invitations/{id}",
+        ["workspaces", _, "requirement-documents", _] => {
+            "/api/v1/workspaces/{id}/requirement-documents/{id}"
+        }
+        ["workspaces", _, "requirement-documents", _, "case-links"] => {
+            "/api/v1/workspaces/{id}/requirement-documents/{id}/case-links"
+        }
+        ["workspaces", _, "requirement-documents", _, "original"] => {
+            "/api/v1/workspaces/{id}/requirement-documents/{id}/original"
+        }
+        ["workspaces", _, "resource-version-options", _] => {
+            "/api/v1/workspaces/{id}/resource-version-options/{id}"
+        }
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
@@ -164,6 +182,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             _,
             "revoke",
         ] => "/api/v1/workspaces/{id}/service-accounts/{id}/tokens/{id}/revoke",
+        ["workspaces", _, "requirement-documents", _, "case-links", _] => {
+            "/api/v1/workspaces/{id}/requirement-documents/{id}/case-links/{linkId}"
+        }
         _ => "unknown",
     }
 }

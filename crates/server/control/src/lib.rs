@@ -4,6 +4,7 @@ mod audit_read;
 mod auth;
 mod client_audit;
 mod device_access;
+mod documents;
 mod employees;
 mod evidence;
 mod invitations;

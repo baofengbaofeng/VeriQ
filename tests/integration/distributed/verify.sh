@@ -51,10 +51,12 @@ node tests/integration/server/members.mjs
 node tests/integration/server/role-policy.mjs
 node tests/integration/server/service-accounts.mjs
 node tests/integration/server/rotation.mjs
+node tests/integration/server/documents.mjs
 node tests/integration/server/invitations.mjs
 node tests/integration/server/reviews.mjs
 if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then
     node tests/e2e/browser/journeys/rust-workspaces.mjs
+    node tests/e2e/browser/journeys/rust-requirements.mjs
 fi
 node tests/integration/server/model-stream.mjs
 node tests/contracts/logging/live.mjs

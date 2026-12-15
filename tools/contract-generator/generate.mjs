@@ -873,6 +873,94 @@ path("patch", api + "account/preferences", "session", {
         },
     },
 });
+{
+    const docs = ws + "requirement-documents",
+        detail = docs + "/{id}",
+        links = detail + "/case-links",
+        versions = ws + "resource-version-options";
+    const uuid = { type: "string", format: "uuid" };
+    const text = { type: "string", pattern: "\\S" };
+    const positive = { type: "integer", minimum: 1 };
+    const object = (properties, required = Object.keys(properties)) => ({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required,
+    });
+    const file = object({
+        name: { ...text, maxLength: 255, pattern: "^[^\\\\/\\p{Cc}]+$" },
+        mediaType: {
+            type: "string",
+            enum: [
+                "text/plain",
+                "text/markdown",
+                "application/x-xmind",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ],
+        },
+        dataBase64: { type: "string", minLength: 4, maxLength: 13981016, contentEncoding: "base64" },
+    });
+    const location = {
+        oneOf: [
+            object({ line: positive }),
+            object({ sheet: text, cell: { ...text, pattern: "^[A-Z]{1,3}[1-9][0-9]{0,6}$" } }),
+        ],
+    };
+    const fields = {
+        requestId: uuid,
+        key: { type: "string", maxLength: 160, pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+        title: { ...text, maxLength: 200 },
+    };
+    path("post", docs, "session", {
+        oneOf: [
+            object({ ...fields, file }),
+            object({ ...fields, files: { type: "array", minItems: 1, maxItems: 10, items: file } }),
+        ],
+    });
+    path(
+        "patch",
+        detail,
+        "session",
+        object({ expectedRevision: { type: "integer", minimum: 0 }, markdown: { ...text, maxLength: 65536 } }),
+    );
+    path("post", links, "session", object({ caseVersionId: uuid, location }));
+    path("delete", links + "/{linkId}");
+    const directory = {
+        page: { ...positive, maximum: 1000000 },
+        size: { ...positive, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+    };
+    const get = (route, fields = {}) => {
+        path("get", route);
+        for (const [name, schema] of Object.entries(fields))
+            paths[route].get.parameters.push({ name, in: "query", required: false, schema });
+    };
+    get(docs, {
+        ...directory,
+        parseStatuses: { type: "string", pattern: "^(PARSED|FAILED|PENDING)(,(PARSED|FAILED|PENDING)){0,2}$" },
+        submitterIds: { type: "string", maxLength: 3699 },
+        sort: {
+            type: "string",
+            pattern: "^(createdAt|revision|parseStatus):(asc|desc)(,(createdAt|revision|parseStatus):(asc|desc)){0,2}$",
+        },
+    });
+    get(detail);
+    get(detail + "/original", { attachmentId: uuid });
+    get(links, {
+        ...directory,
+        sort: { type: "string", pattern: "^(createdAt|version):(asc|desc)(,(createdAt|version):(asc|desc))?$" },
+    });
+    get(versions, { ...directory, resourceId: uuid, kind: { const: "CASE" }, excludeArchived: { type: "boolean" } });
+    get(versions + "/{id}");
+    paths[detail + "/original"].get.responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
+    paths[docs].post.description =
+        "One immutable revision per import request and submitting account. Parse synchronously with bounded workers. Replays return the same document, conflicting reuse is rejected.";
+    paths[detail].patch.description =
+        "Save a display correction using editRevision as expectedRevision. Original bytes, hashes and cited positions remain unchanged.";
+}
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);
 const sha256 = { type: "string", pattern: "^[0-9a-f]{64}$" };

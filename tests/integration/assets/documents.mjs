@@ -14,7 +14,7 @@ const word = (title, extra = {}) =>
             <w:tbl><w:tr><w:tc><w:p><w:r><w:t>金额</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
         ...extra,
     });
-const excel = archive("prices.xlsx", {
+export const excel = archive("prices.xlsx", {
     "xl/sharedStrings.xml": "<sst><si><t>单价</t></si></sst>",
     "xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row>

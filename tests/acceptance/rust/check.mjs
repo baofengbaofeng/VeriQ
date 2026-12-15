@@ -290,6 +290,7 @@ for (const path of [
     schema.memberRolesMigration,
     schema.rolePolicyMigration,
     schema.serviceAccountsMigration,
+    schema.deviceCredentialsMigration,
     schema.migration,
     schema.rotationTest,
     schema.organization,
@@ -305,8 +306,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 15);
-assert.equal(schema.columns, 811);
+assert.equal(schema.version, 16);
+assert.equal(schema.columns, 831);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -320,6 +321,7 @@ for (const migration of [
     schema.memberRolesMigration,
     schema.rolePolicyMigration,
     schema.serviceAccountsMigration,
+    schema.deviceCredentialsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
@@ -394,9 +396,29 @@ assert.equal(
 assert.equal(stream.remainingReservation, 0);
 const upload = matrix.resumableUpload;
 const docs = matrix.documentImport;
-for (const path of [upload.script, upload.agentTest, docs.http, docs.unit, matrix.schemaUpgrade.script]) {
+for (const path of [
+    upload.script,
+    upload.agentTest,
+    docs.http,
+    docs.unit,
+    docs.console,
+    docs.api,
+    matrix.schemaUpgrade.script,
+]) {
     assert.ok(existsSync(join(root, path)), path);
 }
+const documentRoute = "/api/v1/workspaces/{wid}/requirement-documents";
+const submitDocument = spec.paths[documentRoute].post.requestBody.content["application/json"].schema;
+assert.deepEqual(
+    submitDocument.oneOf.map((input) => input.required.at(-1)),
+    ["file", "files"],
+);
+for (const input of submitDocument.oneOf) {
+    assert.equal(input.additionalProperties, false);
+    assert.equal(input.properties.key.maxLength, 160);
+}
+const editDocument = spec.paths[documentRoute + "/{id}"].patch.requestBody.content["application/json"].schema;
+assert.equal(editDocument.properties.markdown.maxLength, 65536);
 assert.match(docs.testsRevision, /^[0-9a-f]{40}$/);
 assert.deepEqual(docs.formats, ["txt", "md", "docx", "xlsx", "xmind"]);
 assert.equal(docs.perFormat * docs.formats.length, docs.locations);
