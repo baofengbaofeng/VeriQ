@@ -24,6 +24,27 @@ for (const [path, observed, pending] of Object.values(matrix.requirements)) {
 }
 for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
 assert.ok(existsSync(join(root, matrix.environment.nativeSmoke)));
+const upload = matrix.resumableUpload;
+const docs = matrix.documentImport;
+for (const path of [upload.script, upload.agentTest, docs.http, docs.unit, matrix.schemaUpgrade.script]) {
+    assert.ok(existsSync(join(root, path)), path);
+}
+assert.match(docs.testsRevision, /^[0-9a-f]{40}$/);
+assert.deepEqual(docs.formats, ["txt", "md", "docx", "xlsx", "xmind"]);
+assert.equal(docs.perFormat * docs.formats.length, docs.locations);
+assert.equal(docs.locations, 10000);
+assert.equal(docs.overLimitRejected, 6);
+assert.equal(docs.originalSourcesVerified, 6);
+assert.equal(upload.largeFlag, "VERIQ_TEST_LARGE_UPLOAD=1");
+assert.equal(upload.partBytes, 1024 ** 2);
+assert.ok(upload.bytes > 32 * 1024 ** 2 && upload.bytes <= upload.limitBytes);
+assert.equal(Math.ceil(upload.bytes / upload.partBytes), upload.parts);
+assert.ok(upload.cleanupHours > upload.leaseWindowHours);
+assert.equal(upload.stagingBefore, upload.parts);
+assert.equal(upload.stagingAfter, 0);
+assert.ok(upload.downloadRehashed);
+assert.equal(upload.confirmedFiles, matrix.journey.storedArtifacts);
+assert.match(kits.revision, /^[0-9a-f]{40}$/);
 const recovery = matrix.recovery;
 for (const path of [recovery.script, recovery.tool]) assert.ok(existsSync(join(root, path)));
 assert.ok(recovery.wrongPairRejectedBeforeCreate);

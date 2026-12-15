@@ -6,9 +6,9 @@
   "products": {
     "server": {
       "file": "veriq-server-0.1.0-linux-x64.tar.gz",
-      "bytes": 137542070,
-      "sha256": "0d2c112c12131f54cdf0471290eef667c3266f68640a46c298df6cd1960ba1c5",
-      "files": 2198,
+      "bytes": 137721094,
+      "sha256": "deb8a0f4ed04f8b14e19d51905e43d08ff7c3464c69c1a5e70c182a2223756fd",
+      "files": 2199,
       "roles": [
         "veriq-server",
         "veriq-admin",
@@ -26,9 +26,9 @@
     },
     "desktop": {
       "file": "veriq-desktop-0.1.0-linux-x64.tar.gz",
-      "bytes": 439878830,
-      "sha256": "0e4963f5af694735d031d67789f731f13a444142681321eaa1ccba0634622609",
-      "files": 2607,
+      "bytes": 439959638,
+      "sha256": "a608f179feb21582bd61e33ae06f52bc61d5feafb035ea612e55c605fac86c07",
+      "files": 2609,
       "roles": [
         "veriq-desktop",
         "veriq-agent",
@@ -44,9 +44,9 @@
     },
     "runtime": {
       "file": "veriq-runtime-0.1.0-linux-x64.tar.gz",
-      "bytes": 210021306,
-      "sha256": "c8d2b134a11305f5d2f3044f633855509b05534195be3d222d75ca84b459a6f9",
-      "files": 1736,
+      "bytes": 210060550,
+      "sha256": "63e624df2a9df15b822c8bd28934d8cfd0fcc8657abc95544cfe8d75601c43c0",
+      "files": 1738,
       "roles": [
         "veriq-agent",
         "veriq-supervisor"
@@ -65,5 +65,6 @@
       "components": 143,
       "reviewRequired": []
     }
-  }
+  },
+  "revision": "e4fdc2c1754c3bfe8934687e3e16bde57a12f433"
 }
