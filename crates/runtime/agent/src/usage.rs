@@ -3,7 +3,11 @@ use crate::journal::Record;
 use serde_json::Value;
 #[cfg(target_os = "linux")]
 use std::fs;
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]
@@ -12,6 +16,50 @@ pub struct Sample {
     ticks: u64,
     pub cpu: Option<u64>,
     pub memory: u64,
+}
+
+type Samples = HashMap<Uuid, Sample>;
+
+/// Display-only samples must never stall lease processing or IPC. Retain at
+/// most one scan per device, and never reuse measurements by slot number.
+#[derive(Default)]
+pub struct Sampler {
+    last: Samples,
+    pending: Option<oneshot::Receiver<Samples>>,
+}
+impl Sampler {
+    pub fn poll(&mut self) {
+        let Some(rx) = self.pending.as_mut() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(next) => self.last = next,
+            Err(oneshot::error::TryRecvError::Empty) => return,
+            Err(oneshot::error::TryRecvError::Closed) => self.last.clear(),
+        }
+        self.pending = None;
+    }
+    pub fn schedule(&mut self, records: &[Record]) {
+        if self.pending.is_some() {
+            return;
+        }
+        let roots = roots(records);
+        if roots.is_empty() {
+            self.last.clear();
+            return;
+        }
+        let previous = self.last.clone();
+        let (tx, rx) = oneshot::channel();
+        self.pending = Some(rx);
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(read(roots, previous));
+        });
+    }
+    pub fn get(&self, id: &Uuid) -> Option<&Sample> {
+        self.last
+            .get(id)
+            .filter(|s| s.at.elapsed() < Duration::from_secs(3))
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -24,17 +72,24 @@ struct Process {
 
 #[cfg(target_os = "linux")]
 fn process(stat: &str) -> Option<Process> {
-    let fields: Vec<_> = stat.rsplit_once(") ")?.1.split_whitespace().collect();
-    let value = |n: usize| fields.get(n)?.parse::<u64>().ok();
+    let mut fields = stat.rsplit_once(") ")?.1.split_ascii_whitespace();
+    if matches!(fields.next()?, "Z" | "X" | "x") {
+        return None;
+    }
+    let parent = fields.next()?.parse().ok()?;
+    let user = fields.nth(9)?.parse::<u64>().ok()?;
+    let system = fields.next()?.parse::<u64>().ok()?;
+    let start = fields.nth(6)?.parse().ok()?;
+    let pages = fields.nth(1)?.parse().ok()?;
     Some(Process {
-        parent: value(1)?,
-        start: value(19)?,
-        ticks: value(11)? + value(12)?,
-        pages: value(21)?,
+        parent,
+        start,
+        ticks: user.saturating_add(system),
+        pages,
     })
 }
 
-pub fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
+fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
     records
         .iter()
         .filter(|r| !r.released)
@@ -51,7 +106,7 @@ pub fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
+fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
     let mut out = HashMap::new();
     if roots.is_empty() {
         return out;
@@ -106,7 +161,7 @@ pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMa
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
+fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
     roots
         .into_iter()
         .filter_map(|(id, pid, start)| {
@@ -128,4 +183,46 @@ pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMa
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pending_scan_does_not_block_or_replace_a_new_attempt() {
+        let id = Uuid::new_v4();
+        let (tx, rx) = oneshot::channel();
+        let mut sampler = Sampler {
+            pending: Some(rx),
+            ..Default::default()
+        };
+        sampler.poll();
+        sampler.schedule(&[]);
+        assert!(sampler.pending.is_some());
+        assert!(sampler.get(&id).is_none());
+        let sample = Sample {
+            at: Instant::now(),
+            ticks: 4,
+            cpu: Some(2),
+            memory: 30,
+        };
+        assert!(tx.send(HashMap::from([(id, sample)])).is_ok());
+        sampler.poll();
+        assert_eq!(sampler.get(&id).unwrap().memory, 30);
+        assert!(sampler.get(&Uuid::new_v4()).is_none());
+        sampler.last.get_mut(&id).unwrap().at -= Duration::from_secs(4);
+        assert!(sampler.get(&id).is_none());
+        sampler.schedule(&[]);
+        assert!(sampler.last.is_empty());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn proc_stat_skips_defunct_entries_and_preserves_offsets() {
+        let text =
+            "123 (a ) name) S 42 5 6 7 8 9 10 11 12 13 67 11 16 17 18 19 20 21 301 23 2048 25";
+        let p = process(text).unwrap();
+        assert_eq!((p.parent, p.ticks, p.start, p.pages), (42, 78, 301, 2048));
+        assert!(process(&text.replace(" S ", " Z ")).is_none());
+        assert!(process("123 (a) S 42").is_none());
+    }
 }

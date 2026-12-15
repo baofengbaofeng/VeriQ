@@ -76,7 +76,7 @@ struct Coordinator {
     paused: bool,
     metrics: Metrics,
     sampled: Instant,
-    usage: HashMap<Uuid, usage::Sample>,
+    usage: usage::Sampler,
     pressure: Pressure,
     executing: HashMap<Uuid, Execution>,
     settling: HashMap<Uuid, JoinHandle<Result<()>>>,
@@ -270,6 +270,7 @@ impl Coordinator {
     }
     async fn tick(&mut self) -> Result<()> {
         self.refresh().await?;
+        self.usage.poll();
         // Only this coordinator can reserve a slot. After a confirmed empty
         // journal, there is no change to poll during backoff. IPC and presence
         // stay live, and the first tick after restart always reads SQLite.
@@ -293,9 +294,7 @@ impl Coordinator {
             let prev = self.metrics;
             self.metrics =
                 tokio::task::spawn_blocking(move || Metrics::read(&root, prev)).await??;
-            let roots = usage::roots(&records);
-            let samples = std::mem::take(&mut self.usage);
-            self.usage = tokio::task::spawn_blocking(move || usage::read(roots, samples)).await?;
+            self.usage.schedule(&records);
             self.sampled = Instant::now();
             self.pressure.observe(
                 self.metrics,
@@ -501,7 +500,7 @@ pub async fn run() -> Result<()> {
         paused,
         metrics,
         sampled: now,
-        usage: HashMap::new(),
+        usage: usage::Sampler::default(),
         pressure: Pressure::default(),
         executing: HashMap::new(),
         settling: HashMap::new(),
