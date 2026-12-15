@@ -23,9 +23,9 @@ function privateBytes(bytes) {
     for (const value of secrets) assert.ok(!bytes.includes(value), "credential exposed by runtime");
 }
 let actor;
-async function api(path, body, expected = 200, token = actor) {
+async function api(path, body, expected = 200, token = actor, method) {
     const response = await fetch(new URL(`/api/v1/${path}`, origin), {
-        method: body === undefined ? "GET" : "POST",
+        method: method ?? (body === undefined ? "GET" : "POST"),
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body),
         redirect: "error",
@@ -276,6 +276,20 @@ try {
     const failed = final[2].attemptId;
     const defect = await asset("open-defect", { attemptId: failed, title: "Unexpected checkout message" });
     if (env.VERIQ_EVIDENCE_SOURCES) await checkEvidence(asset, defect.id);
+    const defectDirectory = root + "test-defects";
+    const eligible = await api(defectDirectory + "/execution-options?source=AUTOMATED&executionId=" + final[2].jobId);
+    assert.equal(eligible.items[0].outcome, "FAILED");
+    const triage = await api(defectDirectory, {
+        requestId: randomUUID(),
+        title: "Order failure",
+        description: "Checkout assertion",
+        caseExecutionId: final[2].jobId,
+    });
+    assert.equal(triage.runId, run.runId);
+    assert.equal(triage.caseExecutionId, final[2].jobId);
+    const update = (data, status = 200) => api(defectDirectory + "/" + triage.id, data, status, actor, "PATCH");
+    await update({ revision: 1, state: "READY_FOR_RETEST" });
+    await update({ revision: 2, state: "CLOSED", retestCaseExecutionId: final[2].jobId }, 409);
     const manual = await asset("assign-manual", {
         publicationId: publication.publicationId,
         assigneeId: login.accountId,
@@ -320,6 +334,15 @@ try {
     assert.equal(notices.items.find((n) => n.kind === "RUN_FINISHED").outcome, "PASSED");
     assert.equal(notices.items.find((n) => n.kind === "RUN_STARTED").outcome, null);
     console.log("PASS manual plan trigger, replay, real worker and start and finish notifications");
+    const options = await api(
+        defectDirectory + "/execution-options?defectId=" + triage.id + "&executionId=" + passed.jobId,
+    );
+    assert.equal(options.items[0].outcome, "PASSED");
+    const closed = await update({ revision: 2, state: "CLOSED", retestCaseExecutionId: passed.jobId });
+    assert.equal(closed.state, "CLOSED");
+    assert.equal(closed.retestCaseExecutionId, passed.jobId);
+    assert.equal(closed.caseExecutionId, final[2].jobId);
+    console.log("PASS automated defect selection, run provenance and passing retest on another job");
     await asset("record-retest", { ...revision, attemptId: passed.attemptId });
     const detail = await asset("get-defect", { id: defect.id });
     assert.equal(detail.state, "CLOSED");
@@ -357,6 +380,15 @@ try {
     }
     assert.equal((await api("reports/" + failed)).debug, false);
     await asset("open-defect", { attemptId: attempts[1].attemptId, title: "debug only" }, 404);
+    assert.equal(
+        (await api(defectDirectory + "/execution-options?source=AUTOMATED&executionId=" + attempts[1].jobId)).total,
+        0,
+    );
+    await api(
+        defectDirectory,
+        { requestId: randomUUID(), title: "Debug", description: "Excluded", caseExecutionId: attempts[1].jobId },
+        404,
+    );
     assert.deepEqual(await trace(), original);
     const after = await asset("get-dashboard", { days: 7 });
     assert.deepEqual(after.totals.automated, dashboard.totals.automated);

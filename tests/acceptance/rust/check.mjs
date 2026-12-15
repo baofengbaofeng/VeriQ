@@ -182,6 +182,20 @@ for (const key of ["api", "domain", "integration", "browser"]) assert.ok(existsS
         assert.deepEqual(op.security, [{ bearer: [] }, { cookie: [], csrf: [] }]);
     }
 }
+for (const key of ["api", "queries", "integration", "browser"]) assert.ok(existsSync(join(root, matrix.defects[key])));
+{
+    const base = "/api/v1/workspaces/{wid}/test-defects";
+    const create = spec.paths[base].post.requestBody.content["application/json"].schema;
+    assert.equal(create.additionalProperties, false);
+    assert.equal(create.properties.attachments.maxItems, 10);
+    assert.equal(create.oneOf.length, 2);
+    const edit = spec.paths[base + "/{id}"].patch;
+    assert.deepEqual(edit.security, [{ bearer: [] }, { cookie: [], csrf: [] }]);
+    assert.deepEqual(edit.requestBody.content["application/json"].schema.required, ["revision"]);
+    assert.ok(
+        spec.paths[base + "/{id}/attachments/{attachmentId}"].get.responses[200].content["application/octet-stream"],
+    );
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -353,6 +367,7 @@ for (const path of [
     schema.fixtureBindingsMigration,
     schema.consolePlansMigration,
     schema.executionTokensMigration,
+    schema.manualSourcesMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -369,8 +384,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 23);
-assert.equal(schema.columns, 977);
+assert.equal(schema.version, 24);
+assert.equal(schema.columns, 990);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -391,6 +406,7 @@ for (const migration of [
     schema.fixtureBindingsMigration,
     schema.consolePlansMigration,
     schema.executionTokensMigration,
+    schema.manualSourcesMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

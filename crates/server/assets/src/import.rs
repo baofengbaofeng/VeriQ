@@ -19,7 +19,7 @@ const LIMIT: AssetError = bad("IMPORT_LIMIT");
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct File {
+pub struct File {
     pub name: String,
     pub data_base64: String,
 }

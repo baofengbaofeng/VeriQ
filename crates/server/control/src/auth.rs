@@ -363,6 +363,13 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return documents::import(r,wid,&a).await
  },
+ ("POST",["test-defects"])=>{
+    checked(a.edit,FORBIDDEN)?;
+    checked(r.query.is_empty(),INVALID)?;
+    tx.commit().await?;
+    return defects::create(r,&a,wid).await
+ },
+ (_,["test-defects",tail @ ..])=>defects::handle(&mut tx,r,&a,tail).await?,
  (_,["manual-tests",tail @ ..])=>manual::handle(&mut tx,r,&a,tail).await?,
  (_,["requirement-documents",tail @ ..])=>documents::handle(&mut tx,r,&a,tail).await?,
  ("GET",["resource-version-options",tail @ ..])=>documents::options(&mut tx,r,&a,tail).await?,

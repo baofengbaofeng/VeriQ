@@ -125,6 +125,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "execution-plans"] => "/api/v1/workspaces/{id}/execution-plans",
         ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["workspaces", _, "manual-tests"] => "/api/v1/workspaces/{id}/manual-tests",
+        ["workspaces", _, "test-defects"] => "/api/v1/workspaces/{id}/test-defects",
+        ["workspaces", _, "test-defects", "execution-options"] => {
+            "/api/v1/workspaces/{id}/test-defects/execution-options"
+        }
         ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
         ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
         ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
@@ -237,6 +241,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "manual-tests", _, "complete"] => {
             "/api/v1/workspaces/{id}/manual-tests/{id}/complete"
         }
+        ["workspaces", _, "test-defects", _] => "/api/v1/workspaces/{id}/test-defects/{id}",
+        ["workspaces", _, "test-defects", _, "repair-context"] => {
+            "/api/v1/workspaces/{id}/test-defects/{id}/repair-context"
+        }
         ["workspaces", _, "runs", _, "events", "stream"] => {
             "/api/v1/workspaces/{id}/runs/{id}/events/stream"
         }
@@ -286,6 +294,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "manual-tests", _, "steps", _] => {
             "/api/v1/workspaces/{id}/manual-tests/{id}/steps/{number}"
+        }
+        ["workspaces", _, "test-defects", _, "attachments", _] => {
+            "/api/v1/workspaces/{id}/test-defects/{id}/attachments/{attachmentId}"
         }
         _ => "unknown",
     }

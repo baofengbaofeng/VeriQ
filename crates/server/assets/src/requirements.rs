@@ -107,6 +107,10 @@ impl Context<'_> {
     }
 
     pub(super) async fn download(&mut self, request: Owned, is_source: bool) -> Result<Value> {
+        let (name, bytes) = self.file(request, is_source).await?;
+        Ok(json!({"name":name,"dataBase64":STANDARD.encode(bytes)}))
+    }
+    async fn file(&mut self, request: Owned, is_source: bool) -> Result<(String, Vec<u8>)> {
         let query = if is_source {
             "SELECT s.filename,s.content,NULL AS expected FROM requirement_sources s JOIN asset_versions v
              ON v.workspace_id=s.workspace_id AND s.version_id=v.id
@@ -149,7 +153,7 @@ impl Context<'_> {
                 });
             }
         }
-        Ok(json!({"name":name,"dataBase64":STANDARD.encode(bytes)}))
+        Ok((name, bytes))
     }
 
     async fn requirement_body(&mut self, id: Uuid) -> Result<(i64, String, i64, Value)> {
@@ -279,4 +283,21 @@ impl Context<'_> {
         }
         Ok(json!({"items":items,"page":request.page,"size":request.size,"hasMore":more}))
     }
+}
+
+/// Read a single authorized attachment. Verify any capture receipt before delivery.
+pub async fn attachment(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    actor: i64,
+    parent_id: Uuid,
+    id: Uuid,
+) -> Result<(String, Vec<u8>)> {
+    Context {
+        tx,
+        workspace,
+        actor,
+    }
+    .file(Owned { parent_id, id }, false)
+    .await
 }

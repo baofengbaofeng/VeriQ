@@ -5,6 +5,7 @@ mod auth;
 mod client_audit;
 mod collection;
 mod console_plans;
+mod defects;
 mod device_access;
 mod documents;
 mod employees;
@@ -208,6 +209,10 @@ impl App {
                 }),
             )
             .route("/api/v1/{*path}", any(http))
+            .route(
+                "/api/v1/workspaces/{wid}/test-defects",
+                get(http).post(defects::upload),
+            )
             .route("/metrics", get(http))
             .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
             .with_state(self);
@@ -345,7 +350,11 @@ struct Empty {}
 async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
     let r = &req;
     checked(
-        r.body.len() <= 16 * 1024 * 1024 || r.method == "PUT",
+        r.body.len() <= 16 * 1024 * 1024
+            || r.method == "PUT"
+            || (matches!(p, ["workspaces", _, "test-defects"])
+                && r.method == "POST"
+                && r.body.len() <= defects::LIMIT),
         INVALID,
     )?;
     if let Some(o) = header(r.headers, "origin") {

@@ -291,21 +291,26 @@ impl Context<'_> {
     }
 
     pub(super) async fn open(&mut self, request: Defect) -> Result<Value> {
-        readable(&request.title, 200)?;
-        if request.attachments.len() > 10 {
-            return Err(INVALID);
-        }
-        let source = self
-            .execution(request.manual_id, request.attempt_id)
-            .await?;
+        self.register(
+            request.title,
+            request.manual_id,
+            request.attempt_id,
+            Attachments::prepare(request.attachments)?,
+        )
+        .await
+    }
+    async fn register(
+        &mut self,
+        title: String,
+        manual: Option<Uuid>,
+        attempt: Option<Uuid>,
+        files: Attachments,
+    ) -> Result<Value> {
+        readable(&title, 200)?;
+        let source = self.execution(manual, attempt).await?;
         if !source.failed() {
             return Err(conflict("FAILURE_REQUIRED"));
         }
-        let files = request
-            .attachments
-            .iter()
-            .map(import::File::bytes)
-            .collect::<Result<Vec<_>>>()?;
         let id = Uuid::new_v4();
         let internal = sqlx::query(
             "INSERT INTO defects
@@ -316,22 +321,34 @@ impl Context<'_> {
         .bind(id.to_string())
         .bind(source.manual)
         .bind(source.attempt)
-        .bind(request.title)
+        .bind(title)
         .bind(self.actor)
         .bind(self.actor)
         .execute(&mut *self.tx)
         .await?
         .last_insert_id();
-        for (file, content) in request.attachments.into_iter().zip(files) {
+        for (name, content) in files.0 {
             sqlx::query("INSERT INTO defect_attachments
                 (workspace_id,public_id,defect_id,filename,content,created_by,updated_by) VALUES (?,?,?,?,?,?,?)")
-                .bind(self.workspace).bind(Uuid::new_v4().to_string()).bind(internal).bind(file.name)
+                .bind(self.workspace).bind(Uuid::new_v4().to_string()).bind(internal).bind(name)
                 .bind(content).bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
         }
         Ok(json!({"id":id,"revision":1,"state":"OPEN"}))
     }
 
     pub(super) async fn retest(&mut self, request: Retest) -> Result<Value> {
+        let (internal, _, passed) = self.verify_retest(&request, false).await?;
+        let state = if passed { "CLOSED" } else { "OPEN" };
+        sqlx::query("UPDATE defects SET state=?,revision=revision+1,updated_by=? WHERE id=?")
+            .bind(state)
+            .bind(self.actor)
+            .bind(internal)
+            .execute(&mut *self.tx)
+            .await?;
+        Ok(json!({"id":request.id,"state":state,"revision":request.expected_revision+1}))
+    }
+
+    async fn verify_retest(&mut self, request: &Retest, console: bool) -> Result<(i64, i64, bool)> {
         let row = sqlx::query(
             "SELECT d.id,d.revision,d.state,d.manual_id,d.attempt_id,
             COALESCE(m.publication_id,j.publication_id) AS publication FROM defects d
@@ -346,7 +363,17 @@ impl Context<'_> {
         if row.try_get::<i64, _>("revision")? != request.expected_revision {
             return Err(STALE);
         }
-        if row.try_get::<String, _>("state")? != "OPEN" {
+        if !console
+            && (row.try_get::<String, _>("state")? != "OPEN"
+                || sqlx::query(
+                    "SELECT id FROM defect_details WHERE workspace_id=? AND defect_id=? FOR SHARE",
+                )
+                .bind(self.workspace)
+                .bind(row.try_get::<i64, _>("id")?)
+                .fetch_optional(&mut *self.tx)
+                .await?
+                .is_some())
+        {
             return Err(conflict("DEFECT_CLOSED"));
         }
         let execution = self
@@ -376,12 +403,12 @@ impl Context<'_> {
             }
         }
         let internal: i64 = row.try_get("id")?;
-        let state = if execution.outcome == "PASSED" {
-            "CLOSED"
-        } else {
-            "OPEN"
-        };
-        sqlx::query(
+        let state = execution.outcome == "PASSED";
+        if console && let Some(existing)=sqlx::query_scalar("SELECT id FROM retests WHERE workspace_id=? AND defect_id=? AND deleted=0 AND (manual_id=? OR attempt_id=?) FOR SHARE")
+            .bind(self.workspace).bind(internal).bind(execution.manual).bind(execution.attempt).fetch_optional(&mut *self.tx).await?{
+            return Ok((internal,existing,state))
+        }
+        let result = sqlx::query(
             "INSERT INTO retests
             (workspace_id,public_id,defect_id,manual_id,attempt_id,outcome,created_by,updated_by)
             VALUES (?,?,?,?,?,?,?,?)",
@@ -396,15 +423,8 @@ impl Context<'_> {
         .bind(self.actor)
         .execute(&mut *self.tx)
         .await?;
-        sqlx::query("UPDATE defects SET state=?,revision=revision+1,updated_by=? WHERE id=?")
-            .bind(state)
-            .bind(self.actor)
-            .bind(internal)
-            .execute(&mut *self.tx)
-            .await?;
-        Ok(json!({"id":request.id,"state":state,"revision":request.expected_revision+1}))
+        Ok((internal, result.last_insert_id() as i64, state))
     }
-
     pub(super) async fn defect(&mut self, request: Id) -> Result<Value> {
         let (internal,mut result):(i64,Value)=sqlx::query_as("SELECT d.id,JSON_OBJECT('id',d.public_id,
             'title',d.title,'state',d.state,'revision',d.revision,'manualId',m.public_id,'attemptId',a.public_id)
@@ -451,7 +471,7 @@ impl Context<'_> {
         let empty = json!({
             "manual":{"PENDING":0,"PASSED":0,"FAILED":0,"BLOCKED":0},
             "automated":outcomes,"debug":outcomes,
-            "defects":{"OPEN":0,"CLOSED":0}
+            "defects":{"OPEN":0,"IN_PROGRESS":0,"READY_FOR_RETEST":0,"CLOSED":0}
         });
         let mut buckets: BTreeMap<_, _> = (0..days)
             .map(|i| {
@@ -495,4 +515,63 @@ impl Context<'_> {
         Ok(json!({"asOf":now.and_utc(),"totals":totals,"days":buckets,
             "requirements":{"total":total,"covered":covered}}))
     }
+}
+
+/// Decode each submission once outside the workspace transaction.
+pub struct Attachments(Vec<(String, Vec<u8>)>);
+impl Attachments {
+    pub fn prepare(files: Vec<import::File>) -> Result<Self> {
+        if files.len() > 10 {
+            return Err(INVALID);
+        }
+        let mut names = std::collections::BTreeSet::new();
+        let mut prepared = Vec::with_capacity(files.len());
+        for file in files {
+            if !names.insert(file.name.clone()) || file.name.chars().any(char::is_control) {
+                return Err(INVALID);
+            }
+            let bytes = file.bytes()?;
+            prepared.push((file.name, bytes));
+        }
+        Ok(Self(prepared))
+    }
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.0
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.as_slice()))
+    }
+}
+/// Persist decoded files and the original failure together.
+pub async fn open_defect(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    actor: i64,
+    title: String,
+    manual: Option<Uuid>,
+    attempt: Option<Uuid>,
+    files: Attachments,
+) -> Result<Value> {
+    Context {
+        tx,
+        workspace,
+        actor,
+    }
+    .register(title, manual, attempt, files)
+    .await
+}
+/// Recheck even a previously selected result before closing. Preserve earlier evidence.
+pub async fn select_retest(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    actor: i64,
+    input: Value,
+) -> Result<(i64, bool)> {
+    let (_, id, passed) = Context {
+        tx,
+        workspace,
+        actor,
+    }
+    .verify_retest(&parse(input)?, true)
+    .await?;
+    Ok((id, passed))
 }

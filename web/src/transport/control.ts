@@ -92,7 +92,7 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/(?:members|invitations)(?:\/[^/]+)?$/.test(route) ||
         /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
         /^\/workspaces\/[^/]+\/service-accounts(?:\/[^/]+\/(?:disable|tokens(?:\/[^/]+\/revoke)?))?$/.test(route) ||
-        /^\/workspaces\/[^/]+\/(?:requirement-documents|resource-version-options|resources|jobs|credentials|auth-adapters|execution-plans|runs|attempts|manual-tests)(?:\/|$)/.test(
+        /^\/workspaces\/[^/]+\/(?:requirement-documents|resource-version-options|resources|jobs|credentials|auth-adapters|execution-plans|runs|attempts|manual-tests|test-defects)(?:\/|$)/.test(
             route,
         ) ||
         route === "/auth/invitations/accept" ||

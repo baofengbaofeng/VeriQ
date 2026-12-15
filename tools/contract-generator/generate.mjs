@@ -1650,6 +1650,74 @@ for (const op of [
         maximum: 200,
     };
     path("post", ws + manual + "/{id}/complete", "session", closed({ revision }));
+    const defects = "test-defects";
+    const stages = ["OPEN", "IN_PROGRESS", "READY_FOR_RETEST", "CLOSED"];
+    const channels = ["MANUAL", "AUTOMATED"];
+    const issueKey = { type: "string", maxLength: 100, anyOf: [{ const: "" }, { pattern: "\\S" }] };
+    read(defects, {
+        ...table("state|createdAt"),
+        state: stages,
+        source: channels,
+        from: calendarDate,
+        to: calendarDate,
+    });
+    read(defects + "/execution-options", {
+        ...paging,
+        q: { type: "string", maxLength: 512 },
+        source: { type: "string", enum: channels },
+        defectId: uuid,
+        executionId: uuid,
+    }).description = "Specify either source to select original failures or defectId to select eligible retests.";
+    read(defects + "/{id}");
+    read(defects + "/{id}/repair-context");
+    read(defects + "/{id}/attachments/{attachmentId}").responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
+    const attachment = closed({
+        name: {
+            ...source,
+            maxLength: 255,
+            description: "A single filename without directory separators or control characters.",
+        },
+        dataBase64: {
+            type: "string",
+            contentEncoding: "base64",
+            minLength: 4,
+            maxLength: 13981016,
+            description: "At most 10 MiB after decoding.",
+        },
+    });
+    path("post", ws + defects, "session", {
+        ...closed(
+            {
+                requestId: uuid,
+                title: { ...source, maxLength: 200 },
+                description: { ...source, maxLength: 8000 },
+                issueKey,
+                manualExecutionId: uuid,
+                caseExecutionId: uuid,
+                attachments: { type: "array", maxItems: 10, items: attachment },
+            },
+            ["requestId", "title", "description"],
+        ),
+        oneOf: [{ required: ["manualExecutionId"] }, { required: ["caseExecutionId"] }],
+    });
+    path("patch", ws + defects + "/{id}", "session", {
+        ...closed(
+            {
+                revision,
+                state: { type: "string", enum: stages },
+                issueKey,
+                retestExecutionId: uuid,
+                retestCaseExecutionId: uuid,
+            },
+            ["revision"],
+        ),
+        minProperties: 2,
+        not: { required: ["retestExecutionId", "retestCaseExecutionId"] },
+        description:
+            "Closing from READY_FOR_RETEST requires a linked passing retest. Reopening retains all previous retest records.",
+    });
     const stream = ws + "runs/{id}/events/stream";
     path("post", stream, "session", {
         type: "object",

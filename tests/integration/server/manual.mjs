@@ -167,3 +167,5 @@ if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
     const { checkManual } = await import("../../e2e/browser/journeys/rust-manual.mjs");
     await checkManual(ws);
 }
+const { checkDefects } = await import("./defects.mjs");
+await checkDefects({ call, root, a, b, token, actor, failed, child, unrelated, paused });

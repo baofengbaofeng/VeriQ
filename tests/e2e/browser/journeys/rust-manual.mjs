@@ -1,3 +1,4 @@
+import { checkDefect } from "./rust-defects.mjs";
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -61,6 +62,7 @@ export async function checkManual(workspace) {
         await ok.click();
         await expect(button(/^(Record result|记录结果)$/)).toBeVisible();
         console.log("PASS live React unlinked manual assignment, failed observation, completion and retest");
+        await checkDefect(page, workspace, failed);
     } finally {
         await browser.close();
     }
