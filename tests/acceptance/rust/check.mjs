@@ -47,12 +47,26 @@ const control = controlLoad();
 assert.deepEqual(control, load("linux-control.json"));
 assert.deepEqual(
     control.map((s) => s.completed),
-    [104, 1840, 6900],
+    [104, 1840, 6900, 9200],
 );
 assert.deepEqual(control[2].abort.statusCounts, { 409: 9 });
 assert.equal(control[2].abort.peakConfirmed, 2000);
 assert.equal(control[2].abort.round, 3);
 assert.ok(control[2].rows.every((r) => r.overrunMs > 0));
+const repeated = control[3];
+const repeat = matrix.controlLoad.largeRepeat;
+assert.ok(existsSync(join(root, repeat.sample)));
+assert.equal(repeat.closed, repeated.completed);
+assert.equal(repeat.receipts, repeated.completed);
+assert.equal(repeat.completedCycles, repeated.rows.length);
+assert.equal(repeat.sealedUploads * 4096, repeated.artifactBytes);
+assert.equal(repeat.pools, 1 + 2 * repeated.workspaces + repeated.devices);
+assert.deepEqual([repeat.occupied, repeat.frozen], [0, 0]);
+assert.equal(repeated.artifactBytes, 8192000);
+assert.equal(repeated.rows.length, 4);
+assert.ok(
+    repeated.rows.every((r) => r.scheduledRenewalsPerSecond < r.targetRenewalsPerSecond && !r.latencyWithinTargets),
+);
 const stopped = matrix.controlLoad.interrupted;
 assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);
@@ -92,6 +106,13 @@ assert.equal(logs.browserConsoleProbes, 6);
 assert.equal(logs.rendererConsoleProbes, 6);
 assert.ok(logs.nativeHttpRecords >= 2);
 assert.equal(kits.revision, matrix.revision);
+const lifecycle = matrix.installation;
+for (const file of [lifecycle.script, lifecycle.manager, lifecycle.upgradeTest, lifecycle.workflow])
+    assert.ok(existsSync(join(root, file)), file);
+assert.deepEqual(lifecycle.installed.toSorted(), Object.keys(kits.products).sort());
+assert.equal(lifecycle.removed, lifecycle.installed.length);
+assert.equal(lifecycle.externalFilesRetained, lifecycle.installed.length);
+assert.equal(lifecycle.runningRemovalDenied, true);
 const stream = matrix.modelStream;
 assert.ok(existsSync(join(root, stream.script)));
 assert.equal(stream.calls, 2);

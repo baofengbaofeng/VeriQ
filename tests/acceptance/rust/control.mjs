@@ -161,13 +161,13 @@ export function replayControl(bytes, { interrupted = false } = {}) {
     };
 }
 
+function recording(name, devices, interrupted = false) {
+    const file = new URL("./samples/control-" + name + ".ndjson.gz", import.meta.url);
+    const result = replayControl(gunzipSync(readFileSync(file), { maxOutputLength: 128 * 1024 ** 2 }), { interrupted });
+    assert.equal(result.devices, devices);
+    return result;
+}
+
 export function controlLoad() {
-    return [20, 200, 1000].map((n) => {
-        const file = new URL("./samples/control-" + n + ".ndjson.gz", import.meta.url);
-        const result = replayControl(gunzipSync(readFileSync(file), { maxOutputLength: 128 * 1024 ** 2 }), {
-            interrupted: n === 1000,
-        });
-        assert.equal(result.devices, n);
-        return result;
-    });
+    return [recording("20", 20), recording("200", 200), recording("1000", 1000, true), recording("1000-repeat", 1000)];
 }
