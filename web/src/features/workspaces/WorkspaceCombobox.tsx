@@ -100,7 +100,7 @@ export function WorkspaceCombobox() {
             }}
         >
             <div className="vq-workspace-picker" data-state={open ? "open" : "closed"}>
-                <Tooltip content={label}>
+                <Tooltip content={open ? null : label}>
                     <input
                         ref={input}
                         role="combobox"

@@ -203,6 +203,18 @@ for (const [method, route] of [
     });
 }
 paths[api + "workspaces"].get.parameters.push(
+    { name: "excludeId", in: "query", schema: { type: "string", format: "uuid" } },
+    {
+        name: "role",
+        in: "query",
+        style: "form",
+        explode: false,
+        schema: {
+            type: "array",
+            uniqueItems: true,
+            items: { type: "string", enum: ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] },
+        },
+    },
     { name: "q", in: "query", schema: { type: "string", maxLength: 512 } },
     { name: "page", in: "query", schema: { type: "integer", minimum: 1, maximum: 10000000 } },
     { name: "size", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
@@ -1724,6 +1736,25 @@ for (const op of [
     }).description =
         "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
 
+    const copies = "resources/dataset-copies";
+    const listCopies = read(copies, { ...paging, q: { type: "string", maxLength: 512 }, sourceWorkspaceId: uuid });
+    listCopies.parameters.find((p) => p.name === "sourceWorkspaceId").required = true;
+    listCopies.description =
+        "Published dataset metadata only. Requires download in the source and edit in the destination.";
+    path(
+        "post",
+        ws + copies,
+        "session",
+        closed({
+            sourceWorkspaceId: uuid,
+            sourceDatasetVersionId: uuid,
+            key: { type: "string", pattern: "^[a-zA-Z_][a-zA-Z0-9_.-]{0,159}$" },
+            name: { ...source, maxLength: 200 },
+        }),
+        "201",
+    );
+    paths[ws + copies].post.description =
+        "Copy a published version into a new draft and detach all workspace connection, environment and credential references.";
     const contexts = "table-queries";
     const context = contexts + "/{id}";
     const entries = {

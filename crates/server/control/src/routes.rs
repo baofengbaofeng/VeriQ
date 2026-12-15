@@ -130,6 +130,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/test-defects/execution-options"
         }
         ["workspaces", _, "quality", "dashboard"] => "/api/v1/workspaces/{id}/quality/dashboard",
+        ["workspaces", _, "resources", "dataset-copies"] => {
+            "/api/v1/workspaces/{id}/resources/dataset-copies"
+        }
         ["workspaces", _, "table-queries"] => "/api/v1/workspaces/{id}/table-queries",
         ["workspaces", _, "table-queries", "import-preview"] => {
             "/api/v1/workspaces/{id}/table-queries/import-preview"

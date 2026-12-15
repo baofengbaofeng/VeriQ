@@ -214,6 +214,15 @@ assert.deepEqual(
     assert.ok(item.get.parameters.find((p) => p.name === "revision" && p.required));
     assert.ok(item.delete.responses[204]);
 }
+{
+    for (const key of ["api", "integration", "browser"]) assert.ok(existsSync(join(root, matrix.datasetCopies[key])));
+    const copy = spec.paths["/api/v1/workspaces/{wid}/resources/dataset-copies"];
+    assert.ok(copy.get.parameters.find((p) => p.name === "sourceWorkspaceId" && p.required));
+    const schema = copy.post.requestBody.content["application/json"].schema;
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual(schema.required, ["sourceWorkspaceId", "sourceDatasetVersionId", "key", "name"]);
+    assert.ok(copy.post.responses[201]);
+}
 const reports = matrix.reports;
 for (const key of [
     "console",

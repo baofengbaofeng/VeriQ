@@ -107,26 +107,47 @@ pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     }
     Ok(session.get("account_id"))
 }
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct Directory {
+    page: Option<i64>,
+    size: Option<i64>,
+    q: String,
+    role: String,
+    exclude_id: Option<Uuid>,
+}
 async fn workspaces(
     db: &mut Db,
     uid: i64,
-    page: i64,
-    size: i64,
     scope: Option<&str>,
-    q: &str,
+    filter: Directory,
 ) -> Result<Value> {
+    let (page, size) = (filter.page.unwrap_or(1), filter.size.unwrap_or(25));
+    checked(
+        (1..=10000000).contains(&page) && (1..=100).contains(&size) && filter.q.len() <= 512,
+        INVALID,
+    )?;
+    let q = filter.q.trim();
+    let role = filter.role;
+    collection::selection(&role, &["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])?;
+    let exclude = filter.exclude_id.map(|id| id.to_string());
     let filter=" FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id
         LEFT JOIN workspace_keys k ON k.workspace_id=w.id
         WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)
+        AND (? IS NULL OR w.public_id<>?) AND (?='' OR FIND_IN_SET(m.role,?)>0)
         AND (LOCATE(LOWER(?),LOWER(w.name))>0 OR LOCATE(LOWER(?),LOWER(COALESCE(k.workspace_key,w.public_id)))>0)";
     let rows=query(&format!("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
         IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision
         {filter} ORDER BY w.id LIMIT ? OFFSET ?"))
-        .bind(uid).bind(scope).bind(scope).bind(q).bind(q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+        .bind(uid).bind(scope).bind(scope).bind(&exclude).bind(&exclude).bind(&role).bind(&role).bind(q).bind(q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
     let total: i64 = query_scalar(&format!("SELECT COUNT(*){filter}"))
         .bind(uid)
         .bind(scope)
         .bind(scope)
+        .bind(&exclude)
+        .bind(&exclude)
+        .bind(&role)
+        .bind(&role)
         .bind(q)
         .bind(q)
         .fetch_one(db)
@@ -140,7 +161,7 @@ fn workspace(row: &MySqlRow) -> Value {
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
     Ok(
-        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100,scope,"").await?["items"]}),
+        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,scope,Directory{size:Some(100),..Default::default()}).await?["items"]}),
     )
 }
 #[derive(Default)]
@@ -311,23 +332,8 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         ("POST", ["workspaces"]) => organization::change(&mut tx, r, uid, None).await?,
         ("PATCH", ["workspaces", wid]) => organization::change(&mut tx, r, uid, Some(wid)).await?,
         ("GET", ["workspaces"]) => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Directory {
-                page: Option<i64>,
-                size: Option<i64>,
-                #[serde(default)]
-                q: String,
-            }
             let filter: Directory = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
-            let (page, size) = (filter.page.unwrap_or(1), filter.size.unwrap_or(25));
-            checked(
-                (1..=10000000).contains(&page)
-                    && (1..=100).contains(&size)
-                    && filter.q.len() <= 512,
-                INVALID,
-            )?;
-            response(workspaces(&mut tx, uid, page, size, r.scope(), filter.q.trim()).await?)
+            response(workspaces(&mut tx, uid, r.scope(), filter).await?)
         }
         ("GET", ["reports", attempt]) => {
             report_scope(&mut tx, r, attempt).await?;
@@ -368,6 +374,12 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     checked(r.query.is_empty(),INVALID)?;
     tx.commit().await?;
     return tables::write(r,&a,wid,tail).await
+ },
+ ("GET",["resources","dataset-copies"])=>resources::copies::catalog(&mut tx,r,&a).await?,
+ ("POST",["resources","dataset-copies"])=>{
+    checked(a.edit&&r.scope().is_none(),FORBIDDEN)?;
+    tx.commit().await?;
+    return resources::copies::copy(r,&a,wid).await
  },
  ("GET",["quality","dashboard"])=>dashboard::read(&mut tx,a.w,r.query).await?,
  ("POST",["test-defects"])=>{
