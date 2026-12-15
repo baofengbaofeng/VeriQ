@@ -1,0 +1,304 @@
+//! Freeze a run matrix in the caller's workspace transaction. An immutable
+//! version can be reused across rows, while authority is re-read on every trigger.
+use super::*;
+use sha2::{Digest, Sha256};
+use sqlx::{MySqlConnection as Db, query};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAGIC: &str = "VERIQ_EDITOR_V1\n";
+const ADAPTER: &str = "AUTH_ADAPTER";
+const CREDENTIAL: &str = "CREDENTIAL";
+const INVALID: AssetError = AssetError {
+    status: 422,
+    code: "INVALID_EXECUTION_SELECTION",
+};
+const CONFLICT: AssetError = conflict("EXECUTION_VERSION_CONFLICT");
+fn checked(ok: bool, err: AssetError) -> Result<()> {
+    if ok { Ok(()) } else { Err(err) }
+}
+fn digest(data: impl AsRef<[u8]>) -> Vec<u8> {
+    Sha256::digest(data).to_vec()
+}
+fn required_when_present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    source: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(source).map(Some)
+}
+
+// Resolve public configuration only. Secret material stays in the credential
+// vault and is unavailable to the compiler, editor and artifact reader.
+pub async fn pins(
+    db: &mut Db,
+    w: i64,
+    wid: &str,
+    content: &Value,
+    editing: bool,
+) -> Result<Vec<Value>> {
+    if content["kind"] != "ENVIRONMENT" {
+        return Ok(vec![]);
+    }
+    let doc = &content["document"];
+    let mut ids = BTreeSet::new();
+    let roles: Vec<_> = doc["roles"]
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .chain(doc.get("fixtureIdentity"))
+        .collect();
+    checked(roles.len() <= 100, INVALID)?;
+    let used = |v: &str| !editing || v != "00000000-0000-4000-8000-000000000000";
+    for role in &roles {
+        for key in ["authAdapterVersionId", "secretVersionId"] {
+            let id = role[key].as_str().ok_or(INVALID)?;
+            if used(id) {
+                ids.insert(id);
+            }
+        }
+    }
+    let mut resolved = BTreeMap::new();
+    if !ids.is_empty() {
+        let rows=query("SELECT public_id,asset_key,kind,body FROM asset_versions
+            WHERE workspace_id=? AND public_id IN (SELECT vid FROM JSON_TABLE(?,'$[*]' COLUMNS(vid VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS versions)
+            AND kind IN ('AUTH_ADAPTER','CREDENTIAL') AND deleted=0 ORDER BY public_id FOR SHARE")
+            .bind(w).bind(json!(ids)).fetch_all(db).await?;
+        for row in rows {
+            resolved.insert(row.try_get::<String, _>("public_id")?, row);
+        }
+    }
+    let mut adapters = BTreeMap::new();
+    for role in roles {
+        let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
+        if used(adapter) {
+            let row = resolved.get(adapter).ok_or(INVALID)?;
+            checked(row.try_get::<&str, _>("kind")? == ADAPTER, INVALID)?;
+            let configuration: Value = row.try_get("body")?;
+            adapters.insert(adapter,json!({"workspaceId":wid,"versionId":adapter,"contentHash":hex::encode(editor_hash(&configuration)),"configuration":configuration}));
+        }
+        let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
+        if used(secret) {
+            let row = resolved.get(secret).ok_or(INVALID)?;
+            checked(
+                row.try_get::<&str, _>("kind")? == CREDENTIAL
+                    && role["secretRef"] == row.try_get::<&str, _>("asset_key")?,
+                INVALID,
+            )?;
+            let body: Value = row.try_get("body")?;
+            let permitted = body["allowedIdentities"].as_array().ok_or(INVALID)?;
+            checked(
+                !permitted.is_empty()
+                    && role["allowedIdentityIds"].as_array().is_none_or(|ids| {
+                        !ids.is_empty() && ids.iter().all(|v| permitted.contains(v))
+                    }),
+                INVALID,
+            )?;
+        }
+    }
+    Ok(adapters.into_values().collect())
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Selection {
+    environment_version_id: Uuid,
+    identity: String,
+    #[serde(default)]
+    variables: serde_json::Map<String, Value>,
+    #[serde(default, deserialize_with = "required_when_present")]
+    row_key: Option<String>,
+}
+
+struct Case {
+    version: i64,
+    source: Value,
+    wid: String,
+    public: String,
+}
+async fn load(db: &mut Db, w: i64, p: i64) -> Result<Option<Case>> {
+    let row=query("SELECT v.id,p.public_id,p.script,p.digest,r.archived,c.source FROM publications p
+        JOIN resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
+        JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+        JOIN compilations c ON c.workspace_id=p.workspace_id AND c.id=p.compilation_id WHERE p.id=? AND p.workspace_id=? AND v.deleted=0 FOR SHARE")
+        .bind(p).bind(w).fetch_optional(db).await?;
+    let Some(row) = row else { return Ok(None) };
+    let script: &str = row.try_get("script")?;
+    checked(
+        !row.try_get::<bool, _>("archived")?
+            && script.starts_with(MAGIC)
+            && digest(script) == row.try_get::<Vec<u8>, _>("digest")?,
+        CONFLICT,
+    )?;
+    let source: Value = serde_json::from_str(row.try_get("source")?).map_err(|_| CONFLICT)?;
+    let wid = source["workspaceId"].as_str().ok_or(INVALID)?.to_owned();
+    Ok(Some(Case {
+        version: row.try_get("id")?,
+        source,
+        wid,
+        public: row.try_get("public_id")?,
+    }))
+}
+
+#[derive(Clone)]
+struct Binding {
+    case: i64,
+    env: i64,
+    adapter: i64,
+    credential: i64,
+    identity: Vec<u8>,
+    context: Value,
+}
+impl Case {
+    async fn resolve(&self, db: &mut Db, w: i64, run: &str, choice: &Selection) -> Result<Binding> {
+        let row=query("SELECT v.id,d.content,d.document_hash,q.source_hash,c.source FROM resource_versions v
+            JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+            JOIN draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
+            JOIN authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
+            JOIN compilations c ON c.id=q.compilation_id AND c.workspace_id=q.workspace_id
+            WHERE v.workspace_id=? AND v.public_id=? AND r.kind='ENVIRONMENT' AND r.archived=0 AND v.deleted=0 AND r.deleted=0 AND d.deleted=0 FOR SHARE")
+            .bind(w).bind(choice.environment_version_id.to_string()).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
+        let content: Value = row.try_get("content")?;
+        checked(
+            editor_hash(&content) == row.try_get::<Vec<u8>, _>("document_hash")?,
+            CONFLICT,
+        )?;
+        let adapters = pins(db, w, &self.wid, &content, false).await?;
+        let frozen: Value = serde_json::from_str(row.try_get("source")?).map_err(|_| CONFLICT)?;
+        checked(
+            frozen["authAdapters"] == json!(adapters)
+                && frozen["sourceHash"] == hex::encode(row.try_get::<Vec<u8>, _>("source_hash")?),
+            CONFLICT,
+        )?;
+        let env = &content["document"];
+        let doc = &self.source["assets"][0]["document"];
+        let role = env["roles"]
+            .as_array()
+            .ok_or(INVALID)?
+            .iter()
+            .find(|role| role["roleKey"] == doc["roleKey"])
+            .ok_or(INVALID)?;
+        let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
+        let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
+        let grant=query("SELECT s.id AS credential,a.id AS adapter FROM asset_versions s
+            JOIN asset_versions a ON a.workspace_id=s.workspace_id AND a.public_id=? AND a.deleted=0 AND a.kind='AUTH_ADAPTER'
+            WHERE s.workspace_id=? AND s.public_id=? AND s.kind='CREDENTIAL' AND s.deleted=0 AND JSON_CONTAINS(s.body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
+            .bind(adapter).bind(w).bind(secret).bind(&choice.identity).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+        checked(
+            role["allowedIdentityIds"]
+                .as_array()
+                .is_none_or(|ids| ids.iter().any(|v| v == &choice.identity)),
+            FORBIDDEN,
+        )?;
+        let execution = json!({"schemaVersion":"1.0","workspaceId":self.wid,"runId":run,"assetSourceHash":self.source["sourceHash"],
+            "environmentVersionId":choice.environment_version_id,"environment":env,"roleKey":role["roleKey"],"browser":"chromium",
+            "secretVersions":[{"secretRef":role["secretRef"],"versionId":secret}],
+            "attemptNo":1,"caseVersionId":self.public,"authAdapters":adapters});
+        let context = json!({"identity":choice.identity,"execution":execution});
+        Ok(Binding {
+            case: self.version,
+            env: row.try_get("id")?,
+            adapter: grant.try_get("adapter")?,
+            credential: grant.try_get("credential")?,
+            identity: digest(&choice.identity),
+            context,
+        })
+    }
+}
+impl Case {
+    fn apply(&self, binding: &mut Binding, choice: Selection, job: &str) -> Result<()> {
+        let doc = &self.source["assets"][0]["document"];
+        let execution = &mut binding.context["execution"];
+        execution["caseExecutionId"] = json!(job);
+        execution["namespace"] = json!(format!("run_{job}"));
+        execution["variables"] = Value::Object(choice.variables);
+        if let Some(bindings) = doc.get("datasetBindings") {
+            execution["datasetBindings"] = bindings.clone();
+        }
+        if let Some(vid) = doc.get("datasetVersionId") {
+            let dataset = self.source["assets"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .find(|item| item["versionId"] == *vid && item["kind"] == "DATASET")
+                .ok_or(INVALID)?;
+            let key = choice.row_key.ok_or(INVALID)?;
+            let dataset = &dataset["document"];
+            let rows = dataset["rows"]
+                .as_array()
+                .or_else(|| dataset["source"]["rows"].as_array())
+                .ok_or(INVALID)?;
+            let data = rows.iter().find(|r| r["key"] == key).ok_or(INVALID)?;
+            execution["dataRow"] = json!({"key":key,"values":data["values"]});
+            execution["datasetVersionId"] = vid.clone();
+        } else {
+            checked(choice.row_key.is_none(), INVALID)?
+        }
+        checked(binding.context.to_string().len() <= 131072, INVALID)
+    }
+}
+impl Binding {
+    async fn persist(self, db: &mut Db, w: i64, uid: i64, job: i64) -> Result<()> {
+        query("INSERT INTO execution_bindings(workspace_id,job_id,case_version,environment_version,adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
+            VALUES(?,?,?,?,?,?,?,?,?,?)").bind(w).bind(job).bind(self.case).bind(self.env).bind(self.adapter).bind(self.credential).bind(self.identity)
+            .bind(editor_hash(&self.context)).bind(uid).bind(uid).execute(db).await?;
+        Ok(())
+    }
+}
+
+pub struct Job {
+    pub id: String,
+    data: Value,
+    binding: Option<Binding>,
+}
+impl Job {
+    pub fn payload(&self) -> &Value {
+        self.binding.as_ref().map_or(&self.data, |b| &b.context)
+    }
+    pub async fn persist(self, db: &mut Db, w: i64, uid: i64, pk: i64) -> Result<()> {
+        if let Some(binding) = self.binding {
+            binding.persist(db, w, uid, pk).await?;
+        }
+        Ok(())
+    }
+}
+
+pub async fn prepare(
+    db: &mut Db,
+    w: i64,
+    publication: i64,
+    run: &str,
+    matrix: &Value,
+) -> Result<Vec<Job>> {
+    let rows = matrix.as_array().ok_or(INVALID)?;
+    checked((1..=100).contains(&rows.len()), INVALID)?;
+    let case = load(db, w, publication).await?;
+    let mut cache = BTreeMap::new();
+    let mut jobs = Vec::with_capacity(rows.len());
+    for data in rows {
+        let id = Uuid::new_v4().to_string();
+        let Some(case) = &case else {
+            jobs.push(Job {
+                id,
+                data: data.clone(),
+                binding: None,
+            });
+            continue;
+        };
+        let choice: Selection = serde_json::from_value(data.clone()).map_err(|_| INVALID)?;
+        checked(
+            !choice.identity.trim().is_empty() && choice.identity.chars().count() <= 100,
+            INVALID,
+        )?;
+        let key = (choice.environment_version_id, choice.identity.clone());
+        let mut binding = match cache.entry(key) {
+            std::collections::btree_map::Entry::Vacant(v) => {
+                v.insert(case.resolve(db, w, run, &choice).await?).clone()
+            }
+            std::collections::btree_map::Entry::Occupied(v) => v.get().clone(),
+        };
+        case.apply(&mut binding, choice, &id)?;
+        jobs.push(Job {
+            id,
+            data: Value::Null,
+            binding: Some(binding),
+        });
+    }
+    Ok(jobs)
+}

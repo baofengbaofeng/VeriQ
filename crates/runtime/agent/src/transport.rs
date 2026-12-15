@@ -330,6 +330,28 @@ impl Api {
             .map(serde_json::from_value)
             .transpose()?)
     }
+    // Use the same bounded control client as heartbeat. Resolve only after
+    // activation, with the active device epoch and per-attempt fence.
+    pub async fn editor_secret(&self, a: &Assignment, epoch: &str, deadline: u64) -> Result<Value> {
+        let _permit = self
+            .controls
+            .acquire(deadline, Duration::from_secs(2))
+            .await?;
+        let execution = &a.data["execution"];
+        let pin = &execution["secretVersions"][0];
+        let body = json!({"version":pin["versionId"],"identity":a.data["identity"],"leaseToken":a.lease_token,"sessionEpoch":epoch,"fencingToken":a.fencing_token});
+        let request = self
+            .control
+            .post(self.path(&format!("attempts/{}/credentials", a.attempt_id)))
+            .json(&body);
+        let budget =
+            Duration::from_millis(deadline.saturating_sub(boot_ms())).min(Duration::from_secs(8));
+        let secret = tokio::time::timeout(budget, self.send(request, "runtime.credential_resolve"))
+            .await??
+            .ok_or_else(|| anyhow::anyhow!("credential unavailable"))?;
+        ensure!(secret.is_object(), "credential unavailable");
+        Ok(secret)
+    }
     pub async fn call(&self, a: &Assignment, epoch: &str, op: &str, body: Value) -> Result<Reply> {
         let _permit = self
             .controls

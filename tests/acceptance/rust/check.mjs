@@ -293,6 +293,7 @@ for (const path of [
     schema.deviceCredentialsMigration,
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
+    schema.resourceVersionsMigration,
     schema.migration,
     schema.rotationTest,
     schema.organization,
@@ -308,8 +309,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 18);
-assert.equal(schema.columns, 891);
+assert.equal(schema.version, 19);
+assert.equal(schema.columns, 905);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -326,6 +327,7 @@ for (const migration of [
     schema.deviceCredentialsMigration,
     schema.requirementDocumentsMigration,
     schema.resourceDraftsMigration,
+    schema.resourceVersionsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
@@ -454,6 +456,11 @@ assert.ok(
         "application/json"
     ].schema.properties.configuration.$ref.endsWith("/AuthAdapterConfigV1"),
 );
+const selection = spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content[
+    "application/json"
+].schema.properties.matrix.items["x-editor-selection"];
+assert.deepEqual(selection.required, ["environmentVersionId", "identity"]);
+assert.equal(selection.additionalProperties, false);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -469,6 +476,10 @@ for (const path of [
     drafts.publisher,
     drafts.identity,
     drafts.identityConsole,
+    drafts.execution,
+    drafts.runtime,
+    drafts.runtimeTest,
+    drafts.suspension,
     drafts.snapshot,
     drafts.sources,
     matrix.schemaUpgrade.script,

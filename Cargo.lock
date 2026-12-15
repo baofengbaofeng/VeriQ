@@ -3832,6 +3832,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+ "veriq-assets",
  "veriq-crypto",
 ]
 

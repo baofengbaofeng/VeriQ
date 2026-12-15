@@ -3,6 +3,7 @@ use super::*;
 use auth::Access;
 pub(crate) mod compiler;
 mod directory;
+pub(crate) mod execution;
 pub(crate) mod publication;
 mod snapshot;
 pub(crate) mod sources;

@@ -118,7 +118,7 @@ pub(crate) async fn publish(r: &Request<'_>, a: &Access, wid: &str, rid: &str) -
     let hash:Vec<u8>=query_scalar("SELECT q.bundle_hash FROM draft_validations q JOIN authoring_resources r ON r.workspace_id=q.workspace_id AND r.id=q.resource_id
         WHERE q.workspace_id=? AND r.public_id=? AND q.receipt_id=? AND q.deleted=0 AND q.bundle_hash IS NOT NULL")
         .bind(a.w).bind(rid).bind(request.validation_receipt_id.to_string()).fetch_optional(&r.app.pool).await?.ok_or(CONFLICT)?;
-    sources::object(r.app, &hash).await?;
+    let bundle = sources::object(r.app, &hash).await?;
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
@@ -168,6 +168,7 @@ pub(crate) async fn publish(r: &Request<'_>, a: &Access, wid: &str, rid: &str) -
         let n:Option<i64>=query_scalar("SELECT version_no FROM resource_versions WHERE workspace_id=? AND resource_id=? ORDER BY version_no DESC LIMIT 1 FOR UPDATE").bind(a.w).bind(s.pk).fetch_optional(&mut *db).await?;
         let version=query("INSERT INTO resource_versions(workspace_id,resource_id,public_id,validation_id,version_no,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
             .bind(a.w).bind(s.pk).bind(&s.candidate).bind(proof).bind(n.unwrap_or(0)+1).bind(a.uid).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+        execution::register(db, a, &s, proof, n.unwrap_or(0) + 1, &bundle).await?;
         if !s.edges.is_empty() {
             query("INSERT INTO resource_dependencies(workspace_id,version_id,dependency_id,created_by,updated_by) SELECT ?,?,pk,?,? FROM JSON_TABLE(?,'$[*]' COLUMNS(pk BIGINT PATH '$')) AS t")
                 .bind(a.w).bind(version).bind(a.uid).bind(a.uid).bind(json!(s.edges)).execute(&mut *db).await?;

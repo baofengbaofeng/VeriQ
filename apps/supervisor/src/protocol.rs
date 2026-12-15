@@ -23,6 +23,7 @@ pub enum Command {
         data: Value,
     },
     Start {
+        editor_secret: Option<Value>,
         budget_ms: u64,
         deadline_boot_ms: Option<u64>,
     },

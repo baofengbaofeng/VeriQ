@@ -2,6 +2,7 @@
 //! Inputs are bounded and typed again here, regardless of the calling transport.
 
 mod authoring;
+pub mod execution;
 pub use authoring::{editor_hash, validate_adapter, validate_draft};
 mod datasets;
 mod import;

@@ -56,8 +56,12 @@ pub(super) async fn workspace(
             checked(row.get::<Vec<u8>, _>("digest") == hash, CONFLICT)?;
             let original: String = row.get("public_id");
             if original == rid {
-                for (index, data) in input.matrix.into_iter().enumerate() {
-                    query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").bind(w).bind(id()).bind(row.get::<i64,_>("id")).bind(pub_id).bind(index as i32).bind(Value::Object(data)).bind(input.debug).bind(a.uid).execute(&mut *db).await?;
+                let rows =
+                    veriq_assets::execution::prepare(db, w, pub_id, &rid, &json!(input.matrix))
+                        .await?;
+                for (index, job) in rows.into_iter().enumerate() {
+                    let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").bind(w).bind(&job.id).bind(row.get::<i64,_>("id")).bind(pub_id).bind(index as i32).bind(job.payload()).bind(input.debug).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+                    job.persist(db, w, a.uid, pk).await?;
                 }
                 audit(db, w, &actor, "run.create", &rid, &request).await?;
             }

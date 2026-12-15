@@ -242,6 +242,10 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
  JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
  WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0
+ AND (COALESCE(JSON_CONTAINS(p.inventory,'true','$.editor'),0)=0 OR (dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
+ SELECT 1 FROM execution_bindings b JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version AND s.deleted=0
+ JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version AND adapter.deleted=0
+ WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0)))
  AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
  AND NOT EXISTS (
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
@@ -277,7 +281,11 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
         JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
         JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
         WHERE a.id=? AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
-        AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1)) FOR SHARE")
+        AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1))
+        AND NOT EXISTS(SELECT 1 FROM execution_bindings b
+          JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version
+          JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version
+          WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND (b.deleted=1 OR s.deleted=1 OR adapter.deleted=1 OR dp.managed=0 OR dp.credential_delivery=0) FOR SHARE) FOR SHARE")
         .bind(pk).bind(credential).fetch_optional(db).await?;
     checked(allowed.is_some(), FORBIDDEN)
 }

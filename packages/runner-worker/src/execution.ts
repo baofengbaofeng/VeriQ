@@ -8,7 +8,7 @@ import type { Event, Outcome } from "./protocol.ts";
 export const engine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
 const require = createRequire(import.meta.url);
 
-export async function execute(data: unknown, emit: (event: Event) => void, observed: Promise<void>) {
+export async function execute(data: unknown, emit: (event: Event) => void, observed: Promise<void>, managed = false) {
     if (
         !process.versions.node.startsWith("24.") ||
         !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
@@ -50,26 +50,41 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     if (process.platform === "darwin") await observed;
     if (crashed) return;
     // Only the operator of the Agent can opt in. Never read capture policy from case data.
-    const record = process.env.VERIQ_RECORD_VIDEO === "1";
+    const entry = resolve("workspace/test.mjs");
+    // Protected sessions cannot enter ordinary traces, video, downloads or screenshots.
+    const record = !managed && process.env.VERIQ_RECORD_VIDEO === "1";
     const context = await browser.newContext(
         record ? { recordVideo: { dir: resolve("tmp/video"), size: { width: 800, height: 450 } } } : {},
     );
-    await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
+    if (!managed) await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
     const page = await context.newPage();
-    const downloads = process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
+    const downloads = !managed && process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
     if (downloads) page.on("download", downloads.observe);
     const video = record ? page.video() : null;
     page.once("crash", crash);
     let outcome: Outcome = "PASSED";
     try {
-        const test = await import(pathToFileURL(resolve("workspace/test.mjs")).href);
-        await test.default({ page, data, expect });
+        if (managed) {
+            const sdk = await import(new URL("../../runner-sdk/src/managed.mjs", import.meta.url).href);
+            outcome = await sdk.run(page, (data as { artifact: unknown }).artifact, data);
+        } else {
+            const test = await import(pathToFileURL(entry).href);
+            await test.default({ page, data, expect });
+        }
     } catch (error) {
         // The matcher may contain page content, credentials or test data.
         outcome = error instanceof Error && "matcherResult" in error ? "FAILED" : "ERROR";
     }
     if (crashed) return;
     emit({ type: "STEP_FINISHED", outcome });
+    if (managed) {
+        browser.removeListener("disconnected", crash);
+        await context.close();
+        await browser.close();
+        if (outcome === "ERROR") emit({ type: "ERROR", code: "SCRIPT_ERROR" });
+        else emit({ type: "COMPLETED", outcome });
+        return;
+    }
     if (downloads) {
         page.off("download", downloads.observe);
         const type = await downloads.archive();

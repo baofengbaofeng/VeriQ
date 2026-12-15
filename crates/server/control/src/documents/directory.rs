@@ -199,8 +199,8 @@ pub(crate) async fn options(
     )?;
     let column = if detail { "public_id" } else { "resource_id" };
     let rows=query(&format!("WITH available AS (
-        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM publications
-        WHERE workspace_id=? AND deleted=0
+        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM publications p
+        WHERE workspace_id=? AND deleted=0 AND NOT EXISTS (SELECT 1 FROM resource_versions r WHERE r.workspace_id=p.workspace_id AND r.public_id=p.public_id)
         UNION ALL
         SELECT v.public_id,r.public_id,r.name,v.version_no,d.document_hash,r.resource_key,v.created_at,r.kind
         FROM resource_versions v JOIN authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id

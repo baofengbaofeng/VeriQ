@@ -2,7 +2,8 @@
 //! its version sequence. Only the public summaries are selected here.
 use super::*;
 use auth::Access;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+pub(crate) use veriq_assets::execution::pins;
 
 const ADAPTER: &str = "AUTH_ADAPTER";
 const CREDENTIAL: &str = "CREDENTIAL";
@@ -229,75 +230,4 @@ pub(super) async fn handle(
         *result.status_mut() = StatusCode::CREATED
     }
     Ok(result)
-}
-
-// Resolve public configuration only. Secret material stays in the credential
-// vault and is unavailable to the compiler, editor and artifact reader.
-pub(crate) async fn pins(
-    db: &mut Db,
-    w: i64,
-    wid: &str,
-    content: &Value,
-    editing: bool,
-) -> Result<Vec<Value>> {
-    if content["kind"] != "ENVIRONMENT" {
-        return Ok(vec![]);
-    }
-    let doc = &content["document"];
-    let mut ids = BTreeSet::new();
-    let roles: Vec<_> = doc["roles"]
-        .as_array()
-        .ok_or(INVALID)?
-        .iter()
-        .chain(doc.get("fixtureIdentity"))
-        .collect();
-    checked(roles.len() <= 100, INVALID)?;
-    let used = |v: &str| !editing || v != "00000000-0000-4000-8000-000000000000";
-    for role in &roles {
-        for key in ["authAdapterVersionId", "secretVersionId"] {
-            let id = role[key].as_str().ok_or(INVALID)?;
-            if used(id) {
-                ids.insert(id);
-            }
-        }
-    }
-    let mut resolved = BTreeMap::new();
-    if !ids.is_empty() {
-        let rows=query("SELECT public_id,asset_key,kind,body FROM asset_versions
-            WHERE workspace_id=? AND public_id IN (SELECT vid FROM JSON_TABLE(?,'$[*]' COLUMNS(vid VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS versions)
-            AND kind IN ('AUTH_ADAPTER','CREDENTIAL') AND deleted=0 ORDER BY public_id FOR SHARE")
-            .bind(w).bind(json!(ids)).fetch_all(db).await?;
-        for row in rows {
-            resolved.insert(row.try_get::<String, _>("public_id")?, row);
-        }
-    }
-    let mut adapters = BTreeMap::new();
-    for role in roles {
-        let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
-        if used(adapter) {
-            let row = resolved.get(adapter).ok_or(INVALID)?;
-            checked(row.try_get::<&str, _>("kind")? == ADAPTER, INVALID)?;
-            let configuration: Value = row.try_get("body")?;
-            adapters.insert(adapter,json!({"workspaceId":wid,"versionId":adapter,"contentHash":hex::encode(veriq_assets::editor_hash(&configuration)),"configuration":configuration}));
-        }
-        let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
-        if used(secret) {
-            let row = resolved.get(secret).ok_or(INVALID)?;
-            checked(
-                row.try_get::<&str, _>("kind")? == CREDENTIAL
-                    && role["secretRef"] == row.try_get::<&str, _>("asset_key")?,
-                INVALID,
-            )?;
-            let body: Value = row.try_get("body")?;
-            let permitted = body["allowedIdentities"].as_array().ok_or(INVALID)?;
-            checked(
-                !permitted.is_empty()
-                    && role["allowedIdentityIds"].as_array().is_none_or(|ids| {
-                        !ids.is_empty() && ids.iter().all(|v| permitted.contains(v))
-                    }),
-                INVALID,
-            )?;
-        }
-    }
-    Ok(adapters.into_values().collect())
 }

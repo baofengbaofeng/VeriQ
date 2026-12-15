@@ -158,7 +158,14 @@ pub fn run() -> Result<()> {
     for name in ["workspace", "tmp", "downloads", "evidence", "logs"] {
         platform::directory(&dir.join(name))?;
     }
-    fs::write(dir.join("workspace/test.mjs"), script)?;
+    // Keep the protected plan and dataset out of the writable workspace.
+    let managed = script
+        .strip_prefix("VERIQ_EDITOR_V1\n")
+        .map(serde_json::from_str::<Value>)
+        .transpose()?;
+    if managed.is_none() {
+        fs::write(dir.join("workspace/test.mjs"), script)?;
+    }
     let events = File::create_new(dir.join("events.jsonl"))?;
     let supervisor_start = platform::start_ticks(process::id())?;
     let boot_id = platform::boot_id()?;
@@ -184,7 +191,7 @@ pub fn run() -> Result<()> {
             "boot_id":boot_id.trim(),"device_id":device_id,"attempt_id":attempt_id,"nonce":nonce,"fence":fence
         });
         persist(&dir, "prepared.json", &state.identity)?;
-        state.execute(&mut channel, commands, data)
+        state.execute(&mut channel, commands, data, managed, fence)
     })();
     drop(channel);
     let drained = state
@@ -236,7 +243,9 @@ impl Attempt<'_> {
         &mut self,
         channel: &mut platform::Channel,
         commands: Receiver<Command>,
-        data: Value,
+        mut data: Value,
+        managed: Option<Value>,
+        fence: u64,
     ) -> Result<(Outcome, &'static str)> {
         channel.set_write_timeout(Some(Duration::from_millis(250)))?;
         let frames = protocol::events(channel.try_clone()?);
@@ -254,6 +263,7 @@ impl Attempt<'_> {
             }
             match commands.try_recv() {
                 Ok(Command::Start {
+                    editor_secret,
                     budget_ms,
                     deadline_boot_ms,
                 }) if ready && !self.started && (1..=MAX_GRANT).contains(&budget_ms) => {
@@ -265,13 +275,16 @@ impl Attempt<'_> {
                     )?;
                     ensure!(boot_ms()? < deadline, "expired activation");
                     self.started = true;
-                    protocol::send(
-                        channel,
-                        2,
-                        self.id,
-                        &self.binding,
-                        json!({"type":"START","data":data}),
-                    )?;
+                    let command = match (&managed, editor_secret) {
+                        (Some(artifact), Some(secret)) => {
+                            ensure!(data["execution"].is_object(), "missing protected context");
+                            data["execution"]["attemptNo"] = json!(fence);
+                            json!({"type":"START","managed":true,"data":{"artifact":artifact,"secret":secret,"context":data}})
+                        }
+                        (None, None) => json!({"type":"START","data":data}),
+                        _ => bail!("invalid protected execution"),
+                    };
+                    protocol::send(channel, 2, self.id, &self.binding, command)?;
                     tracing::info!(target:"veriq.runtime",source="supervisor",event="task.started");
                 }
                 Ok(Command::Renew {

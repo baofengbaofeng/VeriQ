@@ -4,7 +4,11 @@ import type { Socket } from "node:net";
 export const maxFrame = 1 << 20;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-type Command = { type: "HELLO" } | { type: "START"; data: unknown } | { type: "BROWSER_OBSERVED" } | { type: "CANCEL" };
+type Command =
+    | { type: "HELLO" }
+    | { type: "START"; data: unknown; managed?: true }
+    | { type: "BROWSER_OBSERVED" }
+    | { type: "CANCEL" };
 export type Outcome = "FAILED" | "PASSED" | "ERROR";
 export type Event =
     | { type: "READY"; pid: number; engine: string }
@@ -69,6 +73,15 @@ export class Session {
             return { type: "HELLO" };
         }
         if (frame.attempt !== this.attempt || frame.binding !== this.binding) throw Error("identity");
+        if (
+            frame.seq === 2 &&
+            exact(command, ["type", "data", "managed"]) &&
+            command.type === "START" &&
+            command.managed === true
+        ) {
+            this.received++;
+            return { type: "START", managed: true, data: command.data };
+        }
         if (frame.seq === 2 && exact(command, ["type", "data"]) && command.type === "START") {
             this.received++;
             return { type: "START", data: command.data };

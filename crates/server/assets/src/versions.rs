@@ -435,17 +435,26 @@ pub async fn resolve(
     identity: &str,
 ) -> Result<Value> {
     readable(identity, 100)?;
-    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,b.identity_hash
         FROM attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
-        JOIN publication_assets pa ON pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id
-        JOIN asset_versions v ON v.workspace_id=pa.workspace_id AND v.id=pa.version_id AND v.kind='CREDENTIAL'
+        LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
+        JOIN asset_versions v ON v.workspace_id=j.workspace_id AND v.kind='CREDENTIAL'
+        AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM publication_assets pa WHERE pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND pa.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM asset_versions adapter WHERE adapter.id=b.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
         JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE a.workspace_id=? AND a.id=? AND v.public_id=? AND a.phase IN ('ACTIVATED','RUNNING')
         AND a.expires_at>UTC_TIMESTAMP(6) AND a.cancel=0 AND a.capacity='HELD'
-        AND a.deleted=0 AND j.deleted=0 AND pa.deleted=0 AND v.deleted=0 AND s.deleted=0 FOR SHARE")
+        AND a.deleted=0 AND j.deleted=0 AND v.deleted=0 AND s.deleted=0 FOR SHARE")
         .bind(workspace).bind(attempt).bind(version.to_string()).fetch_optional(tx).await?.ok_or(FORBIDDEN)?;
     let body: Value = row.try_get("body")?;
     let job: Value = row.try_get("payload")?;
+    if let Some(hash) = row.try_get::<Option<Vec<u8>>, _>("context_hash")?
+        && (hash != crate::editor_hash(&job)
+            || row.try_get::<Vec<u8>, _>("identity_hash")?
+                != Sha256::digest(identity.as_bytes()).to_vec())
+    {
+        return Err(FORBIDDEN);
+    }
     if job["identity"].as_str() != Some(identity)
         || !body["allowedIdentities"]
             .as_array()

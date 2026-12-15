@@ -48,7 +48,9 @@ const RESOURCE_DRAFTS: &str =
     include_str!("../../../../database/mysql/migrations/0017_resource_drafts/up.sql");
 const RESOURCE_VERSIONS: &str =
     include_str!("../../../../database/mysql/migrations/0018_resource_versions/up.sql");
-const MIGRATIONS: [(i64, &str); 18] = [
+const EXECUTION_BINDINGS: &str =
+    include_str!("../../../../database/mysql/migrations/0019_execution_bindings/up.sql");
+const MIGRATIONS: [(i64, &str); 19] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -67,6 +69,7 @@ const MIGRATIONS: [(i64, &str); 18] = [
     (16, REQUIREMENT_DOCUMENTS),
     (17, RESOURCE_DRAFTS),
     (18, RESOURCE_VERSIONS),
+    (19, EXECUTION_BINDINGS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -163,7 +166,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "f9a2a0d295c92f953c61df425eb427b59e02606ae97ca368538f85c6887380cc",
+            == "425c642889d10c1323a87f1623abac40adfa80a73e5b827b80a7e69418dc8259",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

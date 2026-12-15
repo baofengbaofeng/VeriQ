@@ -23,7 +23,9 @@ try {
                 break;
             case "START":
                 // Keep reading the control channel while Playwright awaits I/O.
-                void execute(command.data, emit, observed).catch(() => emit({ type: "ERROR", code: "SCRIPT_ERROR" }));
+                void execute(command.data, emit, observed, command.managed).catch(() =>
+                    emit({ type: "ERROR", code: "SCRIPT_ERROR" }),
+                );
                 break;
             case "BROWSER_OBSERVED":
                 if (process.platform !== "darwin") throw Error("unexpected browser observation");

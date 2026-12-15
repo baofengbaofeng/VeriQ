@@ -1323,7 +1323,27 @@ path("post", ws + "runs", "session", {
         requestId: uuid,
         publicationId: uuid,
         debug: { type: "boolean", default: false },
-        matrix: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+        matrix: {
+            type: "array",
+            minItems: 1,
+            maxItems: 100,
+            description:
+                "Published editor cases require the selection schema on every row. Reviewed standalone scripts receive arbitrary JSON objects.",
+            items: {
+                type: "object",
+                "x-editor-selection": {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["environmentVersionId", "identity"],
+                    properties: {
+                        environmentVersionId: uuid,
+                        identity: { type: "string", minLength: 1, maxLength: 100 },
+                        variables: { type: "object" },
+                        rowKey: { type: "string", minLength: 1 },
+                    },
+                },
+            },
+        },
     },
 });
 path("put", ws + "devices/{id}/quota");

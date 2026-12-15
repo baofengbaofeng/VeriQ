@@ -97,16 +97,22 @@ pub async fn execute(
         rt.db.transition(id, "ACTIVATED", "RUNNING").await?,
         "start denied"
     );
+    let mut command = json!({"type":"START","deadline_boot_ms":deadline});
+    if a.script.starts_with("VERIQ_EDITOR_V1\n") {
+        ensure!(
+            offline_deadline.is_none(),
+            "managed credential requires a live lease"
+        );
+        command["editor_secret"] = rt.api.editor_secret(&a, &rt.epoch, deadline).await?;
+        ensure!(!rt.api.revoked(), "credential delivery cancelled");
+    }
     let budget = deadline.saturating_sub(boot_ms());
     ensure!(
         budget > 100 && !*cancelled.borrow(),
         "insufficient start budget"
     );
-    send(
-        &mut input,
-        json!({"type":"START","budget_ms":budget,"deadline_boot_ms":deadline}),
-    )
-    .await?;
+    command["budget_ms"] = json!(budget);
+    send(&mut input, command).await?;
     let mut retry = 10_000;
     loop {
         let wait = deadline.saturating_sub(boot_ms());

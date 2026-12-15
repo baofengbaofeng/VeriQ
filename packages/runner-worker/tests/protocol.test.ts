@@ -55,3 +55,17 @@ test("browser observation is single-use and permits later cancellation", () => {
     assert.throws(() => session.accept({ ...observed, seq: 4 }));
     session.accept({ ...hello, seq: 4, command: { type: "CANCEL" } });
 });
+
+test("only the authenticated command can select protected execution", () => {
+    const hello = { v: 1, attempt: "editor", binding: randomUUID(), seq: 1, command: { type: "HELLO" } };
+    const data = { managed: true, artifact: {} };
+    for (const managed of [true, false]) {
+        const session = new Session();
+        session.accept(hello);
+        const frame = { ...hello, seq: 2, command: { type: "START", data, ...(managed ? { managed: true } : {}) } };
+        for (const invalid of [false, null, 1, "true"])
+            assert.throws(() => session.accept({ ...frame, command: { ...frame.command, managed: invalid } }));
+        assert.deepEqual(session.accept(frame), frame.command);
+        assert.throws(() => session.accept(frame));
+    }
+});

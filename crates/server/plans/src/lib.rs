@@ -36,6 +36,14 @@ const DENIED: PlanError = PlanError {
     status: 403,
     code: "PLAN_FORBIDDEN",
 };
+impl From<veriq_assets::AssetError> for PlanError {
+    fn from(e: veriq_assets::AssetError) -> Self {
+        Self {
+            status: e.status,
+            code: e.code,
+        }
+    }
+}
 impl From<sqlx::Error> for PlanError {
     fn from(e: sqlx::Error) -> Self {
         if matches!(e, sqlx::Error::RowNotFound) {
@@ -181,6 +189,8 @@ pub async fn dispatch(
                 .bind(workspace).bind(p.publication_id.to_string()).fetch_one(&mut *db).await?;
             let due = next(now, &p.time_zone, time, &p.fold)?;
             let plan = id();
+            veriq_assets::execution::prepare(db, workspace, publication, &plan, &json!(p.matrix))
+                .await?;
             query("INSERT INTO execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
                 .bind(&plan).bind(workspace).bind(publication).bind(p.name).bind(json!(p.matrix)).bind(p.sequential)
                 .bind(p.time_zone).bind(time).bind(p.fold).bind(p.missed).bind(due).bind(actor).bind(actor).execute(&mut *db).await?;
@@ -276,10 +286,12 @@ async fn enqueue(
     if original == run {
         query("INSERT INTO plan_runs(workspace_id,plan_id,plan_revision,run_id,scheduled_at,matrix_hash,sequential,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(w).bind(plan).bind(version).bind(pk).bind(scheduled).bind(hash(matrix.clone())).bind(sequential).bind(uid).bind(uid).execute(&mut *db).await?;
-        for (index, data) in matrix.as_array().ok_or(INPUT)?.iter().enumerate() {
-            query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(w).bind(id()).bind(pk).bind(publication).bind(index as i32).bind(data)
-                .bind(if sequential && index>0{"WAITING"}else{"QUEUED"}).bind(uid).execute(&mut *db).await?;
+        let rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
+        for (index, job) in rows.into_iter().enumerate() {
+            let job_id=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
+                .bind(w).bind(&job.id).bind(pk).bind(publication).bind(index as i32).bind(job.payload())
+                .bind(if sequential && index>0{"WAITING"}else{"QUEUED"}).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
+            job.persist(db, w, uid, job_id).await?;
         }
         audit(db, w, uid, "plan.trigger", &run, &key).await?;
     }
@@ -324,7 +336,21 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
             // CATCH_UP coalesces any number of missed days to one run.
             if (now - due).num_seconds() < 60 || plan.get::<&str, _>("missed_policy") == "CATCH_UP"
             {
-                enqueue(&mut tx, &plan, uid, key, Some(due)).await?;
+                // A bad or revoked pin suspends only this plan. Roll back any
+                // partially created run before recording the suspension.
+                use sqlx::Acquire;
+                let mut nested = tx.begin().await?;
+                match enqueue(&mut nested, &plan, uid, key.clone(), Some(due)).await {
+                    Ok(_) => nested.commit().await?,
+                    Err(e) if matches!(e.status, 403 | 404 | 409 | 422) => {
+                        nested.rollback().await?;
+                        query("UPDATE execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?").bind(pk).execute(&mut *tx).await?;
+                        audit(&mut tx, w, 0, "plan.suspended", plan.get("public_id"), &key).await?;
+                        tx.commit().await?;
+                        return Ok(true);
+                    }
+                    Err(e) => return Err(e.into()),
+                }
             } else {
                 audit(&mut tx, w, 0, "plan.missed", plan.get("public_id"), &key).await?;
             }

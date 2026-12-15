@@ -1,3 +1,4 @@
+import { business, exercise } from "../runtime/managed-case.mjs";
 import { strict as assert } from "node:assert";
 import { randomUUID, createHash } from "node:crypto";
 const [a, b] = [process.env.VERIQ_A, process.env.VERIQ_B];
@@ -251,7 +252,14 @@ const options = await call(b, base + "/resource-version-options?kind=ELEMENT_CAT
 assert.equal(options.total, 1);
 assert.equal(options.items[0].id, firstVersion.id);
 assert.deepEqual(await call(a, base + "/resource-version-options/" + firstVersion.id, token), options.items[0]);
-const proposed = { kind, document: { ...modified.document, catalogVersionId: firstVersion.id } };
+const proposed = {
+    kind,
+    document: {
+        ...modified.document,
+        steps: [...modified.document.steps, { id: "click", action: "click", target: "name" }],
+        catalogVersionId: firstVersion.id,
+    },
+};
 for (const v of [randomUUID(), resource.id]) {
     await update(
         b,
@@ -362,11 +370,12 @@ for (const query of [
     "?unknown=1",
 ])
     await call(b, credentialPath + query, token, undefined, 422);
+const rotatedSecret = randomUUID();
 const rotated = await call(
     b,
     rotations,
     token,
-    { value: { username: "employee", password: randomUUID() }, allowedIdentityIds: ["employee"] },
+    { value: { token: rotatedSecret }, allowedIdentityIds: ["employee"] },
     201,
 );
 assert.notEqual(rotated.versionId, created.versionId);
@@ -395,9 +404,13 @@ const role = {
     secretVersionId: created.versionId,
     allowedIdentityIds: ["employee"],
 };
+const fixture = await business(rotatedSecret);
 const envBody = (role) => ({
     ...environment,
-    content: { kind: "ENVIRONMENT", document: { schemaVersion: "1.0", ...documentSamples.ENVIRONMENT, roles: [role] } },
+    content: {
+        kind: "ENVIRONMENT",
+        document: { schemaVersion: "1.0", ...documentSamples.ENVIRONMENT, ...fixture.configuration, roles: [role] },
+    },
 });
 for (const invalid of [
     { secretVersionId: randomUUID() },
@@ -427,8 +440,28 @@ await update(
 const environmentVersion = await publish(envPath, await validate(envPath));
 assert.ok(!JSON.stringify(environmentVersion).includes(rawSecret));
 assert.equal(environmentVersion.content.document.roles[0].secretVersionId, rotated.versionId);
+const request = {
+    requestId: randomUUID(),
+    publicationId: firstCase.id,
+    matrix: [{ environmentVersionId: environmentVersion.id, identity: "employee" }],
+};
+const trigger = await exercise({
+    a,
+    b,
+    base,
+    ws,
+    token,
+    call,
+    update,
+    viewer,
+    request,
+    fixture,
+    secret: rotatedSecret,
+});
 const revokedAdapter = await call(b, adapterPath + "/" + identity.versionId + "/revoke", token, {});
 assert.equal(revokedAdapter.revoked, true);
+await call(a, base + "/plans/trigger", token, { ...trigger, requestId: randomUUID() }, 422);
+await call(a, base + "/runs", token, { ...request, requestId: randomUUID() }, 422);
 assert.equal((await call(a, adapterPath + "?revoked=false", token)).total, 0);
 assert.deepEqual((await call(a, adapterPath + "?revoked=true", token)).items, [revokedAdapter]);
 await call(b, envPath + "/validation-preview", token, undefined, 422);

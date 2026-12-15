@@ -1,0 +1,46 @@
+//! Execution bindings for published editor cases. The job captures only public
+//! pins; the Agent must activate a live lease before requesting a secret.
+use super::*;
+use auth::Access;
+use veriq_assets::execution::MAGIC;
+
+pub(super) async fn register(
+    db: &mut Db,
+    a: &Access,
+    s: &super::snapshot::Snapshot,
+    proof: i64,
+    version_no: i64,
+    bundle: &[u8],
+) -> Result<()> {
+    if s.input["assets"][0]["kind"] != "CASE" {
+        return Ok(());
+    }
+    let compiled: Value = serde_json::from_slice(bundle).map_err(|_| INVALID)?;
+    let plan = &compiled["cases"][0];
+    checked(
+        compiled["sourceHash"] == s.input["sourceHash"] && plan["caseVersionId"] == s.candidate,
+        CONFLICT,
+    )?;
+    let script = format!("{MAGIC}{}", json!({"source":s.input,"plan":plan}));
+    checked(
+        script.len() <= 512 * 1024,
+        Fault(413, "EXECUTION_SNAPSHOT_LIMIT"),
+    )?;
+    let inventory = json!({"editor":true,"engineId":ENGINE,"compiler":compiled["compilerVersion"],"sdk":"0.1.0","node":compiled["node"],
+        "typescript":compiled["typescript"],"sourceHash":s.input["sourceHash"],"bundleHash":hex::encode(digest(bundle))});
+    let doc = &s.input["assets"][0]["document"];
+    let resource = if doc["kind"] == "WRITE" {
+        Some(format!(
+            "case:{}:{}",
+            a.w,
+            hex::encode(digest(doc["caseKey"].as_str().ok_or(INVALID)?))
+        ))
+    } else {
+        None
+    };
+    let result=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
+        SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM draft_validations WHERE workspace_id=? AND id=?")
+        .bind(version_no).bind(doc["title"].as_str().ok_or(INVALID)?).bind(&script).bind(digest(&script)).bind(inventory)
+        .bind(resource).bind(ENGINE).bind(a.uid).bind(a.uid).bind(a.w).bind(proof).execute(db).await?;
+    checked(result.rows_affected() == 1, CONFLICT)
+}

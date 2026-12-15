@@ -264,6 +264,11 @@ function javascript(packages, stage, components) {
         license: "MIT",
         licenseFiles: "licenses/node",
     });
+    // The protected worker must resolve the packaged SDK and the contract
+    // types without a development loader or access to the source checkout.
+    if (packages.includes("runner-worker")) {
+        run(node, ["engines/packages/runner-sdk/src/managed.mjs"], { cwd: stage, env: {}, timeout: 30000 });
+    }
     // Resolution is exercised in the staging root without NODE_PATH or source links.
     const sample = "export default async function test({page,data,expect}) { expect(1).toBe(1); }";
     const compiled = JSON.parse(
