@@ -478,5 +478,120 @@
       },
       "failureRate": 1.1349449551696742e-05
     }
+  },
+  {
+    "devices": 200,
+    "tasks": 400,
+    "workspaces": 4,
+    "sha256": "ec503aacb3e66130b5a2db0a3d0483ece8874b01f0d57b6e30e0f2da8cfda0d9",
+    "completed": 1840,
+    "artifactBytes": 1638400,
+    "bytesPerCompletion": 890.435,
+    "rows": [
+      {
+        "cold": true,
+        "requests": 5744,
+        "claimP95": 53.11,
+        "heartbeatP99": 38.496,
+        "queryP95": 19.159,
+        "heartbeats": 1200,
+        "windowMs": [
+          9985.079,
+          10010.619,
+          9981.153
+        ],
+        "steadyMs": 29976.943,
+        "targetRenewalsPerSecond": 40,
+        "scheduledRenewalsPerSecond": 40.031,
+        "extraHeartbeats": 0,
+        "overrunMs": 0,
+        "reconnectMs": 434.476,
+        "finishMs": 9416.593,
+        "latencyWithinTargets": true,
+        "apiCpuSecondsPer1000": 6.483,
+        "apiPeakMiB": 52,
+        "peakConnections": 33,
+        "lockWaits": 1664,
+        "lockMs": 77509
+      },
+      {
+        "cold": false,
+        "requests": 5748,
+        "claimP95": 62.205,
+        "heartbeatP99": 35.035,
+        "queryP95": 19.804,
+        "heartbeats": 1200,
+        "windowMs": [
+          10068.478,
+          9910.024,
+          9994.111
+        ],
+        "steadyMs": 29972.747,
+        "targetRenewalsPerSecond": 40,
+        "scheduledRenewalsPerSecond": 40.036,
+        "extraHeartbeats": 0,
+        "overrunMs": 0,
+        "reconnectMs": 403.821,
+        "finishMs": 10851.778,
+        "latencyWithinTargets": true,
+        "apiCpuSecondsPer1000": 6.67,
+        "apiPeakMiB": 52.402,
+        "peakConnections": 34,
+        "lockWaits": 1645,
+        "lockMs": 86157
+      },
+      {
+        "cold": false,
+        "requests": 5729,
+        "claimP95": 53.238,
+        "heartbeatP99": 42.257,
+        "queryP95": 21.621,
+        "heartbeats": 1200,
+        "windowMs": [
+          9983.089,
+          10003.563,
+          10000.626
+        ],
+        "steadyMs": 29987.392,
+        "targetRenewalsPerSecond": 40,
+        "scheduledRenewalsPerSecond": 40.017,
+        "extraHeartbeats": 0,
+        "overrunMs": 0,
+        "reconnectMs": 452.52,
+        "finishMs": 9249.977,
+        "latencyWithinTargets": true,
+        "apiCpuSecondsPer1000": 6.628,
+        "apiPeakMiB": 52.48,
+        "peakConnections": 33,
+        "lockWaits": 1659,
+        "lockMs": 74733
+      },
+      {
+        "cold": false,
+        "requests": 5858,
+        "claimP95": 81.252,
+        "heartbeatP99": 103.171,
+        "queryP95": 25.525,
+        "heartbeats": 1200,
+        "windowMs": [
+          9986.078,
+          10034.282,
+          10013.417
+        ],
+        "steadyMs": 30033.979,
+        "targetRenewalsPerSecond": 40,
+        "scheduledRenewalsPerSecond": 39.955,
+        "extraHeartbeats": 0,
+        "overrunMs": 33.979,
+        "reconnectMs": 581.58,
+        "finishMs": 13131.298,
+        "latencyWithinTargets": true,
+        "apiCpuSecondsPer1000": 7.378,
+        "apiPeakMiB": 52.566,
+        "peakConnections": 33,
+        "lockWaits": 1675,
+        "lockMs": 102360
+      }
+    ]
   }
 ]

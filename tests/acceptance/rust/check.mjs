@@ -59,7 +59,7 @@ const control = controlLoad();
 assert.deepEqual(control, load("linux-control.json"));
 assert.deepEqual(
     control.map((s) => s.completed),
-    [104, 1840, 6900, 9200, 0],
+    [104, 1840, 6900, 9200, 0, 1840],
 );
 assert.deepEqual(control[2].abort.statusCounts, { 409: 9 });
 assert.equal(control[2].abort.peakConfirmed, 2000);
@@ -79,6 +79,17 @@ assert.equal(repeated.rows.length, 4);
 assert.ok(
     repeated.rows.every((r) => r.scheduledRenewalsPerSecond < r.targetRenewalsPerSecond && !r.latencyWithinTargets),
 );
+const medium = matrix.controlLoad.mediumRepeat;
+const fresh = control[5];
+assert.ok(existsSync(join(root, medium.sample)));
+assert.equal(fresh.devices, 200);
+assert.equal(fresh.rows.length, 4);
+assert.equal(fresh.completed, medium.closed);
+assert.equal(fresh.completed, medium.receipts);
+assert.equal(fresh.artifactBytes, medium.sealedUploads * 4096);
+assert.equal(medium.pools, 1 + 2 * fresh.workspaces + fresh.devices);
+assert.deepEqual([medium.occupied, medium.frozen], [0, 0]);
+assert.ok(fresh.rows.every((r) => r.latencyWithinTargets && r.reconnectMs <= 30000));
 const ramp = matrix.controlLoad.rampFailure;
 const peak = control[4];
 assert.ok(existsSync(join(root, ramp.sample)));
