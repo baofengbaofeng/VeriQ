@@ -1,7 +1,16 @@
 // Linux measurements. Sample the selected process trees, never the benchmark's own CPU.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, closeSync, openSync, readFileSync, readdirSync, readSync, statSync } from "node:fs";
+import {
+    readlinkSync,
+    appendFileSync,
+    closeSync,
+    openSync,
+    readFileSync,
+    readdirSync,
+    readSync,
+    statSync,
+} from "node:fs";
 import { freemem, totalmem } from "node:os";
 
 export function distribution(values) {
@@ -98,6 +107,20 @@ export function sample(pid, extras = {}) {
         writeBytes: 0,
         roles: {},
     };
+    // /proc/<tid>/children depends on CONFIG_CHECKPOINT_RESTORE. Build a PPID map
+    // from stat instead so kernels without it still count every browser process.
+    const children = new Map();
+    for (const entry of readdirSync("/proc")) {
+        if (!/^\d+$/.test(entry)) continue;
+        try {
+            const stat = read(`/proc/${entry}/stat`);
+            const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+            if (!children.has(parent)) children.set(parent, []);
+            children.get(parent).push(Number(entry));
+        } catch (error) {
+            if (!["ESRCH", "ENOENT", "EACCES"].includes(error.code)) throw error;
+        }
+    }
     const seen = new Set();
     function visit(id, root) {
         if (seen.has(id)) return;
@@ -107,13 +130,23 @@ export function sample(pid, extras = {}) {
             const stat = read(`${dir}/stat`);
             const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
             const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
+            // Node 24 names its primary thread MainThread. Use the executable
+            // when accessible and fall back to comm for restricted procfs.
+            let program = comm;
+            if (!root) {
+                try {
+                    program = readlinkSync(`${dir}/exe`).split("/").at(-1);
+                } catch {
+                    // Exited or hidden process.
+                }
+            }
             const name =
                 root ??
-                (comm.startsWith("veriq-super")
+                (program.startsWith("veriq-super")
                     ? "supervisor"
-                    : comm === "node"
+                    : program === "node"
                       ? "node"
-                      : /chrom|headless/.test(comm)
+                      : /chrom|headless/.test(program)
                         ? "browser"
                         : "other");
             const rss = Number(read(`${dir}/status`).match(/VmRSS:\s+(\d+)/)?.[1] ?? 0) / 1024;
@@ -136,15 +169,7 @@ export function sample(pid, extras = {}) {
             } catch {
                 metrics.readBytes = metrics.writeBytes = null;
             }
-            for (const thread of readdirSync(`${dir}/task`)) {
-                let children;
-                try {
-                    children = read(`${dir}/task/${thread}/children`);
-                } catch {
-                    continue;
-                }
-                if (children) for (const child of children.split(/\s+/)) visit(Number(child));
-            }
+            for (const child of children.get(id) ?? []) visit(child);
         } catch (error) {
             if (root || !["ESRCH", "ENOENT"].includes(error.code)) throw error;
         }

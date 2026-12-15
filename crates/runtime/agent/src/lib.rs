@@ -288,8 +288,7 @@ impl Coordinator {
         Ok(())
     }
 
-    async fn serve(&mut self) -> Result<()> {
-        let mut commands = ipc::listen(&self.rt.root)?;
+    async fn serve(&mut self, mut commands: tokio::sync::mpsc::Receiver<ipc::Call>) -> Result<()> {
         let mut stop = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         let mut timer = tokio::time::interval(Duration::from_millis(200));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -341,14 +340,14 @@ pub async fn run() -> Result<()> {
     }
     let token = profile::secret(Path::new(&env::var("VERIQ_TOKEN_FILE")?))?;
     let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
-    let presence = api.register().await?;
+    let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
+    ensure!(!user.trim().is_empty(), "missing local user");
+    let (presence, commands) = ipc::register(&db, &root, &api, &user).await?;
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
         .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))
         .canonicalize()
         .context("missing supervisor")?;
-    let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
-    ensure!(!user.trim().is_empty(), "missing local user");
     let binding = json!([api.server, presence.workspace_id, presence.runtime_id, user]).to_string();
     let limit = env::var("VERIQ_LIMIT")
         .unwrap_or_else(|_| "1".into())
@@ -386,7 +385,7 @@ pub async fn run() -> Result<()> {
         quota: presence.quota,
         offline_upload: None,
     };
-    let result = agent.serve().await;
+    let result = agent.serve(commands).await;
     agent.shutdown().await;
     result
 }

@@ -71,6 +71,7 @@ jobs:
     timeout-minutes: 35
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.veriq-browsers
     steps:
       - uses: actions/checkout@v4
         with:

@@ -99,6 +99,78 @@ pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
     });
     Ok(rx)
 }
+// Only an already bound profile can answer during server ownership negotiation.
+// Do not expose the cached assignment, token, payload or permission to run.
+pub async fn register(
+    db: &crate::Journal,
+    root: &Path,
+    api: &crate::Api,
+    user: &str,
+) -> Result<(crate::Presence, mpsc::Receiver<Call>)> {
+    let stored: Option<(String, String)> =
+        sqlx::query_as("SELECT binding,settings FROM desired_state ORDER BY id DESC LIMIT 1")
+            .fetch_optional(&db.0)
+            .await?;
+    let Some((binding, raw)) = stored else {
+        return Ok((api.register().await?, listen(root)?));
+    };
+    let (server, workspace, device, owner): (String, Uuid, Uuid, String) =
+        serde_json::from_str(&binding)?;
+    ensure!(
+        server == api.server && user == owner,
+        "profile scope mismatch"
+    );
+    let settings: Settings = serde_json::from_str(&raw)?;
+    settings.validate()?;
+    let active = db.active().await?;
+    let pending = db.pending().await?.map(|row| row.0);
+    let count = |phase: &str| active.iter().filter(|r| r.phase == phase).count();
+    let mut slots = Vec::new();
+    let max_slot = active
+        .iter()
+        .map(|r| r.slot)
+        .chain(pending)
+        .max()
+        .unwrap_or(0)
+        .max(settings.limit);
+    ensure!(max_slot <= 8, "invalid slot in journal");
+    for slot in 1..=max_slot {
+        if let Some(r) = active.iter().find(|r| r.slot == slot) {
+            let assignment = r.assignment()?;
+            let state = if r.phase == "QUARANTINED" {
+                "quarantined"
+            } else {
+                "reconciling"
+            };
+            slots.push(
+                json!({"slot":slot,"state":state,"attempt":assignment.attempt_id,
+                "generation":assignment.fencing_token.parse::<u64>()?,"reason":"recovering"}),
+            );
+        } else {
+            slots.push(json!({"slot":slot,"state":if pending==Some(slot) {"reconciling"} else {"draining"}}));
+        }
+    }
+    let snapshot = json!({"user":user,"workspace":workspace,"device":device,"readOnly":true,
+        "paused":true,"online":false,"running":0,"available":0,"effective":0,"quota":0,
+        "quarantined":count("QUARANTINED"),"uploadBacklog":count("SETTLING"),
+        "reason":"recovering","settings":settings,"slots":slots,
+        "updatedAt":chrono::Utc::now().to_rfc3339()});
+    let mut commands = listen(root)?;
+    let registration = api.register();
+    tokio::pin!(registration);
+    loop {
+        tokio::select! {
+            result=&mut registration=>return Ok((result?,commands)),
+            command=commands.recv()=>{
+                let Call(req,reply)=command.context("IPC unavailable")?;
+                let allowed=matches!(req.op,Operation::Status{}) && req.user==user &&
+                    req.workspace==workspace.to_string() && req.device==device.to_string();
+                let _=reply.send(if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) });
+            }
+        }
+    }
+}
+
 impl Coordinator {
     pub async fn dispatch(&mut self, Call(req, reply): Call) {
         let _ = reply.send(self.apply(req).await);

@@ -165,7 +165,14 @@ async function withAgent(service, slots, run) {
                 assert.equal(signal, "SIGKILL");
                 const state = await start();
                 assert.equal(state.running, 0);
-                return now() - began;
+                const ms = now() - began;
+                if (state.reason === "recovering") {
+                    assert.equal(state.readOnly, true);
+                    assert.equal(state.online, false);
+                    assert.equal(state.available, 0);
+                    await poll("restored server session", async () => (await status())?.online, 45000, 200);
+                }
+                return ms;
             },
         });
     } finally {

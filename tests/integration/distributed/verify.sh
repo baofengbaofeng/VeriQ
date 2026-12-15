@@ -13,9 +13,11 @@ export VERIQ_STORE=${VERIQ_STORE:-$(mktemp -d)}
 "$bin/veriq-admin" init --email admin@example.test
 "$bin/veriq-admin" doctor
 pids=()
+export VERIQ_REPORT_PROBE="$(mktemp)"
 stop_services() {
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     wait || true
+    unlink "$VERIQ_REPORT_PROBE"
 }
 trap stop_services EXIT
 trap 'exit 1' INT TERM
@@ -33,3 +35,10 @@ node tests/integration/server/session.mjs
 node tests/integration/runtime/full-stack.mjs
 node tests/integration/server/control.mjs
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
+
+# F16. Hard-stop only this harness's first child after an acknowledged upload.
+# The surviving API has to reauthenticate and retrieve the original immutable bytes.
+kill -KILL "${pids[0]}"
+wait "${pids[0]}" || [[ $? == 137 ]]
+pids=("${pids[@]:1}")
+node tests/integration/distributed/failover.mjs

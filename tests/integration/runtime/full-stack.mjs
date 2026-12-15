@@ -206,6 +206,16 @@ try {
             const bytes = await api(route);
             privateBytes(bytes);
             assert.equal(bytes.length, artifact.size);
+            if (env.VERIQ_REPORT_PROBE && row.outcome === "FAILED" && artifact.name === "trace.zip") {
+                await writeFile(
+                    env.VERIQ_REPORT_PROBE,
+                    JSON.stringify({
+                        attemptId: row.attemptId,
+                        digest: artifact.sha256,
+                        receipt: report.receipt,
+                    }),
+                );
+            }
             assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);
             assert.equal(bytes.subarray(0, 4).toString("hex"), artifact.name === "trace.zip" ? "504b0304" : "89504e47");
         }

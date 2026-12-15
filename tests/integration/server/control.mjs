@@ -167,3 +167,95 @@ await call(a, endpoint + "complete", device.token, {
 });
 assert.equal((await upload(bytes)).status, 409);
 console.log("PASS object read from alternate API, invalid and late uploads denied");
+
+// F28/F29. Reuse the first job, occupy both slots and lower the limit during execution.
+const quotaPath = root + "devices/" + runtimeId + "/quota";
+let { revision } = await call(a, quotaPath, token);
+async function resize(base, quota, expectedRevision, status = 200) {
+    const response = await fetch(base + "/api/v1/" + quotaPath, {
+        method: "PUT",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ expectedRevision, quota }),
+    });
+    assert.equal(response.status, status);
+    return response.json();
+}
+revision = (await resize(b, 2, revision)).revision;
+await call(a, root + "attempts/" + attemptId + "/retry", token, { fencingToken });
+await call(b, root + "runs", token, { ...run, requestId: randomUUID(), matrix: [{}] });
+await call(a, "runtime/presence", device.token, {});
+const next = () => ({ ...claim, requestId: randomUUID() });
+const [retry, sibling] = [await post(a, next()), await post(b, next())];
+assert.equal(retry.jobId, grant.jobId);
+assert.notEqual(retry.fencingToken, fencingToken);
+function operation(base, attempt, name, status = 200, extra = {}) {
+    const { attemptId, fencingToken, leaseToken } = attempt;
+    return call(
+        base,
+        "runtime/attempts/" + attemptId + "/" + name,
+        device.token,
+        { sessionEpoch, fencingToken, leaseToken, ...extra },
+        status,
+    );
+}
+await operation(a, retry, "activate");
+await operation(b, sibling, "activate");
+await call(a, root + "attempts/" + attemptId + "/cancel", token, { fencingToken }, 409);
+await resize(a, 1, revision);
+await resize(b, 2, revision, 409);
+assert.equal((await call(b, quotaPath, token)).quota, 1);
+for (const attempt of [retry, sibling]) {
+    const running = await operation(b, attempt, "heartbeat");
+    assert.equal(running.phase, "RUNNING");
+    assert.equal(running.cancel, false);
+}
+const releaseProof = {
+    ...proof,
+    attempt_id: retry.attemptId,
+    nonce: retry.nonce,
+    fence: Number(retry.fencingToken),
+    sequence: 1,
+};
+await operation(a, retry, "stop", 200, { proof: releaseProof });
+await operation(b, retry, "complete", 200, { outcome: "ERROR", manifest: { artifacts: [], eventCount: 0 } });
+await call(b, root + "runs", token, { ...run, requestId: randomUUID(), matrix: [{}] });
+await post(a, next(), 204);
+console.log("PASS stale cancellation after retry and quota reduction during parallel execution");
+
+// F21/F24. This virtual device has no process tree. Its permission is revoked while
+// active. Never invent a stop receipt for a lost worker or infer safety from expiry.
+await call(a, root + "devices/" + runtimeId + "/revoke", token, {});
+await operation(b, sibling, "heartbeat", 401);
+await post(b, next(), 401);
+const details = () => call(b, "reports/" + sibling.attemptId, token);
+assert.equal((await details()).capacity, "HELD");
+const verify = root + "attempts/" + sibling.attemptId + "/verify-shutdown";
+const review = {
+    runtimeId,
+    fencingToken: sibling.fencingToken,
+    confirmedStopped: true,
+    reason: "Isolated virtual API client stopped without launching a worker",
+    evidenceId: randomUUID(),
+    evidenceSha256: createHash("sha256")
+        .update(JSON.stringify({ runtimeId, attemptId: sibling.attemptId, worker: null }))
+        .digest("hex"),
+};
+await call(b, verify, token, review, 409);
+const deadline = Date.now() + 90000;
+while ((await details()).capacity === "HELD") {
+    assert.ok(Date.now() < deadline, "expired assignment was never quarantined");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+}
+const quarantined = await details();
+assert.equal(quarantined.capacity, "QUARANTINED");
+assert.equal(quarantined.proof, null);
+await call(a, root + "attempts/" + sibling.attemptId + "/retry", token, { fencingToken: sibling.fencingToken }, 409);
+await call(b, verify, token, { ...review, confirmedStopped: false }, 422);
+assert.equal((await details()).capacity, "QUARANTINED");
+assert.equal((await call(a, verify, token, review)).capacity, "RELEASED");
+await call(b, verify, token, review, 409);
+const reviewed = await details();
+assert.equal(reviewed.outcome, "INCOMPLETE");
+assert.equal(reviewed.evidence, "INCOMPLETE");
+assert.equal(reviewed.proof.scope, "external_verification");
+console.log("PASS revocation, genuine lease expiry, quarantine, retry denial and reviewed release");

@@ -91,3 +91,21 @@ test("P05 comparison requires matched configurations and flags a >10% increase",
     assert.equal(rows.find((row) => row.key.endsWith("apiPeakMiB")).verdict, "unknown");
     await assert.rejects(review(first, fixture("wrong", 110, "B")), /workload changed/);
 });
+
+test(
+    "Linux sampler includes live descendants when task children files are unavailable",
+    { skip: process.platform !== "linux" },
+    async (t) => {
+        const { fork } = await import("node:child_process");
+        const { once } = await import("node:events");
+        const child = fork("-e", ["process.send('ready'); setInterval(() => {}, 1000)"], {
+            execArgv: [],
+            silent: true,
+        });
+        t.after(() => child.kill());
+        await once(child, "message");
+        const { roles, treeMiB } = sample(process.pid);
+        assert.ok(roles.node?.count > 0);
+        assert.ok(treeMiB > roles.agent.rssMiB);
+    },
+);
