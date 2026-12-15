@@ -83,6 +83,8 @@ struct Coordinator {
     idle_backoff: u64,
     journal_empty: bool,
     presence: Option<JoinHandle<Result<Presence>>>,
+    rotation: Option<transport::Rotation>,
+    awaiting_confirmation: bool,
     next_presence: Instant,
     last_seen: Instant,
     quota: u32,
@@ -100,6 +102,8 @@ impl Coordinator {
                 .effective(&self.settings, self.quota, self.metrics, occupied, uploads);
         let stop = if !self.online() {
             Some("offline")
+        } else if self.rotation.is_some() {
+            Some("credential_rotation")
         } else if self.paused {
             Some("paused")
         } else if records.iter().any(|r| r.phase == "QUARANTINED") {
@@ -136,6 +140,8 @@ impl Coordinator {
                         && p.session_epoch == self.rt.epoch,
                     "runtime session changed"
                 );
+                self.rotation = p.rotation()?;
+                self.awaiting_confirmation = false;
                 self.last_seen = now;
                 self.quota = p.quota;
             }
@@ -143,7 +149,9 @@ impl Coordinator {
         if self.presence.is_none() && now >= self.next_presence && !self.rt.api.revoked() {
             let api = self.rt.api.clone();
             self.presence = Some(tokio::spawn(async move { api.presence().await }));
-            if self.offline_upload.as_ref().is_none_or(|p| p.is_finished()) {
+            if self.rotation.is_none()
+                && self.offline_upload.as_ref().is_none_or(|p| p.is_finished())
+            {
                 if let Some(task) = self.offline_upload.take()
                     && !matches!(task.await, Ok(Ok(())))
                 {
@@ -293,6 +301,37 @@ impl Coordinator {
                 records.iter().filter(|r| !r.released).count() as u32,
             );
         }
+        // Drain before swapping versions. A pending claim still needs its
+        // original request ID and must be reconciled even when rotation is due.
+        if let Some(state) = &self.rotation
+            && self.journal_empty
+            && self.in_flight.is_none()
+        {
+            if !self.awaiting_confirmation
+                && self.online()
+                && self.presence.is_none()
+                && self
+                    .offline_upload
+                    .as_ref()
+                    .is_none_or(|task| task.is_finished())
+            {
+                let result = self
+                    .rt
+                    .api
+                    .rotate(self.rt.device, &self.rt.epoch, state)
+                    .await;
+                self.awaiting_confirmation = true;
+                self.next_presence = Instant::now();
+                if result.is_err() {
+                    // Re-read the server revision before proposing again. If
+                    // local persistence was ambiguous restart from durable state.
+                    self.rt.api.verify_local_token().await?;
+                    self.next_presence += Duration::from_secs(3);
+                    tracing::warn!(target:"veriq.runtime",source="agent",event="credential.retry");
+                }
+            }
+            return Ok(());
+        }
         if self.in_flight.is_some() || self.next_claim > Instant::now() || !self.online() {
             return Ok(());
         }
@@ -419,6 +458,7 @@ pub async fn run() -> Result<()> {
         .parse()?;
     let (settings, paused) = db.policy(&binding, limit).await?;
     let metrics = Metrics::read(&root, Metrics::default())?;
+    let rotation = presence.rotation()?;
     let rt = Runtime {
         api,
         device: presence.runtime_id,
@@ -447,6 +487,8 @@ pub async fn run() -> Result<()> {
         idle_backoff: 1,
         journal_empty: false,
         presence: None,
+        rotation,
+        awaiting_confirmation: false,
         next_presence: now + Duration::from_secs(5),
         last_seen: now,
         quota: presence.quota,

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, stat, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 const { VERIQ_A: a, VERIQ_B: b, VERIQ_ADMIN_PASSWORD: password } = process.env;
 for (const origin of [a, b]) assert.equal(new URL(origin).hostname, "127.0.0.1");
 const instance = randomUUID();
@@ -78,7 +78,23 @@ const results = await Promise.all([a, b].map((origin) => request(origin, enrollm
 assert.deepEqual(results.map((r) => r.status).sort(), [201, 401]);
 const device = await results.find((r) => r.status === 201).json();
 const runtime = root + "/devices/" + device.runnerId;
-assert.equal((await call(a, "runtime/presence", device.deviceToken, {})).runtimeId, device.runnerId);
+const state = await call(a, "runtime/presence", device.deviceToken, {});
+assert.equal(state.runtimeId, device.runnerId);
+const replacement = randomBytes(32).toString("hex");
+const stage = {
+    sessionEpoch: state.sessionEpoch,
+    credentialVersion: state.credentialVersion,
+    rotationRevision: state.rotationRevision,
+    nextTokenHash: createHash("sha256").update(replacement).digest("hex"),
+};
+const [left, right] = await Promise.all(
+    [a, b].map((origin) => call(origin, "runtime/session/renew", device.deviceToken, stage)),
+);
+assert.deepEqual(left, right);
+const confirmed = await Promise.all([a, b].map((origin) => call(origin, "runtime/presence", replacement, {})));
+assert.deepEqual(confirmed[0], confirmed[1]);
+assert.equal(confirmed[0].credentialVersion, "2");
+await call(a, "runtime/presence", device.deviceToken, {}, 401);
 const detail = await call(b, runtime, viewer);
 assert.equal(detail.ownerId, account.id);
 assert.equal(detail.ownerType, "SERVICE_ACCOUNT");
@@ -141,7 +157,7 @@ const unused = await issue();
 await call(b, path + "/disable", viewer, {}, 403);
 assert.equal((await call(b, path + "/disable", admin, {})).disabled, true);
 assert.equal((await call(a, path + "/disable", admin, {})).disabled, true);
-await call(a, "runtime/presence", device.deviceToken, {}, 401);
+await call(a, "runtime/presence", replacement, {}, 401);
 await call(b, "runtime/presence", cliCredential, {}, 401);
 await call(a, enrollment, unused.token, payload, 401);
 await call(a, path + "/tokens", admin, purpose, 403);

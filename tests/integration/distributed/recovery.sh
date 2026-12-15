@@ -52,6 +52,7 @@ v11=database/mysql/migrations/0011_employees/up.sql
 v12=database/mysql/migrations/0012_member_roles/up.sql
 v13=database/mysql/migrations/0013_role_policy/up.sql
 v14=database/mysql/migrations/0014_service_accounts/up.sql
+v15=database/mysql/migrations/0015_device_credentials/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
@@ -67,6 +68,7 @@ source_db veriq_dr_test < "$v11"
 source_db veriq_dr_test < "$v12"
 source_db veriq_dr_test < "$v13"
 source_db veriq_dr_test < "$v14"
+source_db veriq_dr_test < "$v15"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
@@ -82,7 +84,8 @@ INSERT INTO schema_versions(version,digest) VALUES
  (11,UNHEX('$(sha256sum < "$v11" | cut -d' ' -f1)')),
  (12,UNHEX('$(sha256sum < "$v12" | cut -d' ' -f1)')),
  (13,UNHEX('$(sha256sum < "$v13" | cut -d' ' -f1)')),
- (14,UNHEX('$(sha256sum < "$v14" | cut -d' ' -f1)'));
+ (14,UNHEX('$(sha256sum < "$v14" | cut -d' ' -f1)')),
+ (15,UNHEX('$(sha256sum < "$v15" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
 SQL
 mkdir "$root/kit" "$root/store"

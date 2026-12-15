@@ -7183,32 +7183,6 @@
         }
       }
     },
-    "/api/v1/runtime/presence": {
-      "post": {
-        "operationId": "post__api_v1_runtime_presence",
-        "security": [
-          {
-            "device": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "default": {
-            "description": "Request failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/runtime/offline": {
       "post": {
         "operationId": "post__api_v1_runtime_offline",
@@ -7233,6 +7207,217 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/runtime/presence": {
+      "post": {
+        "operationId": "post__api_v1_runtime_presence",
+        "security": [
+          {
+            "device": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-veriq-instance",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "runtimeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sessionEpoch": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
+                    "credentialVersion": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
+                    "rotationRevision": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,18})$"
+                    },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "quota": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    },
+                    "engineId": {
+                      "type": "string"
+                    },
+                    "rotationDue": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "runtimeId",
+                    "sessionEpoch",
+                    "credentialVersion",
+                    "rotationRevision",
+                    "workspaceId",
+                    "quota",
+                    "engineId",
+                    "rotationDue"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Acquire or refresh the device owner lease. Presenting the staged credential here atomically retires the old credential without changing the session epoch."
+      }
+    },
+    "/api/v1/runtime/session/renew": {
+      "post": {
+        "operationId": "post__api_v1_runtime_session_renew",
+        "security": [
+          {
+            "device": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-veriq-instance",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sessionEpoch": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "credentialVersion": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "rotationRevision": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  },
+                  "nextTokenHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "sessionEpoch",
+                  "credentialVersion",
+                  "rotationRevision",
+                  "nextTokenHash"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "runtimeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sessionEpoch": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
+                    "credentialVersion": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
+                    "rotationRevision": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,18})$"
+                    },
+                    "pending": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "runtimeId",
+                    "sessionEpoch",
+                    "credentialVersion",
+                    "rotationRevision",
+                    "pending"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Stage the SHA-256 digest of a fresh random 64-character lowercase hex token. Persist the token privately after the acknowledgement, then confirm it at presence. A new proposal requires the latest rotation revision."
       }
     },
     "/api/v1/runtime/attempts/{id}/activate": {

@@ -1005,7 +1005,48 @@ path("post", ws + "runs", "session", {
 });
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
-for (const name of ["presence", "offline"]) path("post", rt + name, "device");
+path("post", rt + "offline", "device");
+{
+    const object = (properties) => ({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required: Object.keys(properties),
+    });
+    const positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };
+    const identity = { type: "string", format: "uuid" };
+    const state = {
+        sessionEpoch: positive,
+        credentialVersion: positive,
+        rotationRevision: { type: "string", pattern: "^(0|[1-9][0-9]{0,18})$" },
+    };
+    const device = { runtimeId: identity, ...state };
+    const exchange = (operation, input, output, description) => {
+        const route = rt + operation;
+        path("post", route, "device", object(input));
+        paths[route].post.description = description;
+        paths[route].post.parameters.push({ in: "header", name: "x-veriq-instance", required: true, schema: identity });
+        paths[route].post.responses[200].content = { "application/json": { schema: object(output) } };
+    };
+    exchange(
+        "presence",
+        {},
+        {
+            ...device,
+            workspaceId: identity,
+            quota: { type: "integer", minimum: 1, maximum: 8 },
+            engineId: { type: "string" },
+            rotationDue: { type: "boolean" },
+        },
+        "Acquire or refresh the device owner lease. Presenting the staged credential here atomically retires the old credential without changing the session epoch.",
+    );
+    exchange(
+        "session/renew",
+        { ...state, nextTokenHash: { type: "string", pattern: "^[0-9a-f]{64}$", writeOnly: true } },
+        { ...device, pending: { type: "boolean", const: true } },
+        "Stage the SHA-256 digest of a fresh random 64-character lowercase hex token. Persist the token privately after the acknowledgement, then confirm it at presence. A new proposal requires the latest rotation revision.",
+    );
+}
 for (const name of ["activate", "heartbeat", "events", "stop", "complete", "reconcile", "credentials"])
     path("post", at + name, "device");
 const positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };

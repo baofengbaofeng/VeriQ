@@ -199,11 +199,49 @@ pub fn ipc_connect(root: &Path) -> io::Result<(NamedPipeClient, String)> {
     Ok((pipe, nonce))
 }
 pub fn credential(target: &str) -> io::Result<String> {
+    with_credential(target, |_, token, _| Ok(token))
+}
+
+pub fn replace_credential(target: &str, expected: &str, next: &str) -> io::Result<()> {
+    with_credential(target, |record, current, unicode| {
+        if current != expected
+            || next.is_empty()
+            || next.len() > 1024
+            || !next.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err(denied());
+        }
+        let mut bytes = if unicode {
+            next.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>()
+        } else {
+            next.as_bytes().to_vec()
+        };
+        let mut updated = *record;
+        updated.CredentialBlob = bytes.as_mut_ptr();
+        updated.CredentialBlobSize = bytes.len() as u32;
+        // SAFETY: both the original metadata and replacement buffer outlive
+        // the synchronous write. CredFree always sees the original pointers.
+        unsafe { check(CredWriteW(&updated, 0)) }
+    })
+}
+fn with_credential<T>(
+    target: &str,
+    action: impl FnOnce(&CREDENTIALW, String, bool) -> io::Result<T>,
+) -> io::Result<T> {
     if !target.starts_with("VeriQ/") || target.len() > 255 {
         return Err(denied());
     }
+    struct Record(*mut CREDENTIALW);
+    impl Drop for Record {
+        fn drop(&mut self) {
+            // SAFETY: CredReadW returned this buffer on success.
+            unsafe { CredFree(self.0.cast()) }
+        }
+    }
     let mut value = null_mut();
-    // SAFETY: a generic Credential Manager record is copied before CredFree.
+    // SAFETY: target is NUL-terminated and the output is retained for the callback.
     unsafe {
         check(CredReadW(
             wide(Path::new(target))?.as_ptr(),
@@ -211,29 +249,32 @@ pub fn credential(target: &str) -> io::Result<String> {
             0,
             &mut value,
         ))?;
-        let n = (*value).CredentialBlobSize as usize;
-        let bytes = if (1..=4096).contains(&n) && !(*value).CredentialBlob.is_null() {
-            std::slice::from_raw_parts((*value).CredentialBlob, n).to_vec()
-        } else {
-            vec![]
-        };
-        CredFree(value.cast());
-        let token = if bytes.contains(&0) && bytes.len().is_multiple_of(2) {
-            String::from_utf16(
-                &bytes
-                    .chunks_exact(2)
-                    .map(|s| u16::from_le_bytes([s[0], s[1]]))
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(|_| denied())?
-        } else {
-            String::from_utf8(bytes).map_err(|_| denied())?
-        };
-        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(denied());
-        }
-        Ok(token)
     }
+    let owned = Record(value);
+    // SAFETY: on success the record and its blob remain valid until CredFree.
+    let record = unsafe { &*owned.0 };
+    let n = record.CredentialBlobSize as usize;
+    if !(1..=4096).contains(&n) || record.CredentialBlob.is_null() {
+        return Err(denied());
+    }
+    // SAFETY: the blob size was returned with the live generic credential.
+    let bytes = unsafe { std::slice::from_raw_parts(record.CredentialBlob, n) };
+    let unicode = bytes.contains(&0) && bytes.len().is_multiple_of(2);
+    let token = if unicode {
+        String::from_utf16(
+            &bytes
+                .chunks_exact(2)
+                .map(|s| u16::from_le_bytes([s[0], s[1]]))
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|_| denied())?
+    } else {
+        std::str::from_utf8(bytes).map_err(|_| denied())?.to_owned()
+    };
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(denied());
+    }
+    action(record, token, unicode)
 }
 pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
     let mut mem = MEMORYSTATUSEX {

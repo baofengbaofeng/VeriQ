@@ -5,7 +5,7 @@ import { checkControl } from "../../contracts/logging/verify.mjs";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -367,5 +367,103 @@ test(
             assert.equal(records.length, 1, item.op);
             checkControl(records[0], item, item.op === "offline" ? "runtime.offline_upload" : "runtime.control_json");
         }
+    },
+);
+
+test(
+    "device rotation survives a lost stage acknowledgement and crash before confirmation",
+    { timeout: 60000 },
+    async (t) => {
+        const root = await mkdtemp(join(tmpdir(), "veriq-rotate-"));
+        const file = join(root, "credential");
+        const initial = digest(randomUUID());
+        await writeFile(file, initial, { mode: 0o600 });
+        let agent,
+            proposal,
+            confirmed = false,
+            interrupted = false,
+            claimed = false,
+            revision = 0;
+        const logs = [];
+        const server = createServer(async (req, res) => {
+            const op = req.url.split("/").at(-1);
+            const key = req.headers.authorization.slice(7);
+            const chunks = [];
+            for await (const p of req) chunks.push(p);
+            const body = JSON.parse(Buffer.concat(chunks));
+            const state = { runtimeId: device, sessionEpoch: "1", rotationRevision: String(revision) };
+            if (op === "renew") {
+                assert.ok(key === initial && !confirmed);
+                const { nextTokenHash, ...params } = body;
+                assert.match(nextTokenHash, /^[a-f0-9]{64}$/);
+                assert.deepEqual(params, {
+                    sessionEpoch: "1",
+                    credentialVersion: "1",
+                    rotationRevision: String(revision),
+                });
+                assert.ok((await readFile(file, "utf8")) === initial);
+                assert.ok(nextTokenHash !== proposal);
+                proposal = nextTokenHash;
+                if (++revision === 1) return req.socket.destroy();
+                assert.equal(revision, 2);
+                return res.end(
+                    JSON.stringify({ ...state, rotationRevision: "2", credentialVersion: "1", pending: true }),
+                );
+            }
+            if (op === "presence") {
+                if (key !== initial) {
+                    assert.ok(digest(key) === proposal);
+                    assert.ok((await readFile(file, "utf8")) === key);
+                    if (!interrupted) {
+                        interrupted = true;
+                        agent.kill("SIGKILL");
+                        return req.socket.destroy();
+                    }
+                    confirmed = true;
+                } else assert.ok(!interrupted);
+                return res.end(
+                    JSON.stringify({
+                        ...state,
+                        workspaceId: workspace,
+                        quota: 1,
+                        credentialVersion: confirmed ? "2" : "1",
+                        rotationDue: !confirmed,
+                    }),
+                );
+            }
+            assert.ok(confirmed && digest(key) === proposal);
+            assert.equal(op, "claims");
+            claimed = true;
+            res.writeHead(204).end();
+        });
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        t.after(async () => {
+            if (agent && agent.exitCode === null && !agent.signalCode) agent.kill("SIGKILL");
+            server.closeAllConnections();
+            server.close();
+            await rm(root, { recursive: true, force: true });
+        });
+        const start = () => {
+            const env = {
+                ...process.env,
+                VERIQ_PROFILE: join(root, "profile"),
+                VERIQ_TOKEN_FILE: file,
+                VERIQ_SERVER: "http://127.0.0.1:" + server.address().port,
+            };
+            delete env.VERIQ_OFFLINE_PACKAGE;
+            agent = spawn(resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq-agent"), [], { env });
+            agent.stderr.on("data", (data) => logs.push(data.toString()));
+            return once(agent, "exit");
+        };
+        assert.deepEqual(await start(), [null, "SIGKILL"]);
+        assert.equal(interrupted, true);
+        assert.equal((await stat(file)).mode & 0o777, 0o600);
+        const exit = start();
+        await until(() => claimed);
+        agent.kill("SIGTERM");
+        assert.deepEqual(await exit, [0, null]);
+        for (const value of [initial, proposal, await readFile(file, "utf8")])
+            assert.ok(!logs.join("").includes(value));
     },
 );

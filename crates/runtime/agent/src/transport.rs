@@ -22,6 +22,36 @@ pub struct Presence {
     pub workspace_id: Uuid,
     pub session_epoch: String,
     pub quota: u32,
+    #[serde(default)]
+    rotation_due: bool,
+    credential_version: Option<String>,
+    rotation_revision: Option<String>,
+}
+
+pub struct Rotation {
+    version: String,
+    revision: i64,
+}
+impl Presence {
+    pub fn rotation(&self) -> Result<Option<Rotation>> {
+        if !self.rotation_due {
+            return Ok(None);
+        }
+        let version = self.credential_version.as_deref().unwrap_or_default();
+        let revision = self
+            .rotation_revision
+            .as_deref()
+            .unwrap_or_default()
+            .parse::<i64>()?;
+        ensure!(
+            version.parse::<i64>()? > 0 && (0..i64::MAX).contains(&revision),
+            "invalid credential state"
+        );
+        Ok(Some(Rotation {
+            version: version.to_owned(),
+            revision,
+        }))
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -212,6 +242,58 @@ impl Api {
         }
         Ok(serde_json::from_value(value)?)
     }
+    // No outstanding work may retain a snapshot of the old credential here.
+    // Use the same bounded control client and instance for both exchanges.
+    pub async fn rotate(&mut self, device: Uuid, epoch: &str, state: &Rotation) -> Result<()> {
+        use ring::rand::{SecureRandom, SystemRandom};
+        use sha2::{Digest, Sha256};
+        let mut random = [0u8; 32];
+        SystemRandom::new()
+            .fill(&mut random)
+            .map_err(|_| anyhow::anyhow!("credential randomness unavailable"))?;
+        let next = hex::encode(random);
+        let proposal = json!({"sessionEpoch":epoch,"credentialVersion":state.version,"rotationRevision":state.revision.to_string(),
+            "nextTokenHash":hex::encode(Sha256::digest(next.as_bytes()))});
+        {
+            let _permit = self
+                .controls
+                .acquire(u64::MAX, Duration::from_secs(2))
+                .await?;
+            let ack = self
+                .send(
+                    self.control
+                        .post(self.path("session/renew"))
+                        .json(&proposal),
+                    "runtime.control_json",
+                )
+                .await?;
+            ensure!(
+                ack == Some(
+                    json!({"runtimeId":device,"sessionEpoch":epoch,"credentialVersion":state.version,
+                "rotationRevision":(state.revision+1).to_string(),"pending":true})
+                ),
+                "unconfirmed rotation"
+            );
+        }
+        let old = self.token.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::profile::replace_token(&old, &next)?;
+            Ok::<_, anyhow::Error>(next)
+        })
+        .await??;
+        self.token = Arc::new(saved);
+        Ok(())
+    }
+
+    pub async fn verify_local_token(&self) -> Result<()> {
+        let current = tokio::task::spawn_blocking(crate::profile::token).await??;
+        ensure!(
+            *self.token == current,
+            "credential state changed, restart required"
+        );
+        Ok(())
+    }
+
     pub async fn offline(&self, report: String) -> Result<String> {
         let _permit = self
             .transfers

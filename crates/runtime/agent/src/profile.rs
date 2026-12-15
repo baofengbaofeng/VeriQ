@@ -11,29 +11,9 @@ use std::{
 use uuid::Uuid;
 
 pub fn token() -> Result<String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if let Ok(target) = std::env::var("VERIQ_CREDENTIAL_TARGET") {
         return Ok(veriq_platform_native::credential(&target)?);
-    }
-    #[cfg(target_os = "macos")]
-    if let Ok(target) = std::env::var("VERIQ_CREDENTIAL_TARGET") {
-        ensure!(
-            target.starts_with("VeriQ/") && target.len() <= 255,
-            "invalid Keychain reference"
-        );
-        let record = std::process::Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", &target, "-w"])
-            .output()?;
-        ensure!(
-            record.status.success() && record.stdout.len() <= 4096,
-            "Keychain credential unavailable"
-        );
-        let value = String::from_utf8(record.stdout)?.trim().to_string();
-        ensure!(
-            !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic()),
-            "invalid credential"
-        );
-        return Ok(value);
     }
     secret(Path::new(&std::env::var("VERIQ_TOKEN_FILE")?))
 }
@@ -140,4 +120,38 @@ pub fn key(root: &Path, id: Uuid) -> PathBuf {
 }
 pub fn dir(root: &Path, id: Uuid) -> PathBuf {
     root.join("execution/attempts").join(id.to_string())
+}
+
+pub fn replace_token(expected: &str, next: &str) -> Result<()> {
+    ensure!(
+        next.len() == 64
+            && next
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "invalid replacement"
+    );
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Ok(target) = std::env::var("VERIQ_CREDENTIAL_TARGET") {
+        veriq_platform_native::replace_credential(&target, expected, next)?;
+        ensure!(token()? == next, "credential store did not confirm update");
+        return Ok(());
+    }
+    let path = PathBuf::from(std::env::var("VERIQ_TOKEN_FILE")?);
+    ensure!(path.is_absolute(), "absolute credential path required");
+    let parent = path.parent().context("missing credential directory")?;
+    #[cfg(unix)]
+    {
+        let meta = fs::symlink_metadata(parent)?;
+        ensure!(
+            meta.is_dir() && meta.uid() == geteuid().as_raw() && meta.mode() & 0o022 == 0,
+            "credential directory writable by others"
+        );
+    }
+    #[cfg(windows)]
+    veriq_platform_native::private_path(parent, true)?;
+    ensure!(
+        secret(&path)? == expected,
+        "credential changed outside the coordinator"
+    );
+    persist(&path, next)
 }

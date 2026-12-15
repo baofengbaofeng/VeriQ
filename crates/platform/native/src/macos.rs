@@ -338,3 +338,123 @@ pub fn sample_tree(root: u32, start: u64) -> io::Result<(u64, u64)> {
         rss,
     ))
 }
+
+// Match the service used by the original generic password reference.
+// Update only the item read and checked here, preserving its ACL and account.
+mod keychain {
+    use std::{
+        ffi::c_void,
+        io,
+        ptr::{null, null_mut},
+    };
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecKeychainFindGenericPassword(
+            keychain: *const c_void,
+            service_len: u32,
+            service: *const u8,
+            account_len: u32,
+            account: *const u8,
+            password_len: *mut u32,
+            password: *mut *mut c_void,
+            item: *mut *mut c_void,
+        ) -> i32;
+        fn SecKeychainItemFreeContent(attributes: *mut c_void, password: *mut c_void) -> i32;
+        fn SecKeychainItemModifyAttributesAndData(
+            item: *mut c_void,
+            attributes: *const c_void,
+            length: u32,
+            data: *const u8,
+        ) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(item: *const c_void);
+    }
+    struct Entry {
+        item: *mut c_void,
+        bytes: *mut c_void,
+    }
+    impl Drop for Entry {
+        fn drop(&mut self) {
+            // SAFETY: these are the two owned results of a successful lookup.
+            unsafe {
+                if !self.bytes.is_null() {
+                    SecKeychainItemFreeContent(null_mut(), self.bytes);
+                }
+                if !self.item.is_null() {
+                    CFRelease(self.item);
+                }
+            }
+        }
+    }
+    fn denied() -> io::Error {
+        io::Error::from(io::ErrorKind::PermissionDenied)
+    }
+    pub fn credential(target: &str) -> io::Result<String> {
+        access(target, None)
+    }
+    pub fn replace_credential(target: &str, expected: &str, next: &str) -> io::Result<()> {
+        access(target, Some((expected, next))).map(drop)
+    }
+    fn access(target: &str, replacement: Option<(&str, &str)>) -> io::Result<String> {
+        if !target.starts_with("VeriQ/") || target.len() > 255 || target.contains('\0') {
+            return Err(denied());
+        }
+        let (mut item, mut bytes, mut len) = (null_mut(), null_mut(), 0);
+        // SAFETY: pass the exact UTF-8 service length, no account filter, and
+        // live stack outputs. Never pass secret material on a command line.
+        let status = unsafe {
+            SecKeychainFindGenericPassword(
+                null(),
+                target.len() as u32,
+                target.as_ptr(),
+                0,
+                null(),
+                &mut len,
+                &mut bytes,
+                &mut item,
+            )
+        };
+        if status != 0 {
+            return Err(denied());
+        }
+        let entry = Entry { item, bytes };
+        if entry.item.is_null() || entry.bytes.is_null() || !(1..=4096).contains(&len) {
+            return Err(denied());
+        }
+        // SAFETY: the successful query owns this allocation until Entry drops.
+        let data = unsafe { std::slice::from_raw_parts(entry.bytes.cast::<u8>(), len as usize) };
+        let value = std::str::from_utf8(data)
+            .map_err(|_| denied())?
+            .trim()
+            .to_owned();
+        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(denied());
+        }
+        if let Some((expected, next)) = replacement {
+            if value != expected
+                || next.is_empty()
+                || next.len() > 4096
+                || !next.bytes().all(|b| b.is_ascii_graphic())
+            {
+                return Err(denied());
+            }
+            // SAFETY: item remains retained and the replacement is borrowed
+            // until the synchronous call returns. Null attributes preserve ACL.
+            if unsafe {
+                SecKeychainItemModifyAttributesAndData(
+                    entry.item,
+                    null(),
+                    next.len() as u32,
+                    next.as_ptr(),
+                )
+            } != 0
+            {
+                return Err(denied());
+            }
+        }
+        Ok(value)
+    }
+}
+pub use keychain::{credential, replace_credential};

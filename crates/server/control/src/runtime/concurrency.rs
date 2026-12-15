@@ -200,3 +200,48 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
     );
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exchange() {
+    let url = std::env::var("VERIQ_TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("_test"));
+    let pool = MySqlPool::connect(&url).await.unwrap();
+    let app = App {
+        pools: None,
+        oauth: None,
+        pool: pool.clone(),
+        store: storage::Store::Local(PathBuf::new()),
+        origin: String::new(),
+        hashers: Arc::new(tokio::sync::Semaphore::new(1)),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    let w = query("INSERT INTO workspaces(public_id,name) VALUES(?,'credential deadlines')")
+        .bind(id())
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .last_insert_id() as i64;
+    let (key, next) = (secret(), secret());
+    let pk=query("INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)")
+        .bind(w).bind(id()).bind(digest(&key)).bind(ENGINE).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
+    query("INSERT INTO runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
+        .bind(w).bind(pk).bind(digest(&next)).execute(&mut *tx).await.unwrap();
+    let device = presence(&app, &mut tx, &key).await.unwrap();
+    let result = credentials::presence(&mut tx, &device).await.unwrap();
+    let bytes = axum::body::to_bytes(result.into_body(), 4096)
+        .await
+        .unwrap();
+    let state: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(state["rotationDue"], true);
+    assert_eq!(state["credentialVersion"], "2");
+    query("UPDATE runtime_credentials SET issued_at=UTC_TIMESTAMP(6)-INTERVAL 90 DAY WHERE runtime_id=?")
+        .bind(pk).execute(&mut *tx).await.unwrap();
+    for token in [key, next] {
+        assert!(matches!(
+            presence(&app, &mut tx, &token).await,
+            Err(Fault(401, _))
+        ));
+    }
+    tx.rollback().await.unwrap();
+}

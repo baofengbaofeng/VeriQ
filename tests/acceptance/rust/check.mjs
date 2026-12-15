@@ -289,7 +289,9 @@ for (const path of [
     schema.employeesMigration,
     schema.memberRolesMigration,
     schema.rolePolicyMigration,
+    schema.serviceAccountsMigration,
     schema.migration,
+    schema.rotationTest,
     schema.organization,
     schema.clientAudit,
     schema.clientAuditTest,
@@ -303,8 +305,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 14);
-assert.equal(schema.columns, 799);
+assert.equal(schema.version, 15);
+assert.equal(schema.columns, 811);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -317,11 +319,18 @@ for (const migration of [
     schema.employeesMigration,
     schema.memberRolesMigration,
     schema.rolePolicyMigration,
+    schema.serviceAccountsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
     assert.ok(readFileSync(join(root, schema.script), "utf8").includes(migration));
 }
+const renew = spec.paths["/api/v1/runtime/session/renew"].post;
+assert.deepEqual(renew.security, [{ device: [] }]);
+const proposal = renew.requestBody.content["application/json"].schema;
+assert.deepEqual(proposal.required, ["sessionEpoch", "credentialVersion", "rotationRevision", "nextTokenHash"]);
+assert.equal(proposal.additionalProperties, false);
+assert.equal(proposal.properties.nextTokenHash.writeOnly, true);
 const creation = spec.paths["/api/v1/workspaces"].post.requestBody.content["application/json"].schema;
 assert.equal(creation.properties.key.maxLength, 160);
 assert.deepEqual(creation.required, ["requestId", "name"]);
