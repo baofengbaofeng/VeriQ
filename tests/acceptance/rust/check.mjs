@@ -49,6 +49,7 @@ for (const [slots, runs] of Object.entries(probe.slots)) {
     }
 }
 assert.ok(existsSync(join(root, journey.inboxCursorReplay)));
+assert.ok(existsSync(join(root, journey.dependencyOutage)));
 assert.equal(probe.shortSoak.completed, probe.shortSoak.verifiedReceipts);
 assert.equal(probe.shortSoak.fullDuration, probe.shortSoak.elapsedMs >= 168 * 3600000);
 assert.equal(probe.statusQueryAfterRestartMs.after.length, 3);

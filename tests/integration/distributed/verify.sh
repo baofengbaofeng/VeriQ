@@ -43,3 +43,4 @@ kill -KILL "${pids[0]}"
 wait "${pids[0]}" || [[ $? == 137 ]]
 pids=("${pids[@]:1}")
 node tests/integration/distributed/failover.mjs
+node tests/integration/distributed/outage.mjs

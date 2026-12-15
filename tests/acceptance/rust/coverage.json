@@ -22,7 +22,8 @@
     "occupiedAfterSettlement": 0,
     "frozenAfterSettlement": 0,
     "survivingApiVerifiedTrace": true,
-    "inboxCursorReplay": "tests/integration/server/stream.mjs"
+    "inboxCursorReplay": "tests/integration/server/stream.mjs",
+    "dependencyOutage": "tests/integration/distributed/outage.mjs"
   },
   "requirements": {
     "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色和会话失效", "外部 OAuth 身份提供方、组织管理和完整权限矩阵"],
@@ -44,8 +45,8 @@
     ["F07", "F08", "F09", "tests/integration/runtime/agent.test.mjs", "已验证 Agent 强退与恢复，监管器被杀和关闭 UI 的全链路待验"],
     ["F10", "F11", "F12", "tests/integration/server/control.mjs", "已验证领取重放，断电和真实网络分区待验"],
     ["F13", "F14", "F15", "tests/integration/runtime/agent.test.mjs", "已验证完成回执重放，写满磁盘和文件锁故障待验"],
-    ["F16", "F17", "F18", "tests/integration/distributed/failover.mjs", "已验证单机 API 退出后读取回执与 Trace，数据库中断和未知提交待验"],
-    ["F19", "F20", "F21", "tests/integration/server/control.mjs", "已验证末槽竞争和运行中撤权，S3 故障分块续传待验"],
+    ["F16", "F17", "F18", "tests/integration/distributed/failover.mjs", "已验证单机 API 退出后读取回执与 Trace、MySQL 断开时拒绝写入及恢复。提交结果未知仍待验"],
+    ["F19", "F20", "F21", "tests/integration/server/control.mjs", "已验证 S3 中断时停止就绪、末槽竞争和运行中撤权，分块续传待验"],
     ["F22", "F23", "F24", "tests/fault-injection/worker/isolated.test.mjs", "已验证单独取消、过期拒绝和部分平台的进程回收，真机休眠待验"],
     ["F25", "F26", "F27", "crates/server/intelligence/tests/journey.rs", "收件箱 SSE 跨实例续读和失权断流已验证，模型断流及跨主机离线重复补传待验"],
     ["F28", "F29", "F30", "tests/integration/server/control.mjs", "已验证旧取消、双任务降额和面板竞态，原生前端重连待验"]
