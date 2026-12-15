@@ -1,4 +1,4 @@
-//! Save only a named source or defect attachment from the selected workspace.
+//! Save only a named source, private assistant or defect attachment from the selected workspace.
 //! No path, filename, bytes, credentials or arbitrary URL crosses the IPC boundary.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -6,13 +6,15 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Download {
-    DownloadRequirementOriginal {
+    #[serde(rename = "downloadRequirementOriginal")]
+    RequirementOriginal {
         params: Document,
         query: Option<Selection>,
     },
-    DownloadDefectAttachment {
-        params: Defect,
-    },
+    #[serde(rename = "downloadAgentAttachment")]
+    AgentAttachment { params: Assistant },
+    #[serde(rename = "downloadDefectAttachment")]
+    DefectAttachment { params: Defect },
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -32,11 +34,19 @@ pub struct Defect {
     defect_id: Uuid,
     attachment_id: Uuid,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Assistant {
+    workspace_id: Uuid,
+    session_id: Uuid,
+    turn_id: Uuid,
+    attachment_id: Uuid,
+}
 impl Download {
     fn route(&self, selected: &str) -> Result<String> {
         uuid(selected)?;
         match self {
-            Self::DownloadRequirementOriginal { params, query }
+            Self::RequirementOriginal { params, query }
                 if params.workspace_id.to_string() == selected && !params.document_id.is_nil() =>
             {
                 let mut route = format!("requirement-documents/{}/original", params.document_id);
@@ -48,7 +58,18 @@ impl Download {
                 }
                 Ok(route)
             }
-            Self::DownloadDefectAttachment { params }
+            Self::AgentAttachment { params }
+                if params.workspace_id.to_string() == selected
+                    && !params.session_id.is_nil()
+                    && !params.turn_id.is_nil()
+                    && !params.attachment_id.is_nil() =>
+            {
+                Ok(format!(
+                    "agent/sessions/{}/turns/{}/attachments/{}",
+                    params.session_id, params.turn_id, params.attachment_id
+                ))
+            }
+            Self::DefectAttachment { params }
                 if params.workspace_id.to_string() == selected
                     && !params.defect_id.is_nil()
                     && !params.attachment_id.is_nil() =>
@@ -183,6 +204,21 @@ mod tests {
         let w = Uuid::new_v4().to_string();
         let id = Uuid::new_v4();
         let file = Uuid::new_v4();
+        let turn = Uuid::new_v4();
+        let mut input = json!({"operation":"downloadAgentAttachment","params":{"workspaceId":w,"sessionId":id,"turnId":turn,"attachmentId":file}});
+        let command: Download = serde_json::from_value(input.clone()).unwrap();
+        assert_eq!(
+            command.route(&w).unwrap(),
+            format!("agent/sessions/{id}/turns/{turn}/attachments/{file}")
+        );
+        assert!(command.route(&file.to_string()).is_err());
+        input["params"]["turnId"] = json!(Uuid::nil());
+        assert!(
+            serde_json::from_value::<Download>(input)
+                .unwrap()
+                .route(&w)
+                .is_err()
+        );
         let mut input = json!({"operation":"downloadRequirementOriginal","params":{"workspaceId":w,"documentId":id},"query":{"attachmentId":file}});
         let command: Download = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(

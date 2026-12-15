@@ -33,6 +33,7 @@ veriq-assets = {path="../assets"}
 serde_urlencoded = "0.7"
 
 base64 = "0.22"
+image = { version = "0.25.9", default-features = false, features = ["png", "jpeg"] }
 veriq-intelligence = {path="../intelligence"}
 veriq-identity = {path="../identity"}
 veriq-plans = {path="../plans"}

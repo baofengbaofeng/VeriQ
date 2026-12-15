@@ -342,6 +342,31 @@ pub(crate) fn prepare_import(input: Value) -> Result<Value> {
     Ok(json!({"request":request,"anchors":extraction.locations}))
 }
 
+/// Reuse the bounded import parser on just the selected immutable original.
+/// No adjacent original or subsequent edit may enter this model context.
+pub fn selected_text(name: String, bytes: &[u8]) -> Result<String> {
+    let mut extraction = Extraction {
+        started: Instant::now(),
+        remaining: 16 * MIB,
+        text_bytes: 0,
+        locations: BTreeMap::new(),
+        file: String::new(),
+    };
+    extraction.extract(&File {
+        name,
+        data_base64: STANDARD.encode(bytes),
+    })?;
+    if extraction.locations.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(extraction
+        .locations
+        .into_iter()
+        .map(|(key, value)| format!("{key}: {value}"))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

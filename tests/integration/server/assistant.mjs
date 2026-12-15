@@ -1,8 +1,20 @@
+import { assistantFiles } from "./assistant-files.mjs";
 import { approvals } from "./assistant-approval.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-export async function privateAssistant({ a, b, session, workspaceId, providerId, pause, resume, seen, calls }) {
+export async function privateAssistant({
+    imageSupport,
+    a,
+    b,
+    session,
+    workspaceId,
+    providerId,
+    pause,
+    resume,
+    seen,
+    calls,
+}) {
     const root = "/api/v1/workspaces/" + workspaceId + "/agent/";
     const headers = { "content-type": "application/json", authorization: "Bearer " + session.token };
     const send = (origin, path, body, method = body === undefined ? "GET" : "POST") =>
@@ -85,7 +97,8 @@ export async function privateAssistant({ a, b, session, workspaceId, providerId,
         const { followTasks } = await import("./assistant-tasks.mjs");
         await followTasks(request, a, b, path, process.env.VERIQ_TEST_ASSISTANT_RUN);
     }
-    const revoked = await approvals({a,b,request,calls,headers,root});
+    await assistantFiles({ imageSupport, a, b, request, send, headers, root, calls });
+    const revoked = await approvals({ a, b, request, calls, headers, root });
     const change = { defaultProviderId: null, agentProviderId: null };
     pause();
     const withheld = request(b, turns, { requestId: randomUUID(), text: "This answer will be withheld." }, 409);

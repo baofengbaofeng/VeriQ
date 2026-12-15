@@ -256,6 +256,14 @@ impl App {
                 "/api/v1/workspaces/{wid}/test-defects",
                 get(http).post(defects::upload),
             )
+            .route(
+                "/api/v1/workspaces/{wid}/agent/sessions/{sid}/turns",
+                get(http).post(defects::upload),
+            )
+            .route(
+                "/api/v1/workspaces/{wid}/agent/sessions/{sid}/turns/stream",
+                axum::routing::post(defects::upload),
+            )
             .route("/metrics", get(http))
             .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
             .with_state(self);
@@ -397,8 +405,11 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
             || (matches!(p, ["workspaces", _, "table-queries", ..])
                 && r.body.len() <= tables::LIMIT)
             || r.method == "PUT"
-            || (matches!(p, ["workspaces", _, "test-defects"])
-                && r.method == "POST"
+            || (matches!(
+                p,
+                ["workspaces", _, "test-defects"]
+                    | ["workspaces", _, "agent", "sessions", _, "turns", ..]
+            ) && r.method == "POST"
                 && r.body.len() <= defects::LIMIT),
         INVALID,
     )?;

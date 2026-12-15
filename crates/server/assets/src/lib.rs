@@ -10,7 +10,7 @@ pub use datasets::{
     public_field,
 };
 mod import;
-pub use import::File as Attachment;
+pub use import::{File as Attachment, selected_text};
 pub use quality::{Attachments, open_defect, select_retest};
 pub use requirements::attachment;
 mod quality;
@@ -18,7 +18,9 @@ pub use quality::create_assignment;
 mod requirements;
 mod versions;
 pub use datasets::pools::evidence::Policy as DatabasePolicy;
-pub use versions::{model_key, resolve, seal_connection, seal_model_key};
+pub use versions::{
+    assistant_file, model_key, resolve, seal_assistant_file, seal_connection, seal_model_key,
+};
 
 /// Aggregate registry size and in-flight reads. Never expose source labels.
 pub fn source_pool_occupancy() -> (usize, usize) {

@@ -157,6 +157,7 @@ pub async fn cloud_open(
     id: String,
 ) -> Result<String> {
     check(&window)?;
+    let _bulk = command.bulk_slot()?;
     let preparing = PREPARE_STREAMS.try_acquire().map_err(|_| "STREAM_BUSY")?;
     let (target, slot) = {
         let mut host = session.lock().await;

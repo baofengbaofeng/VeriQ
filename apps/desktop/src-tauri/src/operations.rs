@@ -364,6 +364,15 @@ impl Operation {
                 10 * 1024 * 1024 + 4096
             }
             "importRequirementDocument" | "createTestDefect" => 32 * 1024 * 1024,
+            "submitAgentTurn" | "streamAgentTurn"
+                if self.data.as_ref().is_some_and(|data| {
+                    data["attachments"]
+                        .as_array()
+                        .is_some_and(|files| !files.is_empty())
+                }) =>
+            {
+                10 * 4 * (10usize * 1024 * 1024).div_ceil(3) + 256 * 1024
+            }
             "submitAgentTurn" | "streamAgentTurn" => 131072,
             _ => 1024 * 1024,
         }
@@ -700,6 +709,12 @@ mod tests {
         let t = target();
         let mut command = json!({"operation":"streamAgentTurn","params":{"workspaceId":t.selected,"sessionId":key()},"data":{"requestId":key(),"text":"中文 🧪","domain":"AUTO","delegationMode":"AUTO"}});
         assert!(build(&t, command.clone(), true).is_ok());
+        command["data"]["attachments"] = json!([{"name":"large.txt","mediaType":"text/plain","dataBase64":"YWJj".repeat(34000)}]);
+        assert!(build(&t, command.clone(), true).is_ok());
+        command["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("attachments");
         command["data"]["text"] = json!(" \t ");
         assert!(build(&t, command.clone(), true).is_err());
         command["data"]["text"] = json!("question");

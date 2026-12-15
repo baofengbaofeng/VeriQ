@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 const { chromium, expect } = createRequire(resolve("web/package.json"))("@playwright/test");
@@ -28,12 +29,30 @@ export async function checkAssistant(baseURL, workspace, workspaceName) {
         await page.getByRole("button", { name: /^(Open Agent window|打开 Agent 窗口)$/ }).click();
         await page.getByRole("button", { name: /^(New conversation|新建会话)$/ }).click();
         await page.getByRole("textbox", { name: /^(Message|消息)$/ }).fill("Cover an empty cart");
+        const original = Buffer.from("A cart may be empty. 购物车可以为空。\n");
+        await page.locator('.vq-agent-composer-attachments input[type="file"]').first().setInputFiles({
+            name: "cart-conditions.txt",
+            mimeType: "text/plain",
+            buffer: original,
+        });
+        await expect(
+            page.locator(".vq-agent-attachment-name").filter({ hasText: "cart-conditions.txt" }).first(),
+        ).toBeVisible();
         const [response] = await Promise.all([
             page.waitForResponse((res) => res.url().endsWith("/turns/stream")),
             page.getByRole("button", { name: /^(Send|发送)$/ }).click(),
         ]);
         assert.equal(response.status(), 200);
         await expect(page.getByText("Include an empty cart.", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+        const attachment = page
+            .locator(".vq-agent-attachment")
+            .filter({ hasText: "cart-conditions.txt" })
+            .locator("a[download]");
+        await expect(attachment).toBeVisible();
+        const [download] = await Promise.all([page.waitForEvent("download"), attachment.click()]);
+        assert.equal(download.suggestedFilename(), "cart-conditions.txt");
+        assert.deepEqual(await readFile(await download.path()), original);
+        console.log("PASS private React assistant attachment sent with SSE and downloaded byte for byte");
         await page.getByRole("textbox", { name: /^(Message|消息)$/ }).fill("Propose the UI cart");
         await page.getByRole("button", { name: /^(Send|发送)$/ }).click();
         const confirm = page.getByRole("button", { name: /^(Confirm save resource draft|确认保存资源草稿)$/ });

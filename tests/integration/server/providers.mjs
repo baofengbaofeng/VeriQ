@@ -1,3 +1,4 @@
+import { inspectMaterials } from "./assistant-files.mjs";
 import { reply } from "./assistant-approval.mjs";
 import { answer, workspaceGeneration } from "./workspace-generation.mjs";
 // Both APIs share only the MySQL ledger. A private CA and a randomized key keep this fixture local.
@@ -59,9 +60,11 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
         res.end();
         return;
     }
-    const text = body.messages[0].content.startsWith("Answer the user's question")
-        ? reply(body)
-        : answer(body, secrets[0]);
+    const text = Array.isArray(body.messages[0].content)
+        ? inspectMaterials(body.messages[0].content, anthropic)
+        : body.messages[0].content.startsWith("Answer the user's question")
+          ? reply(body)
+          : answer(body, secrets[0]);
     res.setHeader("content-type", "application/json");
     res.end(
         JSON.stringify(
@@ -191,6 +194,7 @@ try {
             });
             const { privateAssistant } = await import("./assistant.mjs");
             await privateAssistant({
+                imageSupport: (enabled) => call(b, path, { ...config, supportsImages: enabled }, 200, "PUT"),
                 a,
                 b,
                 session,

@@ -75,6 +75,7 @@ v32=database/mysql/migrations/0032_offline_packages/up.sql
 v33=database/mysql/migrations/0033_offline_uploads/up.sql
 v34=database/mysql/migrations/0034_draft_trials/up.sql
 v35=database/mysql/migrations/0035_worker_isolation/up.sql
+v36=database/mysql/migrations/0036_assistant_files/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
@@ -111,6 +112,7 @@ source_db veriq_dr_test < "$v32"
 source_db veriq_dr_test < "$v33"
 source_db veriq_dr_test < "$v34"
 source_db veriq_dr_test < "$v35"
+source_db veriq_dr_test < "$v36"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
@@ -147,7 +149,8 @@ INSERT INTO schema_versions(version,digest) VALUES
  (32,UNHEX('$(sha256sum < "$v32" | cut -d' ' -f1)')),
  (33,UNHEX('$(sha256sum < "$v33" | cut -d' ' -f1)')),
  (34,UNHEX('$(sha256sum < "$v34" | cut -d' ' -f1)')),
- (35,UNHEX('$(sha256sum < "$v35" | cut -d' ' -f1)'));
+ (35,UNHEX('$(sha256sum < "$v35" | cut -d' ' -f1)')),
+ (36,UNHEX('$(sha256sum < "$v36" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
 SET @w=LAST_INSERT_ID(), @file=UUID(), @sha=SHA2('offline proof',256);
 INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine)

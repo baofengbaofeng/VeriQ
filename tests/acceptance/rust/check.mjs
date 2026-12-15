@@ -168,6 +168,9 @@ assert.ok(readFileSync(join(root, sources.offlineInstaller), "utf8").includes(so
 const oauth = matrix.employeeOAuth;
 for (const path of [oauth.implementation, oauth.test, oauth.contract]) assert.ok(existsSync(join(root, path)));
 const spec = JSON.parse(readFileSync(join(root, oauth.contract), "utf8"));
+const agentFile = spec.paths["/api/v1/workspaces/{wid}/agent/sessions/{id}/turns/{turnId}/attachments/{attachmentId}"];
+assert.equal(agentFile.get.responses[200].content["application/octet-stream"].schema.format, "binary");
+assert.ok(existsSync(join(root, "tests/integration/server/assistant-files.mjs")));
 for (const key of ["api", "domain", "stdio", "integration", "browser"]) {
     assert.ok(existsSync(join(root, matrix.mcpReview[key])));
 }
@@ -492,6 +495,7 @@ for (const path of [
     schema.offlineMigration,
     schema.transferMigration,
     schema.trialMigration,
+    schema.isolationMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -508,8 +512,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 35);
-assert.equal(schema.columns, 1229);
+assert.equal(schema.version, 36);
+assert.equal(schema.columns, 1239);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -542,6 +546,7 @@ for (const migration of [
     schema.offlineMigration,
     schema.transferMigration,
     schema.trialMigration,
+    schema.isolationMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

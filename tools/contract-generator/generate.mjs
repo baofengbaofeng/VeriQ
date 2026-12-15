@@ -1940,6 +1940,9 @@ for (const op of [
     read(sessionDetail).responses[200].content = aiJson("AgentSessionDTO");
     read(agentTurns, find).responses[200].content = aiJson("AgentTurnDTOPageEnvelope/properties/data");
     read(agentTurns + "/{turnId}").responses[200].content = aiJson("AgentTurnDTO");
+    read(agentTurns + "/{turnId}/attachments/{attachmentId}").responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
     read(followups, { ...find, runId: uuid }).responses[200].content = aiJson("AgentTaskCollection");
     for (const [method, route, input, output, code = 200] of [
         ["put", "agent/settings", "AgentSettingsWrite", "AgentSettingsDTO"],

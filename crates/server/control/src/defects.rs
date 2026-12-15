@@ -5,7 +5,7 @@ use veriq_assets::{Attachment, Attachments};
 mod query_views;
 pub(super) use query_views::repair;
 
-// Only the registration route accepts ten 10 MiB files. Bound concurrent
+// Defects and assistant turns accept ten 10 MiB files. Bound concurrent
 // buffering separately from the connection pools, before reading the body.
 pub(super) const LIMIT: usize = 10 * 4 * (10usize * 1024 * 1024).div_ceil(3) + 256 * 1024;
 pub(super) async fn upload(state: State<App>, request: axum::extract::Request) -> Response {

@@ -522,6 +522,23 @@ fn seal_scoped(scope: &str, workspace: i64, id: &str, password: &str) -> Result<
     if password.is_empty() || password.len() > 16384 || password.contains('\0') {
         return Err(INVALID);
     }
+    seal_bytes(scope, workspace, id, password.as_bytes())
+}
+pub fn seal_assistant_file(
+    workspace: i64,
+    owner: i64,
+    turn: &str,
+    file: &str,
+    bytes: &[u8],
+) -> Result<Vec<u8>> {
+    seal_bytes(
+        "assistant",
+        workspace,
+        &format!("{owner}:{turn}:{file}"),
+        bytes,
+    )
+}
+fn seal_bytes(scope: &str, workspace: i64, id: &str, bytes: &[u8]) -> Result<Vec<u8>> {
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let aad = format!("veriq:{scope}:{workspace}:{id}");
     let mut sealed = nonce.to_vec();
@@ -530,7 +547,7 @@ fn seal_scoped(scope: &str, workspace: i64, id: &str, password: &str) -> Result<
             .encrypt(
                 &nonce,
                 Payload {
-                    msg: password.as_bytes(),
+                    msg: bytes,
                     aad: aad.as_bytes(),
                 },
             )
@@ -549,6 +566,26 @@ pub fn model_key(workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<St
     open_scoped("model", workspace, id, sealed)
 }
 fn open_scoped(scope: &str, workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {
+    let bytes = open_bytes(scope, workspace, id, sealed)?;
+    Ok(Zeroizing::new(
+        String::from_utf8(bytes).map_err(|_| VAULT_ERROR)?,
+    ))
+}
+pub fn assistant_file(
+    workspace: i64,
+    owner: i64,
+    turn: &str,
+    file: &str,
+    sealed: &[u8],
+) -> Result<Vec<u8>> {
+    open_bytes(
+        "assistant",
+        workspace,
+        &format!("{owner}:{turn}:{file}"),
+        sealed,
+    )
+}
+fn open_bytes(scope: &str, workspace: i64, id: &str, sealed: &[u8]) -> Result<Vec<u8>> {
     let (nonce, msg) = sealed.split_at_checked(12).ok_or(VAULT_ERROR)?;
     let aad = format!("veriq:{scope}:{workspace}:{id}");
     let bytes = vault()?
@@ -560,7 +597,5 @@ fn open_scoped(scope: &str, workspace: i64, id: &str, sealed: &[u8]) -> Result<Z
             },
         )
         .map_err(|_| VAULT_ERROR)?;
-    Ok(Zeroizing::new(
-        String::from_utf8(bytes).map_err(|_| VAULT_ERROR)?,
-    ))
+    Ok(bytes)
 }

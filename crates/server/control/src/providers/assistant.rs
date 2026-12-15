@@ -1,6 +1,7 @@
 //! Private assistant sessions and workspace-level model selection.
 use super::*;
 mod approval;
+mod files;
 pub(crate) mod tasks;
 mod turns;
 
@@ -165,7 +166,9 @@ pub(crate) async fn handle(
     tail: &[&str],
 ) -> Result<Response> {
     checked(
-        r.body.len() <= 131072 && (r.query.is_empty() || r.method == "GET"),
+        (r.body.len() <= 131072
+            || matches!((r.method, tail), ("POST", ["sessions", _, "turns", ..])))
+            && (r.query.is_empty() || r.method == "GET"),
         INVALID,
     )?;
     if let ("POST", ["sessions", sid, "turns", rest @ ..]) = (r.method, tail) {
@@ -196,6 +199,20 @@ pub(crate) async fn handle(
             session(&owned(&mut tx, a, sid, false).await?, wid)
         }
         ("PATCH" | "DELETE", ["sessions", sid]) => change(&mut tx, r, a, wid, Some(sid)).await?,
+        ("GET", ["sessions", sid, "turns", tid, "attachments", file]) if r.query.is_empty() => {
+            let data = files::download(&mut tx, a, sid, tid, file).await?;
+            audit(
+                &mut tx,
+                a.w,
+                &a.uid.to_string(),
+                "agent.attachment.download",
+                file,
+                r.rid,
+            )
+            .await?;
+            tx.commit().await?;
+            return attachment_response(data).await;
+        }
         ("GET", ["sessions", sid, "turns", rest @ ..]) => {
             turns::read(&mut tx, r, a, sid, rest).await?
         }
