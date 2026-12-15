@@ -26,11 +26,13 @@ pub struct Input {
     attempt_id: Uuid,
     artifact_id: Uuid,
     action: Action,
+    preferences: Option<crate::trace::Preferences>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Action {
     Preview,
+    Trace,
     Save,
 }
 
@@ -271,6 +273,11 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
         input.authorize(&host, epoch).await?;
         (epoch, input.resolve(&host).await?)
     };
+    match (&input.action, &input.preferences) {
+        (Action::Trace, Some(prefs)) if entry.kind == "TRACE" => prefs.check()?,
+        (Action::Preview | Action::Save, None) => {}
+        _ => return Err("TRACE_VIEWER_INVALID"),
+    }
     if matches!(input.action, Action::Preview) && entry.kind != "SCREENSHOT" {
         return Err("SCREENSHOT_REQUIRED");
     }
@@ -287,7 +294,7 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
             None => return Ok(()),
             Some(path) => Some(path),
         },
-        Action::Preview => None,
+        Action::Preview | Action::Trace => None,
     };
     check(&window)?;
     let source = {
@@ -303,13 +310,22 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
         input.authorize(&host, epoch).await?;
     }
     let Some(path) = path else {
-        let html = tokio::task::spawn_blocking(move || {
+        let trace = matches!(input.action, Action::Trace);
+        let data = tokio::task::spawn_blocking(move || {
             entry.verify(&bytes)?;
-            crate::preview::decode(bytes)
+            if trace {
+                Ok(bytes)
+            } else {
+                crate::preview::decode(bytes)
+            }
         })
         .await
         .map_err(|_| INVALID)??;
-        let viewer = crate::preview::create(&window, html).await?;
+        let viewer = if trace {
+            crate::trace::create(&window, data, input.preferences.as_ref().ok_or(INVALID)?).await?
+        } else {
+            crate::preview::create(&window, data).await?
+        };
         let mut host = session.lock().await;
         if let Err(err) = input
             .authorize(&host, epoch)
@@ -320,7 +336,12 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
             let _ = viewer.destroy();
             return Err(err);
         }
-        if let Some(previous) = host.streams.screenshot.replace(viewer) {
+        let slot = if trace {
+            &mut host.streams.trace
+        } else {
+            &mut host.streams.screenshot
+        };
+        if let Some(previous) = slot.replace(viewer) {
             let _ = previous.destroy();
         }
         return Ok(());

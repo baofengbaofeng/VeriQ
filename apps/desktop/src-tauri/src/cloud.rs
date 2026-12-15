@@ -26,12 +26,16 @@ struct Slot {
 #[derive(Default)]
 pub struct Directory {
     pub(super) epoch: u64,
+    pub(super) trace: Option<WebviewWindow>,
     pub(super) screenshot: Option<WebviewWindow>,
     handles: BTreeMap<String, Arc<Slot>>,
 }
 impl Directory {
     pub fn clear(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
+        if let Some(window) = self.trace.take() {
+            let _ = window.destroy();
+        }
         if let Some(window) = self.screenshot.take() {
             let _ = window.destroy();
         }

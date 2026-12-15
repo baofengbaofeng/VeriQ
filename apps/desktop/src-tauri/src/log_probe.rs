@@ -8,11 +8,11 @@ pub(super) fn collect_diagnostics(app: AppHandle, lines: Vec<String>) {
 }
 
 #[tauri::command]
-pub(super) fn screenshot_count(app: AppHandle) -> usize {
+pub(super) fn evidence_window_count(app: AppHandle) -> usize {
     use tauri::Manager;
     app.webview_windows()
         .keys()
-        .filter(|label| label.starts_with("screenshot-"))
+        .filter(|label| label.starts_with("screenshot-") || label.starts_with("trace-"))
         .count()
 }
 

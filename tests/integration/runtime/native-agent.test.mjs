@@ -253,6 +253,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "viewer cannot stop",
             "preview mismatch",
             "isolated preview",
+            "isolated trace",
             "local save",
             "cloud save",
             "tampered",
@@ -288,7 +289,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
         assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS isolated preview with logout cleanup, confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS isolated screenshot and Playwright trace actions with dark theme and logout cleanup, confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
 });

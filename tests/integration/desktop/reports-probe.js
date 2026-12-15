@@ -68,7 +68,16 @@ window.addEventListener("load", async () => {
             "preview mismatch",
         );
         await preview(false, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-        check((await window.__TAURI_INTERNALS__.invoke("screenshot_count")) === 1, "isolated preview");
+        check((await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) === 1, "isolated preview");
+        await bridge.artifact({
+            local: true,
+            runId,
+            attemptId,
+            artifactId,
+            action: "trace",
+            preferences: { language: "zh", theme: "dark" },
+        });
+        check((await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) === 2, "isolated trace");
         const save = (local) =>
             bridge.artifact({
                 local,
@@ -94,10 +103,10 @@ window.addEventListener("load", async () => {
         const stopped = (await bridge.state()).agent;
         check(stopped.pid === 0 && !stopped.online, "stopped");
         await bridge.logout();
-        for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("screenshot_count")) > 0; i++) {
+        for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) > 0; i++) {
             await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        check((await window.__TAURI_INTERNALS__.invoke("screenshot_count")) === 0, "preview closed");
+        check((await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) === 0, "preview closed");
     } catch (e) {
         lines.push("FAILED", String(e).slice(0, 80));
     }

@@ -11,6 +11,7 @@ mod lifecycle;
 mod operations;
 mod preview;
 mod recording;
+mod trace;
 
 use ipc::{Command, Scope};
 use reqwest::{Client, Url};
@@ -653,7 +654,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             logout,
             lifecycle,
             #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
-            log_probe::screenshot_count,
+            log_probe::evidence_window_count,
             #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
             log_probe::collect_diagnostics
         ])

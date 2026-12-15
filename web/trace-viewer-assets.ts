@@ -116,11 +116,12 @@ function reportViewerFiles() {
 /**
  * Ship the pinned upstream viewer under a dedicated service-worker scope.
  */
-export function traceViewerAssets(): Plugin {
+export function traceViewerAssets(options: { native?: boolean } = {}): Plugin {
     const files = reportViewerFiles();
     return {
         name: "veriq-trace-viewer",
         configureServer(server) {
+            if (options.native) return;
             server.middlewares.use(`/${directory}/`, (request, response) => {
                 const path = (request.url ?? "").split("?", 1)[0]?.replace(/^\//, "") ?? "";
                 const file = files.get(path);
@@ -141,7 +142,13 @@ export function traceViewerAssets(): Plugin {
         },
         generateBundle() {
             for (const [name, source] of files)
-                this.emitFile({ type: "asset", fileName: `${directory}/${name}`, source });
+                this.emitFile({
+                    type: "asset",
+                    // The native viewer has its own HTTP origin. Keep its templates
+                    // out of Tauri's application HTML and IPC initialization.
+                    fileName: options.native ? `native-viewer/${name}.bin` : `${directory}/${name}`,
+                    source,
+                });
         },
     };
 }
