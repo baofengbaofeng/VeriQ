@@ -256,6 +256,19 @@ pub async fn enqueue(
     key: String,
     scheduled: Option<NaiveDateTime>,
 ) -> Result<Value> {
+    enqueue_by(db, p, uid, uid, key, scheduled).await
+}
+
+// plan_runs records the accountable workspace member. Run ownership, job
+// authorization and the audit actor remain the actual submitting principal.
+pub async fn enqueue_by(
+    db: &mut Db,
+    p: &MySqlRow,
+    uid: i64,
+    member: i64,
+    key: String,
+    scheduled: Option<NaiveDateTime>,
+) -> Result<Value> {
     let w: i64 = p.get("workspace_id");
     let version: i64 = p.get("revision");
     let plan: i64 = p.get("id");
@@ -285,7 +298,7 @@ pub async fn enqueue(
     }
     if original == run {
         query("INSERT INTO plan_runs(workspace_id,plan_id,plan_revision,run_id,scheduled_at,matrix_hash,sequential,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
-            .bind(w).bind(plan).bind(version).bind(pk).bind(scheduled).bind(hash(matrix.clone())).bind(sequential).bind(uid).bind(uid).execute(&mut *db).await?;
+            .bind(w).bind(plan).bind(version).bind(pk).bind(scheduled).bind(hash(matrix.clone())).bind(sequential).bind(member).bind(uid).execute(&mut *db).await?;
         let rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
         for (index, job) in rows.into_iter().enumerate() {
             let job_id=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")

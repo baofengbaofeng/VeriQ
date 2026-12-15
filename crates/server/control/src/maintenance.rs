@@ -54,7 +54,9 @@ const FIXTURE_BINDINGS: &str =
     include_str!("../../../../database/mysql/migrations/0020_fixture_bindings/up.sql");
 const CONSOLE_PLANS: &str =
     include_str!("../../../../database/mysql/migrations/0021_console_plans/up.sql");
-const MIGRATIONS: [(i64, &str); 21] = [
+const EXECUTION_TOKENS: &str =
+    include_str!("../../../../database/mysql/migrations/0022_execution_tokens/up.sql");
+const MIGRATIONS: [(i64, &str); 22] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -76,6 +78,7 @@ const MIGRATIONS: [(i64, &str); 21] = [
     (19, EXECUTION_BINDINGS),
     (20, FIXTURE_BINDINGS),
     (21, CONSOLE_PLANS),
+    (22, EXECUTION_TOKENS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -172,7 +175,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "c6ea6a6b2e3139fb9401eba9758405dbdb7b701fce8daa4eeb26e0e6534dd80d",
+            == "10f5388213f8aecf74c5c14081cffbae61cd5d7c12effd2ebf98d69f8b011d7e",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -307,6 +310,11 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
 
 pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     let planned = veriq_plans::tick(&app.pool).await?;
+    let mut revocations = app.pool.begin().await?;
+    let stopped = plan_tokens::reconcile(&mut revocations)
+        .await
+        .map_err(|_| anyhow::anyhow!("plan grant check failed"))?;
+    revocations.commit().await?;
     let mut tx = app.pool.begin().await?;
     // The locked rows are the shard lease. A process failure rolls back the whole batch.
     let expired=query("SELECT id,workspace_id,public_id,phase,job_id FROM attempts WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
@@ -344,7 +352,7 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
             tracing::error!(target:"veriq",event="capacity.drift",pool_id,occupied,held);
         }
     }
-    Ok(planned || !expired.is_empty())
+    Ok(stopped || planned || !expired.is_empty())
 }
 
 // A correlated UPDATE can mix current (locking) pool reads with an older reservation

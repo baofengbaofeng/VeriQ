@@ -13,7 +13,8 @@ export async function business(secret, fixtureSecret) {
     const hits = [];
     const cleanup = new Map();
     let refuseCleanup = false,
-        duplicateLink = false;
+        duplicateLink = false,
+        hold = false;
     const server = createServer(async (req, res) => {
         if (req.headers.authorization === "Bearer " + fixtureSecret) {
             res.setHeader("content-type", "application/json");
@@ -52,6 +53,12 @@ export async function business(secret, fixtureSecret) {
         }
         if (req.url === "/") {
             hits.push("page");
+            if (hold) {
+                hold = false;
+                hits.push("awaiting cancellation");
+                res.once("close", () => hits.push("browser disconnected"));
+                return;
+            }
             if (duplicateLink) {
                 duplicateLink = false;
                 return res
@@ -70,6 +77,9 @@ export async function business(secret, fixtureSecret) {
     const origin = "http://127.0.0.1:" + server.address().port;
     return {
         hits,
+        blockNextPage: () => {
+            hold = true;
+        },
         failReadOnce: () => {
             duplicateLink = true;
         },
@@ -331,6 +341,59 @@ export async function exercise({
             const runId = await checkPlans(ws, created);
             await call(b, path + "/" + runId + "/cancel", token, {});
         }
+        // The service identity has no interactive login. Its 24-hour grant
+        // permits only the named plans and never exposes an employee's runs.
+        const directory = base + "/service-accounts";
+        const ci = await call(a, directory, token, { name: "External CI " + randomUUID() }, 201);
+        const keys = directory + "/" + ci.id + "/tokens";
+        const authority = { purpose: "EXECUTION", operations: ["trigger", "read", "cancel"], planIds: [created.id] };
+        for (const changes of [
+            { operations: ["trigger", "trigger"] },
+            { operations: [] },
+            { operations: ["edit"] },
+            { planIds: [randomUUID()] },
+            { planIds: [created.id, created.id] },
+            { planIds: [] },
+        ]) {
+            await call(a, keys, token, { ...authority, ...changes }, 422);
+        }
+        const grantToken = await call(a, keys, token, authority, 201);
+        const reader = await call(b, keys, token, { ...authority, operations: ["read"] }, 201);
+        const deploy = await call(b, keys, token, { purpose: "RUNTIME_ENROLLMENT" }, 201);
+        const issued = await call(a, keys + "?status=ISSUED&sort=expiresAt:desc", token);
+        assert.equal(issued.total, 3);
+        assert.deepEqual(
+            (await call(b, keys + "?purpose=EXECUTION&size=1", token)).items.map((x) => x.planIds),
+            [[created.id]],
+        );
+        assert.equal((await call(b, directory + "?id=" + ci.id, token)).items[0].activeTokenCount, 3);
+        for (const key of [grantToken, reader, deploy]) {
+            assert.ok(!JSON.stringify(issued).includes(key.token));
+            assert.ok(issued.items.some((item) => item.id === key.id && !Object.hasOwn(item, "token")));
+        }
+        const dispatch = (key, id, status = 200, plan = created.id) =>
+            call(a, plans + "/" + plan + "/trigger", key.token, {}, status, { "Idempotency-Key": id });
+        await call(b, keys, viewer, undefined, 403);
+        await call(a, keys, grantToken.token, undefined, 403);
+        await call(a, plans, grantToken.token, undefined, 403);
+        await dispatch(reader, randomUUID(), 403);
+        await dispatch(grantToken, randomUUID(), 403, randomUUID());
+        const externalId = randomUUID();
+        const external = await dispatch(grantToken, externalId);
+        const externalPath = path + "/" + external.runId;
+        assert.equal((await dispatch(grantToken, externalId)).decision, "REUSED");
+        assert.equal((await call(b, externalPath, reader.token)).triggerKind, "HTTP_TRIGGER");
+        await call(a, path + "/" + batch.runId, reader.token, undefined, 403);
+        await call(b, externalPath + "/cancel", reader.token, {}, 403);
+        await call(b, externalPath + "/cancel", grantToken.token, {});
+        assert.equal((await call(a, externalPath, reader.token)).outcome, "CANCELLED");
+        const revocable = await dispatch(grantToken, randomUUID());
+        await call(a, keys + "/" + grantToken.id + "/revoke", token, {});
+        await call(b, keys + "/" + grantToken.id + "/revoke", token, {});
+        await call(b, externalPath, grantToken.token, undefined, 403);
+        await dispatch(grantToken, externalId, 403);
+        await poll(async () => (await call(a, path + "/" + revocable.runId, reader.token)).outcome === "CANCELLED");
+        assert.equal((await call(b, keys + "?purpose=EXECUTION&status=REVOKED", token)).total, 1);
         const submission = randomUUID();
         await call(a, detail + "/trigger", token, {}, 422);
         const receipts = await Promise.all([a, b].map((host) => submit(host, submission)));
@@ -355,7 +418,8 @@ export async function exercise({
             maxCaseRetries: 1,
         };
         assert.equal((await revise(next)).revision, 3);
-        const queued = await submit(b);
+        const active = await call(a, keys, token, authority, 201);
+        const queued = await dispatch(active, randomUUID());
         await sleep(1300);
         assert.equal((await read(queued)).state, "QUEUED");
         assert.equal((await read(first)).state, "QUEUED");
@@ -389,6 +453,35 @@ export async function exercise({
         ]) {
             assert.equal(inbox.items.find((i) => i.runId === target.runId)?.outcome, expected);
         }
+        assert.equal((await call(a, path + "/" + queued.runId, reader.token)).outcome, "UNSTABLE");
+        fixture.blockNextPage();
+        const inFlight = await dispatch(active, randomUUID());
+        await poll(() => fixture.hits.includes("awaiting cancellation"));
+        const beforeRevoke = await read(inFlight);
+        assert.equal(beforeRevoke.state, "RUNNING");
+        assert.equal(beforeRevoke.items[0].capacity, "HELD");
+        await call(b, keys + "/" + active.id + "/revoke", token, {});
+        await call(a, path + "/" + inFlight.runId, active.token, undefined, 403);
+        const stopped = await poll(async () => {
+            const state = await read(inFlight);
+            return state.state === "FINISHED" && state;
+        });
+        assert.equal(stopped.items.length, 3);
+        assert.ok(stopped.items.slice(1).every((j) => j.state === "SKIPPED" && !j.attemptId));
+        assert.ok(fixture.hits.includes("browser disconnected"));
+        const proof = await call(b, "reports/" + stopped.items[0].attemptId, token);
+        assert.equal(proof.capacity, "RELEASED");
+        assert.ok(proof.proof);
+        assert.notEqual(proof.outcome, "PASSED");
+        inspect(JSON.stringify(proof));
+        console.log(
+            "PASS active CI grant revocation closes Chromium, skips remaining jobs and releases capacity with proof",
+        );
+        await call(a, directory + "/" + ci.id + "/disable", token, {});
+        await call(b, externalPath, reader.token, undefined, 403);
+        console.log(
+            "PASS plan-specific CI grant, token metadata, operation limits, owned runs, revocation and queued cancellation",
+        );
         await update(b, detail, "DELETE", { revision: 1 }, 409);
         await update(b, detail, "DELETE", { revision: 3 }, 200);
         assert.equal((await call(a, plans + "?archived=true", token)).items[0].id, created.id);

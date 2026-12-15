@@ -1,5 +1,5 @@
-//! Deployment principals cannot start employee sessions or trigger CI jobs.
-//! The only bearer issued here exchanges once for a device in the same workspace.
+//! Noninteractive principals. Single-use device codes and scoped execution
+//! grants use separate storage and cannot be exchanged for each other.
 use super::*;
 use auth::Access;
 
@@ -42,7 +42,7 @@ fn created(value: Value) -> Response {
     (StatusCode::CREATED, Json(value)).into_response()
 }
 
-const LIVE:&str="t.deleted=0 AND t.consumed_at IS NULL AND t.expires_at>UTC_TIMESTAMP(6)
+pub(super) const LIVE:&str="t.deleted=0 AND t.consumed_at IS NULL AND t.expires_at>UTC_TIMESTAMP(6)
  AND EXISTS(SELECT 1 FROM effective_memberships m WHERE m.account_id=t.created_by AND m.workspace_id=t.workspace_id
  AND m.revision=t.issuer_revision AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace')))";
 
@@ -87,15 +87,17 @@ async fn list(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Response>
       AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',s.name,u.public_id)))>0),
       windowed AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM matching ORDER BY {order} LIMIT ? OFFSET ?)
       SELECT totals.n,x.*,COALESCE(NULLIF(p.display_name,''),issuer.email) AS creator,
-      (SELECT MAX(t.created_at) FROM service_enrollments t WHERE t.workspace_id=? AND t.service_id=x.id) AS last_issued,
-      (SELECT COUNT(*) FROM service_enrollments t WHERE t.workspace_id=? AND t.service_id=x.id AND {LIVE}) AS active_count,
+      (SELECT MAX(g.created_at) FROM (SELECT created_at,service_id FROM service_enrollments WHERE workspace_id=? UNION ALL
+        SELECT created_at,service_id FROM execution_tokens WHERE workspace_id=?) g WHERE g.service_id=x.id) AS last_issued,
+      (SELECT COUNT(*) FROM service_enrollments t WHERE t.workspace_id=? AND t.service_id=x.id AND {LIVE}) +
+      (SELECT COUNT(*) FROM execution_tokens t WHERE t.workspace_id=? AND t.service_id=x.id AND {}) AS active_count,
       (SELECT COUNT(*) FROM device_permissions dp JOIN runtimes d ON d.id=dp.runtime_id AND d.deleted=0
        WHERE dp.workspace_id=? AND dp.owner_id=x.account_id AND dp.deleted=0) AS devices
       FROM (SELECT COUNT(*) AS n FROM matching) totals LEFT JOIN windowed x ON TRUE
       LEFT JOIN accounts issuer ON issuer.id=x.created_by
-      LEFT JOIN account_profiles p ON p.account_id=x.created_by AND p.deleted=0 ORDER BY x.pos"))
+      LEFT JOIN account_profiles p ON p.account_id=x.created_by AND p.deleted=0 ORDER BY x.pos",plan_tokens::LIVE))
         .bind(a.w).bind(&target).bind(&target).bind(p.disabled).bind(p.disabled).bind(p.q.trim())
-        .bind(size).bind((page-1)*size).bind(a.w).bind(a.w).bind(a.w).fetch_all(db).await?;
+        .bind(size).bind((page-1)*size).bind(a.w).bind(a.w).bind(a.w).bind(a.w).bind(a.w).fetch_all(db).await?;
     let total: i64 = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
@@ -125,6 +127,11 @@ pub(super) async fn handle(
     checked(a.workspace, FORBIDDEN)?;
     if r.method == "GET" && rest.is_empty() {
         return list(db, a, wid, r.query).await;
+    }
+    if r.method == "GET"
+        && let [account, "tokens"] = rest
+    {
+        return plan_tokens::list(db, a, account, r.query).await;
     }
     checked(r.method == "POST", MISSING)?;
     checked(r.query.is_empty(), INVALID)?;
@@ -169,6 +176,8 @@ pub(super) async fn handle(
                     .await?;
                 query("UPDATE service_enrollments SET deleted=1,updated_by=? WHERE workspace_id=? AND service_id=? AND consumed_at IS NULL AND deleted=0")
                     .bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
+                query("UPDATE execution_tokens SET deleted=1,updated_by=? WHERE workspace_id=? AND service_id=? AND deleted=0")
+                    .bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
                 // Fence the device immediately, never free unproven reservations.
                 query("UPDATE runtimes d JOIN device_permissions p ON p.runtime_id=d.id AND p.workspace_id=d.workspace_id
                     SET d.deleted=1,d.epoch=d.epoch+1,d.updated_by=? WHERE d.workspace_id=? AND p.owner_id=? AND d.deleted=0")
@@ -184,6 +193,9 @@ pub(super) async fn handle(
         }
         ["tokens"] => {
             checked(!disabled, FORBIDDEN)?;
+            if parse::<Value>(r.body)?["purpose"] == "EXECUTION" {
+                return plan_tokens::issue(db, r, a, pk).await;
+            }
             let issue: Issue = parse(r.body)?;
             checked(issue.purpose == "RUNTIME_ENROLLMENT", INVALID)?;
             let token = secret();
@@ -205,6 +217,15 @@ pub(super) async fn handle(
         }
         ["tokens", tid, "revoke"] => {
             let _: Empty = parse(r.body)?;
+            if let Some(revoked)=query_scalar::<_,bool>("SELECT deleted FROM execution_tokens WHERE workspace_id=? AND service_id=? AND public_id=? FOR UPDATE")
+                .bind(a.w).bind(pk).bind(tid).fetch_optional(&mut *db).await?{
+                if !revoked{
+                    query("UPDATE execution_tokens SET deleted=1,updated_by=? WHERE workspace_id=? AND service_id=? AND public_id=?")
+                        .bind(a.uid).bind(a.w).bind(pk).bind(tid).execute(&mut *db).await?;
+                    audit(db,a.w,&actor,"plan_token.revoked",tid,r.rid).await?;
+                }
+                return Ok(response(json!({})))
+            }
             let revoked:bool=query_scalar("SELECT deleted FROM service_enrollments WHERE workspace_id=? AND service_id=? AND public_id=? FOR UPDATE")
                 .bind(a.w).bind(pk).bind(tid).fetch_one(&mut *db).await?;
             if !revoked {

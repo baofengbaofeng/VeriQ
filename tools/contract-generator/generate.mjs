@@ -461,15 +461,74 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
     paths[services].post.responses["201"].content = { "application/json": { schema: service } };
     path("post", disabled, "session", object({}));
     paths[disabled].post.responses["200"].content = { "application/json": { schema: service } };
-    path("post", tokens, "session", object({ purpose: enrollmentPurpose }), "201");
+    const executionPurpose = { type: "string", const: "EXECUTION" };
+    const operations = {
+        type: "array",
+        items: { type: "string", enum: ["trigger", "read", "cancel"] },
+        uniqueItems: true,
+        minItems: 1,
+        maxItems: 3,
+    };
+    const planIds = { type: "array", items: identifier, minItems: 1, maxItems: 100, uniqueItems: true };
+    const purposes = { type: "string", enum: ["EXECUTION", "RUNTIME_ENROLLMENT"] };
+    path("get", tokens);
+    paths[tokens].get.parameters.push(
+        ...Object.entries({
+            page: { type: "integer", minimum: 1, maximum: 1000000 },
+            size: { type: "integer", minimum: 1, maximum: 100 },
+            purpose: { type: "string", enum: ["EXECUTION", "RUNTIME_ENROLLMENT", "MAINTENANCE"] },
+            status: { type: "string", enum: ["ISSUED", "CONSUMED", "REVOKED"] },
+            q: { type: "string", maxLength: 512 },
+            sort: { type: "string" },
+        }).map(([name, schema]) => ({ in: "query", name, schema })),
+    );
+    paths[tokens].get.responses["200"].content = {
+        "application/json": {
+            schema: object({
+                page: count,
+                size: count,
+                total: count,
+                totalPages: count,
+                items: {
+                    type: "array",
+                    items: object({
+                        id: identifier,
+                        purpose: purposes,
+                        operations: { ...operations, minItems: 0 },
+                        planIds: { ...planIds, minItems: 0 },
+                        expiresAt: date,
+                        revoked: bool,
+                        consumed: bool,
+                    }),
+                },
+            }),
+        },
+    };
+    path(
+        "post",
+        tokens,
+        "session",
+        { oneOf: [object({ purpose: enrollmentPurpose }), object({ purpose: executionPurpose, operations, planIds })] },
+        "201",
+    );
     const issuedSecret = { type: "string", pattern: "^[a-f0-9]{64}$", readOnly: true };
     paths[tokens].post.responses["201"].content = {
         "application/json": {
-            schema: object({ id: identifier, purpose: enrollmentPurpose, token: issuedSecret, expiresAt: date }),
+            schema: {
+                oneOf: [
+                    object({ id: identifier, purpose: enrollmentPurpose, token: issuedSecret, expiresAt: date }),
+                    object({
+                        id: identifier,
+                        purpose: executionPurpose,
+                        token: { ...issuedSecret, pattern: "^vq_plan_[a-f0-9]{64}$" },
+                        expiresAt: date,
+                    }),
+                ],
+            },
         },
     };
     paths[tokens].post.description =
-        "Requires manage_workspace. The enrollment token is displayed once and expires in ten minutes. Changing the issuer's membership revision invalidates outstanding grants.";
+        "Requires manage_workspace. Single-use enrollment expires in ten minutes. Execution requires execute, expires in 24 hours and permits selected operations and plans for runs owned by this service. Each secret is displayed once. Revocation or loss of issuer authority invalidates the grant.";
     path("post", revoke, "session", object({}));
     path(
         "post",
@@ -1448,6 +1507,12 @@ path("post", ws + "runs", "session", {
         },
     },
 });
+for (const op of [
+    paths[ws + "execution-plans/{id}/trigger"].post,
+    paths[ws + "runs/{id}"].get,
+    paths[ws + "runs/{id}/cancel"].post,
+])
+    op.security.push({ execution: [] });
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
 path("post", rt + "offline", "device");
@@ -1559,6 +1624,11 @@ const securitySchemes = {
         scheme: "bearer",
         description:
             "First-party session or an enabled employee resource JWT signed with RS256 or ES256. Employee tokens require iss, aud, sub, iat, exp, client_id, scope, auth_time, grant_id, workspace_id and operations. Each operation is an HTTP method, a space and the route with UUID parameters normalized to {id}, artifact digest to {value} and the action kept literal. The configured introspection service must confirm the same grant, subject, audience, client, expiry, authorization time, workspace and ordered operations on each request.",
+    },
+    execution: {
+        type: "http",
+        scheme: "bearer",
+        description: "Service token scoped by workspace, plan, operation and owning service account.",
     },
     enrollment: { type: "http", scheme: "bearer", description: "Single-use service enrollment token" },
     device: { type: "http", scheme: "bearer" },

@@ -143,6 +143,7 @@ async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<V
         json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100,scope,"").await?["items"]}),
     )
 }
+#[derive(Default)]
 pub(super) struct Access {
     pub uid: i64,
     pub w: i64,
@@ -199,6 +200,14 @@ pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) ->
 }
 pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     let mut tx = r.app.pool.begin().await?;
+    if let Some(token) = header(r.headers, "authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|s| s.starts_with("vq_plan_"))
+    {
+        let response = plan_tokens::authorize(&mut tx, r, p, token).await?;
+        tx.commit().await?;
+        return Ok(response);
+    }
     if let Some(token) = header(r.headers, "authorization")
         .and_then(|h| h.strip_prefix("Bearer "))
         .filter(|t| t.starts_with("vq_ci_"))

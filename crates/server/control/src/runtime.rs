@@ -247,8 +247,15 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
      OR EXISTS(SELECT 1 FROM console_triggers earlier JOIN jobs prev ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
         WHERE earlier.workspace_id=route.workspace_id AND earlier.plan_id=route.plan_id AND earlier.id<route.id AND prev.state NOT IN ('CLOSED','SKIPPED'))))
  AND EXISTS (SELECT 1 FROM device_permissions dp
- JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
- JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
+ LEFT JOIN execution_delegations gd ON gd.workspace_id=dp.workspace_id AND gd.run_id=j.run_id
+ LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
+ LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
+ JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
+ AND (gd.id IS NULL OR (gd.deleted=0 AND gt.deleted=0 AND gs.account_id=j.created_by AND gs.disabled=0 AND gs.deleted=0
+    AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
+    AND EXISTS(SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
+        SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1))))
+ JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
  WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0
  AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
  JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
@@ -288,8 +295,15 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
 }
 async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
     let allowed=query("SELECT dp.id FROM attempts a JOIN jobs j ON a.job_id=j.id
-        JOIN effective_memberships m ON m.workspace_id=j.workspace_id AND m.account_id=j.created_by AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
-        JOIN accounts u ON u.id=m.account_id AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
+        LEFT JOIN execution_delegations gd ON gd.workspace_id=j.workspace_id AND gd.run_id=j.run_id
+ LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
+ LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
+ JOIN effective_memberships m ON m.workspace_id=j.workspace_id AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
+ AND (gd.id IS NULL OR (gd.deleted=0 AND gt.deleted=0 AND gs.account_id=j.created_by AND gs.disabled=0 AND gs.deleted=0
+    AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
+    AND EXISTS(SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
+        SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1 FOR SHARE) FOR SHARE)))
+        JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
         JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
         WHERE a.id=? AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
         AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1))

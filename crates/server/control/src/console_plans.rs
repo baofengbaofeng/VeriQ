@@ -246,12 +246,13 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
         "items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
     ))
 }
-async fn trigger(
+pub(super) async fn trigger(
     db: &mut Db,
     r: &Request<'_>,
     a: &Access,
     wid: &str,
     pid: &str,
+    delegation: Option<(i64, i64)>,
 ) -> Result<Response> {
     checked(a.execute, FORBIDDEN)?;
     let input: Value = parse(r.body)?;
@@ -296,9 +297,16 @@ async fn trigger(
     let overlap: &str = plan.try_get("overlap_policy")?;
     checked(!busy || overlap != "REJECT", Fault(409, "PLAN_OVERLAP"))?;
     let skip = busy && overlap == "SKIP";
-    let out = veriq_plans::enqueue(db, &plan, a.uid, format!("console:{request}"), None)
-        .await
-        .map_err(|e| Fault(e.status, e.code))?;
+    let out = veriq_plans::enqueue_by(
+        db,
+        &plan,
+        a.uid,
+        delegation.map_or(a.uid, |(_, issuer)| issuer),
+        format!("console:{request}"),
+        None,
+    )
+    .await
+    .map_err(|e| Fault(e.status, e.code))?;
     let rid = out["runId"].as_str().ok_or(CONFLICT)?;
     let run: i64 = query_scalar("SELECT id FROM runs WHERE workspace_id=? AND public_id=?")
         .bind(a.w)
@@ -317,7 +325,27 @@ async fn trigger(
     }
     query("INSERT INTO console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(a.w).bind(pk).bind(run).bind(request).bind(hash).bind(decision).bind(devices).bind(plan.try_get::<i32,_>("retries")?).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    if let Some((authority, _)) = delegation {
+        query("INSERT INTO execution_delegations(workspace_id,run_id,token_id,created_by,updated_by) VALUES(?,?,?,?,?)")
+            .bind(a.w).bind(run).bind(authority).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    }
     Ok(receipt(decision, rid))
+}
+pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Result<bool> {
+    let jobs=query("SELECT id FROM jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+    if jobs.is_empty() {
+        return Ok(false);
+    }
+    query("UPDATE console_triggers SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?")
+        .bind(actor)
+        .bind(w)
+        .bind(pk)
+        .execute(&mut *db)
+        .await?;
+    query("UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
+    query("UPDATE attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
+
+    Ok(true)
 }
 pub(super) async fn cancel(
     db: &mut Db,
@@ -341,11 +369,7 @@ pub(super) async fn cancel(
         .bind(a.w).bind(rid).fetch_one(&mut *db).await?;
     if !run.try_get::<bool, _>("cancelled")? {
         let pk: i64 = run.try_get("run_id")?;
-        let jobs=query("SELECT id FROM jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(a.w).bind(pk).fetch_all(&mut *db).await?;
-        checked(!jobs.is_empty(), CONFLICT)?;
-        query("UPDATE console_triggers SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?").bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
-        query("UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(a.w).bind(pk).execute(&mut *db).await?;
-        query("UPDATE attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(a.w).bind(pk).execute(&mut *db).await?;
+        checked(request_stop(db, a.w, pk, a.uid).await?, CONFLICT)?;
         audit(db, a.w, &a.uid.to_string(), "run.cancel", rid, r.rid).await?;
     }
     Ok(response(json!({"runId":rid,"accepted":true})))
@@ -373,7 +397,7 @@ pub(super) async fn handle(
         ("GET", [key, "matrix-preview"]) => preview(db, r, a, key).await,
         ("POST", []) => save(db, r, a, wid, None).await,
         ("PUT", [key]) => save(db, r, a, wid, Some(key)).await,
-        ("POST", [key, "trigger"]) => trigger(db, r, a, wid, key).await,
+        ("POST", [key, "trigger"]) => trigger(db, r, a, wid, key, None).await,
         ("DELETE", [key]) => {
             checked(a.edit && a.execute, FORBIDDEN)?;
             let cmd: Archive = parse(r.body)?;
@@ -409,7 +433,7 @@ pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
     LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id";
 
 pub(super) async fn status(db: &mut Db, w: i64, run: i64) -> Result<Value> {
-    let row=query(&format!("SELECT w.public_id AS workspace,r.public_id,r.created_at,r.digest,t.cancelled,
+    let row=query(&format!("SELECT w.public_id AS workspace,r.public_id,r.created_at,r.digest,t.cancelled, EXISTS(SELECT 1 FROM execution_delegations d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id) AS delegated,
         COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
         COUNT(IF(j.fence>0,1,NULL)) AS started,COUNT(IF(j.debug=1,1,NULL)) AS debugging,
         {OUTCOME} AS outcome {FINAL_ATTEMPTS}
@@ -432,7 +456,7 @@ pub(super) async fn status(db: &mut Db, w: i64, run: i64) -> Result<Value> {
     };
     let mut item = json!({"id":row.try_get::<&str,_>("public_id")?,"workspaceId":row.try_get::<&str,_>("workspace")?,
         "source":"CONNECTED_LOCAL","state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
-        "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":if count("debugging")?>0{"DEBUG"}else{"MANUAL"}});
+        "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":if count("debugging")?>0{"DEBUG"}else if row.try_get::<i64,_>("delegated")?!=0{"HTTP_TRIGGER"}else{"MANUAL"}});
     if done {
         item["outcome"] = json!(row.try_get::<&str, _>("outcome")?);
     }

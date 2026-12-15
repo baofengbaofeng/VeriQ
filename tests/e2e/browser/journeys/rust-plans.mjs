@@ -45,6 +45,38 @@ export async function checkPlans(workspace, plan) {
         assert.equal(run.state, "QUEUED");
         await expect(page.getByRole("dialog").filter({ hasText: run.id })).toBeVisible();
         console.log("PASS React execution plan detail, matrix, idempotent trigger and queued run status");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog").filter({ hasText: run.id })).toBeHidden();
+        await page.getByRole("tab", { name: /^(?:Service accounts|服务账号(?:与受限令牌)?)$/ }).click();
+        const confirm = () => button(page, /^(?:OK|确定)$/).click();
+        const create = /^(?:Create account|创建账号)$/;
+        await button(page, create).click();
+        const account = page.getByRole("dialog", { name: create });
+        await account.getByRole("textbox", { name: /^(?:Service account name|服务账号名称)$/ }).fill("GUI scheduler");
+        await button(account, create).click();
+        await confirm();
+        await page.getByRole("tab", { name: /^(?:Service tokens|服务令牌)$/ }).click();
+        const issue = /^(?:Issue token|签发令牌)$/;
+        await button(page, issue).click();
+        const form = page.getByRole("dialog", { name: issue });
+        await form.getByRole("checkbox", { name: plan.name, exact: true }).check();
+        const issued = page.waitForResponse((r) => r.url().endsWith("/tokens") && r.request().method() === "POST");
+        await button(form, issue).click();
+        assert.equal((await issued).status(), 201);
+        await confirm();
+        const oneTime = page.getByRole("dialog", { name: /^(?:One-time token|一次性令牌)$/ });
+        assert.ok(await oneTime.getByRole("textbox").evaluate((input) => input.value.length > 40));
+        await button(oneTime, /^(?:Dismiss token|关闭令牌)$/).click();
+        await expect(oneTime).toHaveCount(0);
+        const tokenRow = page.locator(".vq-token-table tbody tr").filter({ hasText: /Plan execution|计划执行/ });
+        await button(tokenRow, /^(?:Revoke|吊销)$/).click();
+        const revoke = page.getByRole("dialog", { name: /Revoke this service token|吊销此服务令牌/ });
+        await button(revoke, /^(?:Confirm|确认|确定)$/).click();
+        await confirm();
+        await expect(tokenRow.getByRole("cell", { name: /^(?:Revoked|已吊销)$/ })).toBeVisible();
+        console.log(
+            "PASS React service principal, selected execution plan, single-display grant and metadata revocation",
+        );
         return run.id;
     } finally {
         await browser.close();

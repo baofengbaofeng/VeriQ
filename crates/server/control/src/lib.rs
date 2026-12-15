@@ -14,6 +14,7 @@ mod jobs;
 mod maintenance;
 mod notifications;
 mod organization;
+mod plan_tokens;
 mod policy;
 mod pools;
 mod preferences;

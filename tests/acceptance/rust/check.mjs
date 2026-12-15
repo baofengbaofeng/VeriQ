@@ -240,11 +240,16 @@ for (const key of ["source", "cli", "test", "browser"])
     assert.ok(existsSync(join(root, matrix.deploymentAccounts[key])));
 const serviceApi = "/api/v1/workspaces/{wid}/service-accounts";
 assert.equal(spec.paths[serviceApi].post.requestBody.content["application/json"].schema.properties.name.maxLength, 160);
-assert.deepEqual(
-    spec.paths[serviceApi + "/{id}/tokens"].post.requestBody.content["application/json"].schema.properties.purpose
-        .const,
-    "RUNTIME_ENROLLMENT",
-);
+const tokenOps = spec.paths[serviceApi + "/{id}/tokens"];
+const [deviceGrant, planGrant] = tokenOps.post.requestBody.content["application/json"].schema.oneOf;
+assert.equal(deviceGrant.properties.purpose.const, "RUNTIME_ENROLLMENT");
+assert.equal(planGrant.additionalProperties, false);
+assert.equal(planGrant.properties.purpose.const, "EXECUTION");
+assert.deepEqual(planGrant.properties.operations.items.enum, ["trigger", "read", "cancel"]);
+assert.ok(planGrant.required.includes("planIds") && planGrant.properties.planIds.uniqueItems);
+const metadata = tokenOps.get.responses["200"].content["application/json"].schema.properties.items.items;
+assert.equal(metadata.additionalProperties, false);
+assert.ok(!Object.hasOwn(metadata.properties, "token"));
 const exchange = spec.paths["/api/v1/runtime/enrollments/service"].post;
 assert.deepEqual(exchange.security, [{ enrollment: [] }]);
 assert.deepEqual(exchange.requestBody.content["application/json"].schema.required, [
@@ -295,6 +300,7 @@ for (const path of [
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
     schema.fixtureBindingsMigration,
+    schema.consolePlansMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -311,8 +317,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 21);
-assert.equal(schema.columns, 942);
+assert.equal(schema.version, 22);
+assert.equal(schema.columns, 965);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -331,6 +337,7 @@ for (const migration of [
     schema.resourceDraftsMigration,
     schema.resourceVersionsMigration,
     schema.fixtureBindingsMigration,
+    schema.consolePlansMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -506,6 +513,7 @@ for (const path of [
     drafts.runtimeTest,
     drafts.suspension,
     drafts.consolePlans,
+    drafts.planTokens,
     drafts.planBrowser,
     drafts.workerContract,
     drafts.suite,
