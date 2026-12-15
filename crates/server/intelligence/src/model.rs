@@ -56,6 +56,52 @@ struct Output {
     bytes: usize,
 }
 
+/// Only a blank line commits an SSE event. A TCP close or an unfinished line never does.
+#[derive(Default)]
+struct Events {
+    line: Vec<u8>,
+    data: String,
+    previous_cr: bool,
+    started: bool,
+}
+
+impl Events {
+    fn push(&mut self, byte: u8) -> Result<Option<String>> {
+        const LIMIT: usize = 128 * 1024;
+        let paired = self.previous_cr && byte == b'\n';
+        self.previous_cr = byte == b'\r';
+        if paired {
+            return Ok(None);
+        }
+        if !matches!(byte, b'\r' | b'\n') {
+            check(self.line.len() < LIMIT, MODEL)?;
+            self.line.push(byte);
+            return Ok(None);
+        }
+        let mut line = std::str::from_utf8(&self.line).map_err(|_| MODEL)?;
+        if !self.started {
+            line = line.strip_prefix('\u{feff}').unwrap_or(line);
+            self.started = true;
+        }
+        let mut complete = None;
+        if line.is_empty() {
+            if self.data.pop().is_some() {
+                complete = Some(std::mem::take(&mut self.data));
+            }
+        } else {
+            let (key, value) = line.split_once(':').unwrap_or((line, ""));
+            if key == "data" {
+                let field = value.strip_prefix(' ').unwrap_or(value);
+                check(self.data.len() + field.len() < LIMIT, MODEL)?;
+                self.data.push_str(field);
+                self.data.push('\n');
+            }
+        }
+        self.line.clear();
+        Ok(complete)
+    }
+}
+
 impl Call {
     pub async fn execute(self, pool: &MySqlPool, a: Actor, token: &[u8]) -> Result<()> {
         let mut output = Output::default();
@@ -109,19 +155,17 @@ impl Call {
         }
         let mut response = request.send().await.map_err(|_| MODEL)?;
         check(response.status().is_success(), MODEL)?;
-        let mut buffer = Vec::new();
+        let mut events = Events::default();
         let mut received = 0;
         while let Some(chunk) = response.chunk().await.map_err(|_| MODEL)? {
             received += chunk.len();
             check(received <= 8 * 1024 * 1024, MODEL)?;
             for byte in chunk {
-                if byte != b'\n' {
-                    check(buffer.len() < 128 * 1024, MODEL)?;
-                    buffer.push(byte);
-                    continue;
-                }
-                let line = std::str::from_utf8(&buffer).map_err(|_| MODEL)?;
-                if let Some(data) = line.strip_prefix("data:").map(str::trim) {
+                if let Some(event_data) = events.push(byte)? {
+                    let data = event_data.trim();
+                    if data.is_empty() {
+                        continue;
+                    }
                     if data == "[DONE]" {
                         return Ok(());
                     }
@@ -155,9 +199,38 @@ impl Call {
                         });
                     }
                 }
-                buffer.clear();
             }
         }
         Err(MODEL)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dispatches_only_complete_events_across_utf8_and_crlf_boundaries() {
+        let mut stream = Events::default();
+        let wire = "\u{feff}: ping\r\nevent: message\r\ndata: {\r\ndata:  \"key\":\"测试\"}\r\n\r\ndata:last\r\rdata: unfinished\n";
+        let received: Vec<_> = wire
+            .bytes()
+            .filter_map(|byte| stream.push(byte).unwrap())
+            .collect();
+        assert_eq!(received, ["{\n \"key\":\"测试\"}", "last"]);
+    }
+
+    #[test]
+    fn bounds_combined_fields_and_rejects_invalid_text() {
+        let mut stream = Events::default();
+        for _ in 0..128 {
+            for byte in format!("data:{}\n", "a".repeat(1023)).bytes() {
+                assert_eq!(stream.push(byte).unwrap(), None);
+            }
+        }
+        assert!("data:x\n".bytes().any(|b| stream.push(b).is_err()));
+        let mut stream = Events::default();
+        assert!(stream.push(0xff).is_ok());
+        assert!(stream.push(b'\n').is_err());
     }
 }

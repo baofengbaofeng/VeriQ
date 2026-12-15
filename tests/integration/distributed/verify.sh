@@ -32,6 +32,7 @@ for role in scheduler worker compiler; do
 done
 node tests/integration/assets/http.mjs
 node tests/integration/server/session.mjs
+node tests/integration/server/model-stream.mjs
 node tests/integration/runtime/full-stack.mjs
 node tests/integration/server/stream.mjs
 node tests/integration/server/control.mjs
