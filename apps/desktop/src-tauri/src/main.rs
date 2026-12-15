@@ -5,6 +5,7 @@ mod auth;
 mod cloud;
 mod connection;
 mod console;
+mod enrollment;
 mod guides;
 mod ipc;
 mod lifecycle;
@@ -39,6 +40,8 @@ struct Host {
     proxy: String,
     sources: Vec<String>,
     profile: PathBuf,
+    enrolled: Option<PathBuf>,
+    challenge: Option<enrollment::Challenge>,
     binding: Scope,
     selected: String,
     token: Option<String>,
@@ -117,6 +120,8 @@ impl Host {
             origin,
             proxy: String::new(),
             sources: Vec::new(),
+            enrolled: None,
+            challenge: None,
             profile: PathBuf::from(env::var_os("VERIQ_PROFILE").unwrap_or_default()),
             selected: binding.workspace.clone(),
             binding,
@@ -274,7 +279,7 @@ async fn doctor(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     }
     match ipc::send(
         &host.agent_pool,
-        &host.profile,
+        host.runtime(),
         &host.binding,
         Command::Status,
     )
@@ -307,7 +312,7 @@ async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Va
             {
                 let snapshot = ipc::send(
                     &host.agent_pool,
-                    &host.profile,
+                    host.runtime(),
                     &host.binding,
                     Command::Status,
                 )
@@ -381,6 +386,7 @@ async fn logout(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     }
     let result = host.request("logout").await;
     host.token = None;
+    host.challenge = None;
     host.streams.clear();
     host.agent_pool.clear();
     host.editing = Default::default();
@@ -446,6 +452,7 @@ async fn select_workspace(
     let mut host = session.lock().await;
     let selected = member(&host.identity().await?, &workspace)?;
     if host.selected != workspace {
+        host.challenge = None;
         host.streams.clear();
         host.agent_pool.clear();
         host.editing = Default::default();
@@ -476,7 +483,7 @@ async fn local_report(
     member(&me, &host.selected)?;
     ipc::send(
         &host.agent_pool,
-        &host.profile,
+        host.runtime(),
         &host.binding,
         Command::Report {
             request: Box::new(request),
@@ -512,7 +519,7 @@ async fn agent(
     {
         return Err("AGENT_SCOPE_DENIED");
     }
-    let mut snapshot = ipc::send(&host.agent_pool, &host.profile, &scope, command).await?;
+    let mut snapshot = ipc::send(&host.agent_pool, host.runtime(), &scope, command).await?;
     snapshot["readOnly"] = json!(
         snapshot["readOnly"] == true
             || !matches!(selected["role"].as_str(), Some("ADMIN" | "OWNER"))
@@ -539,7 +546,7 @@ async fn attempt_report(
         return Err("AGENT_SCOPE_DENIED");
     }
     member(&me, &scope.workspace)?;
-    let status = ipc::send(&host.agent_pool, &host.profile, &scope, Command::Status).await?;
+    let status = ipc::send(&host.agent_pool, host.runtime(), &scope, Command::Status).await?;
     if !status["slots"].as_array().is_some_and(|slots| {
         slots
             .iter()
@@ -630,12 +637,16 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             #[cfg(windows)]
             veriq_platform_native::private_directory(path)?;
             host.load_connection().map_err(std::io::Error::other)?;
+            host.load_device().map_err(std::io::Error::other)?;
             app.manage(Mutex::new(host));
             tracing::info!(target:"veriq.runtime",source="desktop",event="desktop.started");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            enrollment::enroll,
+            enrollment::approve_device,
+            enrollment::unbind,
             doctor,
             local_report,
             connection::configure,

@@ -111,7 +111,7 @@ impl Input {
             };
             ipc::send(
                 &host.agent_pool,
-                &host.profile,
+                host.runtime(),
                 &host.binding,
                 ipc::Command::Report {
                     request: Box::new(request),
@@ -145,7 +145,11 @@ impl Input {
                 "DOWNLOAD" => "downloads.tar",
                 _ => return Err(DENIED),
             };
-            return Ok(Source::Local(host.profile.clone(), self.attempt_id, name));
+            return Ok(Source::Local(
+                host.runtime().to_path_buf(),
+                self.attempt_id,
+                name,
+            ));
         }
         Ok(Source::Cloud(
             host.client

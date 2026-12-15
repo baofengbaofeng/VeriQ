@@ -31,6 +31,16 @@ async function until(check) {
     assert.fail("timed out waiting for runtime transition");
 }
 
+// The socket is bound before the nonce is published. After a crash both
+// files can also outlive their owner. Wait for this boot's publication.
+async function bootNonce(profile) {
+    try {
+        return await readFile(join(profile, "nonce"), "utf8");
+    } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+    }
+}
+
 async function ipc(profile, op, fields = {}) {
     const id = randomUUID();
     const nonce = await readFile(join(profile, "nonce"), "utf8");
@@ -414,7 +424,7 @@ test(
         interruptUpload = b.attemptId;
         pending.push(a, b);
         const firstExit = start();
-        await until(async () => (await readdir(profile)).includes("agent.sock"));
+        await until(() => bootNonce(profile));
         const call = (op, fields) => ipc(profile, op, fields);
         assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
         assert.equal((await call("stop", { device: randomUUID() })).ok, false);
@@ -716,9 +726,13 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
     await writeFile(env.VERIQ_TOKEN_FILE, token, { mode: 0o600 });
     for (let boot = 0; boot < 2; boot++) {
         const before = presence;
+        const previous = await bootNonce(profile);
         agent = spawn(join(dir, "veriq-agent"), [], { env, stdio: "ignore" });
         const exit = once(agent, "exit");
-        await until(async () => presence > before && (await readdir(profile)).includes("agent.sock"));
+        await until(async () => {
+            const current = await bootNonce(profile);
+            return presence > before && current && current !== previous;
+        });
         const blocked = await until(async () => {
             const { data } = await ipc(profile, "status");
             return data?.online && data.quarantined === 1 && data;

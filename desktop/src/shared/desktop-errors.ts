@@ -39,6 +39,38 @@ const guidance: Record<string, readonly [string, string]> = {
         "Local sign-in was cleared; upstream revocation is unconfirmed.",
     ],
     USER_CANCELLED: ["已取消，尚未发送需要确认的操作。", "Cancelled before the protected request was sent."],
+    ENROLLMENT_DENIED: [
+        "绑定请求无效或已过期。请核对设备、工作区和管理权限，再申请新代码。",
+        "The enrollment request is invalid or expired. Check the device, workspace and management permissions, then request a new code.",
+    ],
+    DEVICE_STORAGE_UNAVAILABLE: [
+        "无法访问设备的私有存储。请检查系统密钥库或联系管理员核对本机凭据配置。",
+        "Private device storage is unavailable. Check the system key store or ask an administrator to review local credential settings.",
+    ],
+    DEVICE_REVOCATION_UNCONFIRMED: [
+        "设备撤销尚未确认。请管理员先在工作区核对设备状态。",
+        "Device revocation is unconfirmed. Ask an administrator to check the device in this workspace first.",
+    ],
+    AGENT_SCOPE_DENIED: [
+        "请核对登录账号、当前工作区和设备管理权限。",
+        "Check the signed-in account, current workspace and device management permissions.",
+    ],
+    AGENT_START_FAILED: [
+        "后台启动未确认。请先刷新设备状态，再检查运行环境和设备凭据。",
+        "Agent startup is unconfirmed. Refresh device status and check the runtime and device credentials.",
+    ],
+    AGENT_RESULT_UNKNOWN: [
+        "未收到操作回执。请先刷新并核对任务状态，避免重复提交。",
+        "No receipt arrived. Refresh and check the task state before submitting again.",
+    ],
+    AGENT_STOP_UNCONFIRMED: [
+        "无法确认任务已安全停止。请核对隔离槽位和待上传记录，暂缓升级或解绑。",
+        "Safe shutdown is unconfirmed. Check quarantined slots and pending uploads before upgrading or unbinding.",
+    ],
+    HOST_BUSY: [
+        "桌面端正在处理设备操作，请稍后刷新状态。",
+        "A device operation is in progress. Refresh the status shortly.",
+    ],
     AGENT_BUSY: [
         "后台正在准备、执行或处理其它变更，请等待完成后重试。",
         "Agent is preparing, running or changing state. Wait for completion before retrying.",

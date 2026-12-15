@@ -124,6 +124,27 @@ pub struct Api {
     revoked: Arc<AtomicBool>,
     trace: TraceContext,
 }
+// Share the explicitly selected transport across both bounded clients.
+// Machine-wide proxy environment variables cannot redirect device traffic.
+fn device_proxy(value: &str, loopback: bool) -> Result<Option<reqwest::Proxy>> {
+    if value.is_empty() || loopback {
+        return Ok(None);
+    }
+    let valid = value.len() <= 2048
+        && value.split_once("://").is_some_and(|(scheme, authority)| {
+            matches!(scheme, "http" | "https")
+                && authority
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".:[]-".contains(&b))
+                && authority
+                    .rsplit_once(':')
+                    .is_some_and(|(_, port)| port.parse::<u16>().is_ok_and(|n| n > 0))
+        })
+        && Url::parse(value).is_ok_and(|u| u.has_host());
+    ensure!(valid, "invalid device proxy");
+    Ok(Some(reqwest::Proxy::all(value)?))
+}
+
 impl Api {
     pub fn new(server: String, token: String) -> Result<Self> {
         let url = Url::parse(&server)?;
@@ -138,14 +159,21 @@ impl Api {
                 && (url.scheme() == "https" || (url.scheme() == "http" && loopback)),
             "expected HTTPS origin or loopback HTTP"
         );
+        let proxy = device_proxy(
+            &std::env::var("VERIQ_DEVICE_PROXY").unwrap_or_default(),
+            loopback,
+        )?;
         let client = |s, width| {
-            Client::builder()
+            let mut builder = Client::builder().no_proxy();
+            if let Some(proxy) = &proxy {
+                builder = builder.proxy(proxy.clone());
+            }
+            builder
                 .pool_max_idle_per_host(width)
                 .pool_idle_timeout(Duration::from_secs(60))
                 .timeout(Duration::from_secs(s))
                 .connect_timeout(Duration::from_secs(3))
                 .redirect(reqwest::redirect::Policy::none())
-                .no_proxy()
                 .build()
         };
         Ok(Self {
@@ -499,6 +527,24 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_proxy_cannot_receive_local_credentials_or_contain_secrets() {
+        for value in ["https://proxy:8443", "http://[::1]:8888"] {
+            assert!(device_proxy(value, false).unwrap().is_some());
+            assert!(device_proxy(value, true).unwrap().is_none());
+        }
+        for value in [
+            "https://proxy",
+            "http://x:y@proxy:8080",
+            "https://a:0",
+            "http://proxy:88/extra",
+            "socks5://server:55",
+            "https://x:443?x",
+        ] {
+            assert!(device_proxy(value, false).is_err());
+        }
+    }
+
     #[test]
     fn lease_uses_request_start_and_a_capped_server_delta() {
         let mut reply = Reply {

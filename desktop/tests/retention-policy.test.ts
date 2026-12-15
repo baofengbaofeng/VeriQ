@@ -88,3 +88,13 @@ test("desktop maintenance guidance covers disk pause and retained scratch in bot
     assert.match(desktopErrorMessage("RUNTIME_SCRATCH_CLEANUP_PENDING", "zh"), /暂存未自动清理，需管理员核对/);
     assert.match(desktopErrorMessage("RUNTIME_SCRATCH_CLEANUP_PENDING", "en"), /Scratch was retained/);
 });
+
+test("device operations give scoped recovery instructions without echoing private data", () => {
+    assert.match(desktopErrorMessage("AGENT_RESULT_UNKNOWN", "zh"), /避免重复提交/);
+    assert.match(desktopErrorMessage("AGENT_RESULT_UNKNOWN", "en"), /before submitting again/);
+    assert.match(desktopErrorMessage("AGENT_STOP_UNCONFIRMED", "zh"), /隔离槽位/);
+    assert.match(desktopErrorMessage("AGENT_STOP_UNCONFIRMED", "en"), /pending uploads/);
+    assert.match(desktopErrorMessage("ENROLLMENT_DENIED", "en"), /new code/);
+    assert.match(desktopErrorMessage("DEVICE_STORAGE_UNAVAILABLE", "zh"), /系统密钥库/);
+    assert.doesNotMatch(desktopErrorMessage("DEVICE_STORAGE_UNAVAILABLE /private/token", "en"), /private\/token/);
+});

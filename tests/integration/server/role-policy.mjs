@@ -90,6 +90,11 @@ const staged = await call(a, path + "/identity/invite", staff.token, {
     email: randomUUID() + "@example.test",
     role: "VIEWER",
 });
+const device = await call(a, path + "/devices", staff.token, { name: "pending enrollment", quota: 1 });
+const redeem = (base) => call(base, "runtime/enroll", null, { enrollmentToken: device.enrollmentToken }, 403);
+const pending = async () => {
+    assert.equal((await call(b, path + "/devices/" + device.runtimeId, manager)).enrolled, false);
+};
 const replacement = {
     ...original.roles,
     ADMIN: ["view"],
@@ -116,6 +121,8 @@ await stream.arrayBuffer();
 assert.equal((await fetch(events, { headers, signal: AbortSignal.timeout(5000) })).status, 403);
 const current = await call(b, route, manager);
 assert.equal(current.version, 2);
+await redeem(a);
+await pending();
 assert.deepEqual(current.roles.EDITOR, []);
 await call(a, path + "/assets/get-source", executor.token, resource, 403);
 await call(b, path + "/invitations", executor.token);
@@ -135,6 +142,14 @@ assert.deepEqual((await call(b, path, viewer.token)).permissions, ["execute", "v
 await save(original.roles, 1, 409);
 const restored = await save(original.roles, 2, 200);
 assert.deepEqual(restored.roles, original.roles);
+await redeem(b);
+await pending();
+const fresh = await call(b, path + "/devices", staff.token, { name: "fresh enrollment", quota: 1 });
+assert.equal(
+    (await call(a, "runtime/enroll", null, { enrollmentToken: fresh.enrollmentToken })).runtimeId,
+    fresh.runtimeId,
+);
+console.log("PASS role revocation blocks outstanding device enrollment even after permissions are restored");
 await call(a, path + "/runs", viewer.token, launch, 403);
 await call(a, path, editor.token);
 await call(a, "identity/accept-invite", null, { token: staged.token, password: randomUUID() }, 403);

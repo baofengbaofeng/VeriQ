@@ -31,13 +31,19 @@ fn executable() -> Result<PathBuf> {
 }
 
 fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Receiver<()>)> {
-    if origin(&env::var("VERIQ_SERVER").map_err(|_| DENIED)?)? != host.origin
-        || env::var_os("VERIQ_PROFILE").as_deref() != Some(host.profile.as_os_str())
-    {
-        return Err(DENIED);
-    }
-    let file = env::var_os("VERIQ_TOKEN_FILE").map(PathBuf::from);
-    let target = env::var("VERIQ_CREDENTIAL_TARGET").ok();
+    let (file, target) = if host.enrolled.is_some() {
+        crate::enrollment::credential_reference(host)?
+    } else {
+        if origin(&env::var("VERIQ_SERVER").map_err(|_| DENIED)?)? != host.origin
+            || env::var_os("VERIQ_PROFILE").as_deref() != Some(host.profile.as_os_str())
+        {
+            return Err(DENIED);
+        }
+        (
+            env::var_os("VERIQ_TOKEN_FILE").map(PathBuf::from),
+            env::var("VERIQ_CREDENTIAL_TARGET").ok(),
+        )
+    };
     let program = executable()?;
     if !program.is_absolute() || !program.symlink_metadata().is_ok_and(|m| m.is_file()) {
         return Err(FAILED);
@@ -47,6 +53,9 @@ fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Rec
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if host.enrolled.is_some() && !host.proxy.is_empty() {
+        cmd.env("VERIQ_DEVICE_PROXY", &host.proxy);
+    }
     match (file, target) {
         (Some(path), None) if path.is_absolute() => {
             cmd.env("VERIQ_TOKEN_FILE", path);
@@ -80,12 +89,19 @@ fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Rec
             cmd.env(name, value);
         }
     }
-    cmd.env("VERIQ_START_PAUSED", "1")
-        .env("VERIQ_USER", &host.binding.user)
-        .env("VERIQ_DEVICE", &host.binding.device)
-        .env("VERIQ_WORKSPACE", &host.binding.workspace)
-        .env("VERIQ_SERVER", &host.origin)
-        .env("VERIQ_PROFILE", &host.profile);
+    cmd.env(
+        "VERIQ_START_PAUSED",
+        if host.enrolled.is_some() {
+            "enrolled"
+        } else {
+            "1"
+        },
+    )
+    .env("VERIQ_USER", &host.binding.user)
+    .env("VERIQ_DEVICE", &host.binding.device)
+    .env("VERIQ_WORKSPACE", &host.binding.workspace)
+    .env("VERIQ_SERVER", &host.origin)
+    .env("VERIQ_PROFILE", host.runtime());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -97,9 +113,9 @@ fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Rec
         cmd.creation_flags(0x08000200); // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     }
     // A failed connection to a busy owner never authorizes a takeover.
-    let owner = ipc::owner_file(&host.profile)?;
+    let owner = ipc::owner_file(host.runtime())?;
     owner.try_lock().map_err(|_| "AGENT_BUSY")?;
-    if ipc::read_nonce(&host.profile)? != expected {
+    if ipc::read_nonce(host.runtime())? != expected {
         return Err(DENIED);
     }
     host.agent_pool.clear();
@@ -128,10 +144,10 @@ pub(super) async fn resume(
             return Err(DENIED);
         }
         lifecycle::authorize(&host).await?;
-        let nonce = ipc::read_nonce(&host.profile)?;
+        let nonce = ipc::read_nonce(host.runtime())?;
         match ipc::send_bound(
             &host.agent_pool,
-            &host.profile,
+            host.runtime(),
             &scope,
             Command::Status,
             Some(&nonce),
@@ -142,7 +158,7 @@ pub(super) async fn resume(
             Ok(_) => {
                 return ipc::send_bound(
                     &host.agent_pool,
-                    &host.profile,
+                    host.runtime(),
                     &scope,
                     Command::Resume,
                     Some(&nonce),
@@ -153,7 +169,12 @@ pub(super) async fn resume(
             Err(code) => return Err(code),
         }
         let process = launch(&host, &nonce)?;
-        (host.streams.epoch, host.profile.clone(), nonce, process)
+        (
+            host.streams.epoch,
+            host.runtime().to_path_buf(),
+            nonce,
+            process,
+        )
     };
     let nonce = tokio::time::timeout(Duration::from_secs(35), async {
         let pool = ipc::Pool::default();
@@ -181,7 +202,7 @@ pub(super) async fn resume(
     .map_err(|_| FAILED)??;
     check(window)?;
     let host = session.lock().await;
-    if host.streams.epoch != epoch || host.profile != profile || host.binding != scope {
+    if host.streams.epoch != epoch || host.runtime() != profile || host.binding != scope {
         return Err(DENIED);
     }
     lifecycle::authorize(&host).await?;

@@ -149,9 +149,9 @@ pub async fn prepare_update(window: WebviewWindow, session: Session<'_>) -> Resu
         let host = session.lock().await;
         lifecycle::authorize(&host).await?;
         (
-            host.profile.clone(),
+            host.runtime().to_path_buf(),
             host.streams.epoch,
-            ipc::read_nonce(&host.profile)?,
+            ipc::read_nonce(host.runtime())?,
         )
     };
     let Some(file) = rfd::AsyncFileDialog::new()
@@ -183,7 +183,7 @@ pub async fn prepare_update(window: WebviewWindow, session: Session<'_>) -> Resu
     check(&window)?;
     let scope = {
         let host = session.lock().await;
-        if epoch != host.streams.epoch || profile != host.profile {
+        if epoch != host.streams.epoch || profile != host.runtime() {
             return Err("HOST_SESSION_CHANGED");
         }
         lifecycle::authorize(&host).await?;

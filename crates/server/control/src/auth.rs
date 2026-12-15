@@ -566,7 +566,11 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
                 !name.trim().is_empty() && name.len() <= 200 && (1..=8).contains(&quota),
                 INVALID,
             )?;
-            let grant = secret();
+            // The entire opaque grant is hashed. Bind redemption to the
+            // issuer's membership revision without retaining the plaintext.
+            let revision:i64=query_scalar("SELECT revision FROM memberships WHERE workspace_id=? AND account_id=? AND deleted=0 FOR SHARE")
+                .bind(w).bind(a.uid).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+            let grant = format!("{revision:016x}{}", &secret()[16..]);
             let did = id();
             let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(engine).bind(a.uid).execute(&mut *db).await?;
             query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,workspace_access,member_ids,created_by) VALUES(?,?,?,?,JSON_ARRAY(),?)")

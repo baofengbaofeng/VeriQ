@@ -20,5 +20,7 @@ dbus-run-session -- node tests/contracts/logging/native.mjs "$probe"
 dbus-run-session -- node tests/integration/desktop/drafts.mjs "$probe"
 
 if [[ -n ${VERIQ_TEST_AGENT_DIR:-} ]]; then
+    CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node tests/integration/desktop/enrollment.mjs "$probe"
+    VERIQ_REATTACH_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node --test tests/integration/runtime/agent.test.mjs
     VERIQ_REPORT_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node --test tests/integration/runtime/native-agent.test.mjs
 fi

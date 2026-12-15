@@ -349,6 +349,17 @@ mod keychain {
     };
     #[link(name = "Security", kind = "framework")]
     unsafe extern "C" {
+        fn SecKeychainAddGenericPassword(
+            keychain: *const c_void,
+            service_len: u32,
+            service: *const u8,
+            account_len: u32,
+            account: *const u8,
+            password_len: u32,
+            password: *const u8,
+            item: *mut *mut c_void,
+        ) -> i32;
+        fn SecKeychainItemDelete(item: *mut c_void) -> i32;
         fn SecKeychainFindGenericPassword(
             keychain: *const c_void,
             service_len: u32,
@@ -390,6 +401,64 @@ mod keychain {
     }
     fn denied() -> io::Error {
         io::Error::from(io::ErrorKind::PermissionDenied)
+    }
+    pub fn create_credential(target: &str, token: &str) -> io::Result<()> {
+        if !target.starts_with("VeriQ/")
+            || target.len() > 255
+            || target.contains('\0')
+            || token.len() != 64
+            || !token.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(denied());
+        }
+        // SAFETY: The slices outlive this synchronous add. The system owns
+        // its copy and no output reference is requested.
+        let status = unsafe {
+            SecKeychainAddGenericPassword(
+                null(),
+                target.len() as u32,
+                target.as_ptr(),
+                6,
+                b"device".as_ptr(),
+                token.len() as u32,
+                token.as_ptr(),
+                null_mut(),
+            )
+        };
+        if status == 0 { Ok(()) } else { Err(denied()) }
+    }
+    pub fn delete_credential(target: &str) -> io::Result<()> {
+        if !target.starts_with("VeriQ/") || target.len() > 255 || target.contains('\0') {
+            return Err(denied());
+        }
+        let mut item = null_mut();
+        // SAFETY: We request only the exact device item and release the
+        // returned reference through Entry after deleting it.
+        let status = unsafe {
+            SecKeychainFindGenericPassword(
+                null(),
+                target.len() as u32,
+                target.as_ptr(),
+                6,
+                b"device".as_ptr(),
+                null_mut(),
+                null_mut(),
+                &mut item,
+            )
+        };
+        if status != 0 || item.is_null() {
+            return Err(denied());
+        }
+        let entry = Entry {
+            item,
+            bytes: null_mut(),
+        };
+        // SAFETY: The successful lookup gave us a live item reference.
+        if unsafe { SecKeychainItemDelete(entry.item) } == 0 {
+            Ok(())
+        } else {
+            Err(denied())
+        }
     }
     pub fn credential(target: &str) -> io::Result<String> {
         access(target, None)
@@ -457,4 +526,4 @@ mod keychain {
         Ok(value)
     }
 }
-pub use keychain::{credential, replace_credential};
+pub use keychain::{create_credential, credential, delete_credential, replace_credential};

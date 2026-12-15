@@ -25,6 +25,8 @@ type Samples = HashMap<Uuid, Sample>;
 #[derive(Default)]
 pub struct Sampler {
     last: Samples,
+    #[cfg(target_os = "linux")]
+    defunct: std::sync::Arc<std::sync::Mutex<Defunct>>,
     pending: Option<oneshot::Receiver<Samples>>,
 }
 impl Sampler {
@@ -51,8 +53,18 @@ impl Sampler {
         let previous = self.last.clone();
         let (tx, rx) = oneshot::channel();
         self.pending = Some(rx);
+        #[cfg(target_os = "linux")]
+        let defunct = self.defunct.clone();
         tokio::task::spawn_blocking(move || {
-            let _ = tx.send(read(roots, previous));
+            #[cfg(target_os = "linux")]
+            let next = read(
+                roots,
+                previous,
+                &mut defunct.lock().unwrap_or_else(|e| e.into_inner()),
+            );
+            #[cfg(not(target_os = "linux"))]
+            let next = read(roots, previous);
+            let _ = tx.send(next);
         });
     }
     pub fn get(&self, id: &Uuid) -> Option<&Sample> {
@@ -105,8 +117,54 @@ fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
         .collect()
 }
 
+// A zombie cannot become runnable again. On hosts with a slow reaper,
+// avoid re-opening its stat file on every pass. Require the same procfs
+// inode and expire entries even when the host keeps reusing PID numbers.
+// This cache is local to display metrics and never used by a supervisor.
 #[cfg(target_os = "linux")]
-fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
+#[derive(Default)]
+struct Defunct {
+    entries: HashMap<u64, (u64, Instant)>,
+}
+#[cfg(target_os = "linux")]
+impl Defunct {
+    fn visit(
+        &mut self,
+        pid: u64,
+        inode: u64,
+        now: Instant,
+        load: impl FnOnce() -> Option<String>,
+    ) -> Option<Process> {
+        if inode != 0
+            && self
+                .entries
+                .get(&pid)
+                .is_some_and(|(key, until)| *key == inode && now < *until)
+        {
+            return None;
+        }
+        let text = load()?;
+        if inode != 0
+            && text
+                .rsplit_once(") ")
+                .is_some_and(|(_, state)| state.starts_with("Z "))
+        {
+            if self.entries.len() < 8192 {
+                self.entries
+                    .insert(pid, (inode, now + Duration::from_secs(30)));
+            }
+            return None;
+        }
+        self.entries.remove(&pid);
+        process(&text)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read(roots: Vec<(Uuid, u64, u64)>, prev: Samples, defunct: &mut Defunct) -> Samples {
+    use std::os::unix::fs::DirEntryExt;
+    let now = Instant::now();
+    defunct.entries.retain(|_, (_, until)| now < *until);
     let mut out = HashMap::new();
     if roots.is_empty() {
         return out;
@@ -120,10 +178,9 @@ fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uu
         let Ok(pid) = entry.file_name().to_string_lossy().parse::<u64>() else {
             continue;
         };
-        let Ok(text) = fs::read_to_string(entry.path().join("stat")) else {
-            continue;
-        };
-        if let Some(p) = process(&text) {
+        if let Some(p) = defunct.visit(pid, entry.ino(), now, || {
+            fs::read_to_string(entry.path().join("stat")).ok()
+        }) {
             children.entry(p.parent).or_default().push(pid);
             tree.insert(pid, p);
         }
@@ -214,6 +271,34 @@ mod tests {
         assert!(sampler.get(&id).is_none());
         sampler.schedule(&[]);
         assert!(sampler.last.is_empty());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn defunct_cache_rechecks_new_inodes_and_does_not_cache_live_processes() {
+        let mut cache = Defunct::default();
+        let now = Instant::now();
+        let live = || {
+            Some(
+                "7 (task) S 42 5 6 7 8 9 10 11 12 13 67 11 16 17 18 19 20 21 301 23 2048 25".into(),
+            )
+        };
+        let dead = || Some("7 (task) Z 1".into());
+        assert!(cache.visit(7, 1, now, dead).is_none());
+        assert!(
+            cache
+                .visit(7, 1, now, || panic!("duplicate read"))
+                .is_none()
+        );
+        assert!(cache.visit(7, 2, now, live).is_some());
+        assert!(cache.visit(7, 2, now, live).is_some());
+        assert!(cache.visit(7, 2, now, dead).is_none());
+        assert!(
+            cache
+                .visit(7, 2, now + Duration::from_secs(30), live)
+                .is_some()
+        );
+        assert!(cache.visit(7, 0, now, dead).is_none());
+        assert!(cache.entries.is_empty());
     }
     #[cfg(target_os = "linux")]
     #[test]

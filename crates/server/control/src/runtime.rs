@@ -62,7 +62,26 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
         }
         let input: Grant = parse(r.body)?;
         let token = secret();
-        let grant=query("SELECT id,public_id,workspace_id FROM runtimes WHERE token_hash=? AND enrolled=0 AND deleted=0 AND created_at>UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE FOR UPDATE").bind(digest(input.enrollment_token)).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+        let key = input.enrollment_token;
+        checked(
+            key.len() == 64
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            FORBIDDEN,
+        )?;
+        let revision = i64::from_str_radix(&key[..16], 16).map_err(|_| FORBIDDEN)?;
+        let grant=query(
+            "SELECT d.id,d.public_id,d.workspace_id FROM runtimes d
+             JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
+             JOIN device_permissions p ON p.workspace_id=d.workspace_id AND p.runtime_id=d.id AND p.deleted=0
+             JOIN accounts u ON u.id=p.owner_id AND u.deleted=0
+             JOIN effective_memberships m ON m.workspace_id=d.workspace_id AND m.account_id=u.id AND m.deleted=0
+             WHERE d.token_hash=? AND d.enrolled=0 AND d.deleted=0 AND d.created_at>UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE
+               AND m.revision=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_environment'))
+               AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=u.id AND s.disabled=1 FOR SHARE)
+             FOR UPDATE")
+            .bind(digest(key)).bind(revision).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
         query("UPDATE runtimes SET token_hash=?,enrolled=1 WHERE id=?")
             .bind(digest(&token))
             .bind(grant.get::<i64, _>("id"))

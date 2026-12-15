@@ -7,7 +7,9 @@ const DENIED: &str = "AGENT_SCOPE_DENIED";
 
 pub async fn confirm(window: &WebviewWindow, message: &str) -> bool {
     #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
-    if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1") {
+    if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1")
+        || std::env::var("VERIQ_DEVICE_PROBE").as_deref() == Ok("1")
+    {
         return true;
     }
     use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
@@ -27,28 +29,29 @@ pub(super) async fn authorize(host: &Host) -> Result<()> {
         return Err(DENIED);
     }
     let me = host.identity().await?;
-    if me["accountId"] != host.binding.user
-        || !me["workspaces"].as_array().is_some_and(|rows| {
-            rows.iter().any(|row| {
-                row["workspaceId"] == host.selected
-                    && matches!(row["role"].as_str(), Some("ADMIN" | "OWNER"))
-                    && row["permissions"]
-                        .as_array()
-                        .is_some_and(|p| p.iter().any(|v| v == "manage_environment"))
-            })
-        })
-    {
+    if me["accountId"] != host.binding.user || !manager(&me, &host.selected) {
         return Err(DENIED);
     }
     Ok(())
 }
 
+pub(super) fn manager(me: &serde_json::Value, workspace: &str) -> bool {
+    me["workspaces"].as_array().is_some_and(|rows| {
+        rows.iter().any(|row| {
+            row["workspaceId"] == workspace
+                && matches!(row["role"].as_str(), Some("ADMIN" | "OWNER"))
+                && row["permissions"]
+                    .as_array()
+                    .is_some_and(|p| p.iter().any(|v| v == "manage_environment"))
+        })
+    })
+}
 pub async fn stop(window: &WebviewWindow, session: Session<'_>) -> Result<()> {
     let _permit = STOP.try_acquire().map_err(|_| "HOST_BUSY")?;
     let (epoch, nonce) = {
         let host = session.lock().await;
         authorize(&host).await?;
-        (host.streams.epoch, ipc::read_nonce(&host.profile)?)
+        (host.streams.epoch, ipc::read_nonce(host.runtime())?)
     };
     if !confirm(
         window,
@@ -66,7 +69,7 @@ pub async fn stop(window: &WebviewWindow, session: Session<'_>) -> Result<()> {
         }
         authorize(&host).await?;
         host.agent_pool.clear();
-        (host.profile.clone(), host.binding.clone())
+        (host.runtime().to_path_buf(), host.binding.clone())
     };
     ipc::stop(&profile, &scope, &nonce).await
 }

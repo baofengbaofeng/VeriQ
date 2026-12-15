@@ -45,5 +45,5 @@ log-probe = []
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows,target_os="macos"))'.dependencies]
 veriq-platform-native = { path = "../../../crates/platform/native" }

@@ -20,6 +20,10 @@ const api: Partial<DesktopBridge> = {
     workspaces: (query) => invoke("workspaces", { query: query ?? {} }),
     cloud: async (command) => {
         switch (command.operation) {
+            case "approveEnrollment":
+                return invoke("approve_device", {
+                    approval: { ...command.data, enrollmentId: command.params.enrollmentId },
+                });
             case "getAccountPreferences":
                 return invoke("preferences");
             case "updateAccountPreferences":
@@ -76,6 +80,13 @@ const api: Partial<DesktopBridge> = {
     streamClose: (id) => invoke<void>("cloud_close", { id }),
     local: async (request) => {
         const { operation } = request;
+        if (request.operation === "enroll") return invoke("enroll", { name: request.name });
+        if (operation === "unbind") return invoke("unbind");
+        if (operation === "pollEnrollment") {
+            const { agent } = await invoke<DesktopState>("desktop_state");
+            if (!agent?.device) return denied();
+            return agent.device;
+        }
         if (operation === "doctor") return invoke("doctor");
         if (operation === "status" || operation === "device") {
             const { agent } = await invoke<DesktopState>("desktop_state");

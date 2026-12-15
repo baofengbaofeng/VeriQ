@@ -277,8 +277,19 @@ pub async fn register(
             .await?;
     let restarting = std::env::var_os("VERIQ_START_PAUSED").is_some();
     let Some((binding, raw)) = stored else {
-        ensure!(!restarting, "cannot restart an unbound profile");
-        return Ok((api.register().await?, listen(root)?));
+        ensure!(
+            !restarting || std::env::var("VERIQ_START_PAUSED").as_deref() == Ok("enrolled"),
+            "cannot restart an unbound profile"
+        );
+        let presence = api.register().await?;
+        if restarting {
+            ensure!(
+                std::env::var("VERIQ_WORKSPACE")? == presence.workspace_id.to_string()
+                    && std::env::var("VERIQ_DEVICE")? == presence.runtime_id.to_string(),
+                "device enrollment mismatch"
+            );
+        }
+        return Ok((presence, listen(root)?));
     };
     let (server, workspace, device, owner): (String, Uuid, Uuid, String) =
         serde_json::from_str(&binding)?;
@@ -288,8 +299,10 @@ pub async fn register(
     );
     if restarting {
         ensure!(
-            std::env::var("VERIQ_START_PAUSED")? == "1"
-                && std::env::var("VERIQ_DEVICE")? == device.to_string()
+            matches!(
+                std::env::var("VERIQ_START_PAUSED")?.as_str(),
+                "1" | "enrolled"
+            ) && std::env::var("VERIQ_DEVICE")? == device.to_string()
                 && std::env::var("VERIQ_WORKSPACE")? == workspace.to_string(),
             "profile scope mismatch"
         );

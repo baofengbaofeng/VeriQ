@@ -198,6 +198,47 @@ pub fn ipc_connect(root: &Path) -> io::Result<(NamedPipeClient, String)> {
     }
     Ok((pipe, nonce))
 }
+pub fn create_credential(target: &str, token: &str) -> io::Result<()> {
+    if !target.starts_with("VeriQ/")
+        || target.len() > 255
+        || token.len() != 64
+        || !token.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(denied());
+    }
+    let mut name = wide(Path::new(target))?;
+    let mut user = wide(Path::new("device"))?;
+    let mut bytes = token.as_bytes().to_vec();
+    let mut current = std::ptr::null_mut();
+    // SAFETY: The NUL terminated target is live through the synchronous calls.
+    if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut current) } != 0 {
+        // SAFETY: This successful CredReadW returned one owned buffer.
+        unsafe { CredFree(current.cast()) };
+        return Err(denied());
+    }
+    if io::Error::last_os_error().raw_os_error() != Some(1168) {
+        return Err(denied());
+    }
+    let item = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: name.as_mut_ptr(),
+        UserName: user.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        CredentialBlob: bytes.as_mut_ptr(),
+        CredentialBlobSize: bytes.len() as u32,
+        ..Default::default()
+    };
+    // SAFETY: All three backing allocations remain live during the write.
+    unsafe { check(CredWriteW(&item, 0)) }
+}
+pub fn delete_credential(target: &str) -> io::Result<()> {
+    if !target.starts_with("VeriQ/") || target.len() > 255 {
+        return Err(denied());
+    }
+    let name = wide(Path::new(target))?;
+    // SAFETY: This call borrows the NUL terminated target and retains nothing.
+    unsafe { check(CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0)) }
+}
 pub fn credential(target: &str) -> io::Result<String> {
     with_credential(target, |_, token, _| Ok(token))
 }
