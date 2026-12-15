@@ -266,6 +266,17 @@ export function DiagnosticAttemptEvents({
                                 </td>
                                 <td>
                                     {typeof payload.expectedSource === "string" && payload.expectedSource}
+                                    {sample.policy === "LIVE_PER_PHASE" && sample.replayable === false && (
+                                        <small className="report-event-note">
+                                            {t("liveDataset")}
+                                            {typeof sample.responseSha256 === "string" &&
+                                            /^[a-f0-9]{64}$/.test(sample.responseSha256) ? (
+                                                <code> SHA-256 {sample.responseSha256}</code>
+                                            ) : (
+                                                t("unconfirmedRead")
+                                            )}
+                                        </small>
+                                    )}
                                     {typeof sample.fetchedAt === "string" &&
                                         typeof sample.sourceVersionId === "string" && (
                                             <small className="report-event-note">

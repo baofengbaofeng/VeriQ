@@ -1,4 +1,5 @@
 // A real loopback business application. Never echo authentication material.
+import { liveSource } from "./dynamic-http.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -107,6 +108,7 @@ export async function exercise({
     fixture,
     secret,
     withSetup,
+    liveOptions,
     suite,
     fixtureSecret,
 }) {
@@ -165,9 +167,10 @@ export async function exercise({
     const tokenFile = join(directory, "token");
     const profile = join(directory, "profile");
     await writeFile(tokenFile, device.token, { mode: 0o600 });
+    const live = await liveSource({ call, base, ws, token, entry, ...liveOptions });
     const env = process.env;
     const childEnv = {
-        VERIQ_SERVER: a,
+        VERIQ_SERVER: live.api,
         VERIQ_PROFILE: profile,
         VERIQ_TOKEN_FILE: tokenFile,
         VERIQ_LIMIT: "1",
@@ -192,7 +195,7 @@ export async function exercise({
     for (const stream of [agent.stdout, agent.stderr]) stream.on("data", (bytes) => diagnostics.push(bytes));
     const inspect = (bytes) =>
         assert.ok(
-            !bytes.includes(secret) && !bytes.includes(fixtureSecret),
+            !bytes.includes(secret) && !bytes.includes(fixtureSecret) && !bytes.includes(live.privateValue),
             "credential escaped from protected execution",
         );
     const poll = async (read) => {
@@ -651,6 +654,7 @@ export async function exercise({
         console.log(
             "PASS console plan revision, device pinning, matrix preview, concurrent replay, reject, skip, queue and cancellation",
         );
+        await live.verify(poll);
         fixture.refuseCleanup();
         const failure = await call(b, path, token, {
             ...request,
@@ -689,6 +693,7 @@ export async function exercise({
         } finally {
             await rm(directory, { recursive: true, force: true });
             fixture.close();
+            await live.close();
         }
     }
     console.log(

@@ -17,7 +17,9 @@ registerHooks({
             return {
                 shortCircuit: true,
                 format: "module",
-                source: stripTypeScriptTypes(readFileSync(new URL(url), "utf8"), { mode: "transform" }),
+                source: stripTypeScriptTypes(readFileSync(new URL(url), "utf8"), {
+                    mode: "transform",
+                }),
             };
         return next(url, context);
     },
@@ -29,7 +31,7 @@ const { createHash } = await import("node:crypto");
 
 // The only caller is the managed path in the isolated worker. No source from
 // the job is dynamically imported and only pinned references are resolved.
-export async function run(page, artifact, message) {
+export async function run(page, artifact, message, readHttpDataset) {
     const { source, plan } = artifact;
     const { execution, identity } = message.context;
     if (
@@ -45,6 +47,7 @@ export async function run(page, artifact, message) {
         page,
         execution,
         datasetProtected: true,
+        readHttpDataset,
         finalizeExecution: (context) => context.close(),
         lifecycle: {
             ...lifecycle,

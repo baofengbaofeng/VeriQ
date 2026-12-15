@@ -1,3 +1,4 @@
+import type { DatasetChannel } from "./datasets.ts";
 import { Downloads } from "./downloads.ts";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -8,7 +9,13 @@ import type { Event, Outcome } from "./protocol.ts";
 export const engine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
 const require = createRequire(import.meta.url);
 
-export async function execute(data: unknown, emit: (event: Event) => void, observed: Promise<void>, managed = false) {
+export async function execute(
+    data: unknown,
+    emit: (event: Event) => void,
+    observed: Promise<void>,
+    managed = false,
+    readHttpDataset?: DatasetChannel["read"],
+) {
     if (
         !process.versions.node.startsWith("24.") ||
         !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
@@ -54,9 +61,21 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     // Protected sessions cannot enter ordinary traces, video, downloads or screenshots.
     const record = !managed && process.env.VERIQ_RECORD_VIDEO === "1";
     const context = await browser.newContext(
-        record ? { recordVideo: { dir: resolve("tmp/video"), size: { width: 800, height: 450 } } } : {},
+        record
+            ? {
+                  recordVideo: {
+                      dir: resolve("tmp/video"),
+                      size: { width: 800, height: 450 },
+                  },
+              }
+            : {},
     );
-    if (!managed) await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
+    if (!managed)
+        await context.tracing.start({
+            screenshots: true,
+            snapshots: true,
+            sources: false,
+        });
     const page = await context.newPage();
     const downloads = !managed && process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
     if (downloads) page.on("download", downloads.observe);
@@ -66,7 +85,7 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     try {
         if (managed) {
             const sdk = await import(new URL("../../runner-sdk/src/managed.mjs", import.meta.url).href);
-            const completed = await sdk.run(page, (data as { artifact: unknown }).artifact, data);
+            const completed = await sdk.run(page, (data as { artifact: unknown }).artifact, data, readHttpDataset);
             emit({ type: "CASE_RESULT", result: completed.summary });
             outcome = completed.outcome;
         } else {

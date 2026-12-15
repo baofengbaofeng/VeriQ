@@ -1,4 +1,5 @@
 mod credentials;
+mod datasets;
 use super::protocol::Claim;
 use super::*;
 use subtle::ConstantTimeEq;
@@ -88,6 +89,10 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
         }
         ["session", "renew"] => credentials::stage(&mut tx, r, &d).await?,
         ["claims"] => claim(&mut tx, r, &d).await?,
+        ["attempts", aid, "datasets"] => {
+            tx.commit().await?;
+            return datasets::read(r, aid).await;
+        }
         ["attempts", aid, op] => lifecycle(&mut tx, r, &d, aid, op).await?,
         ["offline"] => offline(&mut tx, r, &d).await?,
         _ => return Err(MISSING),

@@ -66,7 +66,9 @@ const HTTP_SAMPLES: &str =
     include_str!("../../../../database/mysql/migrations/0026_http_preview_samples/up.sql");
 const DATABASE_OBSERVATIONS: &str =
     include_str!("../../../../database/mysql/migrations/0027_database_observations/up.sql");
-const MIGRATIONS: [(i64, &str); 27] = [
+const DATASET_READS: &str =
+    include_str!("../../../../database/mysql/migrations/0028_dataset_reads/up.sql");
+const MIGRATIONS: [(i64, &str); 28] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -94,6 +96,7 @@ const MIGRATIONS: [(i64, &str); 27] = [
     (25, EDITOR_QUERIES),
     (26, HTTP_SAMPLES),
     (27, DATABASE_OBSERVATIONS),
+    (28, DATASET_READS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -190,7 +193,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "4838c61acf53ecd5cb10f6c08bb3e2df48b204c90f3917046f13d5b035118f80",
+            == "e6742c5877ea0a69bed4251fb795ac77fe4aadb27947efb87485bd41e0910b64",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

@@ -68,15 +68,18 @@ impl Mapper {
             _ => Err(PARTIAL),
         }
     }
-    pub fn finish(self, doc: &Value) -> Result<Value> {
+    pub fn validated(self, doc: &Value) -> Result<Vec<Value>> {
         let fields = doc["fields"].as_object().ok_or(BAD)?;
         let issues =
             crate::authoring::preflight::inspect(&self.rows, fields, doc["shape"] == "TREE")?;
         if !issues.is_empty() || !self.rows.iter().all(|row| portable(row, 0)) {
             return Err(BAD);
         }
-        let sample = self
-            .rows
+        Ok(self.rows)
+    }
+    pub fn finish(self, doc: &Value) -> Result<Value> {
+        let rows = self.validated(doc)?;
+        let sample = rows
             .iter()
             .take(10)
             .map(|row| {
@@ -89,7 +92,7 @@ impl Mapper {
                 json!({"fields":keys})
             })
             .collect::<Vec<_>>();
-        Ok(json!({"rowCount":self.rows.len(),"sample":sample}))
+        Ok(json!({"rowCount":rows.len(),"sample":sample}))
     }
 }
 #[cfg(test)]

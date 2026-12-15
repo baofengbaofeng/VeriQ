@@ -31,6 +31,10 @@ pub enum Command {
         budget_ms: u64,
         deadline_boot_ms: Option<u64>,
     },
+    DatasetResult {
+        id: uuid::Uuid,
+        result: Value,
+    },
     Cancel {},
 }
 
@@ -73,6 +77,11 @@ pub struct Frame {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 pub enum Event {
+    DatasetRequest {
+        id: uuid::Uuid,
+        version: uuid::Uuid,
+        parameters: Value,
+    },
     Ready {
         pid: u32,
         engine: String,

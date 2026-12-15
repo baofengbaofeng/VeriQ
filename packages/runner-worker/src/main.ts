@@ -1,4 +1,5 @@
 import { createConnection, Socket } from "node:net";
+import { DatasetChannel } from "./datasets.ts";
 import { execute, engine } from "./execution.ts";
 import { frames, Session, type Event } from "./protocol.ts";
 
@@ -12,6 +13,7 @@ const channel = name ? createConnection(`${name}-events`) : commands;
 channel.on("error", () => process.exit(1));
 const session = new Session();
 const emit = (event: Event) => session.send(channel, event);
+const datasets = new DatasetChannel(emit);
 const { promise: observed, resolve: confirmObservation } = Promise.withResolvers<void>();
 
 try {
@@ -23,9 +25,12 @@ try {
                 break;
             case "START":
                 // Keep reading the control channel while Playwright awaits I/O.
-                void execute(command.data, emit, observed, command.managed).catch(() =>
+                void execute(command.data, emit, observed, command.managed, datasets.read).catch(() =>
                     emit({ type: "ERROR", code: "SCRIPT_ERROR" }),
                 );
+                break;
+            case "DATASET_RESULT":
+                datasets.reply(command.id, command.result);
                 break;
             case "BROWSER_OBSERVED":
                 if (process.platform !== "darwin") throw Error("unexpected browser observation");

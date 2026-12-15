@@ -113,7 +113,11 @@ pub async fn execute(
     );
     command["budget_ms"] = json!(budget);
     send(&mut input, command).await?;
-    let mut retry = 10_000;
+    let mut renew_at = boot_ms() + 10_000;
+    let mut transfers = tokio::task::JoinSet::new();
+    let mut chunk = Vec::new();
+    let mut reading = a.script.starts_with("VERIQ_EDITOR_V1\n");
+    output.set_limit(65536);
     loop {
         let wait = deadline.saturating_sub(boot_ms());
         if wait == 0 || *cancelled.borrow() || rt.api.revoked() {
@@ -122,12 +126,36 @@ pub async fn execute(
         tokio::select! {
             exit=child.wait()=>{ensure!(exit?.success(),"supervisor exited");return Ok(())}
             _=cancelled.changed()=>break,
-            _=sleep(Duration::from_millis(wait.min(retry)))=>{}
+            // read_until is cancellation safe. Heartbeats keep an absolute
+            // deadline even while a script requests a sequence of pages.
+            count=output.read_until(b'\n',&mut chunk),if reading&&boot_ms()<renew_at=>{
+                let size=count?;
+                if size==0{reading=false;continue}
+                ensure!(chunk.last()==Some(&b'\n'),"oversized supervisor reply");
+                let event:Value=serde_json::from_slice(&chunk)?;
+                chunk.clear();
+                output.set_limit(65536);
+                if event["type"]=="STOPPED"{reading=false;continue}
+                ensure!(event["type"]=="DATASET_REQUEST"&&transfers.is_empty(),"unexpected dataset request");
+                let request=event["id"].clone();
+                let body=json!({"requestId":request,"versionId":event["version"],"parameters":event["parameters"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token});
+                let api=rt.api.clone();
+                transfers.spawn(async move{(request,api.dataset(id,body,deadline).await)});
+                continue;
+            }
+            Some(reply)=transfers.join_next(),if !transfers.is_empty() && boot_ms()<renew_at=>{
+                let (request,result)=reply?;
+                if rt.api.revoked()||*cancelled.borrow()||boot_ms()>=deadline{break}
+                send(&mut input,json!({"type":"DATASET_RESULT","id":request,"result":result.unwrap_or(Value::Null)})).await?;
+                continue;
+            }
+            _=sleep(Duration::from_millis(wait.min(renew_at.saturating_sub(boot_ms()))))=>{}
         }
         if boot_ms() >= deadline {
             break;
         }
         if offline_deadline.is_some() {
+            renew_at = deadline;
             continue;
         }
         let sent = boot_ms();
@@ -149,7 +177,7 @@ pub async fn execute(
                 )
                 .await?;
                 rt.db.heartbeat(id).await?;
-                retry = 10_000;
+                renew_at = boot_ms() + 10_000;
             }
             Err(error)
                 if matches!(
@@ -157,7 +185,7 @@ pub async fn execute(
                     Some(Rejection(0 | 429 | 500..=599, _))
                 ) =>
             {
-                retry = 1000;
+                renew_at = boot_ms() + 1000;
             }
             _ => break,
         }

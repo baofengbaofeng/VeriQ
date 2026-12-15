@@ -254,6 +254,9 @@ impl Attempt<'_> {
         let mut ready = false;
         let mut step = false;
         let mut reported = false;
+        let mut next_command = 3u64;
+        let mut pending = None;
+        let mut reads = 0;
         loop {
             let now = boot_ms()?;
             if now >= deadline {
@@ -294,15 +297,24 @@ impl Attempt<'_> {
                 }) if self.started && (1..=MAX_GRANT).contains(&budget_ms) => {
                     deadline = (now + budget_ms).min(deadline_boot_ms.unwrap_or(u64::MAX));
                 }
+                Ok(Command::DatasetResult { id, result })
+                    if self.started && managed.is_some() && pending == Some(id) =>
+                {
+                    pending = None;
+                    protocol::send(
+                        channel,
+                        next_command,
+                        self.id,
+                        &self.binding,
+                        json!({"type":"DATASET_RESULT","id":id,"result":result}),
+                    )?;
+                    next_command += 1;
+                }
                 Ok(Command::Cancel {}) => {
                     if self.started {
                         let _ = protocol::send(
                             channel,
-                            if cfg!(target_os = "macos") && step {
-                                4
-                            } else {
-                                3
-                            },
+                            next_command,
                             self.id,
                             &self.binding,
                             json!({"type":"CANCEL"}),
@@ -359,8 +371,30 @@ impl Attempt<'_> {
                             &self.binding,
                             json!({"type":"BROWSER_OBSERVED"}),
                         )?;
+                        next_command += 1;
                     }
                     step = true;
+                }
+                Event::DatasetRequest {
+                    id,
+                    version,
+                    parameters,
+                } if managed.is_some()
+                    && step
+                    && self.observed.is_none()
+                    && !reported
+                    && pending.is_none()
+                    && reads < 256 =>
+                {
+                    ensure!(
+                        parameters.is_object() && serde_json::to_vec(&parameters)?.len() <= 60000,
+                        "invalid dataset request"
+                    );
+                    pending = Some(id);
+                    reads += 1;
+                    publish(
+                        &json!({"type":"DATASET_REQUEST","id":id,"version":version,"parameters":parameters}),
+                    )?;
                 }
                 Event::CaseResult { result }
                     if managed.is_some()
@@ -426,7 +460,11 @@ impl Attempt<'_> {
             "invalid frame identity or sequence"
         );
         self.seq = frame.seq;
-        let mut value = serde_json::to_value(&frame.event)?;
+        // Never persist lookup arguments. The receipt lives at the service.
+        let mut value = match &frame.event {
+            Event::DatasetRequest { id, .. } => json!({"type":"LOG","datasetRequestId":id}),
+            other => serde_json::to_value(other)?,
+        };
         value["seq"] = json!(frame.seq);
         writeln!(self.events, "{value}")?;
         self.events.sync_data()?;

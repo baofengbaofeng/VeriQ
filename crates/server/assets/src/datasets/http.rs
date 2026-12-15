@@ -45,6 +45,7 @@ pub struct Preview {
     connection: Connection,
     alias: String,
     workspace: i64,
+    response: Sha256,
     mapper: mapping::Mapper,
     number: u64,
     cursor: Option<String>,
@@ -187,6 +188,7 @@ impl Preview {
             connection,
             alias,
             workspace,
+            response: Sha256::new(),
             mapper: mapping::Mapper::new(),
             number: 1,
             cursor: None,
@@ -228,7 +230,9 @@ impl Preview {
         Ok(())
     }
     pub async fn next(&mut self, pending: Pending) -> Result<bool> {
-        let page = pending.send(&mut self.remaining).await?;
+        let page = pending
+            .send(&mut self.remaining, &mut self.response)
+            .await?;
         self.cursor = self.mapper.append(&self.doc, &page)?;
         if self.cursor.is_some() {
             self.number += 1;
@@ -241,6 +245,17 @@ impl Preview {
             }
         }
         Ok(self.cursor.is_some())
+    }
+    /// Only the lease-bound runtime service consumes raw mapped values.
+    pub fn runtime_rows(self) -> Result<(Vec<Value>, Vec<u8>, u64)> {
+        if self.cursor.is_some() {
+            return Err(mapping::PARTIAL);
+        }
+        let rows = self.mapper.validated(&self.doc)?;
+        if serde_json::to_vec(&rows).map_err(|_| DENIED)?.len() > 512 * 1024 {
+            return Err(LIMIT);
+        }
+        Ok((rows, self.response.finalize().to_vec(), self.number))
     }
     pub fn finish(&mut self) -> Result<Value> {
         std::mem::replace(&mut self.mapper, mapping::Mapper::new()).finish(&self.doc)

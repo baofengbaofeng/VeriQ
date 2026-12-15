@@ -7,11 +7,13 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 type Command =
     | { type: "HELLO" }
     | { type: "START"; data: unknown; managed?: true }
+    | { type: "DATASET_RESULT"; id: string; result: unknown }
     | { type: "BROWSER_OBSERVED" }
     | { type: "CANCEL" };
 export type Outcome = "FAILED" | "PASSED" | "ERROR";
 export type Event =
     | { type: "READY"; pid: number; engine: string }
+    | { type: "DATASET_REQUEST"; id: string; version: string; parameters: object }
     | { type: "STEP_STARTED" | "CANCEL_ACK" }
     | {
           type: "CASE_RESULT";
@@ -24,8 +26,14 @@ export type Event =
           };
       }
     | { type: "STEP_FINISHED" | "COMPLETED"; outcome: Outcome }
-    | { type: "ARTIFACT" | "ARTIFACT_MISSING"; name: "screenshot.png" | "trace.zip" | "video.webm" | "downloads.tar" }
-    | { type: "ERROR"; code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR" };
+    | {
+          type: "ARTIFACT" | "ARTIFACT_MISSING";
+          name: "screenshot.png" | "trace.zip" | "video.webm" | "downloads.tar";
+      }
+    | {
+          type: "ERROR";
+          code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR";
+      };
 
 export async function* frames(input: AsyncIterable<Buffer>): AsyncGenerator<unknown> {
     let pending: Buffer = Buffer.alloc(0);
@@ -57,7 +65,8 @@ export class Session {
     private binding = "";
     private received = 0;
     private sent = 0;
-    private observed = false;
+    private managed = false;
+    private cancelled = false;
 
     accept(frame: unknown): Command {
         if (
@@ -90,6 +99,7 @@ export class Session {
             command.managed === true
         ) {
             this.received++;
+            this.managed = true;
             return { type: "START", managed: true, data: command.data };
         }
         if (frame.seq === 2 && exact(command, ["type", "data"]) && command.type === "START") {
@@ -97,11 +107,23 @@ export class Session {
             return { type: "START", data: command.data };
         }
         if (frame.seq === 3 && exact(command, ["type"]) && command.type === "BROWSER_OBSERVED") {
-            this.observed = true;
+            if (this.cancelled) throw Error("cancelled");
             this.received++;
             return { type: "BROWSER_OBSERVED" };
         }
-        if (frame.seq === (this.observed ? 4 : 3) && exact(command, ["type"]) && command.type === "CANCEL") {
+        if (
+            !this.cancelled &&
+            this.managed &&
+            exact(command, ["type", "id", "result"]) &&
+            command.type === "DATASET_RESULT" &&
+            typeof command.id === "string" &&
+            /^[a-f0-9-]{36}$/.test(command.id)
+        ) {
+            this.received++;
+            return { type: "DATASET_RESULT", id: command.id, result: command.result };
+        }
+        if (!this.cancelled && this.received >= 2 && exact(command, ["type"]) && command.type === "CANCEL") {
+            this.cancelled = true;
             this.received++;
             return { type: "CANCEL" };
         }

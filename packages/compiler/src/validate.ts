@@ -1040,6 +1040,13 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             if (compiled) cases.push(compiled);
         } else if (a.kind === "DATASET") {
             for (const issue of validateDataset(a.document, p)) issues.push(issue);
+            // Published HTTP datasets pin their environment in the version
+            // closure. Standalone authoring snapshots can omit that inventory.
+            if (a.document.schemaVersion === "2.0" && a.document.source.kind === "HTTP") {
+                const environment = a.document.source.environmentVersionId;
+                if (environment && assets.get(environment)?.kind === "ENVIRONMENT")
+                    ref(a.versionId, environment, "ENVIRONMENT", p + "/source/environmentVersionId");
+            }
         } else if (a.kind === "ELEMENT_CATALOG") {
             const entries = new Map(a.document.elements.map((e) => [e.key, e]));
             unique(

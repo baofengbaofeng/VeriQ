@@ -70,9 +70,10 @@ impl Pools {
 
     pub fn select(&self, path: &[&str]) -> &MySqlPool {
         match path {
-            ["uploads", ..] | ["reports", _, "artifacts", _] | ["runtime", "offline"] => {
-                &self.transfer
-            }
+            ["uploads", ..]
+            | ["reports", _, "artifacts", _]
+            | ["runtime", "offline"]
+            | ["runtime", "attempts", _, "datasets"] => &self.transfer,
             ["runtime", ..] => &self.runtime,
             ["workspaces", _, "ai", ..] => &self.ai,
             _ => &self.api,
@@ -167,6 +168,12 @@ mod tests {
         assert!(
             pools
                 .select(&["runtime", "offline"])
+                .try_acquire()
+                .is_none()
+        );
+        assert!(
+            pools
+                .select(&["runtime", "attempts", "id", "datasets"])
                 .try_acquire()
                 .is_none()
         );

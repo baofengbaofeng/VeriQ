@@ -200,3 +200,24 @@ test("compiles typed HTTP parameters and rejects a missing or mismatched source 
     expect(run({})).toEqual(expect.arrayContaining([expect.objectContaining({ code: "MISSING_PARAMETER" })]));
     expect(run({ search: false }).length).toBeGreaterThan(0);
 });
+
+test("HTTP validation includes only the selected environment and still requires its adapter", () => {
+    const target = asset(3, "DATASET", remote);
+    const environment = {
+        schemaVersion: "1.0",
+        baseURL: "https://one.test",
+        apiBaseURL: "https://one.test",
+        allowedOrigins: ["https://one.test"],
+        locale: "en-US",
+        timezone: "UTC",
+        roles: [{ roleKey: "reader", secretRef: "ref", secretVersionId: id(90), authAdapterVersionId: id(91) }],
+    };
+    const graph = snapshot();
+    graph.entryCaseVersionIds = [];
+    graph.validationTarget = { resourceId: target.resourceId, versionId: target.versionId, revision: 1 };
+    graph.assets = [target, asset(2, "ENVIRONMENT", environment)];
+    const codes = () => analyze(rehash(graph)).issues.map((issue) => issue.code);
+    expect(codes()).toEqual(["AUTH_ADAPTER_REQUIRED"]);
+    graph.assets.push(asset(8, "ENVIRONMENT", environment));
+    expect(codes()).toContain("UNREACHABLE_ASSET");
+});

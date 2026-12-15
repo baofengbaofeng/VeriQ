@@ -251,6 +251,29 @@ assert.deepEqual(
     assert.match(verify.requestBody.content["application/json"].schema.$ref, /DatabaseEvidenceVerifyV2$/);
     assert.match(verify.responses[200].content["application/json"].schema.$ref, /DatabaseEvidenceSnapshot$/);
 }
+{
+    const source = matrix.dynamicHttp;
+    for (const key of ["service", "agent", "supervisor", "worker", "sdk", "integration", "browser"])
+        assert.ok(existsSync(join(root, source[key])));
+    const request = spec.paths["/api/v1/runtime/attempts/{id}/datasets"].post;
+    assert.deepEqual(request.security, [{ device: [] }]);
+    const input = request.requestBody.content["application/json"].schema;
+    assert.equal(input.additionalProperties, false);
+    assert.deepEqual(input.required, [
+        "sessionEpoch",
+        "leaseToken",
+        "fencingToken",
+        "versionId",
+        "parameters",
+        "requestId",
+    ]);
+    const result = spec.paths["/api/v1/reports/{id}"].get.responses[200].content["application/json"].schema;
+    const metadata = result.properties.datasetReads.items;
+    assert.equal(metadata.properties.policy.const, source.policy);
+    assert.equal(metadata.properties.replayable.const, false);
+    assert.ok(metadata.required.includes("responseSha256"));
+    assert.ok(!metadata.properties.rows);
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -426,6 +449,7 @@ for (const path of [
     schema.defectDetailsMigration,
     schema.editorQueriesMigration,
     schema.httpPreviewMigration,
+    schema.databaseObservationMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -442,8 +466,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 27);
-assert.equal(schema.columns, 1057);
+assert.equal(schema.version, 28);
+assert.equal(schema.columns, 1073);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -468,6 +492,7 @@ for (const migration of [
     schema.defectDetailsMigration,
     schema.editorQueriesMigration,
     schema.httpPreviewMigration,
+    schema.databaseObservationMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

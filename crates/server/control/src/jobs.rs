@@ -190,6 +190,11 @@ pub(super) async fn report(
         "SELECT payload FROM execution_events WHERE attempt_id=? AND sequence_no>? AND sequence_no<=? ORDER BY sequence_no",
     ).bind(pk).bind(after).bind(next).fetch_all(&mut *db).await?;
     checked(events.len() as i64 == next - after, BUSY)?;
+    let reads:Vec<Value>=query_scalar("SELECT JSON_OBJECT('requestId',request_key,'sourceVersionId',dataset_version,'policy',policy,
+        'responseSha256',LOWER(HEX(response_hash)),'rowCount',row_count,'pageCount',page_count,
+        'fetchedAt',DATE_FORMAT(observed_at,'%Y-%m-%dT%H:%i:%s.%fZ'),'replayable',CAST('false' AS JSON))
+        FROM dataset_reads WHERE attempt_id=? AND deleted=0 ORDER BY id LIMIT 256")
+        .bind(pk).fetch_all(&mut *db).await?;
     let artifacts: Vec<Value> = query_scalar(
         "SELECT JSON_OBJECT('id',public_id,'sha256',LOWER(HEX(digest)),'size',size_bytes)
         FROM artifacts WHERE attempt_id=? AND deleted=0 ORDER BY id",
@@ -198,7 +203,7 @@ pub(super) async fn report(
     .fetch_all(db)
     .await?;
     Ok(response(
-        json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":count,"nextCursor":next,"hasMore":next<count,"artifacts":artifacts}),
+        json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":count,"nextCursor":next,"hasMore":next<count,"artifacts":artifacts,"datasetReads":reads}),
     ))
 }
 pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {

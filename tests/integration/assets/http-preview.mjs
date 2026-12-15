@@ -1,59 +1,20 @@
+import { certificate } from "./loopback-cert.mjs";
 // A private test CA signs only the loopback HTTPS fixture. The service must
 // never follow a redirect or return fields marked sensitive by dataset policy.
 import assert from "node:assert/strict";
 import { createServer } from "node:https";
 import { randomUUID, createHmac } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const root = mkdtempSync(join(tmpdir(), "veriq-https-"));
-const ssl = (...args) => execFileSync("openssl", args, { cwd: root, stdio: "ignore" });
-const file = (name) => readFileSync(join(root, name), "utf8");
-const key = ["-newkey", "rsa:2048", "-nodes"];
 let child, source;
 try {
-    ssl(
-        "req",
-        "-x509",
-        "-new",
-        ...key,
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.pem",
-        "-subj",
-        "/CN=Dataset fixture",
-        "-days",
-        "1",
-        "-addext",
-        "basicConstraints=critical,CA:TRUE",
-    );
-    ssl("req", "-new", ...key, "-keyout", "site.key", "-out", "site.csr", "-subj", "/CN=127.0.0.1");
-    writeFileSync(
-        join(root, "ext"),
-        "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n",
-    );
-    ssl(
-        "x509",
-        "-req",
-        "-in",
-        "site.csr",
-        "-CA",
-        "ca.pem",
-        "-CAkey",
-        "ca.key",
-        "-CAcreateserial",
-        "-out",
-        "site.pem",
-        "-days",
-        "1",
-        "-extfile",
-        "ext",
-    );
+    const file = certificate(root);
     const admin = process.env.VERIQ_A;
     const password = process.env.VERIQ_ADMIN_PASSWORD;
     const api = "http://127.0.0.1:" + Number(process.env.TEST_PREVIEW_API_PORT ?? 13561);

@@ -28,9 +28,13 @@ async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result<Value> {
             FROM steps s JOIN JSON_TABLE(CAST(s.checks AS JSON),'$[*]' COLUMNS(ordinal FOR ORDINALITY,status VARCHAR(32) PATH '$')) c),
         numbered AS (SELECT *,CAST(ROW_NUMBER() OVER(ORDER BY seq,idx,ordinal) AS SIGNED) AS position_no FROM timeline)
         SELECT n.position_no,n.created_at,CAST(n.idx AS SIGNED) AS idx,CAST(n.ordinal AS SIGNED) AS ordinal,CAST(n.kind AS CHAR(32) CHARACTER SET utf8mb4) AS kind,CAST(n.status AS CHAR(32) CHARACTER SET utf8mb4) AS status,
-            CAST(n.duration_ms AS SIGNED) AS duration_ms,CAST(n.cleanup AS CHAR(32) CHARACTER SET utf8mb4) AS cleanup,totals.total
+            CAST(n.duration_ms AS SIGNED) AS duration_ms,CAST(n.cleanup AS CHAR(32) CHARACTER SET utf8mb4) AS cleanup,totals.total,
+        (SELECT JSON_OBJECT('sourceVersionId',d.dataset_version,'policy',d.policy,'responseSha256',LOWER(HEX(d.response_hash)),
+            'fetchedAt',DATE_FORMAT(d.observed_at,'%Y-%m-%dT%H:%i:%s.%fZ'),'replayable',CAST('false' AS JSON))
+         FROM execution_events e JOIN dataset_reads d ON d.attempt_id=e.attempt_id AND d.deleted=0
+          AND d.request_key=e.payload->>'$.datasetRequestId' WHERE e.attempt_id=? AND e.sequence_no=n.seq AND n.kind='LOG') AS sample
         FROM (SELECT COUNT(*) AS total FROM numbered) totals LEFT JOIN numbered n ON n.position_no>? ORDER BY n.position_no LIMIT 100")
-        .bind(pk).bind(after).fetch_all(db).await?;
+        .bind(pk).bind(pk).bind(after).fetch_all(db).await?;
     let total: i64 = rows.first().ok_or(BUSY)?.try_get("total")?;
     checked(after <= total, INVALID)?;
     let mut items = Vec::new();
@@ -41,6 +45,9 @@ async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result<Value> {
         };
         let (step, assertion): (i64, i64) = (row.try_get("idx")?, row.try_get("ordinal")?);
         let mut payload = json!({"withheld":true});
+        if let Some(sample) = row.try_get::<Option<Value>, _>("sample")? {
+            payload["sample"] = sample;
+        }
         if let Some(status) = row.try_get::<Option<&str>, _>("status")? {
             payload["status"] = json!(status);
         }

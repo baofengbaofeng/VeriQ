@@ -495,6 +495,7 @@ const suite = await publishDocument("SUITE", {
     ],
 });
 const trigger = await exercise({
+    liveOptions: { accountId: session.accountId, catalogVersionId: firstVersion.id },
     suite,
     withSetup,
     fixtureSecret,

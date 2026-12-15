@@ -751,6 +751,69 @@
                     "debug": {
                       "type": "boolean"
                     },
+                    "datasetReads": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "requestId",
+                          "sourceVersionId",
+                          "policy",
+                          "responseSha256",
+                          "fetchedAt",
+                          "rowCount",
+                          "pageCount",
+                          "replayable"
+                        ],
+                        "properties": {
+                          "requestId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "sourceVersionId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "policy": {
+                            "const": "LIVE_PER_PHASE"
+                          },
+                          "responseSha256": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^[a-f0-9]{64}$",
+                            "description": "SHA-256 over each raw page prefixed by its 8-byte big-endian length. Null if completion is unconfirmed."
+                          },
+                          "rowCount": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "pageCount": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "fetchedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "replayable": {
+                            "const": false
+                          }
+                        }
+                      }
+                    },
                     "events": {
                       "type": "array",
                       "maxItems": 100,
@@ -15699,6 +15762,94 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/runtime/attempts/{id}/datasets": {
+      "post": {
+        "operationId": "post__api_v1_runtime_attempts_id_datasets",
+        "security": [
+          {
+            "device": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sessionEpoch",
+                  "leaseToken",
+                  "fencingToken",
+                  "versionId",
+                  "parameters",
+                  "requestId"
+                ],
+                "properties": {
+                  "sessionEpoch": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "fencingToken": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "leaseToken": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "versionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "maxProperties": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/HttpDatasetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "One live request per assertion phase, parameters and assigned version. Never replay on uncertain dispatch. A duplicate request ID fails closed."
       }
     },
     "/api/v1/uploads/{id}/{hash}": {

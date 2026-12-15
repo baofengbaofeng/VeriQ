@@ -49,7 +49,11 @@ pub struct Pending {
     body: Vec<u8>,
 }
 impl Pending {
-    pub(super) async fn send(self, left: &mut usize) -> Result<Value> {
+    pub(super) async fn send(self, left: &mut usize, digest: &mut Sha256) -> Result<Value> {
+        let _global = SLOTS.try_acquire().map_err(|_| AssetError {
+            status: 429,
+            code: "DATASET_BUSY",
+        })?;
         let (client, _lease) = pools::http(&self.alias, &self.source).await?;
         let mut response = client
             .request(self.method, self.url)
@@ -72,6 +76,8 @@ impl Pending {
             *left = left.checked_sub(chunk.len()).ok_or(LIMIT)?;
             bytes.extend_from_slice(&chunk);
         }
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(&bytes);
         serde_json::from_slice(&bytes).map_err(|_| SOURCE_ERROR)
     }
 }

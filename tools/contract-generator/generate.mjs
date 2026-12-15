@@ -144,6 +144,39 @@ report.responses["200"].content = {
             properties: {
                 attemptId: { type: "string", format: "uuid" },
                 debug: { type: "boolean" },
+                datasetReads: {
+                    type: "array",
+                    maxItems: 256,
+                    items: {
+                        type: "object",
+                        additionalProperties: false,
+                        required: [
+                            "requestId",
+                            "sourceVersionId",
+                            "policy",
+                            "responseSha256",
+                            "fetchedAt",
+                            "rowCount",
+                            "pageCount",
+                            "replayable",
+                        ],
+                        properties: {
+                            requestId: { type: "string", format: "uuid" },
+                            sourceVersionId: { type: "string", format: "uuid" },
+                            policy: { const: "LIVE_PER_PHASE" },
+                            responseSha256: {
+                                type: ["string", "null"],
+                                pattern: "^[a-f0-9]{64}$",
+                                description:
+                                    "SHA-256 over each raw page prefixed by its 8-byte big-endian length. Null if completion is unconfirmed.",
+                            },
+                            rowCount: { type: ["integer", "null"], minimum: 0 },
+                            pageCount: { type: ["integer", "null"], minimum: 1 },
+                            fetchedAt: { type: ["string", "null"], format: "date-time" },
+                            replayable: { const: false },
+                        },
+                    },
+                },
                 events: { type: "array", maxItems: 100, items: { type: "object" } },
                 eventCount: { type: "integer", minimum: 0 },
                 nextCursor: { type: "integer", minimum: 0 },
@@ -1991,6 +2024,26 @@ path("post", rt + "offline", "device");
 for (const name of ["activate", "heartbeat", "events", "stop", "complete", "reconcile", "credentials"])
     path("post", at + name, "device");
 const positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };
+path("post", at + "datasets", "device", {
+    type: "object",
+    additionalProperties: false,
+    required: ["sessionEpoch", "leaseToken", "fencingToken", "versionId", "parameters", "requestId"],
+    properties: {
+        sessionEpoch: positive,
+        fencingToken: positive,
+        leaseToken: { type: "string", minLength: 1 },
+        requestId: { type: "string", format: "uuid" },
+        versionId: { type: "string", format: "uuid" },
+        parameters: { type: "object", maxProperties: 32 },
+    },
+});
+paths[at + "datasets"].post.description =
+    "One live request per assertion phase, parameters and assigned version. Never replay on uncertain dispatch. A duplicate request ID fails closed.";
+paths[at + "datasets"].post.responses[200].content = {
+    "application/json": {
+        schema: { $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/HttpDatasetResponse" },
+    },
+};
 paths[at + "stop"].post.requestBody = {
     required: true,
     content: {

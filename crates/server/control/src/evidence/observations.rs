@@ -16,6 +16,7 @@ fn retention() -> Result<i64> {
     Ok(days)
 }
 pub(crate) async fn expire(db: &mut Db) -> Result<()> {
+    query("DELETE FROM dataset_reads WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(&mut *db).await?;
     query("DELETE FROM database_observations WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(db).await?;
     Ok(())
 }

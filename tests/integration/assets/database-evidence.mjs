@@ -33,7 +33,11 @@ const [workspaceId, environmentId, run, attemptId, job] =
 for (const value of [workspaceId, environmentId, run, attemptId, job]) assert.match(value, /^[a-f0-9-]{36}$/);
 const username = "vq_reader_" + randomUUID().slice(0, 8);
 const database = "veriq_" + username + "_test";
-const user = "'" + username + "'@'127.0.0.1'";
+// A service container sees the runner's bridge address, even on a loopback-published port.
+// Grant only the host observed on this same TCP route, never a wildcard.
+const client = db("SELECT IF(SUBSTRING_INDEX(USER(),'@',-1)='localhost','127.0.0.1',SUBSTRING_INDEX(USER(),'@',-1))");
+assert.match(client, /^[a-zA-Z0-9.:-]{1,255}$/);
+const user = "'" + username + "'@'" + client + "'";
 const replacement = "Db!" + randomUUID();
 const secret = "Db!" + randomUUID();
 const privateValue = randomUUID();
