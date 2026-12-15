@@ -1,0 +1,22 @@
+{
+    "server": {
+        "version": "0.1.0",
+        "roles": ["veriq-server", "veriq-admin", "veriq-worker", "veriq-scheduler", "veriq-compiler", "veriq-mcp"],
+        "packages": ["compiler", "runner-sdk"]
+    },
+    "runtime": {
+        "version": "0.1.0",
+        "roles": ["veriq-agent", "veriq-supervisor"],
+        "packages": ["runner-worker", "runner-sdk", "compiler"]
+    },
+    "desktop": {
+        "version": "0.1.0",
+        "roles": ["veriq-desktop", "veriq-agent", "veriq-supervisor", "veriq"],
+        "packages": ["runner-worker", "runner-sdk", "compiler"]
+    },
+    "cli": {
+        "version": "0.1.0",
+        "roles": ["veriq"],
+        "packages": []
+    }
+}

@@ -1,0 +1,96 @@
+// Exercise already signed candidate archives using only the pinned public key.
+// Usage: node distribution/archive.test.mjs /path/to/packages /path/to/test.pub
+import { strict as assert } from "node:assert";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+
+const folder = resolve(process.argv[2]);
+const key = resolve(process.argv[3]);
+const products = JSON.parse(fs.readFileSync(join(import.meta.dirname, "products.json")));
+const release = join(import.meta.dirname, "release.mjs");
+
+function unpack(t, product) {
+    const scratch = fs.mkdtempSync(join(tmpdir(), "veriq-candidate-"));
+    const root = join(scratch, "verified");
+    t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+    const file = `veriq-${product}-${products[product].version}-linux-x64.tar.gz`;
+    const args = [release, "verify", "--archive", join(folder, file), "--key", key];
+    execFileSync(process.execPath, [...args, "--out", root], { stdio: "inherit" });
+    assert.ok(fs.existsSync(join(root, "sbom.cdx.json")));
+    assert.ok(fs.existsSync(join(root, "locks/Cargo.lock")));
+    return { root, file, args };
+}
+
+test("CLI is browser independent and modified payloads cannot pass signature verification", (t) => {
+    const { root, file, args } = unpack(t, "cli");
+    assert.equal(fs.existsSync(join(root, "engines")), false);
+    const result = execFileSync(join(root, "bin/veriq"), ["--version"], { cwd: root, env: {}, encoding: "utf8" });
+    assert.equal(result.trim(), `veriq ${products.cli.version}`);
+    for (const suffix of ["", ".sig", ".sha256"])
+        fs.copyFileSync(join(folder, file + suffix), join(root, file + suffix));
+    fs.appendFileSync(join(root, file), "tampered");
+    args[3] = join(root, file);
+    const bad = spawnSync(process.execPath, args, { encoding: "utf8" });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /archive hash mismatch/);
+});
+
+test("relocated Runtime loads bundled Node, compiler and browser from a clean environment", async (t) => {
+    const { root } = unpack(t, "runtime");
+    const source = `export default async function test({page,data,expect}) {
+        await page.setContent("<h1>OK</h1>");
+        await expect(page.locator("h1")).toHaveText(data.title);
+    }`;
+    const built = JSON.parse(
+        execFileSync(join(root, "engines/node/bin/node"), [join(root, "engines/packages/compiler/src/control.mjs")], {
+            cwd: root,
+            input: source,
+            env: {},
+            encoding: "utf8",
+        }),
+    );
+    assert.deepEqual(built.diagnostics, []);
+    const supervisor = spawn(join(root, "bin/veriq-supervisor"), [], {
+        cwd: root,
+        stdio: ["pipe", "pipe", "inherit"],
+        env: { PATH: "/usr/bin:/bin", VERIQ_TRUSTED_TESTS: process.env.VERIQ_TRUSTED_TESTS ?? "" },
+    });
+    t.after(() => supervisor.stdin.end());
+    const done = once(supervisor, "exit");
+    const send = (message) => supervisor.stdin.write(`${JSON.stringify(message)}\n`);
+    const dir = join(root, "attempt");
+    send({
+        type: "PREPARE",
+        attempt_id: randomUUID(),
+        device_id: "release-test",
+        nonce: randomUUID(),
+        fence: 1,
+        script: built.script,
+        data: { title: "OK" },
+        dir,
+    });
+    const messages = [];
+    for await (const line of createInterface({ input: supervisor.stdout })) {
+        const event = JSON.parse(line);
+        messages.push(event);
+        if (event.type === "READY") send({ type: "START", budget_ms: 55000 });
+    }
+    assert.deepEqual(await done, [0, null]);
+    assert.deepEqual(
+        messages.map((m) => m.type),
+        ["READY", "STOPPED"],
+    );
+    const result = messages[1];
+    assert.equal(result.outcome, "PASSED", result.reason);
+    assert.equal(result.proof.drained, true);
+    assert.deepEqual(
+        result.artifacts.map((e) => e.name),
+        ["screenshot.png", "trace.zip"],
+    );
+});

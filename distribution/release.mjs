@@ -1,0 +1,456 @@
+// Linux candidate packages. A build consumes already compiled native binaries,
+// the frozen source checkout, its installed pnpm graph and explicit signing key.
+// The signing key is never stored in an archive or passed to a subprocess.
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+const root = resolve(import.meta.dirname, "..");
+const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
+const target = "x86_64-unknown-linux-gnu";
+const optionNames = ["product", "out", "key", "archive", "bin", "desktop", "supervisor", "browsers", "web"];
+const {
+    positionals: [command],
+    values: opts,
+} = parseArgs({
+    allowPositionals: true,
+    options: {
+        ...Object.fromEntries(optionNames.map((key) => [key, { type: "string" }])),
+        help: { type: "boolean", short: "h" },
+    },
+});
+if (opts.help) {
+    console.log(`Build or verify a Linux x64 candidate archive
+
+  node distribution/release.mjs build --product PRODUCT --key PRIVATE.pem --out DIRECTORY
+      [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR]
+  node distribution/release.mjs verify --archive ARCHIVE.tar.gz --key PUBLIC.pem [--out NEW_DIRECTORY]
+
+PRODUCT is cli, runtime, server or desktop. Build reads frozen Cargo and pnpm
+inputs and defaults to target/release for Rust executables. Non-CLI products
+require Node 24.22.3. Runtime and desktop use PLAYWRIGHT_BROWSERS_PATH unless
+--browsers is set. Keep the external Ed25519 private key outside the checkout.
+Verification expects the .sig and .sha256 files beside the archive. Supply a
+public key from a trusted source. Only verified files reach NEW_DIRECTORY.`);
+    process.exit(0);
+}
+function locatePackage(source, name) {
+    let base = source;
+    while (!fs.existsSync(join(base, "node_modules", name, "package.json"))) {
+        assert.notEqual(dirname(base), base, `unresolved dependency ${name}`);
+        base = dirname(base);
+    }
+    return fs.realpathSync(join(base, "node_modules", name));
+}
+
+// Include the installed front-end dependency closure as a conservative
+// inventory. A bundler may remove unused exports from the generated assets.
+function frontendInventory(product, stage, components) {
+    const seen = new Set();
+    function visit(dir) {
+        if (seen.has(dir)) return;
+        seen.add(dir);
+        const pkg = read(join(dir, "package.json"));
+        const ref = `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`;
+        if (!components.has(ref)) {
+            const licenseDir = join(stage, "licenses", "npm", `${pkg.name}-${pkg.version}`);
+            notices(dir, licenseDir);
+            components.set(ref, {
+                type: "library",
+                name: pkg.name,
+                version: pkg.version,
+                license: pkg.license ?? "NOASSERTION",
+                licenseFiles: fs.existsSync(licenseDir) ? relative(stage, licenseDir) : null,
+            });
+        }
+        for (const name of Object.keys(pkg.dependencies ?? {}).sort()) visit(locatePackage(dir, name));
+    }
+    visit(join(root, product === "server" ? "web" : "desktop"));
+}
+
+const releaseName = (product) => `veriq-${product}-${productMap[product].version}-linux-x64.tar.gz`;
+const json = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const directory = (path) => fs.mkdirSync(path, { recursive: true });
+const run = (file, args, options = {}) =>
+    execFileSync(file, args, {
+        cwd: root,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, LC_ALL: "C", TAR_OPTIONS: "", GZIP: "" },
+        ...options,
+    });
+
+// Hash files serially so even large archives need only a single read buffer.
+const buffer = Buffer.alloc(1 << 20);
+function digest(path) {
+    const hash = createHash("sha256");
+    const fd = fs.openSync(path, "r");
+    try {
+        for (;;) {
+            const size = fs.readSync(fd, buffer, 0, buffer.length, null);
+            if (!size) break;
+            hash.update(buffer.subarray(0, size));
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
+    return hash.digest("hex");
+}
+
+function copy(source, dest, mode = 0o644) {
+    assert(fs.lstatSync(source).isFile(), `expected regular file: ${source}`);
+    directory(dirname(dest));
+    fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(dest, mode);
+}
+
+function tree(source, dest, exclude = []) {
+    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+        if (exclude.includes(entry.name)) continue;
+        const from = join(source, entry.name);
+        const to = join(dest, entry.name);
+        if (entry.isDirectory()) tree(from, to, exclude);
+        else copy(from, to, fs.lstatSync(from).mode & 0o111 ? 0o755 : 0o644);
+    }
+}
+
+function collect(dir, base = dir) {
+    const files = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            files.push(...collect(path, base));
+            continue;
+        }
+        assert(entry.isFile(), "links and devices are forbidden");
+        const { size, mode } = fs.statSync(path);
+        files.push({ path: relative(base, path), size, executable: Boolean(mode & 0o111), sha256: digest(path) });
+    }
+    return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+function notices(source, dest) {
+    for (const file of fs.readdirSync(source, { withFileTypes: true })) {
+        if (!/^(license|licence|copying|copyright|notice|thirdpartynotices)/i.test(file.name)) continue;
+        const name = join(source, file.name);
+        if (file.isFile()) copy(name, join(dest, file.name));
+        else if (file.isDirectory()) tree(name, join(dest, file.name));
+    }
+}
+
+function cargoInventory(manifest, roles, stage, components) {
+    const meta = JSON.parse(
+        run("cargo", [
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--offline",
+            "--filter-platform",
+            target,
+            "--manifest-path",
+            manifest,
+        ]),
+    );
+    const packages = new Map(meta.packages.map((p) => [p.id, p]));
+    const graph = new Map(meta.resolve.nodes.map((n) => [n.id, n.deps]));
+    const seen = new Set();
+    function visit(id) {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const pkg = packages.get(id);
+        const ref = `pkg:cargo/${pkg.name}@${pkg.version}`;
+        if (!components.has(ref)) {
+            const dir = join(stage, "licenses", "cargo", `${pkg.name}-${pkg.version}`);
+            notices(dirname(pkg.manifest_path), dir);
+            components.set(ref, {
+                type: "library",
+                name: pkg.name,
+                version: pkg.version,
+                license: pkg.license ?? "NOASSERTION",
+                licenseFiles: fs.existsSync(dir) ? relative(stage, dir) : null,
+            });
+        }
+        for (const dep of graph.get(id) ?? []) if (dep.dep_kinds.some((d) => d.kind !== "dev")) visit(dep.pkg);
+    }
+    for (const role of roles) {
+        const pkg = meta.packages.find(
+            (p) => meta.workspace_members.includes(p.id) && p.targets.some((t) => t.name === role),
+        );
+        assert(pkg, `missing Cargo entry point ${role}`);
+        visit(pkg.id);
+    }
+}
+
+// Materialize each production package from the resolved pnpm links. The
+// flattened graph is allowed only when each name resolves to one exact version.
+// Imported TypeScript workspace entry points stay outside node_modules.
+function javascript(packages, stage, components) {
+    const seen = new Map();
+    const engines = join(stage, "engines");
+    function visit(dir, dest) {
+        const source = fs.realpathSync(dir);
+        const pkg = read(join(source, "package.json"));
+        if (seen.has(pkg.name)) {
+            assert.equal(pkg.version, seen.get(pkg.name), `conflicting dependency ${pkg.name}`);
+            return;
+        }
+        seen.set(pkg.name, pkg.version);
+        tree(source, dest, ["node_modules", ".git", "coverage", ".cache"]);
+        const licenseDir = join(stage, "licenses", "npm", `${pkg.name}-${pkg.version}`);
+        notices(source, licenseDir);
+        components.set(`pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`, {
+            type: "library",
+            name: pkg.name,
+            version: pkg.version,
+            license: pkg.license ?? "NOASSERTION",
+            licenseFiles: fs.existsSync(licenseDir) ? relative(stage, licenseDir) : null,
+        });
+        for (const name of Object.keys(pkg.dependencies ?? {}).sort()) {
+            visit(locatePackage(source, name), join(engines, "node_modules", name));
+        }
+    }
+    for (const name of packages) visit(join(root, "packages", name), join(engines, "packages", name));
+    assert.equal(seen.get("@playwright/test"), "1.65.0");
+    assert.equal(seen.get("playwright-core"), "1.65.0");
+    assert.equal(seen.get("typescript"), "5.9.3");
+    assert.equal(process.versions.node, "24.22.3");
+    const node = join(engines, "node/bin/node");
+    copy(fs.realpathSync(process.execPath), node, 0o755);
+    const license = join(root, "distribution/licenses/node/LICENSE-v24.22.3");
+    assert.equal(digest(license), "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace");
+    copy(license, join(stage, "licenses/node/LICENSE"));
+    components.set("pkg:generic/node@24.22.3", {
+        type: "application",
+        name: "node",
+        version: "24.22.3",
+        license: "MIT",
+        licenseFiles: "licenses/node",
+    });
+    // Resolution is exercised in the staging root without NODE_PATH or source links.
+    const sample = "export default async function test({page,data,expect}) { expect(1).toBe(1); }";
+    const compiled = JSON.parse(
+        run(node, ["engines/packages/compiler/src/control.mjs"], {
+            input: sample,
+            cwd: stage,
+            env: {},
+            timeout: 90000,
+        }),
+    );
+    assert.equal(compiled.diagnostics.length, 0, JSON.stringify(compiled.diagnostics));
+    assert(compiled.script?.length, "no emitted compiler output");
+}
+
+function browsers(stage, components) {
+    const base = opts.browsers ?? process.env.PLAYWRIGHT_BROWSERS_PATH;
+    assert(base, "--browsers or PLAYWRIGHT_BROWSERS_PATH is required");
+    const inventory = read(join(stage, "engines/node_modules/playwright-core/browsers.json"));
+    for (const [name, revision, folder, license] of [
+        [
+            "chromium-headless-shell",
+            "1254",
+            "chromium_headless_shell-1254",
+            "chrome-headless-shell-linux64/LICENSE.headless_shell",
+        ],
+        ["ffmpeg", "1013", "ffmpeg-1013", "COPYING.LGPLv2.1"],
+    ]) {
+        const record = inventory.browsers.find((b) => b.name === name);
+        assert.equal(record.revision, revision);
+        if (name === "chromium-headless-shell") assert.equal(record.browserVersion, "158.0.8127.18");
+        tree(join(base, folder), join(stage, "engines/browsers", folder), ["DEPENDENCIES_VALIDATED"]);
+        copy(join(base, folder, license), join(stage, "licenses", name, basename(license)));
+        components.set(`pkg:generic/${name}@${revision}`, {
+            type: "application",
+            name,
+            version: record.browserVersion ?? revision,
+            license: "NOASSERTION",
+            licenseFiles: `licenses/${name}`,
+        });
+    }
+}
+
+const wrapper = `#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+export VERIQ_NODE="$root/engines/node/bin/node"
+export PATH="$root/engines/node/bin:$PATH"
+export VERIQ_WORKER="$root/engines/packages/runner-worker/src/main.ts"
+export VERIQ_COMPILER="$root/engines/packages/compiler/src/control.mjs"
+export PLAYWRIGHT_BROWSERS_PATH="$root/engines/browsers"
+exec "$root/libexec/$(basename -- "$0")" "$@"
+`;
+
+function stageProduct(product, stage) {
+    const { roles, version, packages } = productMap[product];
+    const components = new Map();
+    const desktopCrate = "apps/desktop/src-tauri";
+    const bin = resolve(opts.bin ?? "target/release");
+    copy(join(root, "LICENSE"), join(stage, "LICENSE"));
+    copy(join(root, "Cargo.lock"), join(stage, "locks/Cargo.lock"));
+    copy(join(root, "rust-toolchain.toml"), join(stage, "locks/rust-toolchain.toml"));
+    cargoInventory(
+        "Cargo.toml",
+        roles.filter((r) => r !== "veriq-desktop"),
+        stage,
+        components,
+    );
+    if (product === "desktop") {
+        copy(join(root, desktopCrate, "Cargo.lock"), join(stage, "locks/desktop/Cargo.lock"));
+        cargoInventory(`${desktopCrate}/Cargo.toml`, ["veriq-desktop"], stage, components);
+    }
+    for (const role of roles) {
+        let path = join(bin, role);
+        if (role === "veriq-supervisor" && opts.supervisor) path = opts.supervisor;
+        if (role === "veriq-desktop") path = opts.desktop ?? join(root, desktopCrate, "target/release", role);
+        const launch = role === "veriq-supervisor" || role === "veriq-compiler";
+        copy(path, join(stage, launch ? "libexec" : "bin", role), 0o755);
+        if (launch) {
+            directory(join(stage, "bin"));
+            fs.writeFileSync(join(stage, "bin", role), wrapper, { mode: 0o755 });
+        }
+    }
+    if (packages.length) {
+        copy(join(root, "pnpm-lock.yaml"), join(stage, "locks/pnpm-lock.yaml"));
+        javascript(packages, stage, components);
+    }
+    if (product === "server" || product === "desktop") frontendInventory(product, stage, components);
+    if (product === "server") {
+        const web = opts.web ?? join(root, "web/dist");
+        assert(fs.existsSync(join(web, "index.html")), "missing web build");
+        tree(web, join(stage, "web"));
+        tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
+    }
+    if (product === "runtime" || product === "desktop") {
+        browsers(stage, components);
+        tree(join(root, "database/sqlite/runtime"), join(stage, "migrations/runtime"));
+    }
+    const inventory = [...components.keys()].sort().map((purl) => {
+        const { type, name, version, license, licenseFiles } = components.get(purl);
+        return {
+            type,
+            name,
+            version,
+            purl,
+            licenses: [{ license: { name: typeof license === "string" ? license : "NOASSERTION" } }],
+            properties: [{ name: "veriq:licenseFiles", value: licenseFiles ?? "review required" }],
+        };
+    });
+    json(join(stage, "sbom.cdx.json"), {
+        bomFormat: "CycloneDX",
+        specVersion: "1.5",
+        version: 1,
+        metadata: { component: { type: "application", name: `veriq-${product}`, version } },
+        components: inventory,
+    });
+    const files = collect(stage);
+    json(join(stage, "manifest.json"), { schema: 1, product, version, target, roles, files });
+}
+
+function checksum(path) {
+    return Buffer.from(`${digest(path)}  ${basename(path)}\n`);
+}
+
+function checkArchive(path, key, work) {
+    assert.equal(key.asymmetricKeyType, "ed25519");
+    const expected = fs.readFileSync(`${path}.sha256`);
+    assert(verify(null, expected, key, fs.readFileSync(`${path}.sig`)), "invalid signature");
+    // Verify and extract the same private snapshot. Neither the source archive
+    // nor the key is consulted again after authentication succeeds.
+    if (command === "verify") {
+        const snapshot = join(work, basename(path));
+        copy(path, snapshot);
+        path = snapshot;
+    }
+    assert(checksum(path).equals(expected), "archive hash mismatch");
+    const stage = join(work, "verify");
+    directory(stage);
+    const listing = run("tar", [
+        "--extract",
+        "--verbose",
+        "--gzip",
+        "--no-same-owner",
+        "--no-same-permissions",
+        "--keep-old-files",
+        "-f",
+        path,
+        "-C",
+        stage,
+    ])
+        .trim()
+        .split("\n");
+    assert(
+        listing.every((item) => item.startsWith("./") && !item.split("/").includes("..")),
+        "unsafe archive path",
+    );
+    const manifest = read(join(stage, "manifest.json"));
+    assert.equal(manifest.schema, 1);
+    assert.equal(manifest.target, target);
+    assert(Object.hasOwn(productMap, manifest.product));
+    assert.equal(manifest.version, productMap[manifest.product].version);
+    assert.equal(basename(path), releaseName(manifest.product));
+    assert.deepEqual(manifest.roles, productMap[manifest.product].roles);
+    assert.deepEqual(
+        collect(stage).filter((item) => item.path !== "manifest.json"),
+        manifest.files,
+    );
+    if (command === "verify" && opts.out) {
+        assert(!fs.existsSync(opts.out), "installation path already exists");
+        fs.renameSync(stage, opts.out);
+    }
+    console.log(`Verified ${basename(path)} with ${manifest.files.length} files`);
+}
+
+function build(work) {
+    const { product } = opts;
+    assert(Object.hasOwn(productMap, product), "expected --product server|desktop|runtime|cli");
+    assert.equal(process.platform, "linux");
+    assert.equal(process.arch, "x64");
+    const key = createPrivateKey(fs.readFileSync(opts.key));
+    assert.equal(key.asymmetricKeyType, "ed25519");
+    const stage = join(work, "install");
+    directory(stage);
+    stageProduct(product, stage);
+    const path = join(work, releaseName(product));
+    run("tar", [
+        "--sort=name",
+        "--format=gnu",
+        "--mtime=@0",
+        "--owner=0",
+        "--group=0",
+        "--numeric-owner",
+        "--mode=u+rwX,go+rX,go-w",
+        "--use-compress-program=gzip -n -1",
+        "-cf",
+        path,
+        "-C",
+        stage,
+        ".",
+    ]);
+    const bytes = checksum(path);
+    fs.writeFileSync(`${path}.sha256`, bytes);
+    fs.writeFileSync(`${path}.sig`, sign(null, bytes, key));
+    checkArchive(path, createPublicKey(key), work);
+    directory(opts.out);
+    for (const suffix of [".sha256", ".sig", ""])
+        assert(!fs.existsSync(join(opts.out, basename(path) + suffix)), "output already exists");
+    for (const suffix of [".sha256", ".sig", ""]) copy(path + suffix, join(opts.out, basename(path) + suffix));
+}
+
+const parent = command === "verify" && opts.out ? dirname(resolve(opts.out)) : tmpdir();
+const work = fs.mkdtempSync(join(parent, "veriq-release-"));
+try {
+    if (command === "build" && opts.out && opts.key) build(work);
+    else if (command === "verify" && opts.archive && opts.key) {
+        checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), work);
+    } else
+        throw Error(
+            "Use build --product PRODUCT --out DIR --key PRIVATE.pem or verify --archive FILE --key PUBLIC.pem",
+        );
+} finally {
+    fs.rmSync(work, { recursive: true, force: true });
+}
