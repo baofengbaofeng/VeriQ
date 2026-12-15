@@ -37,6 +37,8 @@ jobs:
           version: 11.25.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @veriq/runner-worker exec playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
       - run: |
           rustup show
           cargo fmt --all -- --check
@@ -51,7 +53,35 @@ jobs:
           cargo clippy --locked --workspace --all-targets --features veriq-server/s3 -- -D warnings
           cargo build --locked --workspace --features veriq-server/s3
           cargo test --locked --workspace --features veriq-server/s3
-      - run: |
+      - name: Exercise loopback fixtures on the disposable runner
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
+          VERIQ_TRUSTED_TESTS: "1"
+        run: |
           tests/integration/distributed/verify.sh
           node --test tests/fault-injection/worker/isolated.test.mjs
           node --test tests/integration/runtime/agent.test.mjs
+
+  native-supervisor:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
+      - run: cargo build --locked -p veriq-supervisor
+      - run: node --test tests/fault-injection/worker/isolated.test.mjs

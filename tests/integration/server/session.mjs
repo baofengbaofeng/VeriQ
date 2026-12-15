@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 const origin = process.env.VERIQ_A;
 assert(origin && new URL(origin).hostname === "127.0.0.1");
-async function send(path, body, headers = {}, status = 200) {
+async function send(path, body, headers = {}, status = 200, method = body ? "POST" : "GET") {
     const result = await fetch(origin + "/api/v1/" + path, {
-        method: body ? "POST" : "GET",
+        method,
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
     });
@@ -35,6 +35,22 @@ const { token } = await (await send("desktop/exchange", { code, verifier })).jso
 await send("desktop/exchange", { code, verifier }, {}, 403);
 const desktop = { authorization: "Bearer " + token };
 assert.equal((await (await send("me", undefined, desktop)).json()).accountId, data.accountId);
+const prefs = "account/preferences";
+const patch = async (body, auth = web, status = 200) => (await send(prefs, body, auth, status, "PATCH")).json();
+await send(prefs, undefined, {}, 401);
+assert.deepEqual(await (await send(prefs, undefined, desktop)).json(), { sorts: {} });
+await patch({ theme: "dark" }, { cookie, origin }, 403);
+await patch({ userId: data.accountId, language: "en" }, desktop, 422);
+await patch({ timeZone: "UTC+9" }, web, 422);
+await patch({ tableSort: { table: "runs", sort: "state:asc,state:desc" } }, desktop, 422);
+await Promise.all([
+    patch({ language: "zh", timeZone: "Asia/Shanghai" }),
+    patch({ theme: "dark", tableSort: { table: "runs", sort: "state:asc" } }, desktop),
+]);
+const saved = { language: "zh", theme: "dark", timeZone: "Asia/Shanghai", sorts: { runs: "state:asc" } };
+assert.deepEqual(await (await send(prefs, undefined, web)).json(), saved);
+assert.deepEqual(await patch({ tableSort: { table: "runs", sort: "" } }), { ...saved, sorts: {} });
+console.log("PASS account preferences, scoped merges, time zone, sort validation and CSRF");
 await send("logout", {}, web);
 await send("me", undefined, { cookie }, 401);
 await send("logout", {}, desktop);

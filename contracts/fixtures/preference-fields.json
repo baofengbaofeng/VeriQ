@@ -1,0 +1,282 @@
+{
+  "adapters": [
+    "createdAt",
+    "revoked",
+    "kind"
+  ],
+  "artifacts": [
+    "createdAt",
+    "sizeBytes",
+    "kind"
+  ],
+  "audit": [
+    "createdAt"
+  ],
+  "calls": [
+    "createdAt",
+    "status",
+    "purpose",
+    "cost",
+    "inputTokens",
+    "outputTokens"
+  ],
+  "captureRows": [
+    "position"
+  ],
+  "cases": [
+    "createdAt",
+    "state",
+    "outcome"
+  ],
+  "catalogElements": [
+    "position",
+    "exact",
+    "type"
+  ],
+  "connections.database": [
+    "createdAt",
+    "enabled",
+    "kind"
+  ],
+  "connections.git": [
+    "createdAt",
+    "enabled",
+    "kind"
+  ],
+  "connections.logs": [
+    "createdAt",
+    "enabled",
+    "kind"
+  ],
+  "credentials": [
+    "createdAt",
+    "revoked"
+  ],
+  "databaseEvidence": [
+    "createdAt",
+    "outcome"
+  ],
+  "datasetRows": [
+    "position",
+    "order"
+  ],
+  "defects": [
+    "createdAt",
+    "state"
+  ],
+  "dependents": [
+    "createdAt",
+    "status",
+    "kind"
+  ],
+  "deploymentAccounts": [
+    "createdAt",
+    "disabled"
+  ],
+  "deviceMembers": [
+    "createdAt"
+  ],
+  "events": [
+    "sequence",
+    "time",
+    "status",
+    "duration",
+    "severity",
+    "type"
+  ],
+  "httpForm": [
+    "position"
+  ],
+  "httpHeaders": [
+    "position"
+  ],
+  "httpParameters": [
+    "position"
+  ],
+  "httpQuery": [
+    "position"
+  ],
+  "httpRows": [
+    "position"
+  ],
+  "importRows": [
+    "position",
+    "order"
+  ],
+  "invitations": [
+    "createdAt",
+    "expiresAt",
+    "role"
+  ],
+  "linkedPlans": [
+    "createdAt",
+    "revision",
+    "archived",
+    "policy"
+  ],
+  "links": [
+    "createdAt",
+    "version"
+  ],
+  "localAudit": [
+    "createdAt",
+    "outcome",
+    "delivered"
+  ],
+  "localHistory": [
+    "createdAt",
+    "state",
+    "uploadState"
+  ],
+  "logs": [
+    "createdAt",
+    "eventAt",
+    "level"
+  ],
+  "manual": [
+    "createdAt",
+    "state"
+  ],
+  "matrix": [
+    "entry"
+  ],
+  "members": [
+    "createdAt",
+    "status",
+    "role"
+  ],
+  "messageRows": [
+    "position"
+  ],
+  "notifications": [
+    "createdAt",
+    "time",
+    "read",
+    "kind"
+  ],
+  "planDevices": [
+    "trust"
+  ],
+  "plans": [
+    "createdAt",
+    "revision",
+    "archived",
+    "policy"
+  ],
+  "preview": [
+    "status"
+  ],
+  "providers": [
+    "createdAt",
+    "enabled"
+  ],
+  "requirements": [
+    "createdAt",
+    "revision",
+    "parseStatus"
+  ],
+  "resources": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.ASSERTION": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.CASE": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.DATASET": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.ELEMENT_CATALOG": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.ENVIRONMENT": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.FIXTURE": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.FLOW": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "resources.SUITE": [
+    "createdAt",
+    "status",
+    "updatedAt",
+    "version"
+  ],
+  "runArtifacts": [
+    "createdAt",
+    "sizeBytes",
+    "kind",
+    "attempt"
+  ],
+  "runs": [
+    "createdAt",
+    "state",
+    "source",
+    "outcome"
+  ],
+  "runtimes": [
+    "createdAt",
+    "trust",
+    "lastSeenAt",
+    "sharing"
+  ],
+  "serviceAccounts": [
+    "createdAt",
+    "disabled"
+  ],
+  "serviceTokens": [
+    "createdAt",
+    "expiresAt",
+    "purpose"
+  ],
+  "sessions": [
+    "createdAt",
+    "lastActiveAt",
+    "expiresAt"
+  ],
+  "sources": [
+    "sizeBytes"
+  ],
+  "users": [
+    "createdAt",
+    "disabled",
+    "systemAdmin"
+  ],
+  "workspaceAudit": [
+    "createdAt"
+  ],
+  "workspaceUsers": [
+    "createdAt",
+    "disabled",
+    "systemAdmin",
+    "role",
+    "membership"
+  ]
+}

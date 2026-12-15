@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     workspace_id BIGINT NOT NULL COMMENT 'Authorization boundary',
     public_id VARCHAR(45) NOT NULL UNIQUE COMMENT 'External identifier',
     title VARCHAR(200) NOT NULL COMMENT 'Private title',
+    archived TINYINT NOT NULL DEFAULT 0 COMMENT 'Hidden from active conversations' CHECK (archived IN (0,1)),
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK (deleted IN (0,1)),
     created_by BIGINT NOT NULL COMMENT 'Creating account',
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time',

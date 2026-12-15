@@ -416,6 +416,169 @@
         }
       }
     },
+    "/api/v1/account/preferences": {
+      "get": {
+        "operationId": "get__api_v1_account_preferences",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patch__api_v1_account_preferences",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "language": {
+                    "enum": [
+                      "zh",
+                      "en"
+                    ]
+                  },
+                  "theme": {
+                    "enum": [
+                      "light",
+                      "dark"
+                    ]
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "tableSort": {
+                    "type": "object",
+                    "required": [
+                      "table",
+                      "sort"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "table": {
+                        "enum": [
+                          "adapters",
+                          "artifacts",
+                          "audit",
+                          "calls",
+                          "captureRows",
+                          "cases",
+                          "catalogElements",
+                          "connections.database",
+                          "connections.git",
+                          "connections.logs",
+                          "credentials",
+                          "databaseEvidence",
+                          "datasetRows",
+                          "defects",
+                          "dependents",
+                          "deploymentAccounts",
+                          "deviceMembers",
+                          "events",
+                          "httpForm",
+                          "httpHeaders",
+                          "httpParameters",
+                          "httpQuery",
+                          "httpRows",
+                          "importRows",
+                          "invitations",
+                          "linkedPlans",
+                          "links",
+                          "localAudit",
+                          "localHistory",
+                          "logs",
+                          "manual",
+                          "matrix",
+                          "members",
+                          "messageRows",
+                          "notifications",
+                          "planDevices",
+                          "plans",
+                          "preview",
+                          "providers",
+                          "requirements",
+                          "resources",
+                          "resources.ASSERTION",
+                          "resources.CASE",
+                          "resources.DATASET",
+                          "resources.ELEMENT_CATALOG",
+                          "resources.ENVIRONMENT",
+                          "resources.FIXTURE",
+                          "resources.FLOW",
+                          "resources.SUITE",
+                          "runArtifacts",
+                          "runs",
+                          "runtimes",
+                          "serviceAccounts",
+                          "serviceTokens",
+                          "sessions",
+                          "sources",
+                          "users",
+                          "workspaceAudit",
+                          "workspaceUsers"
+                        ]
+                      },
+                      "sort": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/logout": {
       "post": {
         "operationId": "post__api_v1_logout",

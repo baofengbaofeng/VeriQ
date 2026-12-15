@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     public_id VARCHAR(45) NOT NULL UNIQUE COMMENT 'Public id',
     email VARCHAR(255) UNIQUE NOT NULL COMMENT 'Email',
     password_hash VARCHAR(255) NOT NULL COMMENT 'Password hash',
+    preferences JSON DEFAULT NULL COMMENT 'Language, timezone, theme and table ordering',
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK(deleted IN (0,1)),
     created_by BIGINT NOT NULL DEFAULT 0 COMMENT 'Creating principal or system zero',
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Created at',

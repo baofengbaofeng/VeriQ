@@ -84,6 +84,27 @@ for (const name of ["login", "identity/accept-invite", "identity/reset-password"
 for (const name of ["me", "workspaces", "workspaces/{wid}", "events", "reports/{id}", "reports/{id}/artifacts/{hash}"])
     path("get", api + name);
 path("get", "/metrics", "bearer");
+path("get", api + "account/preferences");
+path("patch", api + "account/preferences", "session", {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+        language: { enum: ["zh", "en"] },
+        theme: { enum: ["light", "dark"] },
+        timeZone: { type: "string", maxLength: 100 },
+        tableSort: {
+            type: "object",
+            required: ["table", "sort"],
+            additionalProperties: false,
+            properties: {
+                table: {
+                    enum: Object.keys(JSON.parse(readFileSync("contracts/fixtures/preference-fields.json", "utf8"))),
+                },
+                sort: { type: "string", maxLength: 2048 },
+            },
+        },
+    },
+});
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);
 for (const name of [

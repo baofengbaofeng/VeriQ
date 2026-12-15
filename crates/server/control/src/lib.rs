@@ -2,6 +2,7 @@
 mod auth;
 mod jobs;
 mod maintenance;
+mod preferences;
 mod protocol;
 mod runtime;
 mod storage;

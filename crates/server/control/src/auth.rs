@@ -81,7 +81,12 @@ fn cookie<'a>(r: &'a Request<'_>) -> Result<&'a str> {
 pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     let bearer = r.headers.contains_key("authorization");
     let token = if bearer { r.bearer()? } else { cookie(r)? };
-    let session=query("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 FOR SHARE").bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
+    let lock = if r.method == "PATCH" {
+        "FOR UPDATE"
+    } else {
+        "FOR SHARE"
+    };
+    let session=query(&format!("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 {lock}")).bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
     let csrf: Option<Vec<u8>> = session.get("csrf_hash");
     checked(bearer == csrf.is_none(), FORBIDDEN)?;
     if !bearer && r.method != "GET" {
@@ -178,6 +183,9 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             )?;
             query("INSERT INTO desktop_grants(account_id,challenge,code_hash,expires_at,session_id) SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM sessions WHERE token_hash=? AND account_id=?").bind(c.challenge).bind(digest(&code)).bind(digest(token)).bind(uid).execute(&mut *tx).await?;
             response(json!({"code":code}))
+        }
+        ("GET" | "PATCH", ["account", "preferences"]) => {
+            preferences::handle(&mut tx, uid, r).await?
         }
         ("GET", ["me"]) => response(me(&mut tx, uid, token).await?),
         ("POST", ["logout"]) => {

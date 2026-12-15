@@ -5,6 +5,8 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { start } from "../../../desktop/recorder/browser.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -49,21 +51,75 @@ const root = `workspaces/${login.workspaces[0].workspaceId}/`;
 const grant = await api(`${root}devices`, { name: `runtime-${randomUUID()}`, quota: 2 });
 const device = await api("runtime/enroll", { enrollmentToken: grant.enrollmentToken }, 200, null);
 secrets.push(actor, grant.enrollmentToken, device.token);
-const source = `export default async function test({page,expect,data}){
-    await page.setContent("<p>ready</p>");
+const asset = (action, body, status) => api(root + "assets/" + action, body, status);
+const requirement = await asset("import-requirement", {
+    key: randomUUID(),
+    title: "Checkout",
+    expectedRevision: 0,
+    files: [{ name: "spec.md", dataBase64: Buffer.from("# Checkout\n\nSubmit").toString("base64") }],
+});
+const anchor = "spec.md#line:3";
+assert.equal((await asset("get-version", { id: requirement.id })).body.anchors[anchor], "Submit");
+const matrix = [
+    { key: "cancel", cancel: true, expected: "ready" },
+    { key: "match", expected: "ready" },
+    { key: "mismatch", expected: "wrong" },
+];
+const dataset = await asset("save-version", {
+    kind: "DATASET",
+    key: randomUUID(),
+    title: "Checkout cases",
+    expectedRevision: 0,
+    body: { rows: matrix },
+});
+const fixture = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<button onclick="document.querySelector('p').textContent='ready'">Submit</button><p>pending</p>`);
+});
+fixture.listen(0, "127.0.0.1");
+await once(fixture, "listening");
+fixture.unref();
+const recorder = await start("http://127.0.0.1:" + fixture.address().port, true, env.VERIQ_TRUSTED_TESTS === "1");
+let source;
+try {
+    await recorder.navigate("/checkout");
+    recorder.mode("record");
+    await recorder.page.locator("button").click();
+    await poll("recorded click", () => recorder.poll().some((event) => event.type === "click"));
+    source = recorder
+        .source()
+        .replace("{ page, data }", "{ page, data, expect }")
+        .replace(
+            /}\s*$/,
+            `
     if(data.cancel) await page.waitForTimeout(90000);
     await expect(page.locator("p")).toHaveText(data.expected,{ timeout: 1000 });
-}`;
-const compile = await api(`${root}publications`, { title: "runtime evidence", source, timeoutMs: 120000 }, 202);
+}`,
+        );
+    assert.match(source, /\.click\(\)/);
+} finally {
+    await recorder.close();
+}
+const compile = await api(
+    `${root}publications`,
+    {
+        title: "runtime evidence",
+        source,
+        dependencies: [dataset.id],
+        timeoutMs: 120000,
+    },
+    202,
+);
 const publication = await poll("publication", async () => {
     const row = await api(`${root}compilations/${compile.compilationId}`);
     assert.notEqual(row.state, "FAILED", "Compiler rejected the runtime case");
     return row.state === "PUBLISHED" && row;
 });
+await asset("link-case", { requirementId: requirement.id, publicationId: publication.publicationId, anchor });
 const run = await api(`${root}runs`, {
     publicationId: publication.publicationId,
     requestId: randomUUID(),
-    matrix: [{ cancel: true, expected: "ready" }, { expected: "ready" }, { expected: "wrong" }],
+    matrix,
 });
 const directory = await mkdtemp(join(tmpdir(), "veriq-full-stack-"));
 const tokenFile = join(directory, "token");
@@ -155,7 +211,51 @@ try {
         }
     }
     assert.equal(ids.size, 3);
+    const failed = final[2].attemptId;
+    const defect = await asset("open-defect", { attemptId: failed, title: "Unexpected checkout message" });
+    const manual = await asset("assign-manual", {
+        publicationId: publication.publicationId,
+        assigneeId: login.accountId,
+        title: "Verify checkout",
+        steps: [{ instruction: "Submit", expected: "ready" }],
+    });
+    await asset("record-step", {
+        id: manual.id,
+        expectedRevision: 1,
+        index: 0,
+        outcome: "PASSED",
+        observation: "ready",
+    });
+    await asset("complete-manual", { id: manual.id, expectedRevision: 2 });
+    // A previous passing attempt or an unrelated manual observation cannot close this failure.
+    const revision = { id: defect.id, expectedRevision: 1 };
+    await asset("record-retest", { ...revision, manualId: manual.id }, 409);
+    await asset("record-retest", { ...revision, attemptId: final[1].attemptId }, 409);
+    const retry = await api(root + "runs", {
+        publicationId: publication.publicationId,
+        requestId: randomUUID(),
+        matrix: [matrix[1]],
+    });
+    const passed = await poll("new passing attempt", async () => {
+        const [row] = (await api(root + "runs/" + retry.runId)).items;
+        return row.phase === "CLOSED" && row;
+    });
+    assert.equal(passed.outcome, "PASSED");
+    await asset("record-retest", { ...revision, attemptId: passed.attemptId });
+    const detail = await asset("get-defect", { id: defect.id });
+    assert.equal(detail.state, "CLOSED");
+    assert.equal(detail.retests[0].attemptId, passed.attemptId);
+    assert.equal((await api("reports/" + failed)).outcome, "FAILED");
+    const dashboard = await asset("get-dashboard", { days: 7 });
+    assert.ok(dashboard.requirements.covered >= 1);
+    assert.ok(dashboard.totals.manual.PASSED >= 1);
+    assert.ok(dashboard.totals.defects.CLOSED >= 1);
+    assert.ok(dashboard.totals.automated.FAILED >= 1);
+    console.log(
+        "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated retest and dashboard history",
+    );
 } finally {
+    fixture.close();
     agent.kill("SIGTERM");
     const [code] = await exit;
     await rm(directory, { recursive: true, force: true });
