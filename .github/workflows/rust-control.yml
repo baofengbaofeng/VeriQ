@@ -36,6 +36,15 @@ jobs:
         with:
           version: 11.25.0
       - run: pnpm install --frozen-lockfile
+      - name: Use the signed Ubuntu repositories for browser and Oracle prerequisites
+        run: |
+          # On this disposable Noble runner unrelated vendor indexes may return
+          # HTTP 403. Playwright runs its own apt-get update via sudo.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          test -s "$sources"
+          printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\n' "$sources" |
+            sudo tee /etc/apt/apt.conf.d/99veriq-sources >/dev/null
       - run: pnpm --filter @veriq/runner-worker exec playwright install --with-deps chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
