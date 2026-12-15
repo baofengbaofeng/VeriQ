@@ -95,7 +95,8 @@ jobs:
         run: |
           MYSQL_PWD=local-ci-only mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_plans_test COLLATE utf8mb4_0900_as_cs'
           target/debug/veriq-admin migrate
-          cargo test --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- --ignored --test-threads=1
+          # Supervisor has no SQL tests. Its ignored guest fixture requires a dedicated rootless Docker host.
+          cargo test --locked --workspace --exclude veriq-supervisor --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- --ignored --test-threads=1
 
       - name: Validate read-only document and relational snapshots on isolated databases
         env:
