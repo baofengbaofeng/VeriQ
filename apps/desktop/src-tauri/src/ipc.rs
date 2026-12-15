@@ -70,37 +70,44 @@ impl Command {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-#[cfg(unix)]
 async fn exchange(root: &Path, mut payload: Value) -> Result<Value> {
+    #[cfg(unix)]
     use rustix::process::geteuid;
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::UnixStream,
-    };
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    #[cfg(unix)]
+    use tokio::net::UnixStream;
 
-    let secret = root.join("nonce");
-    let uid = geteuid().as_raw();
-    for (path, dir) in [(root, true), (secret.as_path(), false)] {
-        let metadata = path.symlink_metadata().map_err(|_| "AGENT_OFFLINE")?;
-        if !path.is_absolute()
-            || metadata.uid() != uid
-            || metadata.mode() & 0o077 != 0
-            || (dir && !metadata.is_dir())
-            || (!dir && (!metadata.is_file() || metadata.len() > 128))
-        {
+    #[cfg(windows)]
+    let (mut socket, nonce) =
+        veriq_platform_native::ipc_connect(root).map_err(|_| "AGENT_OFFLINE")?;
+    #[cfg(unix)]
+    let (mut socket, nonce) = {
+        let secret = root.join("nonce");
+        let uid = geteuid().as_raw();
+        for (path, dir) in [(root, true), (secret.as_path(), false)] {
+            let metadata = path.symlink_metadata().map_err(|_| "AGENT_OFFLINE")?;
+            if !path.is_absolute()
+                || metadata.uid() != uid
+                || metadata.mode() & 0o077 != 0
+                || (dir && !metadata.is_dir())
+                || (!dir && (!metadata.is_file() || metadata.len() > 128))
+            {
+                return Err("AGENT_PROFILE_DENIED");
+            }
+        }
+        let nonce = std::fs::read_to_string(secret).map_err(|_| "AGENT_OFFLINE")?;
+        Uuid::parse_str(nonce.trim()).map_err(|_| "AGENT_PROFILE_DENIED")?;
+        let socket = UnixStream::connect(root.join("agent.sock"))
+            .await
+            .map_err(|_| "AGENT_OFFLINE")?;
+        if socket.peer_cred().map_err(|_| "AGENT_OFFLINE")?.uid() != uid {
             return Err("AGENT_PROFILE_DENIED");
         }
-    }
-    let nonce = std::fs::read_to_string(secret).map_err(|_| "AGENT_OFFLINE")?;
-    Uuid::parse_str(nonce.trim()).map_err(|_| "AGENT_PROFILE_DENIED")?;
+        (socket, nonce)
+    };
     payload["nonce"] = json!(nonce.trim());
-    let mut socket = UnixStream::connect(root.join("agent.sock"))
-        .await
-        .map_err(|_| "AGENT_OFFLINE")?;
-    if socket.peer_cred().map_err(|_| "AGENT_OFFLINE")?.uid() != uid {
-        return Err("AGENT_PROFILE_DENIED");
-    }
     let mut line = serde_json::to_vec(&payload).map_err(|_| "AGENT_INVALID")?;
     line.push(b'\n');
     if line.len() > 65536 {
@@ -116,11 +123,6 @@ async fn exchange(root: &Path, mut payload: Value) -> Result<Value> {
         return Err("AGENT_INVALID");
     }
     serde_json::from_slice(&line).map_err(|_| "AGENT_INVALID")
-}
-
-#[cfg(not(unix))]
-async fn exchange(_: &Path, _: Value) -> Result<Value> {
-    Err("AGENT_UNSUPPORTED_PLATFORM")
 }
 
 fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {

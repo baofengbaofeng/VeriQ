@@ -14,3 +14,6 @@ uuid.workspace=true
 
 [target.'cfg(unix)'.dependencies]
 rustix={version="1",features=["process"]}
+
+[target.'cfg(windows)'.dependencies]
+veriq-platform-native = { path = "../../crates/platform/native" }

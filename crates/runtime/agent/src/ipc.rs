@@ -1,12 +1,16 @@
 use crate::{Coordinator, admission::Settings, profile};
 use anyhow::{Context, Result, ensure};
+#[cfg(unix)]
 use rustix::process::geteuid;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::NamedPipeServer as LocalStream;
+#[cfg(unix)]
+use tokio::net::{UnixListener, UnixStream as LocalStream};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
     sync::{Semaphore, mpsc, oneshot},
 };
 use uuid::Uuid;
@@ -40,7 +44,8 @@ enum Operation {
 }
 pub struct Call(Request, oneshot::Sender<Result<Value>>);
 
-async fn handle(stream: UnixStream, nonce: &str, tx: mpsc::Sender<Call>) -> Result<()> {
+async fn handle(stream: LocalStream, nonce: &str, tx: mpsc::Sender<Call>) -> Result<()> {
+    #[cfg(unix)]
     ensure!(
         stream.peer_cred()?.uid() == geteuid().as_raw(),
         "unauthorized peer"
@@ -75,16 +80,35 @@ async fn handle(stream: UnixStream, nonce: &str, tx: mpsc::Sender<Call>) -> Resu
 
 pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
     let nonce = Uuid::new_v4().to_string();
+    #[cfg(windows)]
+    let mut listener = veriq_platform_native::ipc_listener(&nonce, true)?;
+    #[cfg(unix)]
+    let listener = {
+        let path = root.join("agent.sock");
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+        }
+        UnixListener::bind(&path)?
+    };
     profile::persist(&root.join("nonce"), &nonce)?;
-    let path = root.join("agent.sock");
-    if path.exists() {
-        std::fs::remove_file(&path)?;
-    }
-    let listener = UnixListener::bind(&path)?;
     let (tx, rx) = mpsc::channel(16);
     let permits = std::sync::Arc::new(Semaphore::new(16));
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
+        loop {
+            #[cfg(unix)]
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            #[cfg(windows)]
+            let stream = {
+                if listener.connect().await.is_err() {
+                    break;
+                }
+                let Ok(next) = veriq_platform_native::ipc_listener(&nonce, false) else {
+                    break;
+                };
+                std::mem::replace(&mut listener, next)
+            };
             let Ok(permit) = permits.clone().try_acquire_owned() else {
                 continue;
             };

@@ -30,6 +30,7 @@ await call(a, root + "devices", null, undefined, 401);
 await call(b, "workspaces/" + randomUUID() + "/devices", token, undefined, 403);
 await call(a, root + "devices", token, { name: "foo", quota: 0 }, 422);
 await call(b, root + "devices", token, { name: "foo", quota: 1, admin: true }, 422);
+await call(a, root + "devices", token, { name: "not-approved", engineId: "foreign" }, 422);
 const enroll = await call(a, root + "devices", token, { name: "isolation", quota: 1 });
 const device = await call(b, "runtime/enroll", null, { enrollmentToken: enroll.enrollmentToken });
 await call(a, "runtime/enroll", null, { enrollmentToken: enroll.enrollmentToken }, 403);
@@ -43,6 +44,16 @@ const claim = {
 };
 const post = (base, data, status) => call(base, "runtime/claims", device.token, data, status);
 await post(a, claim, 204);
+await post(a, { ...claim, requestId: randomUUID(), capabilities: { ...claim.capabilities, os: "windows" } }, 422);
+await post(
+    b,
+    {
+        ...claim,
+        requestId: randomUUID(),
+        capabilities: { ...claim.capabilities, engineId: "node24-playwright1.65.0-chromium1254-darwin-arm64" },
+    },
+    422,
+);
 const publish = async (source, title = "case") => {
     const { compilationId } = await call(a, root + "publications", token, { title, source }, 202);
     for (let i = 0; i < 600; i++) {
@@ -118,6 +129,8 @@ const proof = {
     sequence: 2,
 };
 await act(b, "stop", { proof: { ...proof, attempt_id: randomUUID() } }, 409);
+await act(b, "stop", { proof: { ...proof, scope: "windows_job" } }, 409);
+await act(a, "stop", { proof: { ...proof, scope: "macos_controlled" } }, 409);
 const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 1 } };
 await act(a, "complete", done, 409);
 const stopped = await act(b, "stop", { proof });

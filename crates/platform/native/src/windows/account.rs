@@ -1,0 +1,269 @@
+// Per-account control transport. The nonce is rotated on every startup,
+// and only the caller's logon account can open a local pipe instance.
+use super::*;
+use std::ffi::c_void;
+use tokio::net::windows::named_pipe::{
+    ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
+};
+use windows_sys::Win32::{
+    Security::{Credentials::*, *},
+    System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+};
+
+fn denied() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "private account access required",
+    )
+}
+fn wide(value: &Path) -> io::Result<Vec<u16>> {
+    let mut result = value.as_os_str().encode_wide().collect::<Vec<_>>();
+    if result.contains(&0) {
+        return Err(denied());
+    }
+    result.push(0);
+    Ok(result)
+}
+struct Local(*mut c_void);
+impl Drop for Local {
+    fn drop(&mut self) {
+        // SAFETY: only buffers allocated by the security descriptor APIs.
+        unsafe {
+            LocalFree(self.0);
+        }
+    }
+}
+fn with_sid<T>(process: HANDLE, f: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
+    let mut handle = null_mut();
+    // SAFETY: query-only token handle, owned and closed before returning.
+    unsafe {
+        check(OpenProcessToken(process, TOKEN_QUERY, &mut handle))?;
+        let token = owned(handle)?;
+        let mut bytes = 0;
+        GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut bytes);
+        if bytes < size_of::<TOKEN_USER>() as u32 || bytes > 65536 {
+            return Err(denied());
+        }
+        let mut buf = vec![0u64; (bytes as usize).div_ceil(8)];
+        check(GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            bytes,
+            &mut bytes,
+        ))?;
+        f((*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid)
+    }
+}
+fn protected<T>(
+    flags: &str,
+    f: impl FnOnce(&SECURITY_ATTRIBUTES) -> io::Result<T>,
+) -> io::Result<T> {
+    // SAFETY: the SID and descriptor are kept alive through their consumers.
+    unsafe {
+        with_sid(GetCurrentProcess(), |sid| {
+            let mut value = null_mut();
+            check(ConvertSidToStringSidW(sid, &mut value))?;
+            let _text = Local(value.cast());
+            let mut n = 0;
+            while *value.add(n) != 0 {
+                n += 1;
+            }
+            let account =
+                String::from_utf16(std::slice::from_raw_parts(value, n)).map_err(|_| denied())?;
+            let spec: Vec<u16> = format!("O:{account}D:P(A;{flags};GA;;;{account})")
+                .encode_utf16()
+                .chain([0])
+                .collect();
+            let mut sd = null_mut();
+            check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                spec.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                null_mut(),
+            ))?;
+            let _guard = Local(sd);
+            f(&SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd,
+                bInheritHandle: 0,
+            })
+        })
+    }
+}
+pub fn private_path(path: &Path, directory: bool) -> io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    let m = path.symlink_metadata()?;
+    if !path.is_absolute()
+        || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || m.is_dir() != directory
+    {
+        return Err(denied());
+    }
+    let mut owner = null_mut();
+    let mut dacl = null_mut();
+    let mut sd = null_mut();
+    // SAFETY: descriptor owns both the SID and the ACL. All ACE access is
+    // bounded by the ACL returned by the OS. Reject unfamiliar access entries.
+    unsafe {
+        let error = GetNamedSecurityInfoW(
+            wide(path)?.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut sd,
+        );
+        if error != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(error as i32));
+        }
+        let _guard = Local(sd);
+        if owner.is_null() || dacl.is_null() {
+            return Err(denied());
+        }
+        with_sid(GetCurrentProcess(), |sid| {
+            if EqualSid(owner, sid) == 0 {
+                return Err(denied());
+            }
+            for index in 0..(*dacl).AceCount {
+                let mut raw = null_mut();
+                check(GetAce(dacl, index as u32, &mut raw))?;
+                let ace = raw.cast::<ACCESS_ALLOWED_ACE>();
+                if (*ace).Header.AceType != 0
+                    || (*ace).Header.AceSize < size_of::<ACCESS_ALLOWED_ACE>() as u16
+                {
+                    return Err(denied());
+                }
+                let grantee = std::ptr::addr_of_mut!((*ace).SidStart).cast();
+                if EqualSid(grantee, sid) == 0 {
+                    return Err(denied());
+                }
+            }
+            Ok(())
+        })
+    }
+}
+pub fn private_directory(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() {
+        return Err(denied());
+    }
+    if !path.try_exists()? {
+        let name = wide(path)?;
+        // SAFETY: the NUL-terminated path and descriptor outlive CreateDirectoryW.
+        protected("OICI", |attrs| unsafe {
+            check(CreateDirectoryW(name.as_ptr(), attrs))
+        })?;
+    }
+    private_path(path, true)
+}
+fn pipe_name(nonce: &str) -> io::Result<String> {
+    let key = uuid::Uuid::parse_str(nonce).map_err(|_| denied())?;
+    Ok(format!(r"\\.\pipe\veriq-agent-{key}"))
+}
+pub fn ipc_listener(nonce: &str, first: bool) -> io::Result<NamedPipeServer> {
+    let name = pipe_name(nonce)?;
+    // SAFETY: copy of the descriptor is made before the attributes expire.
+    protected("", |attrs| unsafe {
+        ServerOptions::new()
+            .first_pipe_instance(first)
+            .reject_remote_clients(true)
+            .create_with_security_attributes_raw(&name, std::ptr::from_ref(attrs).cast_mut().cast())
+    })
+}
+pub fn ipc_connect(root: &Path) -> io::Result<(NamedPipeClient, String)> {
+    private_path(root, true)?;
+    let path = root.join("nonce");
+    private_path(&path, false)?;
+    if path.metadata()?.len() > 128 {
+        return Err(denied());
+    }
+    let nonce = fs::read_to_string(path)?;
+    let pipe = ClientOptions::new().open(pipe_name(&nonce)?)?;
+    let mut pid = 0;
+    // SAFETY: the pipe remains connected during the server identity check.
+    unsafe {
+        check(GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid))?;
+        let process = owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid))?;
+        with_sid(GetCurrentProcess(), |me| {
+            with_sid(process.as_raw_handle(), |server| {
+                if EqualSid(me, server) == 0 {
+                    Err(denied())
+                } else {
+                    Ok(())
+                }
+            })
+        })?;
+    }
+    Ok((pipe, nonce))
+}
+pub fn credential(target: &str) -> io::Result<String> {
+    if !target.starts_with("VeriQ/") || target.len() > 255 {
+        return Err(denied());
+    }
+    let mut value = null_mut();
+    // SAFETY: a generic Credential Manager record is copied before CredFree.
+    unsafe {
+        check(CredReadW(
+            wide(Path::new(target))?.as_ptr(),
+            CRED_TYPE_GENERIC,
+            0,
+            &mut value,
+        ))?;
+        let n = (*value).CredentialBlobSize as usize;
+        let bytes = if (1..=4096).contains(&n) && !(*value).CredentialBlob.is_null() {
+            std::slice::from_raw_parts((*value).CredentialBlob, n).to_vec()
+        } else {
+            vec![]
+        };
+        CredFree(value.cast());
+        let token = if bytes.contains(&0) && bytes.len().is_multiple_of(2) {
+            String::from_utf16(
+                &bytes
+                    .chunks_exact(2)
+                    .map(|s| u16::from_le_bytes([s[0], s[1]]))
+                    .collect::<Vec<_>>(),
+            )
+            .map_err(|_| denied())?
+        } else {
+            String::from_utf8(bytes).map_err(|_| denied())?
+        };
+        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(denied());
+        }
+        Ok(token)
+    }
+}
+pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
+    let mut mem = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    let mut disk = 0;
+    // SAFETY: stack output buffers outlive these synchronous calls.
+    unsafe {
+        check(GlobalMemoryStatusEx(&mut mem))?;
+        check(GetSystemTimes(&mut idle, &mut kernel, &mut user))?;
+        check(GetDiskFreeSpaceExW(
+            wide(root)?.as_ptr(),
+            &mut disk,
+            null_mut(),
+            null_mut(),
+        ))?;
+    }
+    let ticks = |v: FILETIME| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+    let all = ticks(kernel) + ticks(user);
+    Ok((
+        mem.ullTotalPhys >> 20,
+        mem.ullAvailPhys >> 20,
+        disk >> 20,
+        all,
+        all.saturating_sub(ticks(idle)),
+    ))
+}

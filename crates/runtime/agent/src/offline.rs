@@ -49,7 +49,7 @@ fn verify(raw: &[u8], key: &[u8]) -> Result<(Package, String)> {
     let p: Package = serde_json::from_slice(bytes)?;
     ensure!(
         p.v == 1
-            && p.engine_id == "node24-playwright1.65.0-chromium1254-linux-x64"
+            && p.engine_id == crate::ENGINE
             && p.sha256 == digest(&p.script)
             && !p.script.trim().is_empty()
             && !p.title.trim().is_empty()
@@ -79,7 +79,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     );
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
-        .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))
+        .unwrap_or(env::current_exe()?.with_file_name(crate::SUPERVISOR))
         .canonicalize()?;
     let binding = json!([api.server, p.workspace_id, p.runtime_id, p.user]).to_string();
     let (policy, paused) = db.policy(&binding, 1).await?;

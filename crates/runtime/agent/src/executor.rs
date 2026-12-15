@@ -39,6 +39,13 @@ pub async fn execute(
     for key in [
         "PATH",
         "HOME",
+        "SystemRoot",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "USERPROFILE",
+        "LOCALAPPDATA",
         "VERIQ_TRUSTED_TESTS",
         "VERIQ_WORKER",
         "PLAYWRIGHT_BROWSERS_PATH",
@@ -157,11 +164,12 @@ pub async fn execute(
 }
 
 async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    let file = tokio::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(path)
-        .await?;
+    let mut opts = tokio::fs::OpenOptions::new();
+    #[cfg(unix)]
+    opts.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    #[cfg(windows)]
+    opts.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    let file = opts.read(true).open(path).await?;
     ensure!(file.metadata().await?.is_file(), "invalid evidence file");
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).await?;
@@ -180,7 +188,7 @@ pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()
     let proof = &terminal["proof"];
     ensure!(
         terminal["type"] == "STOPPED"
-            && proof["scope"] == "linux_subreaper"
+            && proof["scope"] == veriq_platform_native::SCOPE
             && proof["drained"] == true
             && proof["gate_closed"] == true
             && proof["attempt_id"] == json!(a.attempt_id)

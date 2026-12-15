@@ -1,10 +1,24 @@
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "macos",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
 fn main() -> std::process::ExitCode {
     eprintln!("Agent requires supported process, credential and IPC providers. Start denied.");
     std::process::ExitCode::FAILURE
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "macos",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     veriq_telemetry::init();

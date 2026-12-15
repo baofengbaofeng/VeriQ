@@ -15,8 +15,8 @@
             "additionalProperties": false,
             "required": ["os", "arch", "engineId", "headless", "isolation"],
             "properties": {
-                "os": { "type": "string", "enum": ["linux"] },
-                "arch": { "type": "string", "enum": ["x86_64"] },
+                "os": { "type": "string", "enum": ["linux", "macos", "windows"] },
+                "arch": { "type": "string", "enum": ["x86_64", "aarch64"] },
                 "engineId": { "type": "string", "minLength": 1, "maxLength": 100 },
                 "headless": { "type": "boolean", "const": true },
                 "isolation": { "type": "string", "enum": ["L1", "L2"] }

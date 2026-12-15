@@ -74,22 +74,27 @@ fn workspace() -> Result<Uuid> {
 fn input(path: PathBuf) -> Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
-#[cfg(unix)]
 async fn local(op: Local) -> Result<Value> {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::UnixStream,
-    };
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    #[cfg(unix)]
+    use tokio::net::UnixStream;
     let dir = PathBuf::from(env::var("VERIQ_PROFILE")?);
-    let uid = rustix::process::geteuid().as_raw();
-    let m = dir.symlink_metadata()?;
-    ensure!(
-        m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0,
-        "Insecure profile"
-    );
-    let mut socket = UnixStream::connect(dir.join("agent.sock")).await?;
-    ensure!(socket.peer_cred()?.uid() == uid, "Invalid peer");
+    #[cfg(windows)]
+    let (mut socket, nonce) = veriq_platform_native::ipc_connect(&dir)?;
+    #[cfg(unix)]
+    let (mut socket, nonce) = {
+        let uid = rustix::process::geteuid().as_raw();
+        let m = dir.symlink_metadata()?;
+        ensure!(
+            m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0,
+            "Insecure profile"
+        );
+        let socket = UnixStream::connect(dir.join("agent.sock")).await?;
+        ensure!(socket.peer_cred()?.uid() == uid, "Invalid peer");
+        (socket, std::fs::read_to_string(dir.join("nonce"))?)
+    };
     let mut data = match op {
         Local::Status => json!({"op":"status"}),
         Local::Pause => json!({"op":"pause"}),
@@ -105,7 +110,7 @@ async fn local(op: Local) -> Result<Value> {
         }
     };
     let id = Uuid::new_v4();
-    data["nonce"] = json!(std::fs::read_to_string(dir.join("nonce"))?.trim());
+    data["nonce"] = json!(nonce.trim());
     data["id"] = json!(id);
     data["v"] = json!(1);
     data["user"] = json!(env::var("VERIQ_USER").unwrap_or_else(|_| "local".into()));
@@ -125,10 +130,6 @@ async fn local(op: Local) -> Result<Value> {
         "Agent rejected command"
     );
     Ok(out["data"].clone())
-}
-#[cfg(not(unix))]
-async fn local(_: Local) -> Result<Value> {
-    anyhow::bail!("Named-pipe adapter unavailable")
 }
 async fn execute(op: Command) -> Result<Value> {
     let (route, data) = match op {

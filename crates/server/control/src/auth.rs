@@ -287,16 +287,21 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Device {
+                #[serde(rename = "engineId")]
+                engine_id: Option<String>,
                 #[serde(rename = "sharedWithWorkspace", default)]
                 shared: bool,
                 name: String,
                 quota: Option<i32>,
             }
             let Device {
+                engine_id,
                 name,
                 quota,
                 shared,
             } = parse(r.body)?;
+            let engine = engine_id.as_deref().unwrap_or(ENGINE);
+            checked(platform(engine).is_some(), INVALID)?;
             let quota = quota.unwrap_or(1);
             checked(
                 !name.trim().is_empty() && name.len() <= 200 && (1..=8).contains(&quota),
@@ -304,7 +309,7 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
             )?;
             let grant = secret();
             let did = id();
-            let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(ENGINE).bind(a.uid).execute(&mut *db).await?;
+            let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(engine).bind(a.uid).execute(&mut *db).await?;
             query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,workspace_access,member_ids,created_by) VALUES(?,?,?,?,JSON_ARRAY(),?)")
               .bind(w).bind(runtime.last_insert_id()).bind(a.uid).bind(shared).bind(a.uid).execute(&mut *db).await?;
             audit(db, w, &actor, "device.create", &did, r.rid).await?;

@@ -17,6 +17,9 @@ tracing = "0.1"
 ring = "0.17"
 hex.workspace = true
 veriq-telemetry = { path = "../../foundation/telemetry" }
+veriq-platform-native = {path="../../platform/native"}
+
+[target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process", "time"] }
 
 [dev-dependencies]

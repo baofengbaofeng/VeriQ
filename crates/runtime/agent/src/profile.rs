@@ -1,13 +1,56 @@
 use anyhow::{Context, Result, ensure};
+#[cfg(unix)]
 use rustix::process::geteuid;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
+pub fn token() -> Result<String> {
+    #[cfg(windows)]
+    if let Ok(target) = std::env::var("VERIQ_CREDENTIAL_TARGET") {
+        return Ok(veriq_platform_native::credential(&target)?);
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(target) = std::env::var("VERIQ_CREDENTIAL_TARGET") {
+        ensure!(
+            target.starts_with("VeriQ/") && target.len() <= 255,
+            "invalid Keychain reference"
+        );
+        let record = std::process::Command::new("/usr/bin/security")
+            .args(["find-generic-password", "-s", &target, "-w"])
+            .output()?;
+        ensure!(
+            record.status.success() && record.stdout.len() <= 4096,
+            "Keychain credential unavailable"
+        );
+        let value = String::from_utf8(record.stdout)?.trim().to_string();
+        ensure!(
+            !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic()),
+            "invalid credential"
+        );
+        return Ok(value);
+    }
+    secret(Path::new(&std::env::var("VERIQ_TOKEN_FILE")?))
+}
+
+#[cfg(windows)]
+pub fn secret(path: &Path) -> Result<String> {
+    veriq_platform_native::private_path(path, false)?;
+    ensure!(path.metadata()?.len() <= 4096, "credential too long");
+    let value = fs::read_to_string(path)?.trim().to_owned();
+    ensure!(
+        !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic()),
+        "invalid credential"
+    );
+    Ok(value)
+}
+
+#[cfg(unix)]
 pub fn secret(path: &Path) -> Result<String> {
     let mut file = OpenOptions::new()
         .read(true)
@@ -34,15 +77,15 @@ pub fn secret(path: &Path) -> Result<String> {
 pub fn persist(path: &Path, content: &str) -> Result<()> {
     let parent = path.parent().context("missing parent")?;
     let temp = parent.join(Uuid::new_v4().to_string());
-    let mut file = OpenOptions::new()
-        .write(true)
-        .mode(0o600)
-        .create_new(true)
-        .open(&temp)?;
+    let mut opts = OpenOptions::new();
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts.write(true).create_new(true).open(&temp)?;
     file.write_all(content.as_bytes())?;
     file.sync_all()?;
+    drop(file);
     fs::rename(temp, path)?;
-    File::open(parent)?.sync_all()?;
+    veriq_platform_native::sync_dir(parent)?;
     Ok(())
 }
 
@@ -60,17 +103,30 @@ pub fn lock(root: &Path) -> Result<File> {
         } else {
             root.join(dir)
         };
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&path)?;
-        let meta = fs::symlink_metadata(&path)?;
-        ensure!(
-            meta.is_dir() && meta.uid() == geteuid().as_raw() && meta.mode() & 0o077 == 0,
-            "profile must be private"
-        );
+        #[cfg(windows)]
+        veriq_platform_native::private_directory(&path)?;
+        #[cfg(unix)]
+        {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&path)?;
+            let meta = fs::symlink_metadata(&path)?;
+            ensure!(
+                meta.is_dir() && meta.uid() == geteuid().as_raw() && meta.mode() & 0o077 == 0,
+                "profile must be private"
+            );
+        }
     }
+    #[cfg(unix)]
     let lock = File::open(root)?;
+    #[cfg(windows)]
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("owner.lock"))?;
     lock.try_lock().context("agent profile already locked")?;
     Ok(lock)
 }

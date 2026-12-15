@@ -2,6 +2,7 @@ use super::protocol::Claim;
 use super::*;
 use subtle::ConstantTimeEq;
 pub(super) struct Device {
+    engine: String,
     pub pk: i64,
     pub w: i64,
     pub did: String,
@@ -12,7 +13,7 @@ pub(super) async fn device(db: &mut Db, r: &Request<'_>) -> Result<Device> {
     resolve_device(db, r, false).await
 }
 async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<Device> {
-    let row=query("SELECT d.id,d.workspace_id,d.public_id,d.epoch,d.quota,d.owner_hash,d.last_seen,UTC_TIMESTAMP(6) AS clock FROM runtimes d JOIN workspaces w ON d.workspace_id=w.id WHERE d.token_hash=? AND d.deleted=0 AND d.enrolled=1 AND w.deleted=0 FOR UPDATE").bind(digest(r.bearer()?)).fetch_optional(&mut *db).await?.ok_or(UNAUTH)?;
+    let row=query("SELECT d.id,d.workspace_id,d.public_id,d.engine,d.epoch,d.quota,d.owner_hash,d.last_seen,UTC_TIMESTAMP(6) AS clock FROM runtimes d JOIN workspaces w ON d.workspace_id=w.id WHERE d.token_hash=? AND d.deleted=0 AND d.enrolled=1 AND w.deleted=0 FOR UPDATE").bind(digest(r.bearer()?)).fetch_optional(&mut *db).await?.ok_or(UNAUTH)?;
     let instance = Uuid::parse_str(header(r.headers, "x-veriq-instance").ok_or(UNAUTH)?)
         .map_err(|_| INVALID)?;
     let owner = digest(instance.as_bytes());
@@ -39,6 +40,7 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
 
     Ok(Device {
         pk: row.get("id"),
+        engine: row.get("engine"),
         w: row.get("workspace_id"),
         did: row.get("public_id"),
         epoch: row.get("epoch"),
@@ -87,7 +89,7 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
                 .fetch_one(&mut *tx)
                 .await?;
             response(
-                json!({"runtimeId":d.did,"workspaceId":wid,"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":ENGINE}),
+                json!({"runtimeId":d.did,"workspaceId":wid,"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":d.engine}),
             )
         }
         ["claims"] => claim(&mut tx, r, &d).await?,
@@ -145,9 +147,10 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  }
     let cap = c.capabilities;
     checked(
-        cap.engine_id == ENGINE
-            && cap.os == "linux"
-            && cap.arch == "x86_64"
+        cap.engine_id == d.engine
+            && platform(&d.engine).is_some_and(|(os, arch, _)| {
+                cap.os == os && cap.arch == arch && (os != "macos" || cap.isolation == "L1")
+            })
             && cap.headless
             && matches!(cap.isolation.as_str(), "L1" | "L2"),
         Fault(422, "INCOMPATIBLE_ENGINE"),
@@ -162,7 +165,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
  SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
  SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
  WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
- ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(ENGINE).bind(d.pk).fetch_all(&mut *db).await?;
+ ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(&d.engine).bind(d.pk).fetch_all(&mut *db).await?;
     let mut granted = None;
     for j in jobs {
         let Some(pools) = reserve(db, d, j.get("resource_key")).await? else {
@@ -233,7 +236,7 @@ impl Proof {
         checked(
             self.device_id == d.did
                 && self.attempt_id == aid
-                && self.scope == "linux_subreaper"
+                && platform(&d.engine).is_some_and(|(_, _, scope)| self.scope == scope)
                 && self.gate_closed
                 && self.drained
                 && self.sequence > 0

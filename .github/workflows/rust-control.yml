@@ -93,5 +93,6 @@ jobs:
           version: 11.25.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
-      - run: cargo build --locked -p veriq-supervisor
+      - run: cargo build --locked -p veriq-supervisor -p veriq-agent -p veriq
       - run: node --test tests/fault-injection/worker/isolated.test.mjs
+      - run: node --test tests/integration/runtime/native-agent.test.mjs

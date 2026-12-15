@@ -31,6 +31,21 @@ use uuid::Uuid;
 type Db = MySqlConnection;
 type Result<T> = std::result::Result<T, Fault>;
 const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+// An enrollment and a publication are independently bound to one approved
+// inventory. A caller cannot select its stop-proof scope in a claim.
+fn platform(engine: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match engine {
+        ENGINE => ("linux", "x86_64", "linux_subreaper"),
+        "node24-playwright1.65.0-chromium1254-darwin-arm64" => {
+            ("macos", "aarch64", "macos_controlled")
+        }
+        "node24-playwright1.65.0-chromium1254-darwin-x64" => {
+            ("macos", "x86_64", "macos_controlled")
+        }
+        "node24-playwright1.65.0-chromium1254-win32-x64" => ("windows", "x86_64", "windows_job"),
+        _ => return None,
+    })
+}
 fn digest(data: impl AsRef<[u8]>) -> Vec<u8> {
     Sha256::digest(data).to_vec()
 }

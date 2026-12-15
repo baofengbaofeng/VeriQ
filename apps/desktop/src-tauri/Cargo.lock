@@ -3737,7 +3737,26 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "veriq-platform-native",
  "veriq-telemetry",
+]
+
+[[package]]
+name = "veriq-platform-linux"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "veriq-platform-native"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "uuid",
+ "veriq-platform-linux",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

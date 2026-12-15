@@ -4,6 +4,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Publication {
+    engine_id: Option<String>,
     title: String,
     source: String,
     timeout_ms: Option<i32>,
@@ -32,6 +33,8 @@ pub(super) async fn workspace(
     match (r.method, p) {
         ("POST", ["publications"]) => {
             let input: Publication = parse(r.body)?;
+            let engine = input.engine_id.as_deref().unwrap_or(ENGINE);
+            checked(platform(engine).is_some(), INVALID)?;
             let timeout = input.timeout_ms.unwrap_or(60000);
             checked(
                 (1000..=3600000).contains(&timeout)
@@ -48,7 +51,7 @@ pub(super) async fn workspace(
             )?;
             let cid = id();
             query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,resource_key,timeout_ms,state,engine,created_by) VALUES(?,?,?,?,?,?,?,'QUEUED',?,?)")
- .bind(w).bind(&cid).bind(input.title).bind(input.source).bind(json!(input.dependencies)).bind(input.resource_key).bind(timeout).bind(ENGINE).bind(a.uid).execute(&mut *db).await?;
+ .bind(w).bind(&cid).bind(input.title).bind(input.source).bind(json!(input.dependencies)).bind(input.resource_key).bind(timeout).bind(engine).bind(a.uid).execute(&mut *db).await?;
             audit(db, w, &actor, "compile.submit", &cid, r.rid).await?;
             Ok((StatusCode::ACCEPTED, Json(json!({"compilationId":cid}))).into_response())
         }

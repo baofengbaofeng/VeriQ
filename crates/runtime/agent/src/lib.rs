@@ -1,6 +1,25 @@
-//! Single-owner Linux agent. Only the coordinator can create or transfer a reservation.
+//! Single-owner device agent. Only the coordinator can create or transfer a reservation.
 #![forbid(unsafe_code)]
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "macos",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
+#[cfg(target_os = "linux")]
+const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+#[cfg(windows)]
+const ENGINE: &str = "node24-playwright1.65.0-chromium1254-win32-x64";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ENGINE: &str = "node24-playwright1.65.0-chromium1254-darwin-arm64";
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const ENGINE: &str = "node24-playwright1.65.0-chromium1254-darwin-x64";
+#[cfg(windows)]
+const SUPERVISOR: &str = "veriq-supervisor.exe";
+#[cfg(unix)]
+const SUPERVISOR: &str = "veriq-supervisor";
 mod admission;
 mod executor;
 mod ipc;
@@ -17,7 +36,7 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     env,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 use tokio::{sync::watch, task::JoinHandle};
@@ -292,11 +311,12 @@ impl Coordinator {
             let slot = (1..=effective)
                 .find(|&n| records.iter().all(|r| r.slot != n))
                 .context("no slot")?;
-            let request=json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
-                "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
-                    "os":"linux","arch":"x86_64","engineId":"node24-playwright1.65.0-chromium1254-linux-x64",
-                    "headless":true,"isolation":"L1"
-                }}).to_string();
+            let request = json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
+            "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
+                "os":env::consts::OS,"arch":env::consts::ARCH,"engineId":ENGINE,
+                "headless":true,"isolation":"L1"
+            }})
+            .to_string();
             self.rt.db.reserve(slot, &request).await?;
             request
         };
@@ -309,13 +329,16 @@ impl Coordinator {
     }
 
     async fn serve(&mut self, mut commands: tokio::sync::mpsc::Receiver<ipc::Call>) -> Result<()> {
-        let mut stop = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        #[cfg(unix)]
+        let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        #[cfg(windows)]
+        let mut signal = tokio::signal::windows::ctrl_break()?;
         let mut timer = tokio::time::interval(Duration::from_millis(200));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tracing::info!(target:"veriq.runtime",source="agent",event="agent.started");
         loop {
             tokio::select! {
-                _=stop.recv()=>break,
+                _=signal.recv()=>break,
                 _=tokio::signal::ctrl_c()=>break,
                 command=commands.recv()=>self.dispatch(command.context("IPC unavailable")?).await,
                 _=timer.tick()=>self.tick().await?,
@@ -347,6 +370,7 @@ impl Coordinator {
             }
         })
         .await;
+        #[cfg(unix)]
         let _ = std::fs::remove_file(self.rt.root.join("agent.sock"));
     }
 }
@@ -358,14 +382,14 @@ pub async fn run() -> Result<()> {
     if let Some(path) = env::var_os("VERIQ_OFFLINE_PACKAGE") {
         return offline::run(root, db, PathBuf::from(path)).await;
     }
-    let token = profile::secret(Path::new(&env::var("VERIQ_TOKEN_FILE")?))?;
+    let token = profile::token()?;
     let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
     let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
     ensure!(!user.trim().is_empty(), "missing local user");
     let (presence, commands) = ipc::register(&db, &root, &api, &user).await?;
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
-        .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))
+        .unwrap_or(env::current_exe()?.with_file_name(SUPERVISOR))
         .canonicalize()
         .context("missing supervisor")?;
     let binding = json!([api.server, presence.workspace_id, presence.runtime_id, user]).to_string();

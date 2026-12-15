@@ -30,3 +30,6 @@ rustix = { version = "1", features = ["process"] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(windows)'.dependencies]
+veriq-platform-native = { path = "../../../crates/platform/native" }

@@ -209,15 +209,16 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     };
     let mut diagnostics = output["diagnostics"].to_string();
     let mut state = "FAILED";
+    let engine = current.get::<String, _>("engine");
     if allowed
         && current.get::<String, _>("source") == source
-        && current.get::<String, _>("engine") == ENGINE
+        && platform(&engine).is_some()
         && output["diagnostics"] == json!([])
         && let Some(script) = output["script"].as_str()
     {
         let publication = id();
         let mut inventory = output["inventory"].clone();
-        inventory["engineId"] = json!(ENGINE);
+        inventory["engineId"] = json!(engine);
         inventory["inputSha256"] = json!(hex::encode(digest(&source)));
         let deps: Vec<String> = serde_json::from_value(current.get("dependencies"))?;
         sqlx::raw_sql("SAVEPOINT seal").execute(&mut *tx).await?;

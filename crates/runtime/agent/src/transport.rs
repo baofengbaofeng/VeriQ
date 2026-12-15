@@ -52,8 +52,7 @@ pub struct Reply {
 }
 
 pub fn boot_ms() -> u64 {
-    let ts = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
-    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+    veriq_platform_native::boot_ms().expect("native lease clock unavailable")
 }
 
 impl Reply {
@@ -208,7 +207,11 @@ impl Api {
                 "POST",
             )
             .await?;
-        Ok(serde_json::from_value(result.unwrap_or_default())?)
+        let value = result.unwrap_or_default();
+        if let Some(engine) = value.get("engineId") {
+            ensure!(engine == crate::ENGINE, "enrollment engine mismatch");
+        }
+        Ok(serde_json::from_value(value)?)
     }
     pub async fn offline(&self, report: String) -> Result<String> {
         let req = self

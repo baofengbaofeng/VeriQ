@@ -218,3 +218,60 @@ impl Guard {
         Err(io::Error::other("browser exit unverified"))
     }
 }
+
+#[allow(deprecated)] // libc still exposes the native Mach host port API.
+pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt, sync::OnceLock};
+    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
+    let path = CString::new(root.as_os_str().as_bytes())?;
+    let mut total = 0u64;
+    let mut size = size_of::<u64>();
+    // SAFETY: cache a single task-lifetime host port. Use typed buffers
+    // with the exact Mach count for each read and check the returned sizes.
+    unsafe {
+        let host = *HOST.get_or_init(|| libc::mach_host_self());
+        let mut cpu: libc::host_cpu_load_info = std::mem::zeroed();
+        let mut vm: libc::vm_statistics64 = std::mem::zeroed();
+        let mut stat: libc::statfs = std::mem::zeroed();
+        let mut cpu_count = libc::HOST_CPU_LOAD_INFO_COUNT;
+        let mut mem_count = libc::HOST_VM_INFO64_COUNT;
+        let page = libc::sysconf(libc::_SC_PAGESIZE);
+        if page <= 0
+            || libc::statfs(path.as_ptr(), &mut stat) != 0
+            || libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                std::ptr::addr_of_mut!(total).cast(),
+                &mut size,
+                null_mut(),
+                0,
+            ) != 0
+            || size != 8
+            || total == 0
+            || libc::host_statistics(
+                host,
+                libc::HOST_CPU_LOAD_INFO,
+                std::ptr::addr_of_mut!(cpu).cast(),
+                &mut cpu_count,
+            ) != 0
+            || cpu_count != libc::HOST_CPU_LOAD_INFO_COUNT
+            || libc::host_statistics64(
+                host,
+                libc::HOST_VM_INFO64,
+                std::ptr::addr_of_mut!(vm).cast(),
+                &mut mem_count,
+            ) != 0
+            || mem_count != libc::HOST_VM_INFO64_COUNT
+        {
+            return Err(io::Error::other("host resources unavailable"));
+        }
+        let available = (u64::from(vm.free_count) + u64::from(vm.inactive_count)) * page as u64;
+        let ticks: u64 = cpu.cpu_ticks.iter().map(|n| u64::from(*n)).sum();
+        Ok((
+            total >> 20,
+            available.min(total) >> 20,
+            stat.f_bavail * u64::from(stat.f_bsize) >> 20,
+            ticks,
+            ticks - u64::from(cpu.cpu_ticks[libc::CPU_STATE_IDLE as usize]),
+        ))
+    }
+}

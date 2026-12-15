@@ -1,7 +1,10 @@
-use anyhow::{Context, Result, ensure};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
+use std::fs;
 use std::{
-    fs,
     path::Path,
     time::{Duration, Instant},
 };
@@ -45,6 +48,25 @@ pub struct Metrics {
     busy: u64,
 }
 impl Metrics {
+    #[cfg(not(target_os = "linux"))]
+    pub fn read(root: &Path, previous: Self) -> Result<Self> {
+        let (total, available, disk, ticks, busy) = veriq_platform_native::resources(root)?;
+        let cpu = if previous.ticks == 0 || ticks <= previous.ticks {
+            0
+        } else {
+            (busy.saturating_sub(previous.busy) * 100 / (ticks - previous.ticks)).min(100)
+        };
+        Ok(Self {
+            cpu,
+            ticks,
+            busy,
+            cores: std::thread::available_parallelism()?.get() as u32,
+            memory: total.saturating_sub(available),
+            total,
+            disk,
+        })
+    }
+    #[cfg(target_os = "linux")]
     pub fn read(root: &Path, previous: Self) -> Result<Self> {
         let mem = fs::read_to_string("/proc/meminfo")?;
         let field = |key: &str| {
