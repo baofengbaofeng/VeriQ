@@ -127,7 +127,7 @@ assert.equal(stopped.completedCycles, control[2].rows.length);
 assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
 assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
 const connections = matrix.connections;
-for (const key of ["control", "sources", "metrics", "https", "delivery", "model", "recording"]) {
+for (const key of ["control", "sources", "metrics", "https", "delivery", "model", "recording", "agent", "liveAgent"]) {
     assert.ok(existsSync(join(root, connections[key])));
 }
 const limits = readFileSync(join(root, connections.control), "utf8");

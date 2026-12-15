@@ -53,6 +53,8 @@ test(
         const activationTraces = new Set();
         const complete = new Map();
         const heartbeats = new Set();
+        const lanes = new WeakMap();
+        const reused = new Set();
         const proofs = new Map();
         const files = new Set();
         const uploads = new Map();
@@ -68,6 +70,11 @@ test(
             assert.equal(req.headers.authorization, `Bearer ${token}`);
             const parts = req.url.split("/");
             const op = parts.at(-1);
+            const lane = parts[3] === "uploads" || op === "offline" ? "transfer" : "control";
+            if (lanes.has(req.socket)) {
+                assert.equal(lanes.get(req.socket), lane, "a transfer cannot borrow a control connection");
+                reused.add(lane);
+            } else lanes.set(req.socket, lane);
             const instance = req.headers["x-veriq-instance"];
             const trace = req.headers["x-trace-id"];
             const child = req.headers["x-cspanid"];
@@ -313,6 +320,7 @@ test(
         assert.equal(complete.get(a.attemptId).outcome, "CANCELLED");
         assert.equal(complete.get(b.attemptId).outcome, "PASSED");
         assert.ok(heartbeats.has(b.attemptId));
+        assert.deepEqual([...reused].sort(), ["control", "transfer"]);
         assert.equal(resumed, true, "lost chunk acknowledgment must resume from server cursor");
         assert.equal(complete.get(b.attemptId).manifest.artifacts.length, 2);
         assert.ok(complete.get(b.attemptId).manifest.artifacts.every((hash) => files.has(hash)));

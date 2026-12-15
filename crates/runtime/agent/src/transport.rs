@@ -1,4 +1,6 @@
+mod budget;
 use anyhow::{Result, bail, ensure};
+use budget::Budget;
 use chrono::{DateTime, Utc};
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
@@ -83,6 +85,8 @@ impl std::error::Error for Rejection {}
 pub struct Api {
     control: Client,
     upload: Client,
+    controls: Arc<Budget>,
+    transfers: Arc<Budget>,
     pub server: String,
     // Process-local, not persisted in a profile or inherited by the Supervisor.
     instance: Uuid,
@@ -104,9 +108,9 @@ impl Api {
                 && (url.scheme() == "https" || (url.scheme() == "http" && loopback)),
             "expected HTTPS origin or loopback HTTP"
         );
-        let client = |s| {
+        let client = |s, width| {
             Client::builder()
-                .pool_max_idle_per_host(8)
+                .pool_max_idle_per_host(width)
                 .pool_idle_timeout(Duration::from_secs(60))
                 .timeout(Duration::from_secs(s))
                 .connect_timeout(Duration::from_secs(3))
@@ -115,8 +119,10 @@ impl Api {
                 .build()
         };
         Ok(Self {
-            control: client(5)?,
-            upload: client(25)?,
+            control: client(5, 8)?,
+            upload: client(25, 4)?,
+            controls: Arc::new(Budget::new(8, 16)),
+            transfers: Arc::new(Budget::new(4, 8)),
             server: url.origin().ascii_serialization(),
             instance: Uuid::new_v4(),
             token: Arc::new(token),
@@ -190,6 +196,10 @@ impl Api {
         }
     }
     pub async fn presence(&self) -> Result<Presence> {
+        let _permit = self
+            .controls
+            .acquire(u64::MAX, Duration::from_secs(2))
+            .await?;
         let result = self
             .send(
                 self.control.post(self.path("presence")).json(&json!({})),
@@ -203,6 +213,10 @@ impl Api {
         Ok(serde_json::from_value(value)?)
     }
     pub async fn offline(&self, report: String) -> Result<String> {
+        let _permit = self
+            .transfers
+            .acquire(u64::MAX, Duration::from_secs(2))
+            .await?;
         let req = self
             .upload
             .post(self.path("offline"))
@@ -219,6 +233,10 @@ impl Api {
         Ok(receipt.to_owned())
     }
     pub async fn claim(&self, body: String) -> Result<Option<Assignment>> {
+        let _permit = self
+            .controls
+            .acquire(u64::MAX, Duration::from_secs(2))
+            .await?;
         let req = self
             .control
             .post(self.path("claims"))
@@ -230,7 +248,26 @@ impl Api {
             .map(serde_json::from_value)
             .transpose()?)
     }
-    pub async fn call(
+    pub async fn call(&self, a: &Assignment, epoch: &str, op: &str, body: Value) -> Result<Reply> {
+        let _permit = self
+            .controls
+            .acquire(u64::MAX, Duration::from_secs(2))
+            .await?;
+        self.attempt(a, epoch, op, body).await
+    }
+    pub async fn renew(&self, a: &Assignment, epoch: &str, deadline: u64) -> Result<Reply> {
+        // The caller has already deducted the safety margin from the lease.
+        // Boot time includes suspend. Recheck it after every queue wait.
+        let remaining = || Duration::from_millis(deadline.saturating_sub(boot_ms()));
+        let _permit = self
+            .controls
+            .acquire(deadline, remaining().min(Duration::from_secs(2)))
+            .await?;
+        let budget = remaining();
+        ensure!(!budget.is_zero(), "renewal deadline elapsed");
+        tokio::time::timeout(budget, self.attempt(a, epoch, "heartbeat", json!({}))).await?
+    }
+    async fn attempt(
         &self,
         a: &Assignment,
         epoch: &str,
@@ -265,6 +302,10 @@ impl Api {
         hash: &str,
         op: crate::uploads::Operation,
     ) -> Result<crate::uploads::Cursor> {
+        let _permit = self
+            .transfers
+            .acquire(u64::MAX, Duration::from_secs(2))
+            .await?;
         use crate::uploads::Operation;
         let url = format!("{}/api/v1/uploads/{}/{hash}", self.server, a.attempt_id);
         let (req, method) = match op {

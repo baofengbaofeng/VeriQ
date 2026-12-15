@@ -126,7 +126,7 @@ pub async fn execute(
         }
         let sent = boot_ms();
         let result = tokio::select! {
-            response=rt.api.call(&a,&rt.epoch,"heartbeat",json!({}))=>response,
+            response=rt.api.renew(&a,&rt.epoch,deadline)=>response,
             exit=child.wait()=>{ensure!(exit?.success(),"supervisor exited");return Ok(())}
             _=cancelled.changed()=>break,
         };

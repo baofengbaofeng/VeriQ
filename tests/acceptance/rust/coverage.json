@@ -8,13 +8,15 @@
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
-    "databaseTests": "43 regular tests and eleven separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v13 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "databaseTests": "45 regular tests and eleven separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v13 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
     "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49558675180",
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49558675180",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 1e12606 passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
   "connections": {
     "control": "crates/server/control/src/pools.rs",
+    "agent": "crates/runtime/agent/src/transport/budget.rs",
+    "liveAgent": "tests/integration/runtime/agent.test.mjs",
     "sources": "crates/server/assets/src/datasets/pools.rs",
     "metrics": "tests/integration/server/role-policy.mjs",
     "https": "tests/integration/assets/https.mjs",
@@ -23,7 +25,7 @@
     "recording": "apps/desktop/src-tauri/src/recording/store.rs",
     "configuration": "VERIQ_MYSQL_POOLS",
     "defaults": { "api": 12, "runtime": 6, "transfer": 3, "ai": 3 },
-    "observed": "In a real MySQL fixture with one connection per pool, runtime queries retained their session setup and succeeded while the other three pools were exhausted. A source returned the same MySQL connection ID after check-in. Four HTTPS reads reused a TLS socket and another alias required a separate connection. Model requests reused an HTTP connection after EOF. Webhooks on one socket signed each request separately. A second SMTP envelope on the same relay required RSET and another workspace opened a new socket. Tauri reused one recording connection per editing session and rechecked private paths.",
+    "observed": "In a real MySQL fixture with one connection per pool, runtime queries retained their session setup and succeeded while the other three pools were exhausted. Ten consecutive repetitions passed for pool isolation and MySQL session reuse. A source returned the same MySQL connection ID after check-in. Four HTTPS reads reused a TLS socket and another alias required a separate connection. Model requests reused an HTTP connection after EOF. Webhooks on one socket signed each request separately. A second SMTP envelope on the same relay required RSET and another workspace opened a new socket. The Agent scheduled waiters by deadline and released cancelled and timed-out tickets. Tauri reused one recording connection per editing session and rechecked private paths.",
     "limits": "Per API process. Override all four integer limits together, 1 to 256 per pool. Background executables each use a separate pool with the api limit. MCP has one connection. External sources have at most 16 retained clients and eight concurrent reads per process. Each source permits two reads. MongoDB pool sizing is per server, excluding monitoring connections. Database deadlock totals need access to INNODB_METRICS. Repeated pooling with Oracle and MongoDB remains to be measured. These checks do not establish throughput or CPU isolation."
   },
   "workspaceInvitations": {
