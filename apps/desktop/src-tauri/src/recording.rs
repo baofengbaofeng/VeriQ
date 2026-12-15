@@ -484,7 +484,7 @@ fn page(rows: impl Iterator<Item = Value>, query: &Value, revision: u64) -> Resu
     )
 }
 
-fn private_file(path: &Path) -> std::io::Result<fs::File> {
+pub(super) fn private_file(path: &Path) -> std::io::Result<fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

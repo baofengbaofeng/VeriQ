@@ -548,7 +548,7 @@ const sync = spec.paths["/api/v1/runtime/offline"].post;
 assert.ok(sync.parameters.some((p) => p.name === "x-veriq-instance" && p.required));
 assert.equal(sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const, "OFFLINE");
 const nativeCloud = matrix.desktopCloud;
-for (const path of [nativeCloud.host, nativeCloud.bridge, nativeCloud.fixture, nativeCloud.probe]) {
+for (const path of [nativeCloud.host, nativeCloud.bridge, nativeCloud.fixture, nativeCloud.probe, nativeCloud.connection, nativeCloud.connectionProbe]) {
     assert.ok(existsSync(join(root, path)), path);
 }
 assert.deepEqual([nativeCloud.requestLimit, nativeCloud.streamLimit, nativeCloud.bulkLimit], [8, 4, 2]);

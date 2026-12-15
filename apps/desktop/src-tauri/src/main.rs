@@ -2,6 +2,7 @@
 
 mod auth;
 mod cloud;
+mod connection;
 mod console;
 mod guides;
 mod ipc;
@@ -28,6 +29,8 @@ struct Host {
     editing: recording::Editing,
     recorder: Option<recording::Recorder>,
     origin: String,
+    proxy: String,
+    sources: Vec<String>,
     profile: PathBuf,
     binding: Scope,
     selected: String,
@@ -96,26 +99,22 @@ impl Host {
             workspace: env::var("VERIQ_WORKSPACE").unwrap_or_default(),
             device: env::var("VERIQ_DEVICE").unwrap_or_default(),
         };
+        let (origin, client) = connection::initial(
+            &env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8888".into()),
+        )?;
         Ok(Self {
             streams: Default::default(),
             recorder: None,
             editing: Default::default(),
-            origin: origin(
-                &env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8888".into()),
-            )?,
+            origin,
+            proxy: String::new(),
+            sources: Vec::new(),
             profile: PathBuf::from(env::var_os("VERIQ_PROFILE").unwrap_or_default()),
             selected: binding.workspace.clone(),
             binding,
             token: employee_token(),
             login: None,
-            client: Client::builder()
-                .pool_max_idle_per_host(4)
-                .pool_idle_timeout(Duration::from_secs(60))
-                .timeout(Duration::from_secs(5))
-                .redirect(reqwest::redirect::Policy::none())
-                .no_proxy()
-                .build()
-                .map_err(|_| "HOST_UNAVAILABLE")?,
+            client,
             tray,
         })
     }
@@ -184,6 +183,12 @@ async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Va
     let host = session.lock().await;
     let mut state =
         json!({"version":env!("CARGO_PKG_VERSION"),"origin":host.origin,"tray":host.tray});
+    if host.sources.is_empty() {
+        state["proxy"] = json!(host.proxy);
+    } else {
+        state["sourceWorkbench"] = json!(true);
+        state["sourceOrigins"] = json!(host.sources);
+    }
     if let Ok(me) = host.identity().await {
         state["user"] = json!({"user":account_view(&me),"expiresAt":me["expiresAt"]});
         if let Ok(selected) = member(&me, &host.selected) {
@@ -463,22 +468,25 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
                 // A standalone editor may be used before this device is bound to an Agent.
                 let base = app.path().app_local_data_dir()?;
                 std::fs::create_dir_all(&base)?;
-                let path = base.join("editor-profile");
-                #[cfg(unix)]
-                if !path.try_exists()? {
-                    use std::os::unix::fs::DirBuilderExt;
-                    std::fs::DirBuilder::new().mode(0o700).create(&path)?;
-                }
-                #[cfg(windows)]
-                veriq_platform_native::private_directory(&path)?;
-                host.profile = path;
+                host.profile = base.join("editor-profile");
             }
+            let path = &host.profile;
+            #[cfg(unix)]
+            if path.is_absolute() && !path.try_exists()? {
+                use std::os::unix::fs::DirBuilderExt;
+                std::fs::DirBuilder::new().mode(0o700).create(path)?;
+            }
+            #[cfg(windows)]
+            veriq_platform_native::private_directory(path)?;
+            host.load_connection().map_err(std::io::Error::other)?;
             app.manage(Mutex::new(host));
             tracing::info!(target:"veriq.runtime",source="desktop",event="desktop.started");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            connection::configure,
+            connection::directory,
             console::preferences,
             cloud::cloud_request,
             cloud::cloud_open,

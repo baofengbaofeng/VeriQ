@@ -1,9 +1,9 @@
-// Use one profile and origin across four fresh processes, with no production credentials.
+// Use one profile and two origins across six fresh processes, with no production credentials.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,15 +19,29 @@ const accountId = randomUUID();
 const workspaceId = randomUUID();
 const profile = join(home, "profile");
 let role;
+let revoked = 0;
+let forwarded = 0;
+const alternate = createServer((_req, res) => {
+    forwarded++;
+    res.writeHead(401).end();
+});
+let next;
 const server = createServer((req, res) => {
-    assert.equal(req.headers.authorization, "Bearer " + token);
+    assert.equal(req.headers.authorization, `Bearer ${token}`);
+    if (req.url === "/api/v1/logout" && role === "CHANGE") {
+        assert.equal(req.method, "POST");
+        revoked++;
+        return res.writeHead(200).end("{}");
+    }
     if (req.url !== "/api/v1/me" && role === "ASSISTANT") return assistant(req, res, workspaceId);
     if (req.url !== "/api/v1/me") return res.writeHead(404).end();
     res.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify({
             accountId,
             email: "fixture@example.test",
-            workspaces: [{ workspaceId, role: role === "ASSISTANT" ? "EDITOR" : role, name: "test" }],
+            workspaces: [
+                { workspaceId, role: role === "ASSISTANT" ? "EDITOR" : role, name: role === "CHANGE" ? next : "test" },
+            ],
         }),
     );
 });
@@ -36,11 +50,16 @@ try {
     await writeFile(file, token, { mode: 0o600 });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
+    alternate.listen(0, "127.0.0.1");
+    await once(alternate, "listening");
+    next = `http://127.0.0.1:${alternate.address().port}`;
     const cases = {
         ASSISTANT: expected,
         EDITOR: ["empty", "ordered", "variable order", "ambiguous locator", "STALE_TABLE_QUERY"],
         VIEWER: ["RECORDING_DENIED", "RECORDING_DENIED"],
         ADMIN: ["reopened", "restored", "RECORDING_DENIED", "DRAFT_CONFLICT", "preserved"],
+        CHANGE: ["INVALID_ORIGIN", "PROXY_INVALID", next, "signed out"],
+        RESTART: [next, "signed out"],
     };
     for (role of Object.keys(cases)) {
         const child = spawn(binary, ["--ignored", "--exact", "log_probe::native_console", "--nocapture"], {
@@ -54,10 +73,11 @@ try {
                 XDG_CONFIG_HOME: join(home, "config"),
                 VERIQ_PROFILE: profile,
                 VERIQ_LOG_PROBE: "1",
+                VERIQ_CONNECTION_PROBE: ["CHANGE", "RESTART"].includes(role) ? "1" : "0",
                 VERIQ_DRAFT_PROBE: "1",
                 VERIQ_ASSISTANT_PROBE: role === "ASSISTANT" ? "1" : "0",
                 VERIQ_WORKSPACE: workspaceId,
-                VERIQ_ORIGIN: "http://127.0.0.1:" + server.address().port,
+                VERIQ_ORIGIN: `http://127.0.0.1:${server.address().port}`,
                 VERIQ_EMPLOYEE_TOKEN_FILE: file,
             },
         });
@@ -66,17 +86,27 @@ try {
         child.stdout.setEncoding("utf8").on("data", (s) => (out += s));
         child.stderr.setEncoding("utf8").on("data", (s) => (err += s));
         const [code, signal] = await once(child, "close");
-        for (const secret of [token, "私密问题", "私密回复", "私密标题", "回归 A", "回归 B"]) assert.ok(!out.includes(secret) && !err.includes(secret));
+        for (const secret of [token, "私密问题", "私密回复", "私密标题", "回归 A", "回归 B"])
+            assert.ok(!out.includes(secret) && !err.includes(secret));
         assert.equal(code, 0, signal ?? err.slice(-900));
         const result = out.split("\n").find((line) => line.startsWith("RENDERER "));
         assert.ok(result, "Missing renderer assertion results");
         assert.deepEqual(JSON.parse(result.slice(9)), cases[role]);
     }
+    assert.equal(revoked, 1);
+    assert.equal(forwarded, 0);
+    assert.deepEqual(JSON.parse(await readFile(join(profile, "desktop-connection.json"), "utf8")), {
+        origin: next,
+        proxy: "http://relay.example:9000",
+    });
+    console.log("PASS Tauri connection change, old service logout, no credential forwarding and signed-out restart");
     verifyStreams();
     console.log(
         "PASS three Tauri processes, ordered edits and choices, revoked access, restart, scope and conflict checks",
     );
 } finally {
+    alternate.close();
+    alternate.closeAllConnections();
     server.close();
     server.closeAllConnections();
     await rm(home, { recursive: true, force: true });
