@@ -1,5 +1,5 @@
 {
     "extends": "../../tsconfig.base.json",
-    "compilerOptions": { "lib": ["ES2023", "ESNext.Array", "DOM"] },
+    "compilerOptions": { "lib": ["ES2023", "ES2024.Promise", "ESNext.Array", "DOM"] },
     "include": ["src", "tests"]
 }

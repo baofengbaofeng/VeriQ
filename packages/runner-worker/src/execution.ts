@@ -7,7 +7,7 @@ import type { Event, Outcome } from "./protocol.ts";
 export const engine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
 const require = createRequire(import.meta.url);
 
-export async function execute(data: unknown, emit: (event: Event) => void) {
+export async function execute(data: unknown, emit: (event: Event) => void, observed: Promise<void>) {
     if (
         !process.versions.node.startsWith("24.") ||
         !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
@@ -47,6 +47,10 @@ export async function execute(data: unknown, emit: (event: Event) => void) {
     page.once("crash", crash);
     browser.once("disconnected", crash);
     emit({ type: "STEP_STARTED" });
+    // On macOS the supervisor needs a live child of this worker to register
+    // NOTE_EXIT. Even top-level module code must wait for its acknowledgement.
+    if (process.platform === "darwin") await observed;
+    if (crashed) return;
     let outcome: Outcome = "PASSED";
     try {
         const test = await import(pathToFileURL(resolve("workspace/test.mjs")).href);

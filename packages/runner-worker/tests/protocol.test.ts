@@ -41,4 +41,17 @@ test("single START, strict shape, same attempt and binding", () => {
     session.accept(start);
     assert.throws(() => session.accept(start));
     session.accept({ ...hello, seq: 3, command: { type: "CANCEL" } });
+    assert.throws(() => session.accept({ ...hello, seq: 4, command: { type: "CANCEL" } }));
+});
+
+test("browser observation is single-use and permits later cancellation", () => {
+    const session = new Session();
+    const hello = { v: 1, attempt: "a", binding: randomUUID(), seq: 1, command: { type: "HELLO" } };
+    const observed = { ...hello, seq: 3, command: { type: "BROWSER_OBSERVED" } };
+    session.accept(hello);
+    assert.throws(() => session.accept({ ...observed, seq: 2 }));
+    session.accept({ ...hello, seq: 2, command: { type: "START", data: {} } });
+    session.accept(observed);
+    assert.throws(() => session.accept({ ...observed, seq: 4 }));
+    session.accept({ ...hello, seq: 4, command: { type: "CANCEL" } });
 });

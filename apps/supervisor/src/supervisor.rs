@@ -87,12 +87,19 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
             command.env(key, value);
         }
     }
+    // Resolve the pinned cache from the supervisor's environment, before the
+    // worker gets its isolated per-attempt profile. Playwright on Windows
+    // uses LOCALAPPDATA even when HOME points to a different shell profile.
     if env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_none()
-        && let Some(home) = env::var_os("HOME")
+        && let Some(home) = env::var_os(if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else {
+            "HOME"
+        })
     {
         let cache = match env::consts::OS {
             "macos" => Path::new(&home).join("Library/Caches/ms-playwright"),
-            "windows" => Path::new(&home).join("AppData/Local/ms-playwright"),
+            "windows" => Path::new(&home).join("ms-playwright"),
             _ => Path::new(&home).join(".cache/ms-playwright"),
         };
         command.env("PLAYWRIGHT_BROWSERS_PATH", cache);
@@ -275,7 +282,11 @@ impl Attempt<'_> {
                     if self.started {
                         let _ = protocol::send(
                             channel,
-                            3,
+                            if cfg!(target_os = "macos") && step {
+                                4
+                            } else {
+                                3
+                            },
                             self.id,
                             &self.binding,
                             json!({"type":"CANCEL"}),
@@ -322,6 +333,16 @@ impl Attempt<'_> {
                         self.identity["browser_pid"] = json!(pid);
                         self.identity["browser_start"] = json!(start);
                         persist(self.dir, "controlled.json", &self.identity)?;
+                        // A test may terminate its worker immediately on import.
+                        // Keep it gated until the kernel exit watch is armed.
+                        ensure!(boot_ms()? < deadline, "expired browser observation");
+                        protocol::send(
+                            channel,
+                            3,
+                            self.id,
+                            &self.binding,
+                            json!({"type":"BROWSER_OBSERVED"}),
+                        )?;
                     }
                     step = true;
                 }

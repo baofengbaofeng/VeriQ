@@ -12,6 +12,7 @@ const channel = name ? createConnection(`${name}-events`) : commands;
 channel.on("error", () => process.exit(1));
 const session = new Session();
 const emit = (event: Event) => session.send(channel, event);
+const { promise: observed, resolve: confirmObservation } = Promise.withResolvers<void>();
 
 try {
     for await (const frame of frames(commands)) {
@@ -22,7 +23,11 @@ try {
                 break;
             case "START":
                 // Keep reading the control channel while Playwright awaits I/O.
-                void execute(command.data, emit).catch(() => emit({ type: "ERROR", code: "SCRIPT_ERROR" }));
+                void execute(command.data, emit, observed).catch(() => emit({ type: "ERROR", code: "SCRIPT_ERROR" }));
+                break;
+            case "BROWSER_OBSERVED":
+                if (process.platform !== "darwin") throw Error("unexpected browser observation");
+                confirmObservation();
                 break;
             case "CANCEL":
                 emit({ type: "CANCEL_ACK" });
