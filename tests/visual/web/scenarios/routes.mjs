@@ -57,9 +57,7 @@ const data = {
     [`${base}/runtimes/${runtime.id}`]: runtime,
     "/notifications": { ...paged(), unreadCount: 0, readThrough: "0", deliveryThrough: "0", deliveryRevision: "0" },
 };
-// Same fixed identities as the original capture. The control service currently
-// omits the employee display name, system role and personal sharing fields.
-// Leave these absent so the strict comparison exposes changes to the UI.
+// Use the original employee and device under the control API response format.
 function controlResponse(path, current) {
     const membership = { workspaceId: workspace.id, name: workspace.name, role: workspace.role };
     const list = (item) => ({ items: [item], page: 1, size: 10, total: 1 });
@@ -68,6 +66,8 @@ function controlResponse(path, current) {
         return {
             json: {
                 accountId: user.id,
+                displayName: user.displayName,
+                systemAdmin: user.systemAdmin,
                 email: user.email,
                 createdAt: user.createdAt,
                 expiresAt: "2026-12-03T12:30:00Z",
@@ -83,6 +83,15 @@ function controlResponse(path, current) {
         return {
             json: list({
                 runtimeId: runtime.id,
+                ownerId: runtime.ownerId,
+                ownerType: runtime.ownerType,
+                canManage: runtime.canManage,
+                sharedWithWorkspace: runtime.sharedWithWorkspace,
+                sharedWithUserIds: runtime.sharedWithUserIds,
+                trustStatus: runtime.trustStatus,
+                allowCredentialDelivery: runtime.allowCredentialDelivery,
+                lastSeenAt: runtime.lastSeenAt,
+                enrolled: true,
                 name: runtime.name,
                 online: false,
                 engineId: "0.1",

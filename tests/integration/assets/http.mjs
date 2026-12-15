@@ -66,6 +66,57 @@ try {
     await post(prefix + "list-versions", viewer.token, {}, 401);
     await post("login", null, { email, password }, 401);
     const editor = await post("login", null, { email, password: next });
+    const path = "workspaces/" + workspace + "/devices";
+    const call = async (route, actor, status = 200, method = "GET", body) => {
+        const res = await fetch(new URL("/api/v1/" + route, VERIQ_A), {
+            method,
+            headers: { authorization: "Bearer " + actor.token, "content-type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        assert.equal(res.status, status, route + " returned " + res.status);
+        return res.json();
+    };
+    assert.equal(session.systemAdmin, true);
+    assert.equal(editor.systemAdmin, false);
+    await call("account/profile", editor, 422, "PATCH", { displayName: key, systemAdmin: true });
+    const me = await call("account/profile", editor, 200, "PATCH", { displayName: " QA employee " });
+    assert.equal(me.displayName, "QA employee");
+    assert.equal(me.systemAdmin, false);
+    const members = await call(
+        "workspaces/" + workspace + "/members?active=true&userDisabled=false&userId=" + accountId,
+        session,
+    );
+    assert.equal(members.total, 1);
+    assert.equal(members.items[0].displayName, "QA employee");
+    const grant = await post(path, session.token, { name: key });
+    const device = path + "/" + grant.runtimeId;
+    const privateDevice = await call(device, session);
+    assert.equal(privateDevice.ownerId, session.accountId);
+    assert.equal(privateDevice.sharedWithWorkspace, false);
+    assert.equal(privateDevice.canManage, true);
+    assert.equal(privateDevice.lastSeenAt, null);
+    assert.equal((await call(path + "?q=" + key, editor)).total, 0);
+    await call(device, editor, 404);
+    const write = (operation, body, status = 200, actor = session) =>
+        call(device + "/" + operation, actor, status, "PUT", body);
+    const grants = { workspaceId: workspace, userIds: [accountId], sharedWithWorkspace: false };
+    await write("grants", { ...grants, workspaceId: randomUUID() }, 403);
+    await write("grants", { ...grants, userIds: [randomUUID()] }, 422);
+    await write("grants", grants, 403, editor);
+    await write("grants", grants);
+    assert.equal((await call(path + "?q=" + key, editor)).total, 1);
+    assert.equal((await call(device, editor)).canManage, false);
+    await write("trust", { trustStatus: "MANAGED" }, 403, editor);
+    await write("credential-delivery", { allowCredentialDelivery: true }, 409);
+    await write("trust", { trustStatus: "MANAGED" });
+    assert.equal((await write("credential-delivery", { allowCredentialDelivery: true })).allowCredentialDelivery, true);
+    const resetAccess = await write("grants", { ...grants, userIds: [] });
+    assert.equal(resetAccess.allowCredentialDelivery, false);
+    assert.equal(resetAccess.trustStatus, "USER_REGISTERED");
+    await call(device, editor, 404);
+    await post(device + "/revoke", session.token, {});
+    await call(device, session, 404);
+    console.log("PASS profile isolation, private device filtering, membership grants, trust and delivery reset");
     await admin("remove-member", target);
     await post(prefix + "list-versions", editor.token, {}, 403);
     await post("logout", editor.token, {});

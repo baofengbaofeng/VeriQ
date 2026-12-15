@@ -2,16 +2,37 @@
 export function controlRoute(path: string, method: string) {
     if (method === "POST" && path === "/auth/login") return "/login";
     if (method === "POST" && path === "/auth/logout") return "/logout";
-    if (method === "GET") {
-        if (path === "/auth/session" || path === "/account") return "/me";
-        return path.replace(/^(\/workspaces\/[^/]+)\/runtimes(?=\?|$)/, "$1/devices");
+    if (method === "GET" && (path === "/auth/session" || path === "/account")) return "/me";
+    if (["GET", "PUT", "POST"].includes(method)) {
+        return path.replace(/^(\/workspaces\/[^/]+)\/runtimes(?=\/|\?|$)/, "$1/devices");
     }
     return path;
 }
 
 type Membership = { workspaceId: string; name: string; role: string; createdAt?: string };
-type Device = { runtimeId: string; name: string; online: boolean; engineId: string; lastSeenAt?: string };
-type Identity = { accountId: string; email: string; expiresAt: string; createdAt?: string };
+type Device = {
+    runtimeId: string;
+    name: string;
+    online: boolean;
+    engineId: string;
+    lastSeenAt?: string | null;
+    enrolled?: boolean;
+    ownerId?: string;
+    ownerType?: "USER" | "SERVICE_ACCOUNT";
+    canManage?: boolean;
+    allowCredentialDelivery?: boolean;
+    trustStatus?: "MANAGED" | "USER_REGISTERED";
+    sharedWithWorkspace?: boolean;
+    sharedWithUserIds?: string[];
+};
+type Identity = {
+    displayName?: string;
+    systemAdmin?: boolean;
+    accountId: string;
+    email: string;
+    expiresAt: string;
+    createdAt?: string;
+};
 
 function workspace(item: Membership) {
     return {
@@ -29,21 +50,24 @@ function device(item: Device, workspaceId: string) {
         workspaceId,
         id: item.runtimeId,
         name: item.name,
-        status: item.online ? "ONLINE" : "OFFLINE",
+        ownerId: item.ownerId,
+        ownerType: item.ownerType,
+        status: item.enrolled === false ? "PENDING" : item.online ? "ONLINE" : "OFFLINE",
         location: "CONNECTED_LOCAL",
-        sharedWithWorkspace: true,
-        sharedWithUserIds: [],
-        trustStatus: "USER_REGISTERED",
-        lastSeenAt: item.lastSeenAt,
+        sharedWithWorkspace: item.sharedWithWorkspace === true,
+        sharedWithUserIds: item.sharedWithUserIds ?? [],
+        trustStatus: item.trustStatus ?? "USER_REGISTERED",
+        lastSeenAt: item.lastSeenAt ?? undefined,
         capabilities: { engineVersion: item.engineId, browsers: [] },
-        allowCredentialDelivery: false,
-        canManage: false,
+        allowCredentialDelivery: item.allowCredentialDelivery === true,
+        canManage: item.canManage === true,
     };
 }
 
 export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
+        /^\/workspaces\/[^/]+\/members$/.test(route) ||
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||
         route === "/setup" ||
@@ -51,14 +75,17 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/devices\/[^/]+\/quota$/.test(route)
     )
         return body;
+    const detail = /^\/workspaces\/([^/]+)\/runtimes\/[^/]+(?:\/(?:grants|trust|credential-delivery))?$/.exec(route);
+    if (detail?.[1]) return device(body as Device, detail[1]);
+    if (route === "/account/profile") return body;
     if (route === "/auth/login" || (method === "GET" && ["/account", "/auth/session"].includes(route))) {
         const identity = body as Identity;
         const user = {
             id: identity.accountId,
             email: identity.email,
-            displayName: identity.email,
+            displayName: identity.displayName || identity.email,
             disabled: false,
-            systemAdmin: false,
+            systemAdmin: identity.systemAdmin === true,
             createdAt: identity.createdAt,
         };
         return route === "/account" ? user : { user, expiresAt: identity.expiresAt };

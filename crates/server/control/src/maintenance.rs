@@ -17,6 +17,9 @@ const DDL: &str = concat!(
     "\n",
     include_str!("../../../../database/mysql/plans.sql")
 );
+const DEVICE_ACCESS: &str =
+    include_str!("../../../../database/mysql/migrations/0002_device_access/up.sql");
+const MIGRATIONS: [(i64, &str); 2] = [(1, DDL), (2, DEVICE_ACCESS)];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
@@ -33,39 +36,59 @@ pub async fn migrate(app: &App) -> anyhow::Result<()> {
     .await?;
     for t in &tables {
         ensure!(
-            DDL.contains(&format!("CREATE TABLE IF NOT EXISTS {t} (")),
+            MIGRATIONS
+                .iter()
+                .any(|(_, sql)| sql.contains(&format!("CREATE TABLE IF NOT EXISTS {t} ("))),
             "Unrecognized table, use an isolated empty database"
         );
     }
+    let mut installed = Vec::new();
     if tables.iter().any(|t| t == "schema_versions") {
-        let old: Option<Vec<u8>> =
-            query_scalar("SELECT digest FROM schema_versions WHERE version=1")
-                .fetch_optional(&mut *db)
-                .await?;
-        if let Some(old) = old {
-            ensure!(old == digest(DDL), "Migration checksum mismatch");
-            return Ok(());
-        }
-    }
-    sqlx::raw_sql(DDL).execute(&mut *db).await?;
-    query("INSERT INTO schema_versions(version,digest) VALUES(1,?)")
-        .bind(digest(DDL))
-        .execute(&mut *db)
+        installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
+            "SELECT version,digest FROM schema_versions ORDER BY version",
+        )
+        .fetch_all(&mut *db)
         .await?;
+    }
+    ensure!(installed.len() <= MIGRATIONS.len(), "Unsupported schema");
+    for (i, (version, sql)) in MIGRATIONS.into_iter().enumerate() {
+        if let Some((v, hash)) = installed.get(i) {
+            ensure!(
+                *v == version && hash == &digest(sql),
+                "Migration checksum mismatch"
+            );
+            continue;
+        }
+        sqlx::raw_sql(sql).execute(&mut *db).await?;
+        query("INSERT INTO schema_versions(version,digest) VALUES(?,?)")
+            .bind(version)
+            .bind(digest(sql))
+            .execute(&mut *db)
+            .await?;
+    }
     Ok(())
 }
 pub async fn doctor(app: &App) -> anyhow::Result<()> {
-    let stored: Vec<u8> = query_scalar("SELECT digest FROM schema_versions WHERE version=1")
-        .fetch_one(&app.pool)
-        .await?;
-    ensure!(stored == digest(DDL), "Unverified migration");
+    let installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
+        "SELECT version,digest FROM schema_versions ORDER BY version",
+    )
+    .fetch_all(&app.pool)
+    .await?;
+    ensure!(
+        installed == MIGRATIONS.map(|(v, sql)| (v, digest(sql))),
+        "Unverified migration"
+    );
     let n: i64 = query_scalar(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",
     )
     .fetch_one(&app.pool)
     .await?;
     ensure!(
-        n as usize == DDL.matches("CREATE TABLE IF NOT EXISTS").count(),
+        n as usize
+            == MIGRATIONS
+                .iter()
+                .map(|(_, sql)| sql.matches("CREATE TABLE IF NOT EXISTS").count())
+                .sum::<usize>(),
         "Table inventory mismatch"
     );
     app.store.ready().await?;
@@ -105,6 +128,11 @@ pub async fn bootstrap(app: &App, email: &str) -> anyhow::Result<Value> {
         .execute(&mut *tx)
         .await?
         .last_insert_id();
+    query("INSERT INTO account_profiles(account_id,system_admin,created_by) VALUES(?,1,?)")
+        .bind(account)
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
     let workspace = query("INSERT INTO workspaces(public_id,name,created_by) VALUES(?,'VeriQ',?)")
         .bind(&wid)
         .bind(account)

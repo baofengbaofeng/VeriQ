@@ -98,3 +98,44 @@ test("private conversation paging keeps search, archive and session scope", () =
     });
     assert.equal(conversationRequest(root + "/one/turns", "POST"), undefined);
 });
+
+test("employee identity and personal device policy survive the control projection", () => {
+    const identity = {
+        accountId: "a",
+        displayName: "Test employee",
+        systemAdmin: true,
+        email: "employee@example.test",
+    };
+    assert.deepEqual(controlView("/account", "GET", identity), {
+        id: "a",
+        displayName: "Test employee",
+        systemAdmin: true,
+        email: identity.email,
+        disabled: false,
+        createdAt: undefined,
+    });
+    const item = {
+        runtimeId: "d",
+        name: "QA Linux",
+        online: false,
+        ownerId: "a",
+        ownerType: "USER",
+        canManage: true,
+        sharedWithWorkspace: false,
+        sharedWithUserIds: ["b"],
+        lastSeenAt: "2026-12-02T10:14:00Z",
+    };
+    const path = "/workspaces/w/runtimes/d";
+    assert.equal(controlRoute(path + "/grants", "PUT"), "/workspaces/w/devices/d/grants");
+    const device = controlView(path, "GET", item) as Record<string, unknown>;
+    for (const field of [
+        "ownerId",
+        "ownerType",
+        "canManage",
+        "sharedWithWorkspace",
+        "sharedWithUserIds",
+        "lastSeenAt",
+    ] as const)
+        assert.deepEqual(device[field], item[field]);
+    assert.deepEqual(controlView(path + "/grants", "PUT", item), device);
+});

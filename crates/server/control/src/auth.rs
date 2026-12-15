@@ -108,9 +108,9 @@ fn workspace(row: &MySqlRow) -> Value {
     json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role")})
 }
 async fn me(db: &mut Db, uid: i64, token: &str) -> Result<Value> {
-    let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
+    let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
     Ok(
-        json!({"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100).await?["items"]}),
+        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100).await?["items"]}),
     )
 }
 pub(super) struct Access {
@@ -187,6 +187,24 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         ("GET" | "PATCH", ["account", "preferences"]) => {
             preferences::handle(&mut tx, uid, r).await?
         }
+        ("PATCH", ["account", "profile"]) => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Profile {
+                display_name: String,
+            }
+            let input: Profile = parse(r.body)?;
+            let name = input.display_name.trim();
+            checked(
+                !name.is_empty()
+                    && name.chars().count() <= 160
+                    && !name.chars().any(char::is_control),
+                INVALID,
+            )?;
+            query("INSERT INTO account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
+                .bind(uid).bind(name).bind(uid).bind(uid).bind(name).bind(uid).execute(&mut *tx).await?;
+            response(me(&mut tx, uid, token).await?)
+        }
         ("GET", ["me"]) => response(me(&mut tx, uid, token).await?),
         ("POST", ["logout"]) => {
             let _: Empty = parse(r.body)?;
@@ -244,6 +262,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  if write{audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;}
  response(output)
  },
+ ("GET",["members"])=>device_access::members(&mut tx,r,&a).await?,
  (_,["devices",path @ ..])=>devices(&mut tx,r,&a,path).await?,
  _=>jobs::workspace(&mut tx,r,&a,rest).await?
  }
@@ -255,18 +274,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
 }
 async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result<Response> {
     let w = a.w;
-    if (r.method, p) == ("GET", &[][..]) {
-        let (page, size) = r.page()?;
-        let total: i64 =
-            query_scalar("SELECT COUNT(*) FROM runtimes WHERE workspace_id=? AND deleted=0")
-                .bind(w)
-                .fetch_one(&mut *db)
-                .await?;
-        let rows=query("SELECT *,CAST(IFNULL(last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online FROM runtimes WHERE workspace_id=? AND deleted=0 ORDER BY id LIMIT ? OFFSET ?").bind(w).bind(size).bind((page-1)*size).fetch_all(db).await?;
-        let items:Vec<_>=rows.iter().map(|v|json!({"runtimeId":v.get::<String,_>("public_id"),"name":v.get::<String,_>("name"),"engineId":v.get::<String,_>("engine"),"quota":v.get::<i32,_>("quota"),"revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0})).collect();
-        return Ok(response(
-            json!({"items":items,"total":total,"page":page,"size":size}),
-        ));
+    if matches!(
+        (r.method, p),
+        ("GET", [] | [_]) | ("PUT", [_, "grants" | "trust" | "credential-delivery"])
+    ) {
+        return device_access::handle(db, r, a, p).await;
     }
     checked(a.admin, FORBIDDEN)?;
     let actor = a.uid.to_string();
@@ -275,10 +287,16 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Device {
+                #[serde(rename = "sharedWithWorkspace", default)]
+                shared: bool,
                 name: String,
                 quota: Option<i32>,
             }
-            let Device { name, quota } = parse(r.body)?;
+            let Device {
+                name,
+                quota,
+                shared,
+            } = parse(r.body)?;
             let quota = quota.unwrap_or(1);
             checked(
                 !name.trim().is_empty() && name.len() <= 200 && (1..=8).contains(&quota),
@@ -286,7 +304,9 @@ async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result
             )?;
             let grant = secret();
             let did = id();
-            query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(ENGINE).bind(a.uid).execute(&mut *db).await?;
+            let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(ENGINE).bind(a.uid).execute(&mut *db).await?;
+            query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,workspace_access,member_ids,created_by) VALUES(?,?,?,?,JSON_ARRAY(),?)")
+              .bind(w).bind(runtime.last_insert_id()).bind(a.uid).bind(shared).bind(a.uid).execute(&mut *db).await?;
             audit(db, w, &actor, "device.create", &did, r.rid).await?;
             Ok(response(json!({"runtimeId":did,"enrollmentToken":grant})))
         }

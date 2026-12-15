@@ -168,6 +168,50 @@ await call(a, endpoint + "complete", device.token, {
 assert.equal((await upload(bytes)).status, 409);
 console.log("PASS object read from alternate API, invalid and late uploads denied");
 
+// F21. A second employee can use this personal device only after an
+// explicit grant. Withdrawal requests a stop but must not release capacity.
+const email = randomUUID() + "@example.test";
+const password = randomUUID();
+const invite = await call(a, root + "identity/invite", token, { email, role: "EDITOR" });
+const employee = await call(b, "identity/accept-invite", null, { token: invite.token, password });
+const member = await call(a, "login", null, { email, password });
+await call(b, root + "runs", member.token, { ...run, requestId: randomUUID(), matrix: [{}] });
+await call(a, "runtime/presence", device.token, {});
+await post(b, { ...claim, requestId: randomUUID() }, 204);
+async function share(userIds) {
+    const response = await fetch(a + "/api/v1/" + root + "devices/" + runtimeId + "/grants", {
+        method: "PUT",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ workspaceId: ws, sharedWithWorkspace: false, userIds }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).sharedWithUserIds, userIds);
+}
+await share([employee.accountId]);
+const delegated = await post(a, { ...claim, requestId: randomUUID() });
+await operation(b, delegated, "activate");
+await operation(b, delegated, "credentials", 403, { identity: "test", version: randomUUID() });
+await share([]);
+const revoked = await operation(b, delegated, "heartbeat");
+assert.equal(revoked.cancel, true);
+assert.equal(revoked.capacity, "HELD");
+await operation(a, delegated, "credentials", 403, { identity: "test", version: randomUUID() });
+const heldProof = {
+    ...proof,
+    attempt_id: delegated.attemptId,
+    nonce: delegated.nonce,
+    fence: Number(delegated.fencingToken),
+    sequence: 1,
+};
+assert.equal((await operation(b, delegated, "stop", 200, { proof: heldProof })).capacity, "RELEASED");
+const cancelled = await operation(a, delegated, "complete", 200, {
+    outcome: "CANCELLED",
+    manifest: { artifacts: [], eventCount: 0 },
+});
+assert.ok(cancelled.receipt);
+await call(b, "logout", member.token, {});
+console.log("PASS private claim denied, delegated claim activated and revocation held capacity until proof");
+
 // F28/F29. Reuse the first job, occupy both slots and lower the limit during execution.
 const quotaPath = root + "devices/" + runtimeId + "/quota";
 let { revision } = await call(a, quotaPath, token);

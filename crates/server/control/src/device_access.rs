@@ -1,0 +1,272 @@
+// Device visibility, sharing and trust use the same locked device as claims.
+use super::*;
+use auth::Access;
+
+const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.enrolled,d.last_seen,d.quota,d.revision,
+ CAST(IFNULL(d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online,
+ dp.owner_id,u.public_id AS owner,dp.member_ids,dp.workspace_access,dp.managed,dp.credential_delivery";
+const SCOPE:&str=" FROM runtimes d
+ JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
+ JOIN accounts u ON u.id=dp.owner_id
+ JOIN accounts viewer ON viewer.id=? AND viewer.deleted=0
+ WHERE d.workspace_id=? AND d.deleted=0 AND
+ (? OR dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))";
+
+fn project(v: &MySqlRow, a: &Access) -> Value {
+    let own = v.get::<i64, _>("owner_id") == a.uid;
+    let grants = if own || a.admin {
+        v.get::<Value, _>("member_ids")
+    } else {
+        json!([])
+    };
+    json!({
+        "runtimeId":v.get::<String,_>("public_id"),"name":v.get::<String,_>("name"),
+        "engineId":v.get::<String,_>("engine"),"quota":v.get::<i32,_>("quota"),
+        "revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0,
+        "enrolled":v.get::<bool,_>("enrolled"),"ownerId":v.get::<String,_>("owner"),
+        "ownerType":"USER","canManage":own&&a.edit,
+        "sharedWithWorkspace":v.get::<bool,_>("workspace_access"),"sharedWithUserIds":grants,
+        "trustStatus":if v.get::<bool,_>("managed"){"MANAGED"}else{"USER_REGISTERED"},
+        "allowCredentialDelivery":v.get::<bool,_>("credential_delivery"),
+        "lastSeenAt":v.get::<Option<NaiveDateTime>,_>("last_seen").map(timestamp)
+    })
+}
+async fn one(db: &mut Db, a: &Access, did: &str) -> Result<Response> {
+    let v = query(&format!("{FIELDS}{SCOPE} AND d.public_id=?"))
+        .bind(a.uid)
+        .bind(a.w)
+        .bind(a.admin)
+        .bind(did)
+        .fetch_optional(db)
+        .await?
+        .ok_or(MISSING)?;
+    Ok(response(project(&v, a)))
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Grants {
+    workspace_id: String,
+    shared_with_workspace: bool,
+    user_ids: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Trust {
+    trust_status: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Delivery {
+    allow_credential_delivery: bool,
+}
+
+pub(super) async fn handle(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    path: &[&str],
+) -> Result<Response> {
+    if path.is_empty() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Page {
+            page: Option<i64>,
+            size: Option<i64>,
+            q: Option<String>,
+            exclude_status: Option<String>,
+            sort: Option<String>,
+        }
+        let input: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+        let page = input.page.unwrap_or(1);
+        let size = input.size.unwrap_or(25);
+        let search = input.q.unwrap_or_default();
+        checked(
+            (1..=10000000).contains(&page) && (1..=100).contains(&size) && search.len() <= 512,
+            INVALID,
+        )?;
+        let order = match input.sort.as_deref() {
+            None | Some("" | "createdAt:desc") => "d.id DESC",
+            Some("createdAt:asc") => "d.id",
+            Some("name:asc") => "d.name,d.id DESC",
+            Some("name:desc") => "d.name DESC,d.id DESC",
+            Some("lastSeenAt:asc") => "d.last_seen,d.id DESC",
+            Some("lastSeenAt:desc") => "d.last_seen DESC,d.id DESC",
+            _ => return Err(INVALID),
+        };
+        let excl = input.exclude_status.as_deref().unwrap_or("");
+        checked(
+            matches!(excl, "" | "REVOKED" | "PENDING" | "ONLINE" | "OFFLINE"),
+            INVALID,
+        )?;
+        let cond=format!("{SCOPE} AND LOCATE(LOWER(?),LOWER(d.name))>0 AND
+            CASE WHEN d.enrolled=0 THEN 'PENDING' WHEN d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND THEN 'ONLINE' ELSE 'OFFLINE' END <> ?");
+        let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
+            .bind(a.uid)
+            .bind(a.w)
+            .bind(a.admin)
+            .bind(&search)
+            .bind(excl)
+            .fetch_one(&mut *db)
+            .await?;
+        let rows = query(&format!("{FIELDS}{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
+            .bind(a.uid)
+            .bind(a.w)
+            .bind(a.admin)
+            .bind(&search)
+            .bind(excl)
+            .bind(size)
+            .bind((page - 1) * size)
+            .fetch_all(&mut *db)
+            .await?;
+        return Ok(response(
+            json!({"page":page,"size":size,"total":total,"items":rows.iter().map(|v|project(v,a)).collect::<Vec<_>>()}),
+        ));
+    }
+    if let [did] = path {
+        return one(db, a, did).await;
+    }
+    let [did, action] = path else {
+        return Err(MISSING);
+    };
+    checked(a.edit, FORBIDDEN)?;
+    let row = query(
+        "SELECT d.id,dp.owner_id,dp.managed,w.public_id,
+        CAST(dp.workspace_access OR JSON_LENGTH(dp.member_ids)>0 AS SIGNED) AS shared
+        FROM runtimes d JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.deleted=0
+        JOIN workspaces w ON w.id=d.workspace_id
+        WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 FOR UPDATE OF d,dp",
+    )
+    .bind(a.w)
+    .bind(did)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(MISSING)?;
+    let pk = row.get::<i64, _>("id");
+    let owner = row.get::<i64, _>("owner_id");
+    let shared = row.get::<i64, _>("shared") == 1;
+    match *action {
+        "grants" => {
+            checked(owner == a.uid, FORBIDDEN)?;
+            let g: Grants = parse(r.body)?;
+            checked(
+                g.workspace_id == row.get::<String, _>("public_id"),
+                FORBIDDEN,
+            )?;
+            checked(g.user_ids.len() <= 100, INVALID)?;
+            let mut members = std::collections::BTreeSet::new();
+            for id in g.user_ids {
+                let uid:i64=query_scalar("SELECT m.account_id FROM memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 FOR SHARE")
+                    .bind(a.w).bind(&id).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
+                if uid != owner {
+                    checked(!g.shared_with_workspace && members.insert(id), INVALID)?;
+                }
+            }
+            query("UPDATE device_permissions SET workspace_access=?,member_ids=?,managed=0,credential_delivery=0,updated_by=? WHERE runtime_id=?")
+                .bind(g.shared_with_workspace).bind(json!(members)).bind(a.uid).bind(pk).execute(&mut *db).await?;
+            // Revoking access requests a stop. The independent lease and
+            // capacity are retained until a verified stop or external review.
+            query(
+                "UPDATE attempts a JOIN jobs j ON j.id=a.job_id
+                   JOIN accounts u ON u.id=j.created_by
+                   JOIN device_permissions dp ON dp.runtime_id=a.runtime_id
+                   SET a.cancel=1 WHERE a.runtime_id=? AND a.workspace_id=?
+                   AND a.capacity='HELD' AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')
+                   AND dp.owner_id<>u.id AND dp.workspace_access=0
+                   AND NOT JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))",
+            )
+            .bind(pk)
+            .bind(a.w)
+            .execute(&mut *db)
+            .await?;
+        }
+        "trust" => {
+            checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE").bind(a.uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
+            let t: Trust = parse(r.body)?;
+            checked(
+                matches!(t.trust_status.as_str(), "MANAGED" | "USER_REGISTERED"),
+                INVALID,
+            )?;
+            checked(shared || t.trust_status != "MANAGED", CONFLICT)?;
+            query("UPDATE device_permissions SET managed=?,credential_delivery=0,updated_by=? WHERE runtime_id=?")
+                .bind(t.trust_status=="MANAGED").bind(a.uid).bind(pk).execute(&mut *db).await?;
+        }
+        "credential-delivery" => {
+            checked(a.admin, FORBIDDEN)?;
+            let d: Delivery = parse(r.body)?;
+            checked(
+                !d.allow_credential_delivery || (shared && row.get::<bool, _>("managed")),
+                CONFLICT,
+            )?;
+            query("UPDATE device_permissions SET credential_delivery=?,updated_by=? WHERE runtime_id=?")
+                .bind(d.allow_credential_delivery).bind(a.uid).bind(pk).execute(&mut *db).await?;
+        }
+        _ => return Err(MISSING),
+    }
+    query("UPDATE runtimes SET revision=revision+1,updated_by=? WHERE id=?")
+        .bind(a.uid)
+        .bind(pk)
+        .execute(&mut *db)
+        .await?;
+    audit(
+        db,
+        a.w,
+        &a.uid.to_string(),
+        &format!("device.{action}"),
+        did,
+        r.rid,
+    )
+    .await?;
+    one(db, a, did).await
+}
+
+// The picker is intentionally scoped to active workspace members.
+pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
+    checked(a.edit, FORBIDDEN)?;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Page {
+        page: Option<i64>,
+        size: Option<i64>,
+        q: Option<String>,
+        user_id: Option<String>,
+        active: Option<bool>,
+        user_disabled: Option<bool>,
+        sort: Option<String>,
+    }
+    let input: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+    let page = input.page.unwrap_or(1);
+    let size = input.size.unwrap_or(25);
+    let search = input.q.unwrap_or_default();
+    let uid = input.user_id.unwrap_or_default();
+    checked(
+        (1..=10000000).contains(&page)
+            && (1..=100).contains(&size)
+            && search.len() <= 512
+            && uid.len() <= 45
+            && input.active != Some(false)
+            && input.user_disabled != Some(true),
+        INVALID,
+    )?;
+    let order = match input.sort.as_deref() {
+        None | Some("" | "createdAt:desc") => "m.id DESC",
+        Some("createdAt:asc") => "m.id",
+        _ => return Err(INVALID),
+    };
+    let cond = " FROM memberships m JOIN accounts a ON a.id=m.account_id AND a.deleted=0
+        LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
+        WHERE m.workspace_id=? AND m.deleted=0 AND (?='' OR a.public_id=?)
+        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',a.email,p.display_name)))>0";
+    let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
+        .bind(a.w)
+        .bind(&uid)
+        .bind(&uid)
+        .bind(&search)
+        .fetch_one(&mut *db)
+        .await?;
+    let rows=query(&format!("SELECT a.public_id,a.email,COALESCE(p.display_name,a.email) AS label,m.role{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
+        .bind(a.w).bind(&uid).bind(&uid).bind(&search).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let items=rows.iter().map(|v|json!({"userId":v.get::<String,_>("public_id"),"email":v.get::<String,_>("email"),"displayName":v.get::<String,_>("label"),"role":v.get::<String,_>("role"),"status":"ACTIVE","userDisabled":false})).collect::<Vec<_>>();
+    Ok(response(
+        json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
+    ))
+}

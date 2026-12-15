@@ -70,7 +70,8 @@ function path(method, route, guard = "session", schema, status = "200") {
     };
     if (route === rt + "claims") responses[204] = { description: "No compatible assignment" };
     const requestBody = schema ? { required: true, content: { "application/json": { schema } } } : undefined;
-    (paths[route] ??= {})[method] = {
+    paths[route] ??= {};
+    paths[route][method] = {
         operationId: method + "_" + route.replace(/[^a-zA-Z0-9]+/g, "_"),
         security,
         parameters,
@@ -84,6 +85,29 @@ for (const name of ["login", "identity/accept-invite", "identity/reset-password"
 for (const name of ["me", "workspaces", "workspaces/{wid}", "events", "reports/{id}", "reports/{id}/artifacts/{hash}"])
     path("get", api + name);
 path("get", "/metrics", "bearer");
+path("patch", api + "account/profile", "session", {
+    type: "object",
+    required: ["displayName"],
+    additionalProperties: false,
+    properties: { displayName: { type: "string", minLength: 1, maxLength: 160 } },
+});
+path("get", ws + "members");
+path("get", ws + "devices/{id}");
+for (const [name, properties] of Object.entries({
+    grants: {
+        workspaceId: { type: "string" },
+        userIds: { type: "array", items: { type: "string" }, maxItems: 100, uniqueItems: true },
+        sharedWithWorkspace: { type: "boolean" },
+    },
+    trust: { trustStatus: { enum: ["MANAGED", "USER_REGISTERED"] } },
+    "credential-delivery": { allowCredentialDelivery: { type: "boolean" } },
+}))
+    path("put", ws + "devices/{id}/" + name, "session", {
+        type: "object",
+        required: Object.keys(properties),
+        additionalProperties: false,
+        properties,
+    });
 path("get", api + "account/preferences");
 path("patch", api + "account/preferences", "session", {
     type: "object",
