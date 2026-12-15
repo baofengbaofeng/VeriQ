@@ -162,14 +162,30 @@ for (const [method, route] of [
         requestId: { type: "string", format: "uuid" },
         name: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" },
     };
+    if (method === "post")
+        fields.key = {
+            type: ["string", "null"],
+            minLength: 1,
+            maxLength: 160,
+            pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$",
+            not: {
+                type: "string",
+                pattern: "^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12})$",
+            },
+        };
     if (method === "patch") fields.expectedRevision = { type: "integer", minimum: 1 };
     path(method, route, "session", {
         type: "object",
-        required: Object.keys(fields),
+        required: Object.keys(fields).filter((k) => k !== "key"),
         additionalProperties: false,
         properties: fields,
     });
 }
+paths[api + "workspaces"].get.parameters.push(
+    { name: "q", in: "query", schema: { type: "string", maxLength: 512 } },
+    { name: "page", in: "query", schema: { type: "integer", minimum: 1, maximum: 10000000 } },
+    { name: "size", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
+);
 path("get", ws + "members");
 path("get", ws + "devices/{id}");
 for (const [name, properties] of Object.entries({

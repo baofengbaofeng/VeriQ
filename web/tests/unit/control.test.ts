@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { controlRoute, controlView } from "../../src/transport/control";
+import { controlInput, controlRoute, controlView } from "../../src/transport/control";
 
 test("session projections omit bearer credentials and leave workspace authorization to the server", () => {
     const user = { accountId: "e1", email: "person@example.test", token: "private", expiresAt: "later" };
@@ -138,4 +138,41 @@ test("employee identity and personal device policy survive the control projectio
     ] as const)
         assert.deepEqual(device[field], item[field]);
     assert.deepEqual(controlView(path + "/grants", "PUT", item), device);
+});
+
+test("workspace receipts preserve the immutable key, server timestamp and displayed revision", () => {
+    const data = {
+        workspaceId: "w1",
+        key: "qa_1",
+        name: "QA",
+        role: "ADMIN",
+        revision: 2,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    const expected = {
+        id: "w1",
+        key: "qa_1",
+        name: "QA",
+        role: "ADMIN",
+        revision: 2,
+        createdAt: data.createdAt,
+        archived: false,
+    };
+    assert.deepEqual(controlView("/workspaces", "POST", data), expected);
+    assert.deepEqual(controlView("/workspaces/w1", "PATCH", data), expected);
+    assert.deepEqual(controlView("/workspaces/w1", "GET", data), expected);
+});
+
+test("workspace operations carry an operation UUID and preserve the selected revision on replay", () => {
+    const draft = { key: "qa_1", name: "QA" };
+    const create = controlInput("/workspaces", "POST", draft) as { requestId: string };
+    assert.match(create.requestId, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(controlInput("/workspaces", "POST", create), create);
+    const edit = controlInput("/workspaces/w1", "PATCH", { name: "QA2", expectedRevision: 2 }) as {
+        requestId: string;
+        expectedRevision: number;
+    };
+    assert.equal(edit.expectedRevision, 2);
+    assert.notEqual(edit.requestId, create.requestId);
+    assert.equal(controlInput("/workspaces/w1/members", "POST", draft), draft);
 });

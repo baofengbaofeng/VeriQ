@@ -1,0 +1,68 @@
+// Built React console, real cookie and CSRF authentication, no intercepted requests.
+import { strict as assert } from "node:assert";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+const { chromium, expect } = createRequire(resolve("web/package.json"))("@playwright/test");
+const baseURL = process.env.VERIQ_A;
+assert.equal(new URL(baseURL).hostname, "127.0.0.1");
+const browser = await chromium.launch({ chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== "1" });
+try {
+    const context = await browser.newContext({ baseURL, locale: "en-US" });
+    context.setDefaultTimeout(12000);
+    const first = await context.newPage();
+    const button = (root, name) => root.getByRole("button", { name, exact: true });
+    const success = async (page) =>
+        button(page.getByRole("dialog", { name: /^(?:操作成功|Operation succeeded)$/ }), /^(?:确定|OK)$/).click();
+    await first.goto("/login");
+    await first.getByRole("textbox", { name: "Email" }).fill("admin@example.test");
+    await first.getByLabel("Password").fill(process.env.VERIQ_ADMIN_PASSWORD);
+    await button(first, "Sign in").click();
+    await first.getByRole("link", { name: /^(?:工作区设置|Workspace settings)$/, exact: true }).click();
+    await button(first, /^(?:添加工作区|Add workspace)$/).click();
+    const key = "qa_" + randomUUID();
+    await first.locator("#workspace-key").fill(key);
+    await first.locator("#workspace-name").fill("Checkout");
+    const created = first.waitForResponse(
+        (r) => r.url() === baseURL + "/api/v1/workspaces" && r.request().method() === "POST",
+    );
+    await button(first, /^(?:创建工作区|Create Workspace)$/).click();
+    const create = await created;
+    assert.equal(create.status(), 200);
+    const workspace = await create.json();
+    assert.equal(workspace.key, key);
+    await success(first);
+    const endpoint = baseURL + "/api/v1/workspaces/" + workspace.workspaceId;
+    const picker = (page) => page.locator('input[role="combobox"][data-workspace-id]').first();
+    await expect(picker(first)).toHaveAttribute("data-workspace-id", workspace.workspaceId);
+    const second = await context.newPage();
+    await second.goto("/workspaces");
+    if ((await picker(second).getAttribute("data-workspace-id")) !== workspace.workspaceId) {
+        await picker(second).fill(key);
+        await second.getByRole("option").filter({ hasText: "Checkout" }).click();
+    }
+    await expect(picker(second)).toHaveAttribute("data-workspace-id", workspace.workspaceId);
+    for (const page of [first, second]) {
+        await button(page, /^(?:重命名工作区|Rename Workspace)$/).click();
+        await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("Checkout");
+    }
+    async function submit(page, name, status) {
+        const dialog = page.getByRole("dialog", { name: /^(?:重命名工作区|Rename Workspace)$/ });
+        await dialog.getByRole("textbox").fill(name);
+        const reply = page.waitForResponse((r) => r.url() === endpoint && r.request().method() === "PATCH");
+        await button(dialog, /^(?:重命名工作区|Rename Workspace)$/).click();
+        const response = await reply;
+        assert.equal(response.request().postDataJSON().expectedRevision, 1);
+        assert.equal(response.status(), status);
+    }
+    await submit(first, "Confirmed", 200);
+    await success(first);
+    await submit(second, "Outdated", 409);
+    const actual = await (await context.request.get(endpoint)).json();
+    assert.equal(actual.key, key);
+    assert.equal(actual.name, "Confirmed");
+    assert.equal(actual.revision, 2);
+    console.log("PASS built React workspace creation, immutable key, two-tab rename and stale revision refusal");
+} finally {
+    await browser.close();
+}

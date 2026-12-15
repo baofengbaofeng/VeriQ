@@ -5,6 +5,7 @@ use super::*;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct New {
+    key: Option<String>,
     request_id: Uuid,
     name: String,
 }
@@ -25,8 +26,18 @@ fn canonical(name: &str) -> Result<&str> {
     Ok(clean)
 }
 
-fn receipt(wid: &str, name: &str, revision: i64) -> Response {
-    response(json!({"workspaceId":wid,"name":name,"role":"ADMIN","revision":revision}))
+async fn receipt(db: &mut Db, wid: &str, name: &str, revision: i64) -> Result<Response> {
+    let row = query(
+        "SELECT COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
+        FROM workspaces w LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
+    )
+    .bind(wid)
+    .fetch_one(db)
+    .await?;
+    Ok(response(
+        json!({"workspaceId":wid,"name":name,"role":"ADMIN","revision":revision,
+        "key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at"))}),
+    ))
 }
 
 pub(super) async fn change(
@@ -36,11 +47,11 @@ pub(super) async fn change(
     target: Option<&str>,
 ) -> Result<Response> {
     // A scoped external grant may never become authority for a new workspace.
-    let (key, raw, base, action) = match target {
+    let (key, raw, base, action, directory_key) = match target {
         None => {
             checked(r.employee.is_none(), FORBIDDEN)?;
             let new: New = parse(r.body)?;
-            (new.request_id, new.name, 0, "workspace.create")
+            (new.request_id, new.name, 0, "workspace.create", new.key)
         }
         Some(wid) => {
             Uuid::parse_str(wid).map_err(|_| INVALID)?;
@@ -51,12 +62,28 @@ pub(super) async fn change(
                 edit.name,
                 edit.expected_revision,
                 "workspace.rename",
+                None,
             )
         }
     };
     checked(!key.is_nil(), INVALID)?;
     let name = canonical(&raw)?;
-    let hash = digest(json!([action, target, base, name]).to_string());
+    let mut material = json!([action, target, base, name]);
+    if let Some(custom) = directory_key.as_deref() {
+        checked(
+            (1..=160).contains(&custom.len())
+                && custom.bytes().enumerate().all(|(i, b)| {
+                    b.is_ascii_alphabetic()
+                        || b == b'_'
+                        || i > 0 && (b.is_ascii_digit() || matches!(b, b'.' | b'-'))
+                })
+                && Uuid::parse_str(custom).is_err(),
+            INVALID,
+        )?;
+        material.as_array_mut().unwrap().push(json!(custom));
+    }
+    // Preserve pre-key receipts byte for byte when no custom key was supplied.
+    let hash = digest(material.to_string());
     let key = key.to_string();
 
     // Serializing new workspaces on the operator profile protects a previously
@@ -89,7 +116,7 @@ pub(super) async fn change(
         checked(prior.get::<Vec<u8>, _>("request_hash") == hash, CONFLICT)?;
         let wid = prior.get::<String, _>("public_id");
         checked(auth::access(db, uid, &wid).await?.admin, FORBIDDEN)?;
-        return Ok(receipt(&wid, prior.get("name"), prior.get("revision")));
+        return receipt(db, &wid, prior.get("name"), prior.get("revision")).await;
     }
 
     let (w, wid) = if let (Some(w), Some(wid)) = (workspace, target) {
@@ -125,11 +152,15 @@ pub(super) async fn change(
         .bind(uid)
         .execute(&mut *db)
         .await?;
+        if let Some(custom) = directory_key {
+            query("INSERT INTO workspace_keys(workspace_id,workspace_key,created_by,updated_by) VALUES(?,?,?,?)")
+                .bind(w).bind(custom).bind(uid).bind(uid).execute(&mut *db).await?;
+        }
         (w, wid)
     };
     query("INSERT INTO workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,updated_by)
         VALUES(?,?,?,?,?,?,?)")
         .bind(w).bind(base+1).bind(key).bind(hash).bind(name).bind(uid).bind(uid).execute(&mut *db).await?;
     audit(db, w, &uid.to_string(), action, &wid, r.rid).await?;
-    Ok(receipt(&wid, name, base + 1))
+    receipt(db, &wid, name, base + 1).await
 }

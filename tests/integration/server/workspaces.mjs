@@ -14,10 +14,14 @@ async function call(base, path, token, body, status = 200, method = body ? "POST
 const session = await call(a, "login", null, { email: "admin@example.test", password });
 const admin = session.token;
 const original = session.workspaces[0].workspaceId;
-const create = { requestId: randomUUID(), name: "交付验收 " + randomUUID() };
+const create = { key: "qa_" + randomUUID(), requestId: randomUUID(), name: "交付验收 " + randomUUID() };
 const listing = async (token = admin) => call(b, "workspaces", token);
 const before = await listing();
 for (const invalid of [
+    { key: "invalid path" },
+    { key: "01" },
+    { key: "p".repeat(161) },
+    { key: "a" + randomUUID().slice(1) },
     { name: " " },
     { name: "x".repeat(201) },
     { requestId: null },
@@ -30,6 +34,11 @@ assert.deepEqual(await listing(), before);
 const [one, two] = await Promise.all([a, b].map((base) => call(base, "workspaces", admin, create)));
 assert.deepEqual(one, two);
 assert.equal(one.revision, 1);
+assert.equal(one.key, create.key);
+assert.ok(Date.parse(one.createdAt));
+assert.deepEqual((await call(a, "workspaces?q=" + create.key, admin)).items, [one]);
+await call(a, "workspaces", admin, { ...create, requestId: randomUUID() }, 409);
+await call(a, "workspaces", admin, { ...create, key: "switched" }, 409);
 assert.equal(one.name, create.name);
 assert.equal(one.role, "ADMIN");
 assert.notEqual(one.workspaceId, original);
@@ -40,6 +49,8 @@ const rename = { requestId: randomUUID(), expectedRevision: 1, name: "新版 " +
 const edit = (base, actor, input, status) => call(base, path, actor, input, status, "PATCH");
 const changed = await edit(b, admin, rename);
 assert.equal(changed.revision, 2);
+assert.equal(changed.key, create.key);
+assert.equal(changed.createdAt, one.createdAt);
 assert.equal(changed.name, rename.name);
 assert.deepEqual(await edit(a, admin, rename), changed);
 await edit(a, admin, { ...rename, requestId: randomUUID() }, 409);

@@ -9,7 +9,26 @@ export function controlRoute(path: string, method: string) {
     return path;
 }
 
-type Membership = { workspaceId: string; name: string; role: string; createdAt?: string };
+export function controlInput(path: string, method: string, data: unknown) {
+    if (
+        ((method === "POST" && path === "/workspaces") || (method === "PATCH" && /^\/workspaces\/[^/]+$/.test(path))) &&
+        typeof data === "object" &&
+        data !== null &&
+        !("requestId" in data)
+    ) {
+        return { ...data, requestId: crypto.randomUUID() };
+    }
+    return data;
+}
+
+type Membership = {
+    key?: string;
+    revision?: number;
+    workspaceId: string;
+    name: string;
+    role: string;
+    createdAt?: string;
+};
 type Device = {
     runtimeId: string;
     name: string;
@@ -38,7 +57,8 @@ function workspace(item: Membership) {
     return {
         id: item.workspaceId,
         name: item.name,
-        key: item.workspaceId,
+        key: item.key ?? item.workspaceId,
+        revision: item.revision,
         role: item.role,
         archived: false,
         createdAt: item.createdAt,
@@ -90,6 +110,8 @@ export function controlView(path: string, method: string, body: unknown) {
         };
         return route === "/account" ? user : { user, expiresAt: identity.expiresAt };
     }
+    if ((method === "POST" && route === "/workspaces") || (method === "PATCH" && /^\/workspaces\/[^/]+$/.test(route)))
+        return workspace(body as Membership);
     if (method === "GET") {
         const match = /^\/workspaces\/([^/]+)\/runtimes$/.exec(route);
         if (match || route === "/workspaces") {

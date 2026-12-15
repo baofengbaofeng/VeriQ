@@ -8,10 +8,10 @@
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
-    "databaseTests": "37 regular tests and nine separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v7 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
-    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49541736288",
-    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49541736288",
-    "nativeCIScope": "Windows Server 2025 and macOS 15 at 118b52b passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
+    "databaseTests": "37 regular tests and nine separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v8 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49543127048",
+    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49543127048",
+    "nativeCIScope": "Windows Server 2025 and macOS 15 at 36b5f6a passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
@@ -294,22 +294,24 @@
     "scope": "Loopback issuer with ephemeral RSA and P-256 signing keys, live introspection and migrated MySQL. Verified scope mismatch, unknown subjects, modified signatures, unavailable or oversized responses, authorization changes, rejected profile writes, cross-workspace requests, SSE closure, family logout and independent new grants. No external identity provider."
   },
   "schemaUpgrade": {
-    "version": 7,
+    "version": 8,
     "workspaceMigration": "database/mysql/migrations/0005_workspace_changes/up.sql",
     "reviewMigration": "database/mysql/migrations/0006_publication_reviews/up.sql",
-    "migration": "database/mysql/migrations/0007_generated_cases/up.sql",
+    "generationMigration": "database/mysql/migrations/0007_generated_cases/up.sql",
+    "migration": "database/mysql/migrations/0008_workspace_keys/up.sql",
     "review": "crates/server/control/src/reviews.rs",
     "reviewTest": "tests/integration/server/reviews.mjs",
     "generation": "crates/server/intelligence/src/generation.rs",
     "generationTest": "tests/integration/server/generation.mjs",
     "organization": "crates/server/control/src/organization.rs",
     "workspaceTest": "tests/integration/server/workspaces.mjs",
-    "inventorySha256": "01b0eb9e9e96ed00f88a2937b0e92d8a32e75674e38f95a70af137f689e07d9a",
+    "workspaceWeb": "tests/e2e/browser/journeys/rust-workspaces.mjs",
+    "inventorySha256": "55140eb031c733001531778f7665eca5e41de6d944b19d939dae0e3c918c5e8b",
     "drift": "tests/integration/distributed/schema.sh",
     "inventory": "database/mysql/column-inventory.sql",
-    "columns": 676,
+    "columns": 684,
     "script": "tests/integration/distributed/recovery.sh",
-    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation."
+    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation. On v8, fresh, upgraded and interrupted migrations passed doctor with 684 columns. Verified column drift rejection, repair and cross-log recovery. Built React Web UI kept workspace keys and rejected a stale rename in two Chromium tabs with both the initial English locale and a saved zh/dark preference. This journey does not assert UI05 or full route coverage."
   },
   "recovery": {
     "script": "tests/integration/distributed/recovery.sh",
@@ -328,7 +330,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、工作区创建与改名、跨区角色和资产隔离", "外部身份服务互操作、员工管理界面和完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、员工管理界面和完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器、可视审批及编译器制品外存"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、预检与分页、快照摘要、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "全功能离线发行包复验"],
@@ -338,7 +340,7 @@
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],
     "R10": ["crates/server/delivery/src/tests.rs", "SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第七版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第八版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [

@@ -113,19 +113,34 @@ async fn workspaces(
     page: i64,
     size: i64,
     scope: Option<&str>,
+    q: &str,
 ) -> Result<Value> {
-    let rows=query("SELECT w.public_id,w.name,m.role,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?) ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(scope).bind(scope).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
-    let total:i64=query_scalar("SELECT COUNT(*) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)").bind(uid).bind(scope).bind(scope).fetch_one(db).await?;
+    let filter=" FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
+        LEFT JOIN workspace_keys k ON k.workspace_id=w.id
+        WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)
+        AND (LOCATE(LOWER(?),LOWER(w.name))>0 OR LOCATE(LOWER(?),LOWER(COALESCE(k.workspace_key,w.public_id)))>0)";
+    let rows=query(&format!("SELECT w.public_id,w.name,m.role,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
+        IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision
+        {filter} ORDER BY w.id LIMIT ? OFFSET ?"))
+        .bind(uid).bind(scope).bind(scope).bind(q).bind(q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let total: i64 = query_scalar(&format!("SELECT COUNT(*){filter}"))
+        .bind(uid)
+        .bind(scope)
+        .bind(scope)
+        .bind(q)
+        .bind(q)
+        .fetch_one(db)
+        .await?;
     let items: Vec<_> = rows.iter().map(workspace).collect();
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
 fn workspace(row: &MySqlRow) -> Value {
-    json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"revision":row.get::<i64,_>("revision")})
+    json!({"workspaceId":row.get::<String,_>("public_id"),"key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at")),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"revision":row.get::<i64,_>("revision")})
 }
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
     Ok(
-        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100,scope).await?["items"]}),
+        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100,scope,"").await?["items"]}),
     )
 }
 pub(super) struct Access {
@@ -246,8 +261,23 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         ("POST", ["workspaces"]) => organization::change(&mut tx, r, uid, None).await?,
         ("PATCH", ["workspaces", wid]) => organization::change(&mut tx, r, uid, Some(wid)).await?,
         ("GET", ["workspaces"]) => {
-            let (page, size) = r.page()?;
-            response(workspaces(&mut tx, uid, page, size, r.scope()).await?)
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Directory {
+                page: Option<i64>,
+                size: Option<i64>,
+                #[serde(default)]
+                q: String,
+            }
+            let filter: Directory = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+            let (page, size) = (filter.page.unwrap_or(1), filter.size.unwrap_or(25));
+            checked(
+                (1..=10000000).contains(&page)
+                    && (1..=100).contains(&size)
+                    && filter.q.len() <= 512,
+                INVALID,
+            )?;
+            response(workspaces(&mut tx, uid, page, size, r.scope(), filter.q.trim()).await?)
         }
         ("GET", ["reports", attempt]) => {
             report_scope(&mut tx, r, attempt).await?;
@@ -257,7 +287,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         (_, ["workspaces", wid, rest @ ..]) => {
             let mut a = access(&mut tx, uid, wid).await?;
             match (r.method,rest){
- ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
  ("POST",["plans",action])=>{
  checked(a.edit,FORBIDDEN)?;
  let result=veriq_plans::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await.map_err(|e|Fault(e.status,e.code))?;

@@ -8,7 +8,7 @@
 
 import { agentFormRequestHeader } from "./agent-form-origin";
 import { conversationRequest } from "./conversations";
-import { controlRoute, controlView } from "./control";
+import { controlInput, controlRoute, controlView } from "./control";
 import { tracedFetch } from "./traced-fetch";
 export { inheritAgentFormSignal, scopeAgentFormSignal } from "./agent-form-origin";
 let csrfToken = "";
@@ -188,7 +188,7 @@ export async function request<T>(
         const conversation = conversationRequest(path, method, data);
         const route = conversation?.route ?? controlRoute(path, method);
         const verb = conversation ? "POST" : method;
-        const input = conversation?.data ?? data;
+        const input = conversation?.data ?? controlInput(path, method, data);
         const csrf = typeof document === "undefined" ? "" : /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(document.cookie)?.[1];
         const response = await tracedFetch("web.api.json", route, {
             method: verb,

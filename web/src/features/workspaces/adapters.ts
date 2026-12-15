@@ -10,7 +10,7 @@ type Schemas = PlatformComponents["schemas"];
  * permitted.
  * Selection state is held by WorkspaceProvider; this type itself contains no AbortSignal.
  */
-export type Workspace = Schemas["WorkspaceDTO"];
+export type Workspace = Schemas["WorkspaceDTO"] & { revision?: number };
 /**
  * MemberDTO alias representing a member's role within a Workspace; updates go through PUT
  * /workspaces/{ws}/members/{id}.
@@ -30,12 +30,16 @@ export const workspaceApi = {
             undefined,
             signal,
         ),
-    workspace: (id: string, signal?: AbortSignal) =>
-        request<Schemas["WorkspaceDTO"]>(`/workspaces/${id}`, "GET", undefined, signal),
+    workspace: (id: string, signal?: AbortSignal) => request<Workspace>(`/workspaces/${id}`, "GET", undefined, signal),
     createWorkspace: (data: Schemas["WorkspaceWrite"], signal?: AbortSignal) =>
-        request<Schemas["WorkspaceDTO"]>("/workspaces", "POST", data, signal),
-    renameWorkspace: (id: string, name: string, signal?: AbortSignal) =>
-        request<Schemas["WorkspaceDTO"]>(`/workspaces/${id}`, "PATCH", { name }, signal),
+        request<Workspace>("/workspaces", "POST", data, signal),
+    renameWorkspace: (id: string, name: string, expectedRevision: number | undefined, signal?: AbortSignal) =>
+        request<Workspace>(
+            `/workspaces/${id}`,
+            "PATCH",
+            { name, ...(expectedRevision !== undefined && { expectedRevision }) },
+            signal,
+        ),
     archiveWorkspace: (id: string, signal?: AbortSignal) =>
         request<Schemas["Empty"]>(`/workspaces/${id}`, "DELETE", undefined, signal),
     members: (

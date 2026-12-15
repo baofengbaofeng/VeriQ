@@ -269,7 +269,9 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
     const titleId = useId();
     const renameTrigger = useRef<HTMLButtonElement>(null);
-    const [renameOpen, setRenameOpen] = useState(false);
+    // Keep the displayed name and revision together across background directory refetches.
+    const [renameBase, setRenameBase] = useState<Workspace>();
+    const setRenameOpen = (open: boolean) => setRenameBase(open ? ws : undefined);
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [copyState, setCopyState] = useState<"done" | "failed">();
 
@@ -291,7 +293,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     return (
         <>
             <Dialog.Root
-                open={renameOpen}
+                open={!!renameBase}
                 onOpenChange={(open) => {
                     if (!a.busy) setRenameOpen(open);
                 }}
@@ -375,7 +377,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                             const submitter = (event.nativeEvent as SubmitEvent).submitter;
                             void a.submit(
                                 async (complete) => {
-                                    await workspaceApi.renameWorkspace(id, v.name, signal);
+                                    await workspaceApi.renameWorkspace(id, v.name, renameBase?.revision, signal);
                                     complete("Workspace updated", () => setRenameOpen(false));
                                     await refresh();
                                 },
@@ -392,7 +394,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                             <Input
                                 id="workspace-new-name"
                                 name="name"
-                                defaultValue={ws.name}
+                                defaultValue={renameBase?.name ?? ws.name}
                                 required
                                 maxLength={160}
                             />

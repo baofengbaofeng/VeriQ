@@ -48,6 +48,7 @@ jobs:
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           pnpm --filter @veriq/desktop exec node --import tsx --test tests/recording-transport.test.ts tests/recording-draft.test.ts tests/recording-draft-schema.test.ts
+          pnpm --filter @veriq/web exec node --import tsx --test tests/unit/control.test.ts
           pnpm --filter @veriq/runner-worker check
           pnpm --filter @veriq/runner-worker test
           node tests/acceptance/rust/check.mjs
@@ -58,6 +59,8 @@ jobs:
           cargo clippy --locked --workspace --all-targets --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- -D warnings
           cargo build --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
           cargo test --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
+      - name: Build the shared React console for the Rust API
+        run: NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @veriq/web build
       - name: Exercise loopback fixtures on the disposable runner
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
@@ -65,6 +68,7 @@ jobs:
         run: |
           umask 077
           printf '[client]\nuser=root\npassword=local-ci-only\n' > "$RUNNER_TEMP/veriq-retention.cnf"
+          export VERIQ_WEB="$PWD/web/dist" VERIQ_TEST_WORKSPACE_UI=1
           VERIQ_TEST_RETENTION_DEFAULTS="$RUNNER_TEMP/veriq-retention.cnf" tests/integration/distributed/verify.sh
           node --test tests/fault-injection/worker/isolated.test.mjs
           node --test tests/integration/runtime/agent.test.mjs

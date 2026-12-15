@@ -179,6 +179,7 @@ for (const path of [
     schema.migration,
     schema.organization,
     schema.workspaceTest,
+    schema.workspaceWeb,
     schema.reviewMigration,
     schema.workspaceMigration,
     schema.review,
@@ -187,14 +188,22 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 7);
-assert.equal(schema.columns, 676);
+assert.equal(schema.version, 8);
+assert.equal(schema.columns, 684);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
-for (const migration of [schema.workspaceMigration, schema.reviewMigration, schema.migration]) {
+for (const migration of [
+    schema.workspaceMigration,
+    schema.reviewMigration,
+    schema.generationMigration,
+    schema.migration,
+]) {
     assert.ok(manifest.includes(migration));
     assert.ok(readFileSync(join(root, schema.script), "utf8").includes(migration));
 }
+const creation = spec.paths["/api/v1/workspaces"].post.requestBody.content["application/json"].schema;
+assert.equal(creation.properties.key.maxLength, 160);
+assert.deepEqual(creation.required, ["requestId", "name"]);
 const operation = (action) =>
     spec.paths["/api/v1/workspaces/{wid}/" + action].post.requestBody.content["application/json"].schema;
 const generated = operation("ai/save-generated-case");
