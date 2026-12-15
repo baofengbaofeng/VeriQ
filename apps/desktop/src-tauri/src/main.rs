@@ -12,6 +12,7 @@ mod operations;
 mod preview;
 mod recording;
 mod trace;
+mod update;
 
 use ipc::{Command, Scope};
 use reqwest::{Client, Url};
@@ -637,6 +638,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             connection::directory,
             console::preferences,
             artifact::artifact,
+            update::prepare_update,
             cloud::cloud_request,
             cloud::cloud_open,
             cloud::cloud_pull,

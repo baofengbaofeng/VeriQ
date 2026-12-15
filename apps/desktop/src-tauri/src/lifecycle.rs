@@ -2,7 +2,7 @@ use crate::{Host, Result, Session, check, ipc};
 use tauri::WebviewWindow;
 use tokio::sync::Semaphore;
 
-static STOP: Semaphore = Semaphore::const_new(1);
+pub(super) static STOP: Semaphore = Semaphore::const_new(1);
 const DENIED: &str = "AGENT_SCOPE_DENIED";
 
 pub async fn confirm(window: &WebviewWindow, message: &str) -> bool {
@@ -22,7 +22,7 @@ pub async fn confirm(window: &WebviewWindow, message: &str) -> bool {
         == MessageDialogResult::Ok
 }
 
-async fn authorize(host: &Host) -> Result<()> {
+pub(super) async fn authorize(host: &Host) -> Result<()> {
     if host.binding.device.is_empty() || host.binding.workspace != host.selected {
         return Err(DENIED);
     }

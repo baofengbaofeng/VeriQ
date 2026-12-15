@@ -36,6 +36,7 @@ enum Operation {
         request: Box<veriq_desktop_contract::Read>,
     },
     Stop {},
+    Maintenance {},
     Pause {},
     Resume {},
     Cancel {
@@ -57,6 +58,7 @@ pub struct Call(
 // The coordinator stops claiming before cancellation. Keep the owner lock
 // through delivery of the response so a new process cannot reply in its place.
 pub struct Stop {
+    backup: Option<Uuid>,
     reply: oneshot::Sender<Result<Value>>,
     written: oneshot::Receiver<()>,
 }
@@ -68,9 +70,11 @@ impl Stop {
                     records.iter().all(|r| r.released && r.phase == "SETTLING")
                 });
         let result = if safe {
-            Ok(
-                json!({"user":agent.user,"device":agent.rt.device,"workspace":agent.workspace,"stopped":true}),
-            )
+            let mut receipt = json!({"user":agent.user,"device":agent.rt.device,"workspace":agent.workspace,"stopped":true});
+            if let Some(id) = self.backup {
+                receipt["backupId"] = json!(id);
+            }
+            Ok(receipt)
         } else {
             Err(anyhow::anyhow!("unconfirmed stop"))
         };
@@ -93,6 +97,9 @@ impl Call {
         device: Uuid,
     ) -> Option<Self> {
         let Call(req, reply, written) = self;
+        if reply.is_closed() {
+            return None;
+        }
         let Operation::Report { request } = req.op else {
             return Some(Call(req, reply, written));
         };
@@ -164,20 +171,34 @@ async fn handle(
         let id = req.id.clone();
         let reuse = req.reuse && lease.is_some() && index < 63;
         let (reply, receive) = oneshot::channel();
-        let (confirm, written, wait) = if matches!(req.op, Operation::Stop {}) {
-            let (tx, rx) = oneshot::channel();
-            (Some(tx), Some(rx), 16)
+        let (confirm, written, wait) =
+            if matches!(req.op, Operation::Stop {} | Operation::Maintenance {}) {
+                let (tx, rx) = oneshot::channel();
+                (
+                    Some(tx),
+                    Some(rx),
+                    if matches!(req.op, Operation::Maintenance {}) {
+                        120
+                    } else {
+                        16
+                    },
+                )
+            } else {
+                (None, None, 3)
+            };
+        let query = read || matches!(req.op, Operation::Report { .. });
+        let mut response = if tx.try_send(Call(req, reply, written)).is_err() {
+            json!({"v":1,"id":id,"ok":false,"error":"BUSY"})
         } else {
-            (None, None, 3)
+            match timeout(Duration::from_secs(wait), receive).await {
+                Ok(Ok(Ok(data))) => json!({"v":1,"id":id,"ok":true,"data":data}),
+                Ok(Ok(Err(_))) => json!({"v":1,"id":id,"ok":false,"error":"REJECTED"}),
+                _ => {
+                    json!({"v":1,"id":id,"ok":false,"error":if query{"BUSY"}else{"RESULT_UNKNOWN"}})
+                }
+            }
         };
-        tx.try_send(Call(req, reply, written))
-            .map_err(|_| anyhow::anyhow!("busy"))?;
-        let result = timeout(Duration::from_secs(wait), receive).await??;
-        let keep = reuse && result.is_ok();
-        let mut response = match result {
-            Ok(data) => json!({"v":1,"id":id,"ok":true,"data":data}),
-            Err(_) => json!({"v":1,"id":id,"ok":false,"error":"REJECTED"}),
-        };
+        let keep = reuse && response["ok"] == true;
         if keep {
             response["keepAlive"] = json!(true);
         }
@@ -328,15 +349,49 @@ impl Coordinator {
             if req.user == self.user
                 && req.device == self.rt.device.to_string()
                 && req.workspace == self.workspace.to_string()
-                && matches!(req.op, Operation::Stop {})
+                && matches!(req.op, Operation::Stop {} | Operation::Maintenance {})
             {
-                return Some(Stop { reply, written });
+                let backup = if matches!(req.op, Operation::Maintenance {}) {
+                    match self.prepare_maintenance().await {
+                        Ok(id) => Some(id),
+                        Err(e) => {
+                            let _ = reply.send(Err(e));
+                            return None;
+                        }
+                    }
+                } else {
+                    None
+                };
+                return Some(Stop {
+                    backup,
+                    reply,
+                    written,
+                });
             }
             let _ = reply.send(Err(anyhow::anyhow!("scope mismatch")));
             return None;
         }
         let _ = reply.send(self.apply(req).await);
         None
+    }
+    // Exclusive coordinator access prevents a new admission between the
+    // idle check, backup and stop. A refusal leaves tasks untouched.
+    async fn prepare_maintenance(&self) -> Result<Uuid> {
+        ensure!(
+            self.paused
+                && self.in_flight.is_none()
+                && self.executing.is_empty()
+                && self.settling.is_empty()
+                && self.retry.is_empty()
+                && self.rotation.is_none()
+                && !self.awaiting_confirmation
+                && self
+                    .offline_upload
+                    .as_ref()
+                    .is_none_or(|task| task.is_finished()),
+            "maintenance requires drained agent"
+        );
+        self.rt.db.maintenance(&self.rt.root).await
     }
     async fn apply(&mut self, request: Request) -> Result<Value> {
         let db = &self.rt.db;
@@ -348,7 +403,9 @@ impl Coordinator {
         );
         match request.op {
             Operation::Status {} => {}
-            Operation::Stop {} => anyhow::bail!("stop requires its own receipt"),
+            Operation::Stop {} | Operation::Maintenance {} => {
+                anyhow::bail!("stop requires its own receipt")
+            }
             Operation::Cancel {
                 slot,
                 attempt,
@@ -446,6 +503,29 @@ impl Coordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn saturated_queue_replies_to_an_authenticated_request() -> Result<()> {
+        let (tx, mut rx) = mpsc::channel(1);
+        let input = json!({"v":1,"id":"queued","nonce":"session","user":"u","workspace":"ws","device":"d","op":"status"});
+        let (reply, rx_reply) = oneshot::channel();
+        tx.try_send(Call(serde_json::from_value(input.clone())?, reply, None))
+            .map_err(|_| anyhow::anyhow!("queue"))?;
+        let (mut client, server) = LocalStream::pair()?;
+        let mut request = input;
+        request["id"] = json!("busy");
+        client.write_all(format!("{request}\n").as_bytes()).await?;
+        handle(server, "session", tx, &Semaphore::new(1)).await?;
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes)?,
+            json!({"v":1,"id":"busy","ok":false,"error":"BUSY"})
+        );
+        assert_eq!(rx.recv().await.unwrap().0.id, "queued");
+        drop(rx_reply);
+        Ok(())
+    }
     #[test]
     fn reject_excess_fields_and_unscoped_commands() {
         let mut req = json!({"v":1,"id":"req","nonce":"session","user":"u","workspace":"ws","device":"d","op":"status"});

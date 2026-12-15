@@ -106,3 +106,23 @@ test("unmanaged links are not followed", (t) => {
     assert.equal(fs.readlinkSync(current), "..");
     assert.ok(fs.existsSync(join(root, "keep")));
 });
+
+test("rollback only activates a retained, reauthenticated release and preserves the newer tree", (t) => {
+    const { root, prepare, call, current } = fixture(t);
+    call("install", prepare("0.1.0"));
+    const first = fs.readlinkSync(current);
+    call("upgrade", prepare("0.2.0"));
+    const second = fs.readlinkSync(current);
+    call("rollback", prepare("0.2.0"), false);
+    call("rollback", prepare("0.0.9"), false);
+    const candidate = prepare("0.1.0");
+    fs.appendFileSync(candidate, "tampered");
+    call("rollback", candidate, false);
+    assert.equal(fs.readlinkSync(current), second);
+    call("rollback", prepare("0.1.0"));
+    assert.equal(fs.readlinkSync(current), first);
+    assert.ok(fs.existsSync(join(root, second)));
+    call("upgrade", prepare("0.2.0"));
+    assert.equal(fs.readlinkSync(current), second);
+    assert.equal(fs.readFileSync(join(root, "keep"), "utf8"), "operator data");
+});

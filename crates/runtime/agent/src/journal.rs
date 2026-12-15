@@ -9,6 +9,7 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
+mod maintenance;
 
 #[derive(Clone)]
 pub struct Journal(pub SqlitePool, pub(crate) SqlitePool);
@@ -299,14 +300,29 @@ mod tests {
         assert!(profile::lock(&root).is_err());
         let db = Journal::open(&root).await?;
         let binding = r#"["server","workspace","device","actor"]"#;
-        db.policy(binding, 2).await?;
+        let (mut settings, _) = db.policy(binding, 2).await?;
         assert!(db.policy("other", 2).await.is_err());
         let id: i64 = sqlx::query_scalar("SELECT id FROM desired_state")
             .fetch_one(&db.0)
             .await?;
         assert_eq!(id, 10000);
+        assert!(db.maintenance(&root).await.is_err());
+        settings.revision += 1;
+        db.update(binding, &settings, true).await?;
+        let backup = db.maintenance(&root).await?;
+        let restored = temp.path().join("restored");
+        let _restore_guard = profile::lock(&restored)?;
+        std::fs::copy(
+            root.join(format!("database/maintenance-{backup}.db")),
+            restored.join("database/runtime.db"),
+        )?;
+        let snapshot = Journal::open(&restored).await?;
+        let (old, paused) = snapshot.policy(binding, 2).await?;
+        assert!(paused && old.revision == settings.revision);
+        assert!(snapshot.pending().await?.is_none());
         let request = r#"{"requestId":"original"}"#;
         db.reserve(1, request).await?;
+        assert!(db.maintenance(&root).await.is_err());
         assert!(db.reserve(2, request).await.is_err());
         db.0.close().await;
         drop(guard);
@@ -326,12 +342,14 @@ mod tests {
         db.register(request, None).await?;
         assert!(db.release_slot(a.attempt_id).await.is_err());
         db.quarantine(a.attempt_id).await?;
+        assert!(db.maintenance(&root).await.is_err());
         assert!(db.close(a.attempt_id, Some("receipt")).await.is_err());
         assert!(db.reserve(1, request).await.is_err());
         db.stopped(a.attempt_id, &json!({"proof":"persisted"}))
             .await?;
         assert!(db.reserve(1, request).await.is_err());
         db.release_slot(a.attempt_id).await?;
+        assert!(db.maintenance(&root).await.is_err());
         db.0.close().await;
         let db = Journal::open(&root).await?;
         let mut next = a.clone();

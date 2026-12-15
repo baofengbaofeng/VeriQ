@@ -576,7 +576,7 @@ assert.equal(logs.rendererConsoleProbes, 6);
 assert.ok(logs.nativeHttpRecords >= 2);
 assert.equal(kits.revision, matrix.revision);
 const lifecycle = matrix.installation;
-for (const file of [lifecycle.script, lifecycle.manager, lifecycle.upgradeTest, lifecycle.workflow])
+for (const file of [lifecycle.script, lifecycle.manager, lifecycle.upgradeTest, lifecycle.preparation, lifecycle.controlBackup, lifecycle.workflow])
     assert.ok(existsSync(join(root, file)), file);
 assert.deepEqual(lifecycle.installed.toSorted(), Object.keys(kits.products).sort());
 assert.equal(lifecycle.removed, lifecycle.installed.length);

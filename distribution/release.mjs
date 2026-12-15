@@ -44,7 +44,7 @@ if (opts.help) {
       [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR] [--verified NEW_DIRECTORY]
   node distribution/release.mjs verify --archive ARCHIVE.tar.gz --key PUBLIC.pem [--out NEW_DIRECTORY]
 
-  node distribution/release.mjs install|upgrade --root ABSOLUTE_DIR --product PRODUCT --archive ARCHIVE.tar.gz --key PUBLIC.pem
+  node distribution/release.mjs install|upgrade|rollback --root ABSOLUTE_DIR --product PRODUCT --archive ARCHIVE.tar.gz --key PUBLIC.pem
   node distribution/release.mjs uninstall --root ABSOLUTE_DIR --product PRODUCT
 
 Use a private directory per product. Stop services and drain jobs before upgrading.
@@ -538,7 +538,7 @@ function build(work) {
     for (const suffix of [".sha256", ".sig", ""]) copy(path + suffix, join(opts.out, basename(path) + suffix));
 }
 
-if (["install", "upgrade", "uninstall"].includes(command)) {
+if (["install", "upgrade", "rollback", "uninstall"].includes(command)) {
     manage({
         command,
         opts,

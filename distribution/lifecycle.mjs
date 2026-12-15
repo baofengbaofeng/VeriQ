@@ -111,19 +111,24 @@ export function manage({ command, opts, productMap, target, verify, digest, coll
             const manifest = verify(stage, path);
             assert.equal(manifest.product, opts.product, "wrong product");
             assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
-            if (from) assert.ok(newer(manifest.version, from), "upgrade must increase the version");
+            if (command === "rollback") assert.ok(newer(from, manifest.version), "rollback must decrease the version");
+            else if (from) assert.ok(newer(manifest.version, from), "upgrade must increase the version");
             for (const role of manifest.roles) fs.accessSync(join(path, "bin", role), fs.constants.X_OK);
             if (opts.product === "server") assert.ok(fs.statSync(join(path, "web/index.html")).size > 0);
             const name = [manifest.product, manifest.version, digest(join(path, "manifest.json"))].join("-");
-            assert.ok(!entry(join(releases, name)));
+            // A rollback can only reactivate an installed tree. Both its signed
+            // candidate and every retained file were verified in this lock.
+            const retained = names.includes(name);
+            if (command === "rollback") assert.ok(retained, "rollback requires an installed verified release");
+            if (!retained) assert.ok(!entry(join(releases, name)));
             const next = join(stage, "current");
             fs.symlinkSync("releases/" + name, next);
             inactive(releases);
-            fs.renameSync(path, join(releases, name));
+            if (!retained) fs.renameSync(path, join(releases, name));
             try {
                 fs.renameSync(next, current);
             } catch (error) {
-                fs.renameSync(join(releases, name), path);
+                if (!retained) fs.renameSync(join(releases, name), path);
                 throw error;
             }
             console.log("Activated " + opts.product + " " + manifest.version);

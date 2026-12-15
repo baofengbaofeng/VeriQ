@@ -413,6 +413,8 @@ test(
         await until(async () => (await call("status")).data.running === 2);
         const snapshot = (await call("pause")).data;
         assert.equal(snapshot.running, 2);
+        assert.equal((await call("maintenance")).ok, false);
+        assert.equal((await call("status")).data.running, 2);
         const slot = snapshot.slots.find((s) => s.attempt === a.attemptId);
         const cancel = { slot: slot.slot, state: "running", attempt: slot.attempt, generation: slot.generation };
         assert.equal((await call("cancel", { ...cancel, generation: 2 })).ok, false);
@@ -425,6 +427,7 @@ test(
         );
         const uploading = (await call("status")).data;
         assert.ok(uploading.uploadBacklog > 0);
+        assert.equal((await call("maintenance")).ok, false);
         assert.ok(!uploading.slots.some((slot) => slot.attempt === b.attemptId));
         assert.equal(complete.has(b.attemptId), false);
         agent.kill("SIGKILL");
@@ -474,8 +477,22 @@ test(
         const stopped = JSON.parse(await readFile(join(attempts, expired, "stopped.json")));
         assert.equal(stopped.outcome, "INCOMPLETE");
         assert.equal(assigned.size, 3);
-        const receipt = await call("stop");
-        assert.deepEqual(receipt.data, { ...scope, stopped: true });
+        assert.equal((await call("maintenance")).ok, false);
+        assert.equal((await call("pause")).data.paused, true);
+        assert.equal((await call("maintenance", { device: randomUUID() })).ok, false);
+        const backups = async () =>
+            (await readdir(join(profile, "database"))).filter((f) => f.startsWith("maintenance-"));
+        assert.deepEqual(await backups(), []);
+        const receipt = await until(async () => {
+            const reply = await call("maintenance");
+            return reply.ok && reply;
+        });
+        const { backupId, ...confirmed } = receipt.data;
+        assert.deepEqual(confirmed, { ...scope, stopped: true });
+        assert.match(backupId, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(await backups(), [`maintenance-${backupId}.db`]);
+        const bytes = await readFile(join(profile, "database", `maintenance-${backupId}.db`));
+        assert.equal(bytes.subarray(0, 15).toString(), "SQLite format 3");
         assert.equal((await lastExit)[0], 0);
         assert.ok(!logs.join("").includes(token));
         assert.equal(activationTraces.size, 3, "Distinct attempts must not reuse trace contexts");

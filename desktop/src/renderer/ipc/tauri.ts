@@ -12,6 +12,7 @@ const api: Partial<DesktopBridge> = {
     artifact: (input) => invoke("artifact", { input }),
     configure: (origin, proxy) => invoke("configure", { origin, proxy }),
     directory: () => invoke("directory"),
+    installUpdate: () => invoke("prepare_update"),
     state: () => invoke<DesktopState>("desktop_state"),
     attemptReport: (scope, attempt, generation) => invoke("attempt_report", { scope, attempt, generation }),
     concurrency: (scope, command) => invoke<Snapshot>("agent", { scope, command }),

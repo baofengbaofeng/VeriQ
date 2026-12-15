@@ -176,14 +176,36 @@ async fn roundtrip(socket: &mut tokio::io::BufReader<Socket>, line: &[u8]) -> Re
 // This command is intentionally absent from the renderer-facing Command enum.
 // A successful IPC reply alone does not establish that the profile is idle.
 pub async fn stop(root: &Path, scope: &Scope, expected: &str) -> Result<()> {
+    shutdown(root, scope, expected, false).await.map(|_| ())
+}
+
+pub async fn maintenance(
+    root: &Path,
+    scope: &Scope,
+    expected: &str,
+) -> Result<(std::fs::File, Uuid)> {
+    let (lock, backup) = shutdown(root, scope, expected, true).await?;
+    Ok((lock, backup.ok_or("AGENT_STOP_UNCONFIRMED")?))
+}
+
+async fn shutdown(
+    root: &Path,
+    scope: &Scope,
+    expected: &str,
+    maintenance: bool,
+) -> Result<(std::fs::File, Option<Uuid>)> {
     const FAILED: &str = "AGENT_STOP_UNCONFIRMED";
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    let (op, limit) = if maintenance {
+        ("maintenance", 125)
+    } else {
+        ("stop", 20)
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(limit), async {
         let mut socket = connect(root, expected).await?;
         let id = Uuid::new_v4().to_string();
-        let mut line =
-            serde_json::to_vec(&json!({"v":1,"id":id,"op":"stop","nonce":expected.trim(),
+        let mut line = serde_json::to_vec(&json!({"v":1,"id":id,"op":op,"nonce":expected.trim(),
             "user":scope.user,"device":scope.device,"workspace":scope.workspace}))
-            .map_err(|_| FAILED)?;
+        .map_err(|_| FAILED)?;
         line.push(b'\n');
         if line.len() > 65536 {
             return Err(FAILED);
@@ -200,6 +222,17 @@ pub async fn stop(root: &Path, scope: &Scope, expected: &str) -> Result<()> {
         {
             return Err(FAILED);
         }
+        let backup = if maintenance {
+            Some(
+                data["backupId"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .filter(|id| !id.is_nil())
+                    .ok_or(FAILED)?,
+            )
+        } else {
+            None
+        };
         drop(socket);
         #[cfg(unix)]
         let lock = std::fs::File::open(root).map_err(|_| FAILED)?;
@@ -220,7 +253,7 @@ pub async fn stop(root: &Path, scope: &Scope, expected: &str) -> Result<()> {
             match lock.try_lock() {
                 Ok(()) => {
                     return if read_nonce(root)? == expected {
-                        Ok(())
+                        Ok((lock, backup))
                     } else {
                         Err(FAILED)
                     };
@@ -314,7 +347,11 @@ fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
         return Err("AGENT_INVALID");
     }
     if reply["ok"] != true {
-        return Err("AGENT_REJECTED");
+        return Err(match reply["error"].as_str() {
+            Some("BUSY") => "AGENT_BUSY",
+            Some("RESULT_UNKNOWN") => "AGENT_RESULT_UNKNOWN",
+            _ => "AGENT_REJECTED",
+        });
     }
     let data = reply["data"].take();
     if data["user"] != scope.user
@@ -338,17 +375,24 @@ pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> 
         return Err("AGENT_INVALID");
     }
     let id = Uuid::new_v4().to_string();
+    let read_only = matches!(command, Command::Status | Command::Report { .. });
     let mut payload = json!(scope);
     let fields = payload.as_object_mut().ok_or("AGENT_INVALID")?;
     fields.extend(json!(command).as_object().ok_or("AGENT_INVALID")?.clone());
     payload["id"] = json!(id);
     payload["v"] = json!(1);
     tokio::time::timeout(
-        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(4),
         exchange(pool, root, scope, &id, payload),
     )
     .await
-    .map_err(|_| "AGENT_OFFLINE")?
+    .map_err(|_| {
+        if read_only {
+            "AGENT_BUSY"
+        } else {
+            "AGENT_RESULT_UNKNOWN"
+        }
+    })?
 }
 
 #[cfg(test)]
@@ -358,6 +402,7 @@ mod tests {
     fn rejects_extra_fields_unbounded_settings_and_stale_targets() {
         let parse = |value| serde_json::from_value::<Command>(value);
         assert!(parse(json!({"op":"exec"})).is_err());
+        assert!(parse(json!({"op":"maintenance"})).is_err());
         assert!(
             parse(json!({"op":"cancel","slot":1,"state":"idle","generation":1,"attempt":"x"}))
                 .is_err()
@@ -399,6 +444,47 @@ mod socket_tests {
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         net::UnixListener,
     };
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn maintenance_requires_backup_receipt_and_exclusive_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+        let nonce = Uuid::new_v4().to_string();
+        fs::write(root.join("nonce"), &nonce).unwrap();
+        fs::set_permissions(root.join("nonce"), fs::Permissions::from_mode(0o600)).unwrap();
+        let scope = Scope {
+            user: "alice".into(),
+            workspace: "ws".into(),
+            device: "device".into(),
+        };
+        let listener = UnixListener::bind(root.join("agent.sock")).unwrap();
+        let backup = Uuid::new_v4();
+        let server = tokio::spawn(async move {
+            for candidate in [None, Some(backup)] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["op"], "maintenance");
+                let receipt = json!({"v":1,"ok":true,"id":request["id"],"data":{"user":"alice","workspace":"ws","device":"device","stopped":true,"backupId":candidate}});
+                socket
+                    .get_mut()
+                    .write_all(format!("{receipt}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+        assert!(maintenance(root, &scope, &nonce).await.is_err());
+        let (guard, id) = maintenance(root, &scope, &nonce).await.unwrap();
+        assert_eq!(id, backup);
+        let next = fs::File::open(root).unwrap();
+        assert!(matches!(next.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(guard);
+        next.try_lock().unwrap();
+        server.await.unwrap();
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn credential_stays_on_the_private_socket_and_cancel_keeps_scope() {
