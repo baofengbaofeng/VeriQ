@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS assistant_approvals (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'User-confirmed assistant action',
+    workspace_id BIGINT NOT NULL COMMENT 'Workspace boundary',
+    conversation_id BIGINT NOT NULL COMMENT 'Private conversation',
+    turn_id BIGINT NOT NULL COMMENT 'Immutable proposal and original actor',
+    request_key VARCHAR(45) NULL COMMENT 'Explicit text confirmation retry key',
+    request_hash BINARY(32) NULL COMMENT 'Text confirmation body digest',
+    proposal_hash BINARY(32) NOT NULL COMMENT 'Canonical proposal digest',
+    receipt JSON NOT NULL COMMENT 'Committed business IDs and revisions only',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Retired' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Confirming employee',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last actor',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Update time UTC',
+    UNIQUE(workspace_id,id),
+    UNIQUE(workspace_id,turn_id),
+    UNIQUE(conversation_id,request_key),
+    CONSTRAINT fk_action_conversation FOREIGN KEY(workspace_id,conversation_id) REFERENCES conversations(workspace_id,id),
+    CONSTRAINT fk_action_turn FOREIGN KEY(workspace_id,turn_id) REFERENCES assistant_turns(workspace_id,id),
+    CONSTRAINT fk_action_owner FOREIGN KEY(workspace_id,created_by) REFERENCES memberships(workspace_id,account_id),
+    CHECK((request_key IS NULL)=(request_hash IS NULL))
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Atomic private assistant write receipts';

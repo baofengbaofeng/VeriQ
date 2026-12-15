@@ -28,6 +28,7 @@ const api: Partial<DesktopBridge> = {
             case "archiveAgentSession":
             case "listAgentTurns":
             case "getAgentTurn":
+            case "confirmAgentTurn":
             case "submitAgentTurn":
             case "listAgentTasks":
             case "createAgentTask":

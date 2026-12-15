@@ -1,3 +1,4 @@
+import { approvals } from "./assistant-approval.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -84,6 +85,7 @@ export async function privateAssistant({ a, b, session, workspaceId, providerId,
         const { followTasks } = await import("./assistant-tasks.mjs");
         await followTasks(request, a, b, path, process.env.VERIQ_TEST_ASSISTANT_RUN);
     }
+    const revoked = await approvals({a,b,request,calls,headers,root});
     const change = { defaultProviderId: null, agentProviderId: null };
     pause();
     const withheld = request(b, turns, { requestId: randomUUID(), text: "This answer will be withheld." }, 409);
@@ -91,6 +93,7 @@ export async function privateAssistant({ a, b, session, workspaceId, providerId,
     await request(a, "settings", change, 200, "PUT");
     resume();
     await withheld;
+    assert.equal((await revoked()).code, "AI_PROVIDER_CHANGED");
     const last = (await request(b, turns)).items.at(-1);
     assert.equal(last.status, "FAILED");
     assert.equal(last.errorCode, "AI_OUTPUT_WITHHELD");

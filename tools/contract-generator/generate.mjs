@@ -1894,6 +1894,7 @@ for (const op of [
         ["patch", sessionDetail, "AgentSessionRename", "AgentSessionDTO"],
         ["delete", sessionDetail, null, "Empty"],
         ["post", agentTurns, "AgentTurnSubmit", "AgentTurnDTO"],
+        ["post", agentTurns + "/{turnId}/confirm", null, "AgentTurnDTO"],
         ["post", followups, "AgentTaskCreate", "AgentTask"],
         ["post", followups + "/{taskId}/stop", null, "AgentTask"],
     ]) {

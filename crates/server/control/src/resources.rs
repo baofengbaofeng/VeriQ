@@ -165,7 +165,7 @@ async fn create(
     Ok((row.try_get("id")?, public, inserted))
 }
 
-async fn locked(db: &mut Db, a: &Access, rid: &str) -> Result<MySqlRow> {
+pub(super) async fn locked(db: &mut Db, a: &Access, rid: &str) -> Result<MySqlRow> {
     let row=query("SELECT id,kind,archived,resource_key,name FROM authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(rid).fetch_one(db).await?;
     may_edit(a, row.try_get("kind")?)?;
@@ -277,13 +277,28 @@ pub(super) async fn generated(
     revision: i64,
 ) -> Result<Submission> {
     let mut content = content;
+    if let Some((key, _)) = &new {
+        checked(content["document"].is_object(), INVALID)?;
+        content["document"]["caseKey"] = json!(key);
+    }
+    reviewed("CASE".into(), content, new, revision).await
+}
+
+pub(super) async fn reviewed(
+    kind: String,
+    content: Value,
+    new: Option<(String, String)>,
+    revision: i64,
+) -> Result<Submission> {
     let header = if let Some((key, name)) = new {
         checked(
             valid_key(&key) && valid_name(&name) && name.chars().count() <= 160,
             INVALID,
         )?;
-        checked(content["document"].is_object(), INVALID)?;
-        content["document"]["caseKey"] = json!(key);
+        checked(
+            kind != "CASE" || content["document"]["caseKey"] == key,
+            INVALID,
+        )?;
         Some(Header {
             key,
             name,
@@ -292,9 +307,9 @@ pub(super) async fn generated(
     } else {
         None
     };
-    let (content, hash) = veriq_assets::validate_draft("CASE".into(), content).await?;
+    let (content, hash) = veriq_assets::validate_draft(kind.clone(), content).await?;
     Ok(Submission {
-        kind: "CASE".into(),
+        kind,
         header,
         revision,
         content,

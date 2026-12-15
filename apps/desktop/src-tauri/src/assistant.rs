@@ -55,6 +55,7 @@ impl Operation {
             "renameAgentSession" => ("PATCH", "agent/sessions/:sessionId"),
             "listAgentTurns" => ("GET", "agent/sessions/:sessionId/turns"),
             "getAgentTurn" => ("GET", "agent/sessions/:sessionId/turns/:turnId"),
+            "confirmAgentTurn" => ("POST", "agent/sessions/:sessionId/turns/:turnId/confirm"),
             "submitAgentTurn" => ("POST", "agent/sessions/:sessionId/turns"),
             "streamAgentTurn" => ("POST", "agent/sessions/:sessionId/turns/stream"),
             "listAgentTasks" => ("GET", "agent/sessions/:sessionId/tasks"),
@@ -90,7 +91,10 @@ impl Operation {
             return Err(INVALID);
         }
         let expects_body = matches!(method, "POST" | "PUT" | "PATCH")
-            && !matches!(op, "cancelGeneration" | "stopAgentTask");
+            && !matches!(
+                op,
+                "cancelGeneration" | "stopAgentTask" | "confirmAgentTurn"
+            );
         if expects_body != self.data.is_some()
             || self
                 .data

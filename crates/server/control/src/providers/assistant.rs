@@ -1,5 +1,6 @@
 //! Private assistant sessions and workspace-level model selection.
 use super::*;
+mod approval;
 pub(crate) mod tasks;
 mod turns;
 
@@ -168,6 +169,10 @@ pub(crate) async fn handle(
         INVALID,
     )?;
     if let ("POST", ["sessions", sid, "turns", rest @ ..]) = (r.method, tail) {
+        if let [tid, "confirm"] = rest {
+            checked(r.body.is_empty(), INVALID)?;
+            return approval::confirm(r, a, wid, sid, tid, None).await;
+        }
         checked(matches!(rest, [] | ["stream"]), MISSING)?;
         return turns::start(r, a, wid, sid, !rest.is_empty()).await;
     }

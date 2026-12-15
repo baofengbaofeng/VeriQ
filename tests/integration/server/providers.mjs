@@ -1,3 +1,4 @@
+import { reply } from "./assistant-approval.mjs";
 import { answer, workspaceGeneration } from "./workspace-generation.mjs";
 // Both APIs share only the MySQL ledger. A private CA and a randomized key keep this fixture local.
 import assert from "node:assert/strict";
@@ -59,7 +60,7 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
         return;
     }
     const text = body.messages[0].content.startsWith("Answer the user's question")
-        ? "Include an empty cart."
+        ? reply(body)
         : answer(body, secrets[0]);
     res.setHeader("content-type", "application/json");
     res.end(

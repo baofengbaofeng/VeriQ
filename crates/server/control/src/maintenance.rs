@@ -71,7 +71,9 @@ const DATASET_READS: &str =
 const WORKSPACE_PROVIDERS: &str =
     include_str!("../../../../database/mysql/migrations/0029_workspace_providers/up.sql");
 const ASSISTANT: &str = include_str!("../../../../database/mysql/migrations/0030_assistant/up.sql");
-const MIGRATIONS: [(i64, &str); 30] = [
+const ASSISTANT_APPROVALS: &str =
+    include_str!("../../../../database/mysql/migrations/0031_assistant_approvals/up.sql");
+const MIGRATIONS: [(i64, &str); 31] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -102,6 +104,7 @@ const MIGRATIONS: [(i64, &str); 30] = [
     (28, DATASET_READS),
     (29, WORKSPACE_PROVIDERS),
     (30, ASSISTANT),
+    (31, ASSISTANT_APPROVALS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -198,7 +201,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "a58b7b6630f72721fec2260884e296081ed96c08a0dd11f18e2ee76743034685",
+            == "c4e6434b4dbd0e09fedf8f300dbd581ce5c2403cf1fb3069d5d6a5a1eb9e9464",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

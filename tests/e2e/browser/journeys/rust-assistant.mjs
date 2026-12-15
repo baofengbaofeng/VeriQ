@@ -34,7 +34,18 @@ export async function checkAssistant(baseURL, workspace, workspaceName) {
         ]);
         assert.equal(response.status(), 200);
         await expect(page.getByText("Include an empty cart.", { exact: true }).first()).toBeVisible({ timeout: 15000 });
-        console.log("PASS React assistant private session and streamed reply");
+        await page.getByRole("textbox", { name: /^(Message|消息)$/ }).fill("Propose the UI cart");
+        await page.getByRole("button", { name: /^(Send|发送)$/ }).click();
+        const confirm = page.getByRole("button", { name: /^(Confirm save resource draft|确认保存资源草稿)$/ });
+        await expect(confirm).toBeEnabled({ timeout: 15000 });
+        await expect(page.getByText(/^(Resource draft saved|资源草稿已保存)$/)).toHaveCount(0);
+        const [commit] = await Promise.all([
+            page.waitForResponse((res) => res.url().endsWith("/confirm")),
+            confirm.click(),
+        ]);
+        assert.equal(commit.status(), 200);
+        await expect(page.getByText(/^(Resource draft saved|资源草稿已保存)$/)).toBeVisible();
+        console.log("PASS React assistant private session, streamed reply, explicit draft review and receipt");
     } finally {
         await browser.close();
     }

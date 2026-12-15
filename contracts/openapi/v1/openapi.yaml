@@ -15955,6 +15955,68 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/agent/sessions/{id}/turns/{turnId}/confirm": {
+      "post": {
+        "operationId": "post__api_v1_workspaces_wid_agent_sessions_id_turns_turnId_confirm",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../../../packages/contracts/openapi/platform.yaml#/components/schemas/AgentTurnDTO"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{wid}/agent/sessions/{id}/tasks/{taskId}/stop": {
       "post": {
         "operationId": "post__api_v1_workspaces_wid_agent_sessions_id_tasks_taskId_stop",
