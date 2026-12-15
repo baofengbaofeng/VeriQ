@@ -1,8 +1,10 @@
 //! Membership, invitation and non-interactive access checks for the authenticated control plane.
 //! All grant mutations run in the caller's audit transaction. Redemption owns its transaction.
 
+mod membership;
 pub mod oauth;
 mod redemption;
+pub use membership::change_membership;
 pub use redemption::{accept_for_account, redeem};
 
 use serde::{Deserialize, de::DeserializeOwned};
@@ -143,7 +145,7 @@ pub fn email(input: &str) -> Result<String> {
 }
 
 fn role(input: &str) -> Result<&str> {
-    if matches!(input, "ADMIN" | "EDITOR" | "VIEWER") {
+    if matches!(input, "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER") {
         Ok(input)
     } else {
         Err(INVALID)
@@ -166,7 +168,7 @@ async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
         "SELECT m.revision FROM memberships m JOIN accounts a ON a.id=m.account_id
         JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
-        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role='ADMIN' AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role IN ('OWNER','ADMIN') AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
     )
     .bind(w)
     .bind(actor)
@@ -186,7 +188,7 @@ async fn target(
         AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM ci_tokens c WHERE c.membership_id=m.id) FOR UPDATE")
         .bind(w).bind(request.account_id.to_string()).fetch_one(db).await?;
     let uid: i64 = row.try_get("account_id")?;
-    if uid == actor {
+    if uid == actor || row.try_get::<&str, _>("role")? == "OWNER" {
         return Err(DENIED);
     }
     if row.try_get::<i64, _>("revision")? != request.expected_revision {
@@ -224,7 +226,9 @@ async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()>
     .await?;
     match memberships.as_slice() {
         [(workspace, rev, r)]
-            if *workspace == w && *rev == revision && matches!(r.as_str(), "VIEWER" | "EDITOR") =>
+            if *workspace == w
+                && *rev == revision
+                && matches!(r.as_str(), "VIEWER" | "EXECUTOR" | "EDITOR") =>
         {
             Ok(())
         }
@@ -246,7 +250,8 @@ async fn issue(
         role(&request.role)?;
         let member: Option<i64> = query_scalar(
             "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
-            WHERE m.workspace_id=? AND a.email=? AND m.deleted=0 FOR SHARE",
+            WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM membership_suspensions ms
+            WHERE ms.membership_id=m.id AND ms.workspace_id=m.workspace_id AND ms.revision=m.revision AND ms.deleted=0 FOR SHARE)) FOR SHARE",
         )
         .bind(w)
         .bind(&email)

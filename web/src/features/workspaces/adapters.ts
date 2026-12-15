@@ -16,7 +16,8 @@ export type Workspace = Schemas["WorkspaceDTO"] & { revision?: number };
  * /workspaces/{ws}/members/{id}.
  * Removing a member does not cascade-delete resources; it only cuts off that user's access to the space.
  */
-export type Member = Schemas["MemberDTO"];
+export type Member = Schemas["MemberDTO"] & { revision: number };
+type Roster = Omit<Schemas["MemberDTOPageEnvelope"]["data"], "items"> & { items: Member[] };
 
 /**
  * Workspace operations locate resources using the workspace ID already verified by the caller; invitation
@@ -46,17 +47,15 @@ export const workspaceApi = {
         id: string,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/members">,
         signal?: AbortSignal,
-    ) =>
-        request<Schemas["MemberDTOPageEnvelope"]["data"]>(
-            `/workspaces/${id}/members` + pageQueryString(options),
-            "GET",
-            undefined,
-            signal,
-        ),
-    updateMember: (ws: string, id: string, data: Schemas["MemberWrite"], signal?: AbortSignal) =>
-        request<Schemas["MemberDTO"]>(`/workspaces/${ws}/members/${id}`, "PUT", data, signal),
-    removeMember: (ws: string, id: string, signal?: AbortSignal) =>
-        request<Schemas["Empty"]>(`/workspaces/${ws}/members/${id}`, "DELETE", undefined, signal),
+    ) => request<Roster>(`/workspaces/${id}/members` + pageQueryString(options), "GET", undefined, signal),
+    updateMember: (
+        ws: string,
+        id: string,
+        data: Schemas["MemberWrite"] & { expectedRevision: number },
+        signal?: AbortSignal,
+    ) => request<Schemas["MemberDTO"]>(`/workspaces/${ws}/members/${id}`, "PUT", data, signal),
+    removeMember: (ws: string, id: string, expectedRevision: number, signal?: AbortSignal) =>
+        request<Schemas["Empty"]>(`/workspaces/${ws}/members/${id}`, "DELETE", { expectedRevision }, signal),
     invitations: (
         id: string,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/invitations">,

@@ -146,6 +146,8 @@ async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<V
 pub(super) struct Access {
     pub uid: i64,
     pub w: i64,
+    pub owner: bool,
+    pub execute: bool,
     pub admin: bool,
     pub edit: bool,
 }
@@ -155,8 +157,10 @@ pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
     Ok(Access {
         uid,
         w: m.get("id"),
-        admin: role == "ADMIN",
-        edit: matches!(role.as_str(), "ADMIN" | "EDITOR"),
+        owner: role == "OWNER",
+        admin: matches!(role.as_str(), "OWNER" | "ADMIN"),
+        execute: matches!(role.as_str(), "OWNER" | "ADMIN" | "EDITOR" | "EXECUTOR"),
+        edit: matches!(role.as_str(), "OWNER" | "ADMIN" | "EDITOR"),
     })
 }
 pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) -> Result<()> {
@@ -302,6 +306,23 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("GET", ["", "metrics"]) => maintenance::metrics(&mut tx, uid).await?,
         (_, ["workspaces", wid, rest @ ..]) => {
+            // Serialize changes before reading either membership. In particular two
+            // owners may not simultaneously retire each other's grant.
+            if matches!(
+                (r.method, rest),
+                ("PUT" | "DELETE", ["members", _])
+                    | (
+                        "POST",
+                        ["identity", "invite" | "update-member" | "remove-member"]
+                            | ["invitations"]
+                    )
+            ) {
+                query("SELECT id FROM workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
+                    .bind(wid)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or(FORBIDDEN)?;
+            }
             let mut a = access(&mut tx, uid, wid).await?;
             match (r.method,rest){
  ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
@@ -347,6 +368,12 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  let output=veriq_assets::dispatch(&mut tx,a.w,a.uid,action,input).await?;
  if write{audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;}
  response(output)
+ },
+ ("PUT"|"DELETE",["members",target])=>{
+    checked(a.admin && r.query.is_empty(),FORBIDDEN)?;
+    let data=veriq_identity::change_membership(&mut tx,a.w,uid,Uuid::parse_str(target).map_err(|_|INVALID)?,r.method=="DELETE",parse(r.body)?).await?;
+    audit(&mut tx,a.w,&uid.to_string(),if r.method=="DELETE"{"member.remove"}else{"member.change"},target,r.rid).await?;
+    response(data)
  },
  ("GET",["members"])=>device_access::members(&mut tx,r,&a).await?,
  (_,["devices",path @ ..])=>devices(&mut tx,r,&a,path).await?,

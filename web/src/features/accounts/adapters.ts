@@ -37,6 +37,9 @@ export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["ge
  */
 export type SessionListQuery = NonNullable<PlatformPaths["/api/v1/account/sessions"]["get"]["parameters"]["query"]>;
 
+type Directory = Omit<Schemas["AdminUsersDTO"], "items"> & {
+    items: (Schemas["AdminUsersDTO"]["items"][number] & { membershipRevision: number | null })[];
+};
 export const accountApi = {
     setup: () => request<Schemas["SetupDTO"]>("/setup"),
     initialize: (data: Schemas["SetupRequest"]) => request<Schemas["UserDTO"]>("/setup", "POST", data),
@@ -54,7 +57,7 @@ export const accountApi = {
     resetConfirm: (data: Schemas["ResetPasswordRequest"]) =>
         request<Schemas["Empty"]>("/auth/password-reset/confirm", "POST", data),
     users: (options: UserListQuery = {}, signal?: AbortSignal) =>
-        request<Schemas["AdminUsersDTO"]>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
+        request<Directory>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
     createUser: (data: Schemas["CreateUserRequest"]) => request<User>("/admin/users", "POST", data),
     updateUser: (id: string, data: Schemas["UpdateUserRequest"]) => request<User>(`/admin/users/${id}`, "PATCH", data),
     resetLink: (id: string) => request<ResetLink>(`/admin/users/${id}/reset-link`, "POST", {}),

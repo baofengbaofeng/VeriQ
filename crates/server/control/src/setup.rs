@@ -160,7 +160,7 @@ async fn initialize(
         .execute(&mut *tx)
         .await?
         .last_insert_id();
-    query("INSERT INTO memberships(account_id,workspace_id,role,created_by) VALUES(?,?,'ADMIN',?)")
+    query("INSERT INTO memberships(account_id,workspace_id,role,created_by) VALUES(?,?,'OWNER',?)")
         .bind(account)
         .bind(workspace)
         .bind(account)

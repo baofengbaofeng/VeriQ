@@ -5,7 +5,7 @@ pub(super) async fn download(r: &Request<'_>, aid: &str, hash: &str) -> Result<R
     let uid = auth::actor(&mut tx, r).await?;
     auth::report_scope(&mut tx, r, aid).await?;
     let expected = hex::decode(hash).map_err(|_| INVALID)?;
-    let key:String=query_scalar("SELECT f.object_key FROM artifacts f JOIN attempts a ON a.id=f.attempt_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.digest=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 AND f.deleted=0 FOR SHARE").bind(aid).bind(&expected).bind(uid).fetch_one(&mut *tx).await?;
+    let key:String=query_scalar("SELECT f.object_key FROM artifacts f JOIN attempts a ON a.id=f.attempt_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.digest=? AND m.account_id=? AND m.deleted=0 AND m.role IN ('OWNER','ADMIN','EDITOR','EXECUTOR') AND w.deleted=0 AND f.deleted=0 FOR SHARE").bind(aid).bind(&expected).bind(uid).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     let bytes = r.app.store.get(&key).await?;
     let verified =
@@ -16,7 +16,7 @@ pub(super) async fn download(r: &Request<'_>, aid: &str, hash: &str) -> Result<R
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     checked(auth::actor(&mut tx, r).await? == uid, FORBIDDEN)?;
-    let workspace:i64=query_scalar("SELECT f.workspace_id FROM artifacts f JOIN attempts a ON f.attempt_id=a.id JOIN memberships m ON m.workspace_id=f.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.object_key=? AND f.digest=UNHEX(?) AND f.deleted=0 AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(&key).bind(hash).bind(uid).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+    let workspace:i64=query_scalar("SELECT f.workspace_id FROM artifacts f JOIN attempts a ON f.attempt_id=a.id JOIN memberships m ON m.workspace_id=f.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.object_key=? AND f.digest=UNHEX(?) AND f.deleted=0 AND m.account_id=? AND m.deleted=0 AND m.role IN ('OWNER','ADMIN','EDITOR','EXECUTOR') AND w.deleted=0 FOR SHARE").bind(aid).bind(&key).bind(hash).bind(uid).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
     audit(
         &mut tx,
         workspace,

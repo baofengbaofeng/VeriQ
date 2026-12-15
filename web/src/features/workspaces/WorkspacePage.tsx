@@ -857,12 +857,13 @@ function WorkspaceMembers({
                                                 </td>
                                                 {canManage && (
                                                     <TableActionCell className="vq-workspace-actions-column">
-                                                        {user.role && (
+                                                        {user.role && user.membershipRevision != null && (
                                                             <MemberActions
                                                                 ws={ws}
                                                                 refresh={refresh}
                                                                 member={{
                                                                     userId: user.id,
+                                                                    revision: user.membershipRevision,
                                                                     role: user.role,
                                                                     email: user.email,
                                                                     userDisabled: user.disabled,

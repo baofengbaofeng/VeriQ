@@ -134,7 +134,7 @@ fn following(p: &MySqlRow, now: NaiveDateTime) -> Result<NaiveDateTime> {
     )
 }
 async fn authorized(db: &mut Db, w: i64, uid: i64) -> Result<bool> {
-    Ok(query("SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND w.deleted=0 FOR SHARE")
+    Ok(query("SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('OWNER','ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND w.deleted=0 FOR SHARE")
         .bind(w).bind(uid).fetch_optional(db).await?.is_some())
 }
 async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str) -> Result<()> {

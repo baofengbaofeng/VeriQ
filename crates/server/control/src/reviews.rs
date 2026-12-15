@@ -220,7 +220,7 @@ pub(super) async fn decide(
         let state = if d.decision == "APPROVED" {
             checked(author != a.uid, FORBIDDEN)?;
             checked(query("SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND m.account_id=?
-                AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
+                AND m.role IN ('OWNER','ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                 .bind(a.w).bind(author).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
             "QUEUED"
         } else {
@@ -273,7 +273,7 @@ pub(super) async fn verified_digest(
         JOIN memberships m ON m.workspace_id=r.workspace_id AND m.account_id=r.reviewer_id
         JOIN accounts a ON a.id=r.reviewer_id
         WHERE r.workspace_id=? AND r.compilation_id=? AND r.created_by=? AND r.decision='APPROVED'
-        AND m.role='ADMIN' AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
+        AND m.role IN ('OWNER','ADMIN') AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
     )
     .bind(w)
     .bind(current.get::<i64, _>("id"))

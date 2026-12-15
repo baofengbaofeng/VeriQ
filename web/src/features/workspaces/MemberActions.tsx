@@ -11,8 +11,8 @@ import { useCollectionPage } from "../../components/collection-page";
  */
 import { useContext, useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { PlatformComponents } from "@veriq/contracts";
-import { workspaceApi, type Workspace } from "./adapters";
+
+import { workspaceApi, type Member, type Workspace } from "./adapters";
 import { Auth } from "../accounts/auth-context";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { Button, Field, Select, SelectItem } from "../../components";
@@ -22,8 +22,7 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { useAction } from "../../components/ui";
 import { useWorkspace } from "./WorkspaceContext";
 
-type Member = PlatformComponents["schemas"]["MemberDTO"];
-type ActionMember = Pick<Member, "email" | "userId" | "role" | "status" | "userDisabled">;
+type ActionMember = Pick<Member, "revision" | "email" | "userId" | "role" | "status" | "userDisabled">;
 type Management = { ws: Workspace; refresh: () => Promise<void> };
 const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 
@@ -46,6 +45,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
     const [open, setOpen] = useState(false);
     const [role, setRole] = useState(member.role);
     const [status, setStatus] = useState(member.status);
+    const [revision, setRevision] = useState(member.revision);
     const action = useAction();
     const roleId = useId();
     const statusId = useId();
@@ -63,6 +63,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                     if (next) {
                         setRole(member.role);
                         setStatus(member.status);
+                        setRevision(member.revision);
                     }
                     setOpen(next);
                 }}
@@ -98,7 +99,12 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                             )
                                 return;
                             void action.submit(async (complete) => {
-                                await workspaceApi.updateMember(ws.id, member.userId, { role, status }, signal);
+                                await workspaceApi.updateMember(
+                                    ws.id,
+                                    member.userId,
+                                    { role, status, expectedRevision: revision },
+                                    signal,
+                                );
                                 if (signal?.aborted) return;
                                 setOpen(false);
                                 complete("Membership updated");
@@ -187,7 +193,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                     if (!trigger || self || signal?.aborted) return;
                     void action.submit(
                         async (complete) => {
-                            await workspaceApi.removeMember(ws.id, member.userId, signal);
+                            await workspaceApi.removeMember(ws.id, member.userId, member.revision, signal);
                             complete("Member removed");
                             await refresh();
                         },

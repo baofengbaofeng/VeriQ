@@ -8,10 +8,17 @@
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
-    "databaseTests": "37 regular tests and nine separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v11 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "databaseTests": "38 regular tests and nine separate MySQL-dependent tests with S3, MongoDB and Oracle features on schema v12 passed locally, including device fencing, ordered capacity fallback and concurrent drift rechecks on the dedicated migrated veriq_plans_test instance. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
     "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49548327535",
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49548327535",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 17b3f2a passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
+  },
+  "memberRoles": {
+    "source": "crates/server/identity/src/membership.rs",
+    "browser": "tests/e2e/browser/journeys/rust-workspaces.mjs",
+    "test": "tests/integration/server/members.mjs",
+    "observed": "Five roles on two loopback APIs. Concurrent edits to a single grant produced 200 and 409. Simultaneous cross-removal by owners produced 200 and 403 and left one owner. An executor cannot create assets, a viewer cannot execute, administrators cannot promote owners, and suspending a grant blocks its session in that workspace until reactivated. The built console sent revision 1 when suspending an invited employee. The server listed that member as inactive.",
+    "limits": "The upgrade selects the enabled creator or the oldest active administrator where no owner exists. Review owners before enabling traffic. Role policy customization has not been verified."
   },
   "firstAdministrator": {
     "source": "crates/server/control/src/setup.rs",
@@ -42,7 +49,7 @@
     "browser": "tests/e2e/browser/journeys/rust-workspaces.mjs",
     "desktopIngest": "tests/integration/server/oauth.mjs",
     "observed": "Loopback Linux APIs. Validated desktop OAuth scope, browser queue acknowledgement, server and workspace audit list, scope before pagination, actor and workspace suggestions, multi-value filters, zero-fill and totals. Chromium loaded the admin table in English and saved zh/dark.",
-    "limits": "System administrators see all outcomes through the system route. Workspace queries return successes only pending an explicit owner security grant. The feed currently covers client observations and domain events."
+    "limits": "System administrators see all outcomes through the system route. Only workspace owners may read rejected operations in the workspace audit feed. The feed currently covers client observations and domain events."
   },
   "accountSessions": {
     "server": "crates/server/control/src/account.rs",
@@ -333,14 +340,15 @@
     "scope": "Loopback issuer with ephemeral RSA and P-256 signing keys, live introspection and migrated MySQL. Verified scope mismatch, unknown subjects, modified signatures, unavailable or oversized responses, authorization changes, rejected profile writes, cross-workspace requests, SSE closure, family logout and independent new grants. No external identity provider."
   },
   "schemaUpgrade": {
-    "version": 11,
+    "version": 12,
     "workspaceMigration": "database/mysql/migrations/0005_workspace_changes/up.sql",
     "reviewMigration": "database/mysql/migrations/0006_publication_reviews/up.sql",
     "generationMigration": "database/mysql/migrations/0007_generated_cases/up.sql",
     "keyMigration": "database/mysql/migrations/0008_workspace_keys/up.sql",
     "auditMigration": "database/mysql/migrations/0009_client_audit/up.sql",
     "notificationsMigration": "database/mysql/migrations/0010_notifications/up.sql",
-    "migration": "database/mysql/migrations/0011_employees/up.sql",
+    "migration": "database/mysql/migrations/0012_member_roles/up.sql",
+    "employeesMigration": "database/mysql/migrations/0011_employees/up.sql",
     "clientAudit": "crates/server/control/src/client_audit.rs",
     "clientAuditTest": "tests/integration/server/client-audit.mjs",
     "review": "crates/server/control/src/reviews.rs",
@@ -350,12 +358,12 @@
     "organization": "crates/server/control/src/organization.rs",
     "workspaceTest": "tests/integration/server/workspaces.mjs",
     "workspaceWeb": "tests/e2e/browser/journeys/rust-workspaces.mjs",
-    "inventorySha256": "6c7ff5abdcd7f7250dac1d99c0539f9f9119bb51f2555086ec8f583855479462",
+    "inventorySha256": "67654bcb74972bc7e931e2cf7ac92f0b0316522142ca62b3233d324f6a8acab1",
     "drift": "tests/integration/distributed/schema.sh",
     "inventory": "database/mysql/column-inventory.sql",
-    "columns": 746,
+    "columns": 755,
     "script": "tests/integration/distributed/recovery.sh",
-    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation. On v8, fresh, upgraded and interrupted migrations passed doctor with 684 columns. Verified column drift rejection, repair and cross-log recovery. Built React Web UI kept workspace keys and rejected a stale rename in two Chromium tabs with both the initial English locale and a saved zh/dark preference. This journey does not assert UI05 or full route coverage. Fresh v9, v8 upgrade, repeated DDL before recording v9, inventory drift, repair and signed recovery across log rotation verified with 698 columns. Two local APIs accepted the same client event IDs in reverse order. Conflicting replays rolled back. Fresh v10, v9 upgrade and repeated DDL yielded 722 columns. Verified drift rejection, repair and signed FILE recovery across log rotation. Fresh v11, upgraded v10 and interrupted v11 converged at 746 columns. Drift, repair and cross-log FILE recovery passed again."
+    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2. Fresh v5, upgraded v4, and a v4 schema with the v5 table precreated before recording the migration all produced the same 651-column inventory. Repeated migrate, drift rejection, repair and signed FILE recovery across log rotation passed on v5. Two API processes on one host returned identical concurrent creation receipts. One create, one rename, two receipts and two audit events remained after replay, stale revision and unauthorized writes. v6 had 664 columns and passed the same upgrade, interrupted DDL, drift, restore and two-API tests. v7 produced the same 676-column hash on fresh, upgraded and interrupted schemas. Repeated doctor against temporary drift and the repaired column, and recovered a v7 signed FILE backup across binary log rotation. On v8, fresh, upgraded and interrupted migrations passed doctor with 684 columns. Verified column drift rejection, repair and cross-log recovery. Built React Web UI kept workspace keys and rejected a stale rename in two Chromium tabs with both the initial English locale and a saved zh/dark preference. This journey does not assert UI05 or full route coverage. Fresh v9, v8 upgrade, repeated DDL before recording v9, inventory drift, repair and signed recovery across log rotation verified with 698 columns. Two local APIs accepted the same client event IDs in reverse order. Conflicting replays rolled back. Fresh v10, v9 upgrade and repeated DDL yielded 722 columns. Verified drift rejection, repair and signed FILE recovery across log rotation. Fresh v11, upgraded v10 and interrupted v11 converged at 746 columns. Drift, repair and cross-log FILE recovery passed again. Fresh v12, a v11 upgrade and a replay after pre-applying v12 twice agreed on the 755-column inventory. The upgrade of an initialized v11 schema advanced its administrator from revision 1 to owner revision 2 and a repeat migration left it unchanged. The drift probe rejected a renamed column and recovered after repair. The signed FILE recovery probe crossed a binlog rotation and rejected a mismatched checkpoint."
   },
   "recovery": {
     "script": "tests/integration/distributed/recovery.sh",
@@ -374,7 +382,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、工作区成员管理及完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、五种工作区角色、成员修订并发、停用恢复和移除、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、工作区邀请界面及自定义权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器、可视审批及编译器制品外存"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、预检与分页、快照摘要、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "全功能离线发行包复验"],
@@ -384,7 +392,7 @@
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],
     "R10": ["crates/server/delivery/src/tests.rs", "按账户隔离的站内通知、邀请接受、已读确认与私有回复，网页与 OAuth 桌面审计收件、管理与工作区审计查询、SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第十一版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第十二版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [

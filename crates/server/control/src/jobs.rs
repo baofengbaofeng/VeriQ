@@ -18,7 +18,12 @@ pub(super) async fn workspace(
 ) -> Result<Response> {
     let w = a.w;
     let actor = a.uid.to_string();
-    checked(r.method == "GET" || a.edit, FORBIDDEN)?;
+    checked(
+        r.method == "GET"
+            || a.edit
+            || (a.execute && matches!(p, ["runs"] | ["attempts", _, "cancel" | "retry"])),
+        FORBIDDEN,
+    )?;
     match (r.method, p) {
         ("POST", ["publications"]) => reviews::submit(db, r, a).await,
         ("GET", ["compilations"]) => reviews::pending(db, r, a).await,
@@ -27,7 +32,8 @@ pub(super) async fn workspace(
         ("POST", ["runs"]) => {
             let input: Run = parse(r.body)?;
             checked(
-                !input.request_id.is_nil()
+                (!input.debug || a.edit)
+                    && !input.request_id.is_nil()
                     && !input.publication_id.is_nil()
                     && !input.matrix.is_empty()
                     && input.matrix.len() <= 100

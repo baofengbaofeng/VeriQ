@@ -221,14 +221,13 @@ pub(super) async fn handle(
 
 // The picker is intentionally scoped to active workspace members.
 pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
-    checked(a.edit, FORBIDDEN)?;
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Page {
         page: Option<i64>,
         size: Option<i64>,
         q: Option<String>,
-        user_id: Option<String>,
+        user_id: Option<Uuid>,
         active: Option<bool>,
         user_disabled: Option<bool>,
         sort: Option<String>,
@@ -237,27 +236,48 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     let page = input.page.unwrap_or(1);
     let size = input.size.unwrap_or(25);
     let search = input.q.unwrap_or_default();
-    let uid = input.user_id.unwrap_or_default();
+    let uid = input.user_id.map(|id| id.to_string());
     checked(
-        (1..=10000000).contains(&page)
-            && (1..=100).contains(&size)
-            && search.len() <= 512
-            && uid.len() <= 45
-            && input.active != Some(false),
+        (1..=10000000).contains(&page) && (1..=100).contains(&size) && search.len() <= 512,
         INVALID,
     )?;
-    let order = match input.sort.as_deref() {
-        None | Some("" | "createdAt:desc") => "m.id DESC",
-        Some("createdAt:asc") => "m.id",
-        _ => return Err(INVALID),
-    };
+    let mut order = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for term in input
+        .sort
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+    {
+        let (name, dir) = term.split_once(':').ok_or(INVALID)?;
+        checked(seen.insert(name), INVALID)?;
+        let col = match name {
+            "createdAt" => "m.created_at",
+            "role" => "m.role",
+            "status" => "m.deleted",
+            _ => return Err(INVALID),
+        };
+        let direction = match dir {
+            "asc" => "ASC",
+            "desc" => "DESC",
+            _ => return Err(INVALID),
+        };
+        order.push(format!("{col} {direction}"));
+    }
+    order.push("m.id DESC".to_owned());
+    let order = order.join(",");
     let cond = " FROM memberships m JOIN accounts a ON a.id=m.account_id AND a.deleted=0
         LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
         LEFT JOIN account_security sec ON sec.account_id=a.id
-        WHERE m.workspace_id=? AND m.deleted=0 AND (? IS NULL OR IFNULL(sec.disabled,0)=?) AND (?='' OR a.public_id=?)
+        LEFT JOIN membership_suspensions ms ON ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0
+        WHERE m.workspace_id=? AND (m.deleted=0 OR ms.id IS NOT NULL) AND a.password_hash<>'SERVICE_DISABLED'
+        AND (? IS NULL OR m.deleted<>?) AND (? IS NULL OR IFNULL(sec.disabled,0)=?) AND (? IS NULL OR a.public_id=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',a.email,p.display_name)))>0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
         .bind(a.w)
+        .bind(input.active)
+        .bind(input.active)
         .bind(input.user_disabled)
         .bind(input.user_disabled)
         .bind(&uid)
@@ -265,9 +285,9 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
         .bind(&search)
         .fetch_one(&mut *db)
         .await?;
-    let rows=query(&format!("SELECT a.public_id,a.email,COALESCE(p.display_name,a.email) AS label,CAST(IFNULL(sec.disabled,0) AS SIGNED) AS blocked,m.role{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
-        .bind(a.w).bind(input.user_disabled).bind(input.user_disabled).bind(&uid).bind(&uid).bind(&search).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
-    let items=rows.iter().map(|v|json!({"userId":v.get::<String,_>("public_id"),"email":v.get::<String,_>("email"),"displayName":v.get::<String,_>("label"),"role":v.get::<String,_>("role"),"status":"ACTIVE","userDisabled":v.get::<i64,_>("blocked")==1})).collect::<Vec<_>>();
+    let rows=query(&format!("SELECT a.public_id,a.email,COALESCE(p.display_name,a.email) AS label,CAST(IFNULL(sec.disabled,0) AS SIGNED) AS blocked,m.role,m.deleted,m.revision{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
+        .bind(a.w).bind(input.active).bind(input.active).bind(input.user_disabled).bind(input.user_disabled).bind(&uid).bind(&uid).bind(&search).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let items=rows.iter().map(|v|json!({"userId":v.get::<String,_>("public_id"),"email":v.get::<String,_>("email"),"displayName":v.get::<String,_>("label"),"role":v.get::<String,_>("role"),"status":if v.get::<bool,_>("deleted"){"DISABLED"}else{"ACTIVE"},"revision":v.get::<i64,_>("revision"),"userDisabled":v.get::<i64,_>("blocked")==1})).collect::<Vec<_>>();
     Ok(response(
         json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
     ))

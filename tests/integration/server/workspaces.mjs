@@ -40,7 +40,7 @@ assert.deepEqual((await call(a, "workspaces?q=" + create.key, admin)).items, [on
 await call(a, "workspaces", admin, { ...create, requestId: randomUUID() }, 409);
 await call(a, "workspaces", admin, { ...create, key: "switched" }, 409);
 assert.equal(one.name, create.name);
-assert.equal(one.role, "ADMIN");
+assert.equal(one.role, "OWNER");
 assert.notEqual(one.workspaceId, original);
 assert.equal((await listing()).total, before.total + 1);
 await call(a, "workspaces", admin, { ...create, name: "different" }, 409);

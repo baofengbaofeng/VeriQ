@@ -26,16 +26,16 @@ fn canonical(name: &str) -> Result<&str> {
     Ok(clean)
 }
 
-async fn receipt(db: &mut Db, wid: &str, name: &str, revision: i64) -> Result<Response> {
+async fn receipt(db: &mut Db, uid: i64, wid: &str, name: &str, revision: i64) -> Result<Response> {
     let row = query(
-        "SELECT COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
-        FROM workspaces w LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
+        "SELECT m.role,COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
+        FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.account_id=? AND m.deleted=0 LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
     )
-    .bind(wid)
+    .bind(uid).bind(wid)
     .fetch_one(db)
     .await?;
     Ok(response(
-        json!({"workspaceId":wid,"name":name,"role":"ADMIN","revision":revision,
+        json!({"workspaceId":wid,"name":name,"role":row.get::<String,_>("role"),"revision":revision,
         "key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at"))}),
     ))
 }
@@ -116,7 +116,7 @@ pub(super) async fn change(
         checked(prior.get::<Vec<u8>, _>("request_hash") == hash, CONFLICT)?;
         let wid = prior.get::<String, _>("public_id");
         checked(auth::access(db, uid, &wid).await?.admin, FORBIDDEN)?;
-        return receipt(db, &wid, prior.get("name"), prior.get("revision")).await;
+        return receipt(db, uid, &wid, prior.get("name"), prior.get("revision")).await;
     }
 
     let (w, wid) = if let (Some(w), Some(wid)) = (workspace, target) {
@@ -144,7 +144,7 @@ pub(super) async fn change(
                 .last_insert_id() as i64;
         query(
             "INSERT INTO memberships(workspace_id,account_id,role,created_by,updated_by)
-            VALUES(?,?,'ADMIN',?,?)",
+            VALUES(?,?,'OWNER',?,?)",
         )
         .bind(w)
         .bind(uid)
@@ -162,5 +162,5 @@ pub(super) async fn change(
         VALUES(?,?,?,?,?,?,?)")
         .bind(w).bind(base+1).bind(key).bind(hash).bind(name).bind(uid).bind(uid).execute(&mut *db).await?;
     audit(db, w, &uid.to_string(), action, &wid, r.rid).await?;
-    receipt(db, &wid, name, base + 1).await
+    receipt(db, uid, &wid, name, base + 1).await
 }

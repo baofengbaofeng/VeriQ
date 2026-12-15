@@ -50,7 +50,7 @@ impl Filter {
                 "disabled" => "blocked",
                 "systemAdmin" => "is_admin",
                 "role" if self.workspace_id.is_some() => "m.role",
-                "membership" if self.workspace_id.is_some() => "(m.id IS NOT NULL)",
+                "membership" if self.workspace_id.is_some() => "(IFNULL(m.deleted,1)=0)",
                 _ => return Err(INVALID),
             };
             let direction = match dir {
@@ -68,10 +68,10 @@ impl Filter {
         if count {
             q.push("COUNT(*)");
         } else {
-            q.push(FIELDS).push(",m.role");
+            q.push(FIELDS).push(",m.role,m.revision,m.deleted");
         }
         q.push(PEOPLE).push(" LEFT JOIN workspaces w ON w.public_id=").push_bind(self.workspace_id.map(|v|v.to_string()))
-        .push(" AND w.deleted=0 LEFT JOIN memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND m.deleted=0").push(BASE);
+        .push(" AND w.deleted=0 LEFT JOIN memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND (m.deleted=0 OR EXISTS(SELECT 1 FROM membership_suspensions ms WHERE ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0))").push(BASE);
         if !self.q.is_empty() {
             q.push(" AND LOCATE(LOWER(")
                 .push_bind(self.q.trim().to_string())
@@ -105,9 +105,9 @@ impl Filter {
             checked(matches!(value.as_str(), "member" | "non-member"), INVALID)?;
             if self.workspace_id.is_some() {
                 q.push(if value == "member" {
-                    " AND m.id IS NOT NULL"
+                    " AND m.deleted=0"
                 } else {
-                    " AND m.id IS NULL"
+                    " AND (m.id IS NULL OR m.deleted=1)"
                 });
             }
         }
@@ -143,7 +143,8 @@ async fn list(db: &mut Db, args: &str) -> Result<Response> {
         .map(|row| {
             let mut value = person(row);
             let role: Option<String> = row.get("role");
-            value["isMember"] = json!(role.is_some());
+            value["isMember"] = json!(role.is_some() && !row.get::<bool, _>("deleted"));
+            value["membershipRevision"] = json!(row.get::<Option<i64>, _>("revision"));
             value["role"] = json!(role);
             value
         })
@@ -225,16 +226,15 @@ async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Resp
     Ok((StatusCode::CREATED, Json(employee(db, pk).await?)).into_response())
 }
 async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
-    // ADMIN is the highest authority on installations predating explicit owner grants.
     let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
-    WHERE m.account_id=? AND m.role IN ('ADMIN','OWNER') AND m.deleted=0 AND w.deleted=0 ORDER BY w.id FOR UPDATE")
+    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 ORDER BY w.id FOR UPDATE")
     .bind(target).fetch_all(&mut *db).await?;
     for workspace in held {
         checked(
             query(
                 "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
         LEFT JOIN account_security s ON s.account_id=a.id
-        WHERE m.workspace_id=? AND m.account_id<>? AND m.role IN ('ADMIN','OWNER') AND m.deleted=0
+        WHERE m.workspace_id=? AND m.account_id<>? AND m.role='OWNER' AND m.deleted=0
         AND a.deleted=0 AND IFNULL(s.disabled,0)=0 ORDER BY m.id LIMIT 1 FOR SHARE",
             )
             .bind(workspace)

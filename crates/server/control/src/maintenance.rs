@@ -34,7 +34,9 @@ const OBSERVATIONS: &str =
 const NOTIFICATIONS: &str =
     include_str!("../../../../database/mysql/migrations/0010_notifications/up.sql");
 const EMPLOYEES: &str = include_str!("../../../../database/mysql/migrations/0011_employees/up.sql");
-const MIGRATIONS: [(i64, &str); 11] = [
+const MEMBER_ROLES: &str =
+    include_str!("../../../../database/mysql/migrations/0012_member_roles/up.sql");
+const MIGRATIONS: [(i64, &str); 12] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -46,6 +48,7 @@ const MIGRATIONS: [(i64, &str); 11] = [
     (9, OBSERVATIONS),
     (10, NOTIFICATIONS),
     (11, EMPLOYEES),
+    (12, MEMBER_ROLES),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -134,7 +137,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "6c7ff5abdcd7f7250dac1d99c0539f9f9119bb51f2555086ec8f583855479462",
+            == "67654bcb74972bc7e931e2cf7ac92f0b0316522142ca62b3233d324f6a8acab1",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -191,7 +194,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
     let mut tx = app.pool.begin().await?;
-    let allowed=query("SELECT m.id FROM memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
+    let allowed=query("SELECT m.id FROM memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND m.role IN ('OWNER','ADMIN','EDITOR') AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let current=query("SELECT * FROM compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
@@ -362,7 +365,7 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
 }
 pub(super) async fn metrics(db: &mut Db, uid: i64) -> Result<Response> {
     // Never grant global installation metrics to an administrator of only one workspace.
-    let count:i64=query_scalar("SELECT COUNT(*) FROM workspaces w WHERE w.deleted=0 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.workspace_id=w.id AND account_id=? AND role='ADMIN' AND m.deleted=0)").bind(uid).fetch_one(&mut *db).await?;
+    let count:i64=query_scalar("SELECT COUNT(*) FROM workspaces w WHERE w.deleted=0 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.workspace_id=w.id AND account_id=? AND role IN ('OWNER','ADMIN') AND m.deleted=0)").bind(uid).fetch_one(&mut *db).await?;
     checked(count == 0, FORBIDDEN)?;
     let mut output = String::new();
     for (name, sql) in [

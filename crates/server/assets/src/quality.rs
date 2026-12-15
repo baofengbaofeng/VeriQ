@@ -104,7 +104,7 @@ impl Context<'_> {
         let assignee: i64 = sqlx::query_scalar(
             "SELECT a.id FROM accounts a
             JOIN memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
-            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND m.role IN ('ADMIN','EDITOR') FOR SHARE",
+            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND m.role IN ('OWNER','ADMIN','EDITOR') FOR SHARE",
         )
         .bind(self.workspace)
         .bind(request.assignee_id.to_string())

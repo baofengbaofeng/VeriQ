@@ -50,6 +50,7 @@ assert.equal(
 );
 const denied = await call(system + q + "&outcome=denied&workspaceId=" + workspaceId, token);
 assert.equal(denied.total, 1);
+assert.equal((await call(local + q + "&outcome=denied", token)).total, 1);
 assert.equal(denied.items[0].action, "ui.403.viewReports");
 assert.equal(denied.items[0].actorId, viewer.accountId);
 assert.equal(denied.items[0].workspaceId, workspaceId);

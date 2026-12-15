@@ -122,6 +122,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "devices", _, "credential-delivery"] => {
             "/api/v1/workspaces/{id}/devices/{id}/credential-delivery"
         }
+        ["workspaces", _, "members", _] => "/api/v1/workspaces/{id}/members/{id}",
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",

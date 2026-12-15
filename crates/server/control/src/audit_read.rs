@@ -231,10 +231,8 @@ pub(super) async fn read(
     let mut f: Filters = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     let mut security = true;
     let scope = if let Some(id) = wid {
-        auth::access(db, uid, id).await?;
+        security = auth::access(db, uid, id).await?.owner;
         checked(f.workspace_id.is_none(), INVALID)?;
-        // No owner-specific security grant in the current workspace roles.
-        security = false;
         Some(id.to_string())
     } else {
         checked(r.employee.is_none() && query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")

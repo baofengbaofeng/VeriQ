@@ -95,7 +95,8 @@ try {
     const employee = randomUUID() + "@example.test";
     await first.locator("#new-user-email").fill(employee);
     await first.locator("#new-user-name").fill("Test colleague");
-    await first.locator("#new-user-password").fill(randomUUID());
+    const employeePassword = randomUUID();
+    await first.locator("#new-user-password").fill(employeePassword);
     const result = first.waitForResponse(
         (r) => r.url() === baseURL + "/api/v1/admin/users" && r.request().method() === "POST",
     );
@@ -103,6 +104,34 @@ try {
     assert.equal((await result).status(), 201);
     await success(first);
     await expect(first.locator(".vq-admin-user-email").filter({ hasText: employee })).toBeVisible();
+    const csrf = (await context.cookies()).find((c) => c.name === "veriq_csrf").value;
+    const invitation = await context.request.post(endpoint + "/identity/invite", {
+        headers: { "x-csrf-token": csrf, origin: baseURL },
+        data: { email: employee, role: "VIEWER" },
+    });
+    assert.equal(invitation.status(), 200);
+    const joined = await context.request.post(baseURL + "/api/v1/identity/accept-invite", {
+        data: { token: (await invitation.json()).token, password: employeePassword },
+    });
+    assert.equal(joined.status(), 200);
+    await first.goto("/workspaces?tab=members");
+    await expect(picker(first)).toHaveAttribute("data-workspace-id", workspace.workspaceId);
+    const row = first.locator("tbody tr").filter({ hasText: employee });
+    await button(row, /^(?:编辑成员关系|Edit membership)$/).click();
+    const editor = first.getByRole("dialog", { name: /^(?:编辑成员关系|Edit membership)$/ });
+    await editor.getByRole("combobox").last().click();
+    await first.getByRole("option").last().click();
+    const mutation = first.waitForResponse(
+        (r) => r.request().method() === "PUT" && r.url().startsWith(endpoint + "/members/"),
+    );
+    await button(editor, /^(?:保存成员|Save member)$/).click();
+    const change = await mutation;
+    assert.equal(change.status(), 200);
+    assert.deepEqual(change.request().postDataJSON(), { expectedRevision: 1, role: "VIEWER", status: "DISABLED" });
+    await success(first);
+    const inactive = await context.request.get(endpoint + "/members?active=false");
+    assert.equal((await inactive.json()).items[0].email, employee);
+    console.log("PASS React membership revision and employee suspension");
     await first.goto("/notifications");
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);

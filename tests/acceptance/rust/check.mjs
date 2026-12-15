@@ -204,6 +204,10 @@ assert.equal(
     true,
 );
 assert.ok(setupApi.post.responses["201"]);
+const memberApi = spec.paths["/api/v1/workspaces/{wid}/members/{id}"];
+for (const verb of ["put", "delete"])
+    assert.ok(memberApi[verb].requestBody.content["application/json"].schema.required.includes("expectedRevision"));
+for (const path of [matrix.memberRoles.source, matrix.memberRoles.test]) assert.ok(existsSync(join(root, path)));
 const employeesApi = spec.paths["/api/v1/admin/users"];
 assert.ok(employeesApi.post.responses["201"]);
 assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);
@@ -228,6 +232,7 @@ for (const path of [
     schema.keyMigration,
     schema.auditMigration,
     schema.notificationsMigration,
+    schema.employeesMigration,
     schema.migration,
     schema.organization,
     schema.clientAudit,
@@ -242,8 +247,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 11);
-assert.equal(schema.columns, 746);
+assert.equal(schema.version, 12);
+assert.equal(schema.columns, 755);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -253,6 +258,7 @@ for (const migration of [
     schema.keyMigration,
     schema.auditMigration,
     schema.notificationsMigration,
+    schema.employeesMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));

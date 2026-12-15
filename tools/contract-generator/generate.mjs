@@ -392,9 +392,58 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
                 ...person.properties,
                 role: { type: ["string", "null"], enum: [...roles, null] },
                 isMember: bool,
+                membershipRevision: { type: ["integer", "null"], minimum: 1 },
             }),
         },
     });
+    const members = ws + "members";
+    const memberPath = members + "/{id}";
+    const expectedRevision = { type: "integer", minimum: 1 };
+    const role = { type: "string", enum: roles };
+    const status = { type: "string", enum: ["ACTIVE", "DISABLED"] };
+    const member = object({
+        userId: identifier,
+        email,
+        displayName,
+        userDisabled: bool,
+        role,
+        status,
+        revision: expectedRevision,
+    });
+    paths[members].get.responses["200"].content = {
+        "application/json": {
+            schema: object({
+                page: count,
+                size: count,
+                total: count,
+                totalPages: count,
+                items: { type: "array", items: member },
+            }),
+        },
+    };
+    for (const [name, schema] of Object.entries({
+        page: { type: "integer", minimum: 1, maximum: 10000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        userId: identifier,
+        active: bool,
+        userDisabled: bool,
+        sort: {
+            type: "string",
+            pattern: "^(?:(?:createdAt|role|status):(?:asc|desc)(?:,(?:createdAt|role|status):(?:asc|desc))*)?$",
+        },
+    }))
+        paths[members].get.parameters.push({ name, in: "query", schema });
+    path("put", memberPath, "session", object({ role, status, expectedRevision }));
+    path("delete", memberPath, "session", object({ expectedRevision }));
+    for (const [method, output] of [
+        ["put", member],
+        ["delete", object({})],
+    ]) {
+        const operation = paths[memberPath][method];
+        for (const param of operation.parameters) param.schema = identifier;
+        operation.responses["200"].content = { "application/json": { schema: output } };
+    }
     const patch = {
         type: "object",
         minProperties: 1,
