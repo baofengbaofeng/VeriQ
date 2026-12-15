@@ -212,9 +212,12 @@ impl Context<'_> {
                     readable(&locator, 1024)?;
                 }
             }
-            "SCRIPT" | "FLOW" | "ASSERTION" | "FIXTURE" => {
+            "CASE" | "SCRIPT" | "FLOW" | "ASSERTION" | "FIXTURE" => {
                 let script: Script = parse(request.body.clone())?;
                 readable(&script.source, 2 * 1024 * 1024)?;
+                if request.kind == "CASE" && script.source.len() > 262144 {
+                    return Err(INVALID);
+                }
             }
             "SUITE" => {
                 let suite: Suite = parse(request.body.clone())?;

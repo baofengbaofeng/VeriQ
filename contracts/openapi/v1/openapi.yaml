@@ -1644,6 +1644,111 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/ai/save-generated-case": {
+      "post": {
+        "operationId": "post__api_v1_workspaces_wid_ai_save_generated_case",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": [],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "requestId",
+                  "turnId",
+                  "key",
+                  "title",
+                  "expectedRevision",
+                  "expectedSha256",
+                  "dependencies"
+                ],
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "turnId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "expectedSha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "dependencies": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "maxItems": 128,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Confirm the SHA-256 of the completed visible answer, save only its TypeScript source as a shared draft, and keep conversation provenance private."
+      }
+    },
     "/api/v1/workspaces/{wid}/assets/{action}": {
       "post": {
         "operationId": "post__api_v1_workspaces_wid_assets_action_",
@@ -2047,73 +2152,131 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "title",
-                  "source"
-                ],
-                "properties": {
-                  "requestId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "not": {
-                      "const": "00000000-0000-0000-0000-000000000000"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "title",
+                      "source"
+                    ],
+                    "properties": {
+                      "requestId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "\\S"
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 262144,
+                        "pattern": "\\S",
+                        "description": "UTF-8, maximum 262144 bytes"
+                      },
+                      "engineId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          null,
+                          "node24-playwright1.65.0-chromium1254-linux-x64",
+                          "node24-playwright1.65.0-chromium1254-darwin-arm64",
+                          "node24-playwright1.65.0-chromium1254-darwin-x64",
+                          "node24-playwright1.65.0-chromium1254-win32-x64"
+                        ]
+                      },
+                      "timeoutMs": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1000,
+                        "maximum": 3600000
+                      },
+                      "resourceKey": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
+                      },
+                      "dependencies": {
+                        "type": "array",
+                        "maxItems": 128,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      }
                     }
                   },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200,
-                    "pattern": "\\S"
-                  },
-                  "source": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 262144,
-                    "pattern": "\\S",
-                    "description": "UTF-8, maximum 262144 bytes"
-                  },
-                  "engineId": {
-                    "type": [
-                      "string",
-                      "null"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "caseVersionId",
+                      "requestId"
                     ],
-                    "enum": [
-                      null,
-                      "node24-playwright1.65.0-chromium1254-linux-x64",
-                      "node24-playwright1.65.0-chromium1254-darwin-arm64",
-                      "node24-playwright1.65.0-chromium1254-darwin-x64",
-                      "node24-playwright1.65.0-chromium1254-win32-x64"
-                    ]
-                  },
-                  "timeoutMs": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "minimum": 1000,
-                    "maximum": 3600000
-                  },
-                  "resourceKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "minLength": 1,
-                    "maxLength": 200,
-                    "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
-                  },
-                  "dependencies": {
-                    "type": "array",
-                    "maxItems": 128,
-                    "uniqueItems": true,
-                    "items": {
-                      "type": "string",
-                      "format": "uuid"
+                    "properties": {
+                      "requestId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                      },
+                      "caseVersionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                      },
+                      "engineId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          null,
+                          "node24-playwright1.65.0-chromium1254-linux-x64",
+                          "node24-playwright1.65.0-chromium1254-darwin-arm64",
+                          "node24-playwright1.65.0-chromium1254-darwin-x64",
+                          "node24-playwright1.65.0-chromium1254-win32-x64"
+                        ]
+                      },
+                      "timeoutMs": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1000,
+                        "maximum": 3600000
+                      },
+                      "resourceKey": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
+                      }
                     }
                   }
-                }
+                ]
               }
             }
           }

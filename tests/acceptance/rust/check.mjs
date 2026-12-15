@@ -165,10 +165,37 @@ for (const path of [
     assert.ok(existsSync(join(root, path)), path);
 }
 const schema = matrix.schemaUpgrade;
-for (const path of [schema.migration, schema.organization, schema.workspaceTest])
+for (const path of [
+    schema.migration,
+    schema.organization,
+    schema.workspaceTest,
+    schema.reviewMigration,
+    schema.workspaceMigration,
+    schema.review,
+    schema.reviewTest,
+    schema.generation,
+    schema.generationTest,
+])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 5);
-assert.equal(schema.columns, 651);
+assert.equal(schema.version, 7);
+assert.equal(schema.columns, 676);
+const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
+assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
+for (const migration of [schema.workspaceMigration, schema.reviewMigration, schema.migration]) {
+    assert.ok(manifest.includes(migration));
+    assert.ok(readFileSync(join(root, schema.script), "utf8").includes(migration));
+}
+const operation = (action) =>
+    spec.paths["/api/v1/workspaces/{wid}/" + action].post.requestBody.content["application/json"].schema;
+const generated = operation("ai/save-generated-case");
+assert.equal(generated.additionalProperties, false);
+assert.deepEqual(Object.keys(generated.properties), generated.required);
+assert.ok(!Object.hasOwn(generated.properties, "source"));
+assert.deepEqual(operation("compilations/{id}/review").properties.decision.enum, ["APPROVED", "REJECTED"]);
+const [inline, selected] = operation("publications").oneOf;
+assert.ok(inline.required.includes("source"));
+assert.ok(selected.required.includes("caseVersionId") && !Object.hasOwn(selected.properties, "source"));
+assert.equal(operation("runs").properties.debug.default, false);
 assert.match(schema.inventorySha256, /^[0-9a-f]{64}$/);
 assert.ok(
     readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8").includes(schema.inventorySha256),

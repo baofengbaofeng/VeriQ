@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS generated_cases (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal confirmation identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    turn_id BIGINT NOT NULL COMMENT 'Private settled source turn',
+    version_id BIGINT NOT NULL COMMENT 'Immutable shared case draft',
+    request_key VARCHAR(45) NOT NULL COMMENT 'Author confirmation UUID',
+    request_hash BINARY(32) NOT NULL COMMENT 'Canonical confirmed operation including expected revision and answer digest',
+    answer_hash BINARY(32) NOT NULL COMMENT 'Exact visible answer before removing a single code fence',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Retirement flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Confirming conversation owner',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last acting employee',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Updated at',
+    UNIQUE(workspace_id,turn_id),
+    UNIQUE(workspace_id,version_id),
+    UNIQUE(workspace_id,created_by,request_key),
+    CONSTRAINT fk_generated_case_turn FOREIGN KEY(workspace_id,turn_id) REFERENCES turns(workspace_id,id),
+    CONSTRAINT fk_generated_case_version FOREIGN KEY(workspace_id,version_id) REFERENCES asset_versions(workspace_id,id),
+    CONSTRAINT fk_generated_case_author FOREIGN KEY(created_by) REFERENCES accounts(id)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Private provenance and save receipts for generated cases';

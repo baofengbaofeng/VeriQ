@@ -1,5 +1,6 @@
 //! Private model turns and reviewable writes shared by HTTP and MCP.
 mod approval;
+mod generation;
 mod model;
 mod turns;
 
@@ -111,6 +112,7 @@ pub async fn dispatch(
         "grant-mcp" | "revoke-mcp" | "approval" | "decide" | "propose" | "apply" => {
             approval::command(&mut tx, a, action, input).await?
         }
+        "save-generated-case" => generation::save(&mut tx, a, input).await?,
         _ => turns::command(&mut tx, a, action, input, &mut pending).await?,
     };
     tx.commit().await?;

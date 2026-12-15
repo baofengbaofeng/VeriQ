@@ -43,7 +43,47 @@ fn fingerprint(w: i64, uid: i64, fields: Value) -> Vec<u8> {
 }
 
 pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
-    let data: Publication = parse(r.body)?;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct VersionSelection {
+        request_id: Uuid,
+        case_version_id: Uuid,
+        engine_id: Option<String>,
+        timeout_ms: Option<i32>,
+        resource_key: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Submission {
+        Draft(Publication),
+        Version(VersionSelection),
+    }
+    let data = match parse(r.body)? {
+        Submission::Draft(draft) => draft,
+        Submission::Version(v) => {
+            let version = veriq_assets::dispatch(
+                db,
+                a.w,
+                a.uid,
+                "get-version",
+                json!({"id":v.case_version_id}),
+            )
+            .await?;
+            checked(version["kind"] == "CASE", INVALID)?;
+            Publication {
+                request_id: v.request_id,
+                engine_id: v.engine_id,
+                timeout_ms: v.timeout_ms,
+                resource_key: v.resource_key,
+                title: version["title"].as_str().ok_or(INVALID)?.to_owned(),
+                source: version["body"]["source"]
+                    .as_str()
+                    .ok_or(INVALID)?
+                    .to_owned(),
+                dependencies: vec![v.case_version_id],
+            }
+        }
+    };
     let engine = data.engine_id.as_deref().unwrap_or(ENGINE);
     let timeout = data.timeout_ms.unwrap_or(60000);
     checked(

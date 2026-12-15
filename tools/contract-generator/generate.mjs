@@ -199,6 +199,24 @@ for (const [action, fields] of Object.entries({
         properties: fields,
     });
 }
+const uuid = { type: "string", format: "uuid", not: { const: "00000000-0000-0000-0000-000000000000" } };
+const generatedCase = {
+    requestId: uuid,
+    turnId: uuid,
+    key: { ...source, pattern: "^\\S(?:[\\s\\S]*\\S)?$" },
+    title: { ...source, maxLength: 200 },
+    expectedRevision: { type: "integer", minimum: 0 },
+    expectedSha256: sha256,
+    dependencies: { type: "array", uniqueItems: true, maxItems: 128, items: { type: "string", format: "uuid" } },
+};
+path("post", ws + "ai/save-generated-case", "session", {
+    type: "object",
+    additionalProperties: false,
+    required: Object.keys(generatedCase),
+    properties: generatedCase,
+});
+paths[ws + "ai/save-generated-case"].post.description =
+    "Confirm the SHA-256 of the completed visible answer, save only its TypeScript source as a shared draft, and keep conversation provenance private.";
 for (const name of [
     "assets/{action}",
     "ai/{action}",
@@ -211,7 +229,6 @@ for (const name of [
     "attempts/{id}/verify-shutdown",
 ])
     path("post", ws + name);
-const uuid = { type: "string", format: "uuid", not: { const: "00000000-0000-0000-0000-000000000000" } };
 path(
     "post",
     ws + "publications",
@@ -245,6 +262,19 @@ path(
     },
     202,
 );
+const publication = paths[ws + "publications"].post.requestBody.content["application/json"];
+const { engineId, timeoutMs, resourceKey } = publication.schema.properties;
+publication.schema = {
+    oneOf: [
+        publication.schema,
+        {
+            type: "object",
+            additionalProperties: false,
+            required: ["caseVersionId", "requestId"],
+            properties: { requestId: uuid, caseVersionId: uuid, engineId, timeoutMs, resourceKey },
+        },
+    ],
+};
 paths[ws + "publications"].post.description =
     "Editors submit for review. Administrators can publish directly. Reuse requestId on retry.";
 path("get", ws + "compilations");

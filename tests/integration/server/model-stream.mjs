@@ -6,12 +6,20 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isolatedApi } from "../distributed/isolated-api.mjs";
 
+import { generation } from "./generation.mjs";
+const source = 'export default async function test({ page }) { await page.setContent("<p>checkout</p>"); }';
+const answer = ["```typescript", source, "```"].join("\n");
 let calls = 0;
 let stream;
 const provider = createServer((req, res) => {
     req.resume();
     calls++;
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (calls === 3) {
+        const chunk = { choices: [{ delta: { content: answer }, finish_reason: "stop" }] };
+        res.end("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n");
+        return;
+    }
     stream = res;
     res.write('data: {"choices":[{"delta":{"content":"已确认","reasoning_content":"private"}}]}\r\n\r\n');
 });
@@ -61,12 +69,14 @@ try {
         await post("configure", { expectedRevision: 0, provider: "fixture", tokenLimit: 20000, maxOutput: 200 });
         const { id: conversationId } = await post("create-conversation", { title: "Stream recovery" });
         let spent = 0;
+        let interrupted;
         for (const withUsage of [false, true]) {
             const ask = { conversationId, prompt: "Draft a test", purpose: "generate", requestKey: randomUUID() };
             const preview = await post("preview", ask);
             assert.doesNotMatch(JSON.stringify(preview), /private|残缺|已确认/);
             ask.contextDigest = preview.contextDigest;
             const { turnId } = await post("send", ask);
+            interrupted = turnId;
             const cursor = { turnId, after: 0 };
             const first = await until(
                 () => post("events", cursor, alternate),
@@ -101,6 +111,8 @@ try {
             assert.equal(budget.policy.reserved, 0);
         }
         assert.equal(calls, 2);
+        await generation({ api, alternate, session, post, conversationId, interrupted, answer, source });
+        assert.equal(calls, 3);
         console.log(
             "PASS model stream interruption, committed-only SSE replay across APIs, single budget settlement with and without usage",
         );

@@ -39,6 +39,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "assets", "import-dataset"] => {
             "/api/v1/workspaces/{id}/assets/import-dataset"
         }
+        ["workspaces", _, "ai", "save-generated-case"] => {
+            "/api/v1/workspaces/{id}/ai/save-generated-case"
+        }
         ["workspaces", _, "assets", _] => "/api/v1/workspaces/{id}/assets/{action}",
         ["workspaces", _, "ai", _] => "/api/v1/workspaces/{id}/ai/{action}",
         ["workspaces", _, "identity", _] => "/api/v1/workspaces/{id}/identity/{action}",
