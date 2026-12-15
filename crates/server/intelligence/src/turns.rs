@@ -76,11 +76,25 @@ pub(super) async fn command(
 ) -> Result<Value> {
     let policy=query("SELECT provider,token_limit,max_output,revision FROM ai_budgets WHERE workspace_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).fetch_optional(&mut *db).await?;
-    // Expiry closes a lost attempt conservatively. A late worker cannot charge it again.
-    let expired=query("SELECT id FROM turns WHERE workspace_id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6) FOR UPDATE")
-        .bind(a.w).fetch_all(&mut *db).await?;
-    for row in expired {
-        settle(db, a.w, row.get("id"), "EXPIRED", None).await?;
+    // Do not take next-key locks across the entire workspace. Delta insertion
+    // reads the primary row before checking the composite foreign key. A
+    // locking secondary scan in the opposite order can deadlock that insert.
+    // Re-read each candidate under a primary lock before changing the ledger.
+    let candidates: Vec<i64> = query_scalar(
+        "SELECT id FROM turns
+        WHERE workspace_id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)
+        ORDER BY id",
+    )
+    .bind(a.w)
+    .fetch_all(&mut *db)
+    .await?;
+    for id in candidates {
+        let expired=query("SELECT id FROM turns FORCE INDEX (PRIMARY)
+            WHERE id=? AND workspace_id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6) FOR UPDATE")
+            .bind(id).bind(a.w).fetch_optional(&mut *db).await?;
+        if expired.is_some() {
+            settle(db, a.w, id, "EXPIRED", None).await?;
+        }
     }
     match action {
         "providers" => {
@@ -305,7 +319,7 @@ pub(super) async fn settle(
         .bind(w).bind(turn).fetch_optional(&mut *db).await? else{return Ok(())};
     let charge = usage.unwrap_or(reserve).clamp(0, reserve);
     let chunks: Vec<String> =
-        query_scalar("SELECT content FROM turn_events WHERE turn_id=? ORDER BY ordinal")
+        query_scalar("SELECT content FROM turn_events WHERE turn_id=? ORDER BY ordinal FOR SHARE")
             .bind(turn)
             .fetch_all(&mut *db)
             .await?;

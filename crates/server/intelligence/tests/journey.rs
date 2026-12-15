@@ -183,7 +183,25 @@ async fn run() {
         .unwrap();
     assert_eq!(history["items"][0]["answer"], "Result 内容");
     assert!(!history.to_string().contains("hidden"));
-    let budget = call("providers", json!({})).await.unwrap();
+    // A delta writer takes a shared primary-key lock before validating the
+    // composite foreign key. A polling request must not lock unrelated turns
+    // in the opposite order while looking for expired reservations.
+    let mut writer = pool.begin().await.unwrap();
+    let pk: i64 = query_scalar("SELECT id FROM turns WHERE public_id=?")
+        .bind(id.as_str().unwrap())
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+    query("SELECT id FROM turns WHERE id=? FOR SHARE")
+        .bind(pk)
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+    let budget = tokio::time::timeout(Duration::from_secs(3), call("providers", json!({})))
+        .await
+        .expect("expiry scan waited on an unexpired turn")
+        .unwrap();
+    writer.rollback().await.unwrap();
     assert_eq!(budget["policy"]["spent"], 17);
     assert_eq!(budget["policy"]["reserved"], 0);
     call(
