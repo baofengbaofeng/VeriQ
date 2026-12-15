@@ -1,0 +1,34 @@
+[package]
+name = "veriq-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util = "0.3"
+mongodb = { version = "=3.10.2", optional = true, default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
+oracle = { version = "0.6", optional = true }
+aes-gcm = "0.10"
+base64 = "0.22"
+chrono.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+roxmltree = "0.21"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, features = ["postgres"] }
+tokio.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zeroize = "1"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[test]]
+name = "asset_journey"
+path = "../../../tests/integration/assets/journey.rs"
+
+[features]
+mongodb = ["dep:mongodb"]
+oracle = ["dep:oracle"]

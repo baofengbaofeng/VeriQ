@@ -1,0 +1,343 @@
+//! Bounded extraction of citable locations from original requirement documents.
+//!
+//! The same budget spans all files in a revision. Read ZIP members in memory and never
+//! interpret formulas, macros, hyperlinks, external relationships or embedded objects.
+
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use roxmltree::{Document, Node, ParsingOptions};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Read},
+    time::{Duration, Instant},
+};
+
+const MIB: usize = 1 << 20;
+const INVALID: AssetError = bad("INVALID_DOCUMENT");
+const LIMIT: AssetError = bad("IMPORT_LIMIT");
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct File {
+    pub name: String,
+    pub data_base64: String,
+}
+
+impl File {
+    pub fn bytes(&self) -> Result<Vec<u8>> {
+        readable(&self.name, 255)?;
+        if self.name.contains(['/', '\\']) || matches!(self.name.as_str(), "." | "..") {
+            return Err(INVALID);
+        }
+        let bytes = STANDARD.decode(&self.data_base64).map_err(|_| INVALID)?;
+        if bytes.is_empty() || bytes.len() > 10 * MIB {
+            return Err(LIMIT);
+        }
+        Ok(bytes)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Import {
+    pub key: String,
+    pub title: String,
+    pub expected_revision: i64,
+    pub files: Vec<File>,
+}
+
+struct Extraction {
+    started: Instant,
+    remaining: usize,
+    text_bytes: usize,
+    locations: BTreeMap<String, String>,
+    file: String,
+}
+
+impl Extraction {
+    fn budget(&mut self, size: usize) -> Result<()> {
+        self.remaining = self.remaining.checked_sub(size).ok_or(LIMIT)?;
+        if self.started.elapsed() > Duration::from_secs(4) {
+            return Err(LIMIT);
+        }
+        Ok(())
+    }
+
+    fn cite(&mut self, location: String, text: &str) -> Result<()> {
+        self.budget(0)?;
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        self.text_bytes += text.len();
+        if self.locations.len() >= 10_000 || self.text_bytes > 2 * MIB || text.contains('\0') {
+            return Err(LIMIT);
+        }
+        let key = format!("{}#{location}", self.file);
+        if key.chars().count() > 512 || self.locations.insert(key, text.to_owned()).is_some() {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
+    fn extract(&mut self, file: &File) -> Result<()> {
+        let bytes = file.bytes()?;
+        self.file = file.name.clone();
+        let ext = file
+            .name
+            .rsplit_once('.')
+            .ok_or(INVALID)?
+            .1
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "txt" | "md" | "markdown" => {
+                self.budget(bytes.len())?;
+                for (i, line) in std::str::from_utf8(&bytes)
+                    .map_err(|_| INVALID)?
+                    .lines()
+                    .enumerate()
+                {
+                    self.cite(format!("line:{}", i + 1), line)?;
+                }
+            }
+            "docx" | "xlsx" | "xmind" => {
+                let parts = self.unpack(&bytes)?;
+                match ext.as_str() {
+                    "docx" => self.word(document(&parts, "word/document.xml")?)?,
+                    "xlsx" => self.excel(&parts)?,
+                    _ => self.xmind(&parts)?,
+                }
+            }
+            _ => return Err(INVALID),
+        }
+        Ok(())
+    }
+
+    fn unpack(&mut self, bytes: &[u8]) -> Result<BTreeMap<String, String>> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| INVALID)?;
+        if archive.len() > 256 {
+            return Err(LIMIT);
+        }
+        let mut parts = BTreeMap::new();
+        for i in 0..archive.len() {
+            let member = archive.by_index(i).map_err(|_| INVALID)?;
+            let name = member.name().map_err(|_| INVALID)?.into_owned();
+            if member.enclosed_name().is_none() || member.is_symlink() {
+                return Err(INVALID);
+            }
+            let size = usize::try_from(member.size()).map_err(|_| LIMIT)?;
+            self.budget(size)?;
+            if !(matches!(
+                name.as_str(),
+                "word/document.xml" | "xl/sharedStrings.xml" | "content.json" | "content.xml"
+            ) || name.starts_with("xl/worksheets/") && name.ends_with(".xml"))
+            {
+                continue;
+            }
+            // Refuse both exaggerated headers and streams expanding beyond their declared length.
+            let mut part = String::new();
+            member
+                .take(size as u64 + 1)
+                .read_to_string(&mut part)
+                .map_err(|_| INVALID)?;
+            if part.len() != size || parts.insert(name, part).is_some() {
+                return Err(INVALID);
+            }
+        }
+        Ok(parts)
+    }
+
+    fn word(&mut self, doc: Document<'_>) -> Result<()> {
+        let body = doc
+            .descendants()
+            .find(|n| n.has_tag_name("body"))
+            .ok_or(INVALID)?;
+        let (mut paragraph, mut table) = (0, 0);
+        for item in body.children() {
+            if item.has_tag_name("p") {
+                paragraph += 1;
+                self.cite(format!("paragraph:{paragraph}"), &text_runs(item))?;
+            } else if item.has_tag_name("tbl") {
+                table += 1;
+                for (row, tr) in item.children().filter(|n| n.has_tag_name("tr")).enumerate() {
+                    for (col, tc) in tr.children().filter(|n| n.has_tag_name("tc")).enumerate() {
+                        self.cite(
+                            format!("table:{table}:{}:{}", row + 1, col + 1),
+                            &text_runs(tc),
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn excel(&mut self, parts: &BTreeMap<String, String>) -> Result<()> {
+        let shared = if parts.contains_key("xl/sharedStrings.xml") {
+            document(parts, "xl/sharedStrings.xml")?
+                .root_element()
+                .children()
+                .filter(|n| n.has_tag_name("si"))
+                .map(text_runs)
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        for name in parts
+            .keys()
+            .filter(|name| name.starts_with("xl/worksheets/"))
+        {
+            let sheet = name.strip_prefix("xl/worksheets/").ok_or(INVALID)?;
+            let doc = document(parts, name)?;
+            for cell in doc.descendants().filter(|n| n.has_tag_name("c")) {
+                let address = cell.attribute("r").ok_or(INVALID)?;
+                let split = address.find(|c: char| c.is_ascii_digit()).ok_or(INVALID)?;
+                let (col, row) = address.split_at(split);
+                if !(1..=3).contains(&split)
+                    || !col.bytes().all(|b| b.is_ascii_uppercase())
+                    || (split == 3 && col > "XFD")
+                    || !matches!(row.parse::<u32>(), Ok(1..=1048576))
+                {
+                    return Err(INVALID);
+                }
+                // Formulas only contribute their cached result. No formula evaluation occurs.
+                let value = cell
+                    .children()
+                    .find(|n| n.has_tag_name("v"))
+                    .and_then(|v| v.text())
+                    .unwrap_or("");
+                let location = format!("{sheet}!{address}");
+                match cell.attribute("t") {
+                    Some("inlineStr") => self.cite(location, &text_runs(cell))?,
+                    Some("s") => self.cite(
+                        location,
+                        shared
+                            .get(value.parse::<usize>().map_err(|_| INVALID)?)
+                            .ok_or(INVALID)?,
+                    )?,
+                    _ => self.cite(location, value)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn xmind(&mut self, parts: &BTreeMap<String, String>) -> Result<()> {
+        if let Some(content) = parts.get("content.json") {
+            let sheets: Vec<Value> = serde_json::from_str(content).map_err(|_| INVALID)?;
+            for (i, sheet) in sheets.iter().enumerate() {
+                self.topic(&sheet["rootTopic"], format!("topic:{}", i + 1))?;
+            }
+        } else {
+            let doc = document(parts, "content.xml")?;
+            for (i, sheet) in doc
+                .root_element()
+                .children()
+                .filter(|n| n.has_tag_name("sheet"))
+                .enumerate()
+            {
+                let root = sheet
+                    .children()
+                    .find(|n| n.has_tag_name("topic"))
+                    .ok_or(INVALID)?;
+                self.legacy_topic(root, format!("topic:{}", i + 1), 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn legacy_topic(&mut self, node: Node<'_, '_>, path: String, depth: usize) -> Result<()> {
+        if depth > 64 {
+            return Err(LIMIT);
+        }
+        if let Some(title) = node
+            .children()
+            .find(|n| n.has_tag_name("title"))
+            .and_then(|n| n.text())
+        {
+            self.cite(path.clone(), title)?;
+        }
+        if let Some(notes) = node.children().find(|n| n.has_tag_name("notes")) {
+            let text: String = notes
+                .descendants()
+                .filter(Node::is_text)
+                .filter_map(|n| n.text())
+                .collect();
+            self.cite(format!("{path}:notes"), &text)?;
+        }
+        let children = node
+            .children()
+            .filter(|n| n.has_tag_name("children"))
+            .flat_map(|n| n.children())
+            .filter(|n| n.has_tag_name("topics"))
+            .flat_map(|n| n.children())
+            .filter(|n| n.has_tag_name("topic"));
+        for (i, topic) in children.enumerate() {
+            self.legacy_topic(topic, format!("{path}/{}", i + 1), depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn topic(&mut self, topic: &Value, path: String) -> Result<()> {
+        self.cite(path.clone(), topic["title"].as_str().ok_or(INVALID)?)?;
+        if let Some(notes) = topic
+            .pointer("/notes/plain/content")
+            .and_then(Value::as_str)
+        {
+            self.cite(format!("{path}:notes"), notes)?;
+        }
+        for branch in ["attached", "detached"] {
+            if let Some(children) = topic["children"][branch].as_array() {
+                for (i, child) in children.iter().enumerate() {
+                    self.topic(child, format!("{path}/{branch}/{}", i + 1))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn document<'a>(parts: &'a BTreeMap<String, String>, name: &str) -> Result<Document<'a>> {
+    Document::parse_with_options(
+        parts.get(name).ok_or(INVALID)?,
+        ParsingOptions {
+            nodes_limit: 100_000,
+            allow_dtd: false,
+            ..Default::default()
+        },
+    )
+    .map_err(|_| INVALID)
+}
+
+fn text_runs(node: Node<'_, '_>) -> String {
+    node.descendants()
+        .filter(|n| n.has_tag_name("t"))
+        .filter_map(|n| n.text())
+        .collect()
+}
+
+pub(crate) fn prepare_import(input: Value) -> Result<Value> {
+    let request: Import = parse(input)?;
+    if !(1..=10).contains(&request.files.len()) {
+        return Err(LIMIT);
+    }
+    let mut extraction = Extraction {
+        started: Instant::now(),
+        remaining: 16 * MIB,
+        text_bytes: 0,
+        locations: BTreeMap::new(),
+        file: String::new(),
+    };
+    let mut names = std::collections::HashSet::new();
+    for file in &request.files {
+        if !names.insert(&file.name) {
+            return Err(INVALID);
+        }
+        let count = extraction.locations.len();
+        extraction.extract(file)?;
+        if count == extraction.locations.len() {
+            return Err(INVALID);
+        }
+    }
+    Ok(json!({"request":request,"anchors":extraction.locations}))
+}

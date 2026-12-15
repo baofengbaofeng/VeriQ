@@ -1,0 +1,80 @@
+// Exercise the production HTTP entry point against an isolated bootstrapped test workspace.
+import { strict as assert } from "node:assert";
+import { randomUUID } from "node:crypto";
+
+const { VERIQ_A, VERIQ_ADMIN_PASSWORD } = process.env;
+assert(VERIQ_A && VERIQ_ADMIN_PASSWORD);
+async function post(path, token, body, expected = 200) {
+    const response = await fetch(new URL("/api/v1/" + path, VERIQ_A), {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "x-request-id": randomUUID(),
+            ...(token ? { authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify(body),
+    });
+    assert.equal(response.status, expected, path + " returned " + response.status);
+    return response.json();
+}
+const session = await post("login", null, { email: "admin@example.test", password: VERIQ_ADMIN_PASSWORD });
+const workspace = session.workspaces[0].workspaceId;
+const prefix = "workspaces/" + workspace + "/assets/";
+const asset = (action, body, expected) => post(prefix + action, session.token, body, expected);
+const key = randomUUID();
+const file = { name: "spec.md", dataBase64: Buffer.from("# Checkout\n\nSubmit").toString("base64") };
+const request = { key, title: key, expectedRevision: 0, files: [file] };
+try {
+    await post(prefix + "import-requirement", null, request, 401);
+    await post("workspaces/" + randomUUID() + "/assets/import-requirement", session.token, request, 403);
+    await asset("import-requirement", { ...request, anchors: { forged: "location" } }, 400);
+    await asset("import-requirement", { ...request, files: [file, { name: "x.xlsx", dataBase64: "x" }] }, 400);
+    await asset("save-version", { ...request, kind: "REQUIREMENT", body: {} }, 400);
+    await asset("get-precheck", { rows: [{ key: "row", accessToken: "sensitive" }] }, 400);
+    await asset("open-defect", { title: key, manualId: randomUUID(), attemptId: randomUUID() }, 400);
+    assert.deepEqual((await asset("list-versions", { q: key })).items, []);
+
+    const first = await asset("import-requirement", request);
+    await asset("import-requirement", request, 409);
+    const old = await asset("get-version", { id: first.id });
+    assert.equal(old.body.anchors["spec.md#line:3"], "Submit");
+    assert.equal((await asset("list-versions", { q: key })).items.length, 1);
+    await asset("get-source", { id: first.sources[0].id, parentId: randomUUID() }, 404);
+    assert.deepEqual(await asset("get-source", { id: first.sources[0].id, parentId: first.id }), file);
+    assert.deepEqual((await asset("get-trace", { id: first.id })).items, []);
+    console.log("PASS authenticated asset validation, import atomicity, isolation and stale revision checks");
+
+    const adminPath = "workspaces/" + workspace + "/identity/";
+    const admin = (action, body, expected) => post(adminPath + action, session.token, body, expected);
+    const email = key + "@example.test";
+    const password = randomUUID();
+    await admin("invite", { email, role: "UNKNOWN" }, 422);
+    const invite = await admin("invite", { email, role: "VIEWER" });
+    const proof = { token: invite.token, password };
+    const { accountId } = await post("identity/accept-invite", null, proof);
+    await post("identity/accept-invite", null, proof, 403);
+    const viewer = await post("login", null, { email, password });
+    await post(adminPath + "invite", viewer.token, { email, role: "ADMIN" }, 403);
+    await post(prefix + "import-requirement", viewer.token, request, 403);
+    const edit = { accountId, expectedRevision: 1, role: "EDITOR" };
+    await admin("update-member", edit);
+    await admin("update-member", edit, 409);
+    const target = { accountId, expectedRevision: 2 };
+    const reset = await admin("issue-reset", target);
+    const next = randomUUID();
+    await post("identity/reset-password", null, { token: reset.token, password: next });
+    await post(prefix + "list-versions", viewer.token, {}, 401);
+    await post("login", null, { email, password }, 401);
+    const editor = await post("login", null, { email, password: next });
+    await admin("remove-member", target);
+    await post(prefix + "list-versions", editor.token, {}, 403);
+    await post("logout", editor.token, {});
+    const ci = await admin("create-service", { name: key, scopes: ["poll"], expiresInHours: 1 });
+    assert(ci.token.startsWith("vq_ci_"));
+    await post("workspaces/" + workspace + "/runs", ci.token, {}, 403);
+    await admin("revoke-service", { id: ci.id });
+    assert.equal((await admin("list-services", { q: key })).total, 0);
+    console.log("PASS single-use invitations, reset, stale membership, session invalidation and scoped CI");
+} finally {
+    await post("logout", session.token, {});
+}

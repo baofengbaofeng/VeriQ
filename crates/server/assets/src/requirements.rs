@@ -1,0 +1,255 @@
+//! Keep the original citation and calculate impact against the selected requirement revision.
+//! Direct coverage and inherited evidence have different meanings on the quality dashboard.
+
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Prepared {
+    request: import::Import,
+    anchors: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Link {
+    requirement_id: Uuid,
+    publication_id: Uuid,
+    anchor: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Owned {
+    id: Uuid,
+    parent_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Trace {
+    id: Uuid,
+    #[serde(default = "first")]
+    page: i64,
+    #[serde(default = "default_size")]
+    size: i64,
+    #[serde(default = "first")]
+    history_page: i64,
+    #[serde(default = "default_size")]
+    history_size: i64,
+}
+
+fn differences(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Value {
+    let added: Vec<_> = new.keys().filter(|k| !old.contains_key(*k)).collect();
+    let removed: Vec<_> = old.keys().filter(|k| !new.contains_key(*k)).collect();
+    let changed: Vec<_> = old
+        .keys()
+        .filter(|k| new.get(*k).is_some_and(|v| v != &old[*k]))
+        .collect();
+    json!({"added":added,"removed":removed,"changed":changed})
+}
+
+impl Context<'_> {
+    pub(super) async fn requirement(&mut self, prepared: Prepared) -> Result<Value> {
+        let import::Import {
+            key,
+            title,
+            expected_revision,
+            files,
+        } = prepared.request;
+        let old: Option<Value> = sqlx::query_scalar(
+            "SELECT body FROM asset_versions WHERE workspace_id=?
+            AND asset_key=? AND kind='REQUIREMENT' AND revision=?",
+        )
+        .bind(self.workspace)
+        .bind(&key)
+        .bind(expected_revision)
+        .fetch_optional(&mut *self.tx)
+        .await?;
+        let previous = match old {
+            Some(body) => parse(body["anchors"].clone())?,
+            None => BTreeMap::new(),
+        };
+        let diff = differences(&previous, &prepared.anchors);
+        let mut sources = Vec::new();
+        let mut bytes = Vec::new();
+        for file in &files {
+            let data = file.bytes()?;
+            sources.push(json!({"id":Uuid::new_v4(),"name":file.name,
+                "sha256":hex::encode(Sha256::digest(&data))}));
+            bytes.push(data);
+        }
+        let body = json!({"anchors":prepared.anchors,"sources":sources,"diff":diff});
+        let (version, mut response) = self
+            .insert(versions::Save {
+                key,
+                title,
+                expected_revision,
+                kind: "REQUIREMENT".into(),
+                dependencies: vec![],
+                body,
+            })
+            .await?;
+        for (index, data) in bytes.into_iter().enumerate() {
+            sqlx::query("INSERT INTO requirement_sources
+                (workspace_id,public_id,version_id,position_index,filename,content,created_by,updated_by)
+                VALUES (?,?,?,?,?,?,?,?)")
+                .bind(self.workspace).bind(sources[index]["id"].as_str().ok_or(INVALID)?).bind(version)
+                .bind(index as i32).bind(&files[index].name).bind(data).bind(self.actor).bind(self.actor)
+                .execute(&mut *self.tx).await?;
+        }
+        response["diff"] = diff;
+        response["sources"] = Value::Array(sources);
+        Ok(response)
+    }
+
+    pub(super) async fn download(&mut self, request: Owned, is_source: bool) -> Result<Value> {
+        let query = if is_source {
+            "SELECT s.filename,s.content FROM requirement_sources s JOIN asset_versions v
+             ON v.workspace_id=s.workspace_id AND s.version_id=v.id
+             WHERE s.workspace_id=? AND s.public_id=? AND v.public_id=? AND s.deleted=0 AND v.deleted=0"
+        } else {
+            "SELECT s.filename,s.content FROM defect_attachments s JOIN defects d
+             ON d.workspace_id=s.workspace_id AND s.defect_id=d.id
+             WHERE s.workspace_id=? AND s.public_id=? AND d.public_id=? AND s.deleted=0 AND d.deleted=0"
+        };
+        let (name, bytes): (String, Vec<u8>) = sqlx::query_as(query)
+            .bind(self.workspace)
+            .bind(request.id.to_string())
+            .bind(request.parent_id.to_string())
+            .fetch_one(&mut *self.tx)
+            .await?;
+        Ok(json!({"name":name,"dataBase64":STANDARD.encode(bytes)}))
+    }
+
+    async fn requirement_body(&mut self, id: Uuid) -> Result<(i64, String, i64, Value)> {
+        Ok(sqlx::query_as(
+            "SELECT id,asset_key,revision,body FROM asset_versions
+            WHERE workspace_id=? AND public_id=? AND deleted=0 AND kind='REQUIREMENT'",
+        )
+        .bind(self.workspace)
+        .bind(id.to_string())
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+
+    pub(super) async fn link(&mut self, request: Link) -> Result<Value> {
+        let (version, _, _, body) = self.requirement_body(request.requirement_id).await?;
+        if !body["anchors"][&request.anchor].is_string() {
+            return Err(bad("UNKNOWN_ANCHOR"));
+        }
+        let publication = self.publication(request.publication_id).await?;
+        // Re-linking after removal allocates a new ID, fencing delayed unlink requests.
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO case_links
+            (workspace_id,public_id,version_id,publication_id,anchor,created_by,updated_by)
+            VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE public_id=IF(deleted=1,?,public_id),
+            updated_by=IF(deleted=1,?,updated_by),deleted=0",
+        )
+        .bind(self.workspace)
+        .bind(&id)
+        .bind(version)
+        .bind(publication)
+        .bind(&request.anchor)
+        .bind(self.actor)
+        .bind(self.actor)
+        .bind(&id)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?;
+        let current: String = sqlx::query_scalar(
+            "SELECT public_id FROM case_links WHERE workspace_id=?
+            AND version_id=? AND publication_id=? AND anchor=? FOR SHARE",
+        )
+        .bind(self.workspace)
+        .bind(version)
+        .bind(publication)
+        .bind(request.anchor)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        Ok(json!({"id":current}))
+    }
+
+    pub(super) async fn unlink(&mut self, request: Owned) -> Result<Value> {
+        let (version, ..) = self.requirement_body(request.parent_id).await?;
+        let update = sqlx::query(
+            "UPDATE case_links SET deleted=1,updated_by=?
+            WHERE workspace_id=? AND public_id=? AND version_id=? AND deleted=0",
+        )
+        .bind(self.actor)
+        .bind(self.workspace)
+        .bind(request.id.to_string())
+        .bind(version)
+        .execute(&mut *self.tx)
+        .await?;
+        if update.rows_affected() != 1 {
+            return Err(MISSING);
+        }
+        Ok(json!({"id":request.id}))
+    }
+
+    pub(super) async fn trace(&mut self, request: Trace) -> Result<Value> {
+        let offset = Page {
+            page: request.page,
+            size: request.size,
+            q: String::new(),
+        }
+        .offset()?;
+        let history = Page {
+            page: request.history_page,
+            size: request.history_size,
+            q: String::new(),
+        }
+        .offset()?;
+        let (version, key, revision, current) = self.requirement_body(request.id).await?;
+        let links=sqlx::query("SELECT l.public_id,l.anchor,v.id AS cited,v.public_id AS source_id,
+            JSON_EXTRACT(v.body,CONCAT('$.anchors.',JSON_QUOTE(l.anchor))) AS original,
+            p.public_id AS publication,p.id AS pid
+            FROM case_links l JOIN asset_versions v ON v.workspace_id=l.workspace_id AND v.id=l.version_id
+            JOIN publications p ON p.workspace_id=l.workspace_id AND p.id=l.publication_id
+            WHERE l.workspace_id=? AND v.asset_key=? AND v.revision<=? AND l.deleted=0 AND p.deleted=0
+            ORDER BY v.revision DESC,l.id LIMIT ? OFFSET ?")
+            .bind(self.workspace).bind(key).bind(revision).bind(request.size+1).bind(offset)
+            .fetch_all(&mut *self.tx).await?;
+        let more = links.len() > request.size as usize;
+        let mut items = Vec::new();
+        for link in links.into_iter().take(request.size as usize) {
+            let anchor: String = link.try_get("anchor")?;
+            let original: Value = link.try_get("original")?;
+            let status = if link.try_get::<i64, _>("cited")? == version {
+                "DIRECT"
+            } else if original == current["anchors"][&anchor] {
+                "UNCHANGED"
+            } else {
+                "RETEST_REQUIRED"
+            };
+            let pid: i64 = link.try_get("pid")?;
+            let executions:Vec<Value>=sqlx::query_scalar("SELECT JSON_OBJECT('attemptId',a.public_id,
+                'outcome',a.outcome,'evidence',a.evidence,'artifactId',f.public_id,'defectId',d.public_id)
+                FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id
+                LEFT JOIN artifacts f ON f.attempt_id=a.id AND f.deleted=0
+                LEFT JOIN defects d ON d.attempt_id=a.id AND d.deleted=0
+                WHERE j.workspace_id=? AND j.publication_id=? AND j.debug=0 ORDER BY a.id,f.id,d.id LIMIT ? OFFSET ?")
+                .bind(self.workspace).bind(pid).bind(request.history_size).bind(history)
+                .fetch_all(&mut *self.tx).await?;
+            let manual: Vec<Value> = sqlx::query_scalar(
+                "SELECT JSON_OBJECT('manualId',m.public_id,
+                'outcome',m.outcome,'defectId',d.public_id)
+                FROM manual_tests m LEFT JOIN defects d ON d.manual_id=m.id AND d.deleted=0
+                WHERE m.workspace_id=? AND m.publication_id=? AND m.deleted=0 ORDER BY m.id,d.id LIMIT ? OFFSET ?",
+            )
+            .bind(self.workspace)
+            .bind(pid).bind(request.history_size).bind(history)
+            .fetch_all(&mut *self.tx)
+            .await?;
+            items.push(json!({"id":link.try_get::<String,_>("public_id")?,"anchor":anchor,
+                "requirementId":link.try_get::<String,_>("source_id")?,"impact":status,
+                "publicationId":link.try_get::<String,_>("publication")?,"automated":executions,"manual":manual}));
+        }
+        Ok(json!({"items":items,"page":request.page,"size":request.size,"hasMore":more}))
+    }
+}

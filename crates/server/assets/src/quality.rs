@@ -1,0 +1,441 @@
+//! Manual outcomes and defect lineage remain independent of device execution state.
+//! Every observation belongs to a frozen instruction and a currently authorized assignee.
+
+use super::*;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    instruction: String,
+    expected: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Assignment {
+    publication_id: Uuid,
+    assignee_id: Uuid,
+    title: String,
+    steps: Vec<Step>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+enum Outcome {
+    Passed,
+    Failed,
+    Blocked,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Record {
+    id: Uuid,
+    expected_revision: i64,
+    index: usize,
+    outcome: Outcome,
+    observation: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Defect {
+    title: String,
+    manual_id: Option<Uuid>,
+    attempt_id: Option<Uuid>,
+    #[serde(default)]
+    attachments: Vec<import::File>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Retest {
+    id: Uuid,
+    expected_revision: i64,
+    manual_id: Option<Uuid>,
+    attempt_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Dashboard {
+    days: Option<i64>,
+}
+
+struct Execution {
+    manual: Option<i64>,
+    attempt: Option<i64>,
+    publication: i64,
+    outcome: String,
+}
+
+impl Execution {
+    fn failed(&self) -> bool {
+        matches!(self.outcome.as_str(), "FAILED" | "BLOCKED" | "ERROR")
+    }
+}
+
+fn terminal(count: usize, observations: &Value) -> Result<&'static str> {
+    let mut outcome = "PASSED";
+    for i in 0..count {
+        match observations[i.to_string()]["outcome"].as_str() {
+            Some("FAILED") => outcome = "FAILED",
+            Some("BLOCKED") if outcome != "FAILED" => outcome = "BLOCKED",
+            Some("PASSED" | "BLOCKED") => {}
+            _ => return Err(conflict("INCOMPLETE_MANUAL_TEST")),
+        }
+    }
+    Ok(outcome)
+}
+
+impl Context<'_> {
+    pub(super) async fn assign(&mut self, request: Assignment) -> Result<Value> {
+        readable(&request.title, 200)?;
+        if !(1..=200).contains(&request.steps.len()) {
+            return Err(INVALID);
+        }
+        for step in &request.steps {
+            readable(&step.instruction, 4096)?;
+            readable(&step.expected, 4096)?;
+        }
+        let publication = self.publication(request.publication_id).await?;
+        let assignee: i64 = sqlx::query_scalar(
+            "SELECT a.id FROM accounts a
+            JOIN memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
+            AND a.deleted=0 AND m.deleted=0 AND m.role IN ('ADMIN','EDITOR') FOR SHARE",
+        )
+        .bind(self.workspace)
+        .bind(request.assignee_id.to_string())
+        .fetch_one(&mut *self.tx)
+        .await?;
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO manual_tests (workspace_id,public_id,publication_id,assignee_id,title,
+            revision,steps,observations,created_by,updated_by) VALUES (?,?,?,?,?,1,?,JSON_OBJECT(),?,?)")
+            .bind(self.workspace).bind(id.to_string()).bind(publication).bind(assignee)
+            .bind(request.title).bind(json!(request.steps)).bind(self.actor).bind(self.actor)
+            .execute(&mut *self.tx).await?;
+        Ok(json!({"id":id,"revision":1}))
+    }
+
+    async fn assignment(&mut self, id: Uuid, expected: i64) -> Result<(i64, usize, Value)> {
+        let row = sqlx::query(
+            "SELECT id,assignee_id,revision,steps,observations,outcome
+            FROM manual_tests WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE",
+        )
+        .bind(self.workspace)
+        .bind(id.to_string())
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if row.try_get::<i64, _>("assignee_id")? != self.actor {
+            return Err(FORBIDDEN);
+        }
+        if row.try_get::<i64, _>("revision")? != expected {
+            return Err(STALE);
+        }
+        if row.try_get::<Option<String>, _>("outcome")?.is_some() {
+            return Err(conflict("MANUAL_TERMINAL"));
+        }
+        let steps = row.try_get::<Value, _>("steps")?;
+        Ok((
+            row.try_get("id")?,
+            steps.as_array().ok_or(INVALID)?.len(),
+            row.try_get("observations")?,
+        ))
+    }
+
+    pub(super) async fn record(&mut self, request: Record) -> Result<Value> {
+        readable(&request.observation, 4096)?;
+        let (internal, count, mut observations) = self
+            .assignment(request.id, request.expected_revision)
+            .await?;
+        if request.index >= count {
+            return Err(INVALID);
+        }
+        observations[request.index.to_string()] =
+            json!({"outcome":request.outcome,"observation":request.observation});
+        sqlx::query(
+            "UPDATE manual_tests SET observations=?,revision=revision+1,updated_by=? WHERE id=?",
+        )
+        .bind(observations)
+        .bind(self.actor)
+        .bind(internal)
+        .execute(&mut *self.tx)
+        .await?;
+        Ok(json!({"id":request.id,"revision":request.expected_revision+1}))
+    }
+
+    pub(super) async fn complete(&mut self, request: Change) -> Result<Value> {
+        let (internal, count, observations) = self
+            .assignment(request.id, request.expected_revision)
+            .await?;
+        let outcome = terminal(count, &observations)?;
+        sqlx::query(
+            "UPDATE manual_tests SET outcome=?,revision=revision+1,updated_by=? WHERE id=?",
+        )
+        .bind(outcome)
+        .bind(self.actor)
+        .bind(internal)
+        .execute(&mut *self.tx)
+        .await?;
+        Ok(json!({"id":request.id,"revision":request.expected_revision+1,"outcome":outcome}))
+    }
+
+    pub(super) async fn manual(&mut self, request: Id) -> Result<Value> {
+        Ok(sqlx::query_scalar("SELECT JSON_OBJECT('id',m.public_id,'title',m.title,'revision',m.revision,
+            'steps',m.steps,'observations',m.observations,'assigneeId',a.public_id,'outcome',m.outcome,
+            'publicationId',p.public_id) FROM manual_tests m JOIN accounts a ON a.id=m.assignee_id
+            JOIN publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
+            .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?)
+    }
+
+    pub(super) async fn cases(&mut self, page: Page, manual: bool) -> Result<Value> {
+        let query = if manual {
+            "SELECT JSON_OBJECT('id',public_id,'title',title,'revision',revision,'outcome',outcome)
+            FROM manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
+            ORDER BY id DESC LIMIT ? OFFSET ?"
+        } else {
+            "SELECT JSON_OBJECT('id',public_id,'title',title,'revision',revision,'state',state)
+            FROM defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
+            ORDER BY id DESC LIMIT ? OFFSET ?"
+        };
+        let count = if manual {
+            "SELECT COUNT(*) FROM manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
+        } else {
+            "SELECT COUNT(*) FROM defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
+        };
+        let total: i64 = sqlx::query_scalar(count)
+            .bind(self.workspace)
+            .bind(&page.q)
+            .fetch_one(&mut *self.tx)
+            .await?;
+        let items: Vec<Value> = sqlx::query_scalar(query)
+            .bind(self.workspace)
+            .bind(&page.q)
+            .bind(page.size)
+            .bind(page.offset()?)
+            .fetch_all(&mut *self.tx)
+            .await?;
+        Ok(json!({"items":items,"page":page.page,"size":page.size,"total":total}))
+    }
+
+    async fn execution(
+        &mut self,
+        manual: Option<Uuid>,
+        attempt: Option<Uuid>,
+    ) -> Result<Execution> {
+        let (query,id)=match (manual,attempt){
+            (Some(id),None)=>("SELECT id,publication_id,outcome FROM manual_tests WHERE workspace_id=?
+                AND public_id=? AND deleted=0 AND outcome IS NOT NULL",id),
+            (None,Some(id))=>("SELECT a.id,j.publication_id,a.outcome FROM attempts a JOIN jobs j
+                ON a.job_id=j.id AND a.workspace_id=j.workspace_id
+                WHERE a.workspace_id=? AND a.public_id=? AND j.debug=0 AND a.deleted=0 AND j.deleted=0
+                AND a.outcome IN ('PASSED','ERROR','FAILED')",id),
+            _=>return Err(INVALID),
+        };
+        let (internal, publication, outcome): (i64, i64, String) = sqlx::query_as(query)
+            .bind(self.workspace)
+            .bind(id.to_string())
+            .fetch_one(&mut *self.tx)
+            .await?;
+        Ok(Execution {
+            manual: manual.map(|_| internal),
+            attempt: attempt.map(|_| internal),
+            publication,
+            outcome,
+        })
+    }
+
+    pub(super) async fn open(&mut self, request: Defect) -> Result<Value> {
+        readable(&request.title, 200)?;
+        if request.attachments.len() > 10 {
+            return Err(INVALID);
+        }
+        let source = self
+            .execution(request.manual_id, request.attempt_id)
+            .await?;
+        if !source.failed() {
+            return Err(conflict("FAILURE_REQUIRED"));
+        }
+        let files = request
+            .attachments
+            .iter()
+            .map(import::File::bytes)
+            .collect::<Result<Vec<_>>>()?;
+        let id = Uuid::new_v4();
+        let internal = sqlx::query(
+            "INSERT INTO defects
+            (workspace_id,public_id,manual_id,attempt_id,title,revision,state,created_by,updated_by)
+            VALUES (?,?,?,?,?,1,'OPEN',?,?)",
+        )
+        .bind(self.workspace)
+        .bind(id.to_string())
+        .bind(source.manual)
+        .bind(source.attempt)
+        .bind(request.title)
+        .bind(self.actor)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?
+        .last_insert_id();
+        for (file, content) in request.attachments.into_iter().zip(files) {
+            sqlx::query("INSERT INTO defect_attachments
+                (workspace_id,public_id,defect_id,filename,content,created_by,updated_by) VALUES (?,?,?,?,?,?,?)")
+                .bind(self.workspace).bind(Uuid::new_v4().to_string()).bind(internal).bind(file.name)
+                .bind(content).bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
+        }
+        Ok(json!({"id":id,"revision":1,"state":"OPEN"}))
+    }
+
+    pub(super) async fn retest(&mut self, request: Retest) -> Result<Value> {
+        let row = sqlx::query(
+            "SELECT d.id,d.revision,d.state,d.manual_id,d.attempt_id,
+            COALESCE(m.publication_id,j.publication_id) AS publication FROM defects d
+            LEFT JOIN manual_tests m ON m.id=d.manual_id LEFT JOIN attempts a ON a.id=d.attempt_id
+            LEFT JOIN jobs j ON j.id=a.job_id
+            WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 FOR UPDATE",
+        )
+        .bind(self.workspace)
+        .bind(request.id.to_string())
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if row.try_get::<i64, _>("revision")? != request.expected_revision {
+            return Err(STALE);
+        }
+        if row.try_get::<String, _>("state")? != "OPEN" {
+            return Err(conflict("DEFECT_CLOSED"));
+        }
+        let execution = self
+            .execution(request.manual_id, request.attempt_id)
+            .await?;
+        let same_channel = match (execution.manual, execution.attempt) {
+            (Some(id), _) => row
+                .try_get::<Option<i64>, _>("manual_id")?
+                .is_some_and(|v| id > v),
+            (_, Some(id)) => row
+                .try_get::<Option<i64>, _>("attempt_id")?
+                .is_some_and(|v| id > v),
+            _ => false,
+        };
+        if !same_channel || row.try_get::<i64, _>("publication")? != execution.publication {
+            return Err(conflict("RETEST_MISMATCH"));
+        }
+        let internal: i64 = row.try_get("id")?;
+        let state = if execution.outcome == "PASSED" {
+            "CLOSED"
+        } else {
+            "OPEN"
+        };
+        sqlx::query(
+            "INSERT INTO retests
+            (workspace_id,public_id,defect_id,manual_id,attempt_id,outcome,created_by,updated_by)
+            VALUES (?,?,?,?,?,?,?,?)",
+        )
+        .bind(self.workspace)
+        .bind(Uuid::new_v4().to_string())
+        .bind(internal)
+        .bind(execution.manual)
+        .bind(execution.attempt)
+        .bind(execution.outcome)
+        .bind(self.actor)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?;
+        sqlx::query("UPDATE defects SET state=?,revision=revision+1,updated_by=? WHERE id=?")
+            .bind(state)
+            .bind(self.actor)
+            .bind(internal)
+            .execute(&mut *self.tx)
+            .await?;
+        Ok(json!({"id":request.id,"state":state,"revision":request.expected_revision+1}))
+    }
+
+    pub(super) async fn defect(&mut self, request: Id) -> Result<Value> {
+        let (internal,mut result):(i64,Value)=sqlx::query_as("SELECT d.id,JSON_OBJECT('id',d.public_id,
+            'title',d.title,'state',d.state,'revision',d.revision,'manualId',m.public_id,'attemptId',a.public_id)
+            FROM defects d LEFT JOIN manual_tests m ON m.id=d.manual_id LEFT JOIN attempts a ON a.id=d.attempt_id
+            WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0")
+            .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?;
+        result["retests"] = Value::Array(
+            sqlx::query_scalar(
+                "SELECT JSON_OBJECT('id',r.public_id,
+            'manualId',m.public_id,'attemptId',a.public_id,'outcome',r.outcome) FROM retests r
+            LEFT JOIN manual_tests m ON m.id=r.manual_id LEFT JOIN attempts a ON a.id=r.attempt_id
+            WHERE r.workspace_id=? AND r.defect_id=? ORDER BY r.id",
+            )
+            .bind(self.workspace)
+            .bind(internal)
+            .fetch_all(&mut *self.tx)
+            .await?,
+        );
+        result["attachments"] = Value::Array(
+            sqlx::query_scalar(
+                "SELECT JSON_OBJECT('id',public_id,
+            'name',filename,'size',OCTET_LENGTH(content)) FROM defect_attachments
+            WHERE workspace_id=? AND defect_id=? AND deleted=0 ORDER BY id",
+            )
+            .bind(self.workspace)
+            .bind(internal)
+            .fetch_all(&mut *self.tx)
+            .await?,
+        );
+        Ok(result)
+    }
+
+    pub(super) async fn dashboard(&mut self, request: Dashboard) -> Result<Value> {
+        let days = request.days.unwrap_or(30);
+        if !(1..=366).contains(&days) {
+            return Err(INVALID);
+        }
+        let now: chrono::NaiveDateTime = sqlx::query_scalar("SELECT UTC_TIMESTAMP(6)")
+            .fetch_one(&mut *self.tx)
+            .await?;
+        let start = now.date() - chrono::Duration::days(days - 1);
+        let empty = json!({
+            "manual":{"PENDING":0,"PASSED":0,"FAILED":0,"BLOCKED":0},
+            "automated":{"PENDING":0,"PASSED":0,"FAILED":0,"ERROR":0,"CANCELLED":0,"INCOMPLETE":0},
+            "defects":{"OPEN":0,"CLOSED":0}
+        });
+        let mut buckets: BTreeMap<_, _> = (0..days)
+            .map(|i| {
+                (
+                    (start + chrono::Duration::days(i)).to_string(),
+                    empty.clone(),
+                )
+            })
+            .collect();
+        let mut totals = empty;
+        let queries=[
+            ("manual","SELECT DATE(created_at),COALESCE(outcome,'PENDING'),COUNT(*) FROM manual_tests
+                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2"),
+            ("defects","SELECT DATE(created_at),state,COUNT(*) FROM defects
+                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2"),
+            ("automated","SELECT DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM attempts a
+                JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
+                WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.debug=0 AND a.deleted=0 GROUP BY 1,2")
+        ];
+        for (channel, sql) in queries {
+            let counts: Vec<(chrono::NaiveDate, String, i64)> = sqlx::query_as(sql)
+                .bind(self.workspace)
+                .bind(start)
+                .bind(now)
+                .fetch_all(&mut *self.tx)
+                .await?;
+            for (date, outcome, count) in counts {
+                buckets.get_mut(&date.to_string()).ok_or(INVALID)?[channel][&outcome] =
+                    json!(count);
+                totals[channel][&outcome] =
+                    json!(totals[channel][&outcome].as_i64().unwrap_or(0) + count);
+            }
+        }
+        let (total,covered):(i64,i64)=sqlx::query_as("SELECT COUNT(*),COUNT(DISTINCT CASE WHEN EXISTS(
+            SELECT 1 FROM case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0)
+            THEN v.id END) FROM asset_versions v WHERE v.workspace_id=? AND v.kind='REQUIREMENT' AND v.deleted=0
+            AND NOT EXISTS(SELECT 1 FROM asset_versions n WHERE n.workspace_id=v.workspace_id
+            AND n.asset_key=v.asset_key AND n.revision>v.revision AND n.deleted=0)")
+            .bind(self.workspace).fetch_one(&mut *self.tx).await?;
+        Ok(json!({"asOf":now.and_utc(),"totals":totals,"days":buckets,
+            "requirements":{"total":total,"covered":covered}}))
+    }
+}

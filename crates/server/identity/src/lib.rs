@@ -1,0 +1,479 @@
+//! Membership, invitation and non-interactive access checks for the authenticated control plane.
+//! All grant mutations run in the caller's audit transaction. Redemption owns its transaction.
+
+mod redemption;
+pub use redemption::redeem;
+
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{MySqlConnection as Db, Row, query, query_scalar};
+use uuid::Uuid;
+
+/// Transport-safe errors deliberately avoid returning credentials or account lookup details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{code}")]
+pub struct IdentityError {
+    /// Stable machine-readable reason for the rejected operation.
+    pub code: &'static str,
+    /// Suggested status for an HTTP caller of the domain API.
+    pub status: u16,
+}
+type Result<T> = std::result::Result<T, IdentityError>;
+const INVALID: IdentityError = IdentityError {
+    code: "INVALID_IDENTITY_INPUT",
+    status: 422,
+};
+const DENIED: IdentityError = IdentityError {
+    code: "IDENTITY_DENIED",
+    status: 403,
+};
+const CONFLICT: IdentityError = IdentityError {
+    code: "IDENTITY_CONFLICT",
+    status: 409,
+};
+const MISSING: IdentityError = IdentityError {
+    code: "IDENTITY_NOT_FOUND",
+    status: 404,
+};
+const UNAVAILABLE: IdentityError = IdentityError {
+    code: "IDENTITY_UNAVAILABLE",
+    status: 503,
+};
+
+impl From<sqlx::Error> for IdentityError {
+    fn from(err: sqlx::Error) -> Self {
+        match err {
+            sqlx::Error::RowNotFound => MISSING,
+            sqlx::Error::Database(e) if e.is_unique_violation() => CONFLICT,
+            _ => UNAVAILABLE,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Invite {
+    email: String,
+    role: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Target {
+    account_id: Uuid,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Edit {
+    account_id: Uuid,
+    expected_revision: i64,
+    role: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Revoke {
+    id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateService {
+    name: String,
+    scopes: Vec<String>,
+    expires_in_hours: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    #[serde(default = "first")]
+    page: i64,
+    #[serde(default = "default_size")]
+    size: i64,
+    #[serde(default)]
+    q: String,
+}
+fn first() -> i64 {
+    1
+}
+fn default_size() -> i64 {
+    25
+}
+
+fn parse<T: DeserializeOwned>(input: Value) -> Result<T> {
+    serde_json::from_value(input).map_err(|_| INVALID)
+}
+
+fn email(input: &str) -> Result<String> {
+    let (local, domain) = input.split_once('@').ok_or(INVALID)?;
+    if local.is_empty()
+        || local.len() > 64
+        || input.len() > 254
+        || !input.is_ascii()
+        || input
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+        || !local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+        || !domain.contains('.')
+        || domain.eq_ignore_ascii_case("ci.veriq.invalid")
+        || domain.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return Err(INVALID);
+    }
+    Ok(input.to_ascii_lowercase())
+}
+
+fn role(input: &str) -> Result<&str> {
+    if matches!(input, "ADMIN" | "EDITOR" | "VIEWER") {
+        Ok(input)
+    } else {
+        Err(INVALID)
+    }
+}
+
+fn token(prefix: &str) -> String {
+    format!(
+        "{prefix}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    )
+}
+
+fn digest(value: &str) -> Vec<u8> {
+    Sha256::digest(value.as_bytes()).to_vec()
+}
+
+async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
+    query_scalar(
+        "SELECT m.revision FROM memberships m JOIN accounts a ON a.id=m.account_id
+        JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND m.role='ADMIN' FOR SHARE",
+    )
+    .bind(w)
+    .bind(actor)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)
+}
+
+async fn target(
+    db: &mut Db,
+    w: i64,
+    actor: i64,
+    request: Target,
+) -> Result<(i64, i64, String, String)> {
+    let row=query("SELECT m.id,m.account_id,m.revision,m.role,a.email FROM memberships m
+        JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND a.public_id=? AND m.deleted=0
+        AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM ci_tokens c WHERE c.membership_id=m.id) FOR UPDATE")
+        .bind(w).bind(request.account_id.to_string()).fetch_one(db).await?;
+    let uid: i64 = row.try_get("account_id")?;
+    if uid == actor {
+        return Err(DENIED);
+    }
+    if row.try_get::<i64, _>("revision")? != request.expected_revision {
+        return Err(CONFLICT);
+    }
+    Ok((
+        row.try_get("id")?,
+        uid,
+        row.try_get("email")?,
+        row.try_get("role")?,
+    ))
+}
+
+// A workspace administrator must never take over an employee from another workspace.
+// This recovery path excludes administrators, service accounts and shared accounts.
+async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()> {
+    let memberships: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT workspace_id,revision,role FROM memberships
+        WHERE account_id=? AND deleted=0 FOR UPDATE",
+    )
+    .bind(uid)
+    .fetch_all(db)
+    .await?;
+    match memberships.as_slice() {
+        [(workspace, rev, r)]
+            if *workspace == w && *rev == revision && matches!(r.as_str(), "VIEWER" | "EDITOR") =>
+        {
+            Ok(())
+        }
+        _ => Err(DENIED),
+    }
+}
+
+async fn issue(
+    db: &mut Db,
+    w: i64,
+    actor: i64,
+    issuer: i64,
+    invitation: bool,
+    input: Value,
+) -> Result<Value> {
+    let (purpose, email, role, target_revision, hours) = if invitation {
+        let request: Invite = parse(input)?;
+        let email = email(&request.email)?;
+        role(&request.role)?;
+        let member: Option<i64> = query_scalar(
+            "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
+            WHERE m.workspace_id=? AND a.email=? AND m.deleted=0 FOR SHARE",
+        )
+        .bind(w)
+        .bind(&email)
+        .fetch_optional(&mut *db)
+        .await?;
+        if member.is_some() {
+            return Err(CONFLICT);
+        }
+        ("INVITE", email, request.role, None, 24)
+    } else {
+        let request: Target = parse(input)?;
+        let revision = request.expected_revision;
+        let (_, uid, email, role) = target(db, w, actor, request).await?;
+        recoverable(db, w, uid, revision).await?;
+        ("RESET", email, role, Some(revision), 1)
+    };
+    query("UPDATE access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND email=? AND purpose=?
+        AND consumed_at IS NULL AND deleted=0")
+        .bind(actor).bind(w).bind(&email).bind(purpose).execute(&mut *db).await?;
+    let id = Uuid::new_v4();
+    let code = token("vq_link_");
+    query(
+        "INSERT INTO access_links (workspace_id,public_id,purpose,email,role,token_hash,expires_at,
+        issuer_revision,target_revision,created_by,updated_by)
+        VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? HOUR,?,?,?,?)",
+    )
+    .bind(w)
+    .bind(id.to_string())
+    .bind(purpose)
+    .bind(email)
+    .bind(role)
+    .bind(digest(&code))
+    .bind(hours)
+    .bind(issuer)
+    .bind(target_revision)
+    .bind(actor)
+    .bind(actor)
+    .execute(db)
+    .await?;
+    Ok(json!({"id":id,"token":code,"expiresInHours":hours}))
+}
+
+async fn edit(
+    db: &mut Db,
+    w: i64,
+    actor: i64,
+    request: Target,
+    new_role: Option<&str>,
+) -> Result<Value> {
+    let revision = request.expected_revision;
+    let public = request.account_id;
+    let (id, _, _, current) = target(db, w, actor, request).await?;
+    if new_role == Some(&current) {
+        return Err(CONFLICT);
+    }
+    query("UPDATE memberships SET role=COALESCE(?,role),deleted=?,revision=revision+1,updated_by=? WHERE id=?")
+        .bind(new_role).bind(new_role.is_none()).bind(actor).bind(id).execute(db).await?;
+    Ok(json!({"accountId":public,"revision":revision+1,"removed":new_role.is_none()}))
+}
+
+fn scope(action: &str) -> bool {
+    matches!(action, "trigger" | "poll" | "cancel")
+}
+
+async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService) -> Result<Value> {
+    if request.name.trim().is_empty()
+        || request.name.chars().count() > 100
+        || !(1..=2160).contains(&request.expires_in_hours)
+        || request.scopes.is_empty()
+        || request.scopes.len() > 3
+        || request
+            .scopes
+            .iter()
+            .enumerate()
+            .any(|(index, s)| !scope(s) || request.scopes[..index].contains(s))
+    {
+        return Err(INVALID);
+    }
+    let uid = Uuid::new_v4();
+    // Interactive authentication requires a valid Argon2 PHC string. No password hash exists
+    // for a service principal, and reserved addresses cannot be used for invitation or reset.
+    let account = query(
+        "INSERT INTO accounts(public_id,email,password_hash,created_by,updated_by)
+        VALUES (?,?,'SERVICE_DISABLED',?,?)",
+    )
+    .bind(uid.to_string())
+    .bind(format!("{uid}@ci.veriq.invalid"))
+    .bind(actor)
+    .bind(actor)
+    .execute(&mut *db)
+    .await?
+    .last_insert_id();
+    let membership = query(
+        "INSERT INTO memberships(workspace_id,account_id,role,created_by,updated_by)
+        VALUES (?,?,'EDITOR',?,?)",
+    )
+    .bind(w)
+    .bind(account)
+    .bind(actor)
+    .bind(actor)
+    .execute(&mut *db)
+    .await?
+    .last_insert_id();
+    let id = Uuid::new_v4();
+    let credential = token("vq_ci_");
+    query("INSERT INTO ci_tokens(workspace_id,public_id,membership_id,name,token_hash,scopes,expires_at,
+        created_by,updated_by) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? HOUR,?,?)")
+        .bind(w).bind(id.to_string()).bind(membership).bind(request.name).bind(digest(&credential))
+        .bind(json!(request.scopes)).bind(request.expires_in_hours).bind(actor).bind(actor).execute(db).await?;
+    Ok(json!({"id":id,"accountId":uid,"token":credential,"scopes":request.scopes}))
+}
+
+async fn revoke(db: &mut Db, w: i64, actor: i64, request: Revoke, service: bool) -> Result<Value> {
+    let sql = if service {
+        "UPDATE ci_tokens c JOIN memberships m ON c.membership_id=m.id AND c.workspace_id=m.workspace_id
+        SET c.deleted=1,m.deleted=1,m.revision=m.revision+1,c.updated_by=?,m.updated_by=?
+        WHERE c.workspace_id=? AND c.public_id=? AND c.deleted=0"
+    } else {
+        "UPDATE access_links SET deleted=1,updated_by=?
+        WHERE workspace_id=? AND public_id=? AND consumed_at IS NULL AND deleted=0"
+    };
+    let update = query(sql).bind(actor);
+    let update = if service { update.bind(actor) } else { update };
+    let changed = update
+        .bind(w)
+        .bind(request.id.to_string())
+        .execute(db)
+        .await?;
+    if changed.rows_affected() == 0 {
+        return Err(MISSING);
+    }
+    Ok(json!({"id":request.id,"revoked":true}))
+}
+
+async fn list(db: &mut Db, w: i64, page: Page, services: bool) -> Result<Value> {
+    if !(1..=1_000_000).contains(&page.page)
+        || !(1..=100).contains(&page.size)
+        || page.q.len() > 512
+    {
+        return Err(INVALID);
+    }
+    let (projection, filter) = if services {
+        (
+            "SELECT JSON_OBJECT('id',c.public_id,'name',c.name,'scopes',c.scopes,
+        'expiresAt',DATE_FORMAT(c.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ'))",
+            " FROM ci_tokens c WHERE c.workspace_id=? AND c.deleted=0 AND LOCATE(LOWER(?),LOWER(c.name))>0",
+        )
+    } else {
+        ("SELECT JSON_OBJECT('accountId',a.public_id,'email',a.email,'role',c.role,'revision',c.revision)",
+        " FROM memberships c JOIN accounts a ON a.id=c.account_id WHERE c.workspace_id=? AND c.deleted=0
+        AND a.deleted=0 AND LOCATE(LOWER(?),a.email)>0 AND NOT EXISTS(
+            SELECT 1 FROM ci_tokens service WHERE service.membership_id=c.id)")
+    };
+    let total: i64 = query_scalar(&format!("SELECT COUNT(*){filter}"))
+        .bind(w)
+        .bind(&page.q)
+        .fetch_one(&mut *db)
+        .await?;
+    let items: Vec<Value> = query_scalar(&format!(
+        "{projection}{filter} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(w)
+    .bind(&page.q)
+    .bind(page.size)
+    .bind((page.page - 1) * page.size)
+    .fetch_all(db)
+    .await?;
+    Ok(json!({"items":items,"page":page.page,"size":page.size,"total":total}))
+}
+
+/// Run admin-only workspace operations on the caller's current authorization and audit connection.
+pub async fn dispatch(
+    db: &mut Db,
+    workspace: i64,
+    actor: i64,
+    action: &str,
+    input: Value,
+) -> Result<Value> {
+    let revision = require_admin(db, workspace, actor).await?;
+    match action {
+        "invite" | "issue-reset" => {
+            issue(db, workspace, actor, revision, action == "invite", input).await
+        }
+        "list-members" | "list-services" => {
+            list(db, workspace, parse(input)?, action == "list-services").await
+        }
+        "update-member" => {
+            let Edit {
+                account_id,
+                expected_revision,
+                role: new_role,
+            } = parse(input)?;
+            edit(
+                db,
+                workspace,
+                actor,
+                Target {
+                    account_id,
+                    expected_revision,
+                },
+                Some(role(&new_role)?),
+            )
+            .await
+        }
+        "remove-member" => edit(db, workspace, actor, parse(input)?, None).await,
+        "create-service" => create_service(db, workspace, actor, parse(input)?).await,
+        "revoke-service" | "revoke-link" => {
+            revoke(
+                db,
+                workspace,
+                actor,
+                parse(input)?,
+                action == "revoke-service",
+            )
+            .await
+        }
+        _ => Err(MISSING),
+    }
+}
+
+/// Authenticate a service grant for one permitted operation under a live workspace membership lock.
+/// The caller checks run ownership using the returned non-interactive principal in this transaction.
+pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) -> Result<i64> {
+    if token_hash.len() != 32 || !scope(action) {
+        return Err(DENIED);
+    }
+    let row = query(
+        "SELECT m.account_id,c.scopes FROM ci_tokens c JOIN workspaces w ON w.id=c.workspace_id
+        JOIN memberships m ON m.id=c.membership_id AND m.workspace_id=c.workspace_id
+        JOIN accounts a ON a.id=m.account_id WHERE w.public_id=? AND c.token_hash=? AND c.deleted=0
+        AND c.expires_at>UTC_TIMESTAMP(6) AND w.deleted=0 AND m.deleted=0 AND m.role='EDITOR'
+        AND a.deleted=0 AND a.password_hash='SERVICE_DISABLED' FOR SHARE",
+    )
+    .bind(wid)
+    .bind(token_hash)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    let scopes: Vec<String> = parse(row.try_get("scopes")?)?;
+    if !scopes.iter().any(|allowed| allowed == action) {
+        return Err(DENIED);
+    }
+    Ok(row.try_get("account_id")?)
+}

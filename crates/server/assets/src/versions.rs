@@ -1,0 +1,461 @@
+//! One writer for immutable resource versions, exact dependency edges and publication closure.
+
+use super::*;
+use aes_gcm::{
+    Aes256Gcm, KeyInit,
+    aead::{Aead, AeadCore, OsRng, Payload},
+};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use zeroize::Zeroizing;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Save {
+    pub key: String,
+    pub title: String,
+    pub expected_revision: i64,
+    pub kind: String,
+    pub body: Value,
+    #[serde(default)]
+    pub dependencies: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Credential {
+    key: String,
+    title: String,
+    expected_revision: i64,
+    secret: Value,
+    allowed_identities: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Environment {
+    base_url: String,
+    parameters: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalog {
+    elements: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Suite {
+    publication_ids: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dataset {
+    rows: Vec<Value>,
+}
+
+fn unique(ids: &[Uuid]) -> Result<()> {
+    if ids.len() > 1000 || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+struct Version {
+    internal: i64,
+    public: String,
+    key: String,
+    payload: Value,
+    edges: Vec<Uuid>,
+}
+
+impl Context<'_> {
+    async fn version(&mut self, id: Uuid) -> Result<Version> {
+        let row = sqlx::query(
+            "SELECT id,asset_key,revision,title,kind,body,LOWER(HEX(digest)) AS sha
+            FROM asset_versions WHERE workspace_id=? AND public_id=? AND deleted=0",
+        )
+        .bind(self.workspace)
+        .bind(id.to_string())
+        .fetch_one(&mut *self.tx)
+        .await?;
+        let internal: i64 = row.try_get("id")?;
+        let key: String = row.try_get("asset_key")?;
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT v.public_id FROM asset_dependencies d
+            JOIN asset_versions v ON v.workspace_id=d.workspace_id AND v.id=d.dependency_id
+            WHERE d.workspace_id=? AND d.version_id=? ORDER BY d.position_index",
+        )
+        .bind(self.workspace)
+        .bind(internal)
+        .fetch_all(&mut *self.tx)
+        .await?;
+        let edges = parse(json!(ids))?;
+        let payload = json!({"id":id,"key":key,"revision":row.try_get::<i64,_>("revision")?,
+            "kind":row.try_get::<String,_>("kind")?,"title":row.try_get::<String,_>("title")?,
+            "body":row.try_get::<Value,_>("body")?,"sha256":row.try_get::<String,_>("sha")?,
+            "dependencies":ids});
+        Ok(Version {
+            internal,
+            public: id.to_string(),
+            key,
+            payload,
+            edges,
+        })
+    }
+
+    // Traverse iteratively to avoid recursive async futures and bound memory even for
+    // corrupt graphs. A revision of the root cannot depend on an older version of itself.
+    async fn closure(&mut self, roots: &[Uuid], owner: Option<&str>) -> Result<Vec<Version>> {
+        unique(roots)?;
+        let mut order = Vec::new();
+        let mut visiting = HashMap::new();
+        let mut visited = HashSet::new();
+        let mut keys = HashSet::new();
+        let mut stack = roots
+            .iter()
+            .rev()
+            .map(|id| (*id, false))
+            .collect::<Vec<_>>();
+        let mut bytes = 0;
+        while let Some((id, leaving)) = stack.pop() {
+            if leaving {
+                visited.insert(id);
+                order.push(visiting.remove(&id).ok_or(INVALID)?);
+                continue;
+            }
+            if visited.contains(&id) {
+                continue;
+            }
+            if visiting.contains_key(&id) {
+                return Err(conflict("DEPENDENCY_CYCLE"));
+            }
+            if visiting.len() >= 100 || keys.len() >= 1000 {
+                return Err(bad("DEPENDENCY_LIMIT"));
+            }
+            let version = self.version(id).await?;
+            if owner == Some(&version.key) {
+                return Err(conflict("DEPENDENCY_CYCLE"));
+            }
+            if !keys.insert(version.key.clone()) {
+                return Err(conflict("INCOMPATIBLE_REVISIONS"));
+            }
+            bytes += version.payload.to_string().len();
+            if bytes > 16 * 1024 * 1024 {
+                return Err(bad("DEPENDENCY_LIMIT"));
+            }
+            stack.push((id, true));
+            stack.extend(version.edges.iter().rev().map(|edge| (*edge, false)));
+            visiting.insert(id, version);
+        }
+        Ok(order)
+    }
+
+    pub(super) async fn seal(
+        &mut self,
+        publication: i64,
+        dependencies: &[String],
+    ) -> Result<Value> {
+        let ids: Vec<Uuid> = parse(json!(dependencies))?;
+        let mut payload = Vec::new();
+        for (index, version) in self.closure(&ids, None).await?.into_iter().enumerate() {
+            sqlx::query("INSERT INTO publication_assets
+                (workspace_id,publication_id,version_id,position_index,created_by,updated_by) VALUES (?,?,?,?,?,?)")
+                .bind(self.workspace).bind(publication).bind(version.internal).bind(index as i32)
+                .bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
+            payload.push(version.payload);
+        }
+        Ok(Value::Array(payload))
+    }
+
+    pub(super) async fn save(&mut self, request: Save) -> Result<Value> {
+        match request.kind.as_str() {
+            "ENVIRONMENT" => {
+                let env: Environment = parse(request.body.clone())?;
+                let url = reqwest::Url::parse(&env.base_url).map_err(|_| INVALID)?;
+                if !matches!(url.scheme(), "https" | "http")
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                    || url.query().is_some()
+                    || url.fragment().is_some()
+                {
+                    return Err(INVALID);
+                }
+                for (field, value) in env.parameters {
+                    datasets::public_field(&field)?;
+                    readable(&value, 4096)?;
+                }
+            }
+            "DATASET" => {
+                let dataset: Dataset = parse(request.body.clone())?;
+                datasets::validate(&dataset.rows)?;
+            }
+            "ELEMENT_CATALOG" => {
+                let catalog: Catalog = parse(request.body.clone())?;
+                if catalog.elements.is_empty() {
+                    return Err(INVALID);
+                }
+                for (key, locator) in catalog.elements {
+                    readable(&key, 100)?;
+                    readable(&locator, 1024)?;
+                }
+            }
+            "SCRIPT" | "FLOW" | "ASSERTION" | "FIXTURE" => {
+                let script: Script = parse(request.body.clone())?;
+                readable(&script.source, 2 * 1024 * 1024)?;
+            }
+            "SUITE" => {
+                let suite: Suite = parse(request.body.clone())?;
+                if suite.publication_ids.is_empty() {
+                    return Err(INVALID);
+                }
+                unique(&suite.publication_ids)?;
+                for id in suite.publication_ids {
+                    self.publication(id).await?;
+                }
+            }
+            _ => return Err(INVALID),
+        }
+        Ok(self.insert(request).await?.1)
+    }
+
+    pub(super) async fn insert(&mut self, request: Save) -> Result<(i64, Value)> {
+        let Save {
+            key,
+            title,
+            expected_revision,
+            kind,
+            body,
+            dependencies,
+        } = request;
+        readable(&key, 100)?;
+        readable(&title, 200)?;
+        if key.trim() != key
+            || body.to_string().len()
+                > if kind == "DATASET" {
+                    10 << 20
+                } else if kind == "REQUIREMENT" {
+                    8 << 20
+                } else {
+                    2 << 20
+                }
+        {
+            return Err(INVALID);
+        }
+        let current: Option<(i64, String)> = sqlx::query_as(
+            "SELECT revision,kind FROM asset_versions
+            WHERE workspace_id=? AND asset_key=? ORDER BY revision DESC LIMIT 1 FOR UPDATE",
+        )
+        .bind(self.workspace)
+        .bind(&key)
+        .fetch_optional(&mut *self.tx)
+        .await?;
+        if current.as_ref().map_or(0, |v| v.0) != expected_revision
+            || current.is_some_and(|v| v.1 != kind)
+        {
+            return Err(STALE);
+        }
+        let closure = self.closure(&dependencies, Some(&key)).await?;
+        let revision = expected_revision.checked_add(1).ok_or(STALE)?;
+        let id = Uuid::new_v4().to_string();
+        let digest = Sha256::digest(
+            json!({"kind":kind,"body":body,"dependencies":dependencies}).to_string(),
+        );
+        let internal = sqlx::query(
+            "INSERT INTO asset_versions
+            (workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by)
+            VALUES (?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(self.workspace)
+        .bind(&id)
+        .bind(&key)
+        .bind(title)
+        .bind(kind)
+        .bind(revision)
+        .bind(body)
+        .bind(digest.as_slice())
+        .bind(self.actor)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?
+        .last_insert_id() as i64;
+        for (index, dependency) in dependencies.iter().enumerate() {
+            let public = dependency.to_string();
+            let required = closure.iter().find(|v| v.public == public).ok_or(MISSING)?;
+            sqlx::query("INSERT INTO asset_dependencies
+                (workspace_id,version_id,dependency_id,position_index,created_by,updated_by) VALUES (?,?,?,?,?,?)")
+                .bind(self.workspace).bind(internal).bind(required.internal).bind(index as i32)
+                .bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
+        }
+        Ok((
+            internal,
+            json!({"id":id,"key":key,"revision":revision,"sha256":hex::encode(digest)}),
+        ))
+    }
+
+    pub(super) async fn detail(&mut self, id: Id) -> Result<Value> {
+        Ok(self.version(id.id).await?.payload)
+    }
+
+    pub(super) async fn versions(&mut self, page: Page) -> Result<Value> {
+        let rows = sqlx::query(
+            "SELECT public_id,asset_key,revision,title,kind FROM asset_versions
+            WHERE workspace_id=? AND deleted=0 AND (LOCATE(LOWER(?),LOWER(title))>0 OR
+            LOCATE(LOWER(?),LOWER(asset_key))>0) ORDER BY id DESC LIMIT ? OFFSET ?",
+        )
+        .bind(self.workspace)
+        .bind(&page.q)
+        .bind(&page.q)
+        .bind(page.size)
+        .bind(page.offset()?)
+        .fetch_all(&mut *self.tx)
+        .await?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(json!({"id":row.try_get::<String,_>("public_id")?,"key":row.try_get::<String,_>("asset_key")?,
+                "revision":row.try_get::<i64,_>("revision")?,"title":row.try_get::<String,_>("title")?,
+                "kind":row.try_get::<String,_>("kind")?}));
+        }
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM asset_versions WHERE workspace_id=? AND deleted=0
+            AND (LOCATE(LOWER(?),LOWER(title))>0 OR LOCATE(LOWER(?),LOWER(asset_key))>0)",
+        )
+        .bind(self.workspace)
+        .bind(&page.q)
+        .bind(&page.q)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        Ok(json!({"items":items,"page":page.page,"size":page.size,"total":total}))
+    }
+
+    pub(super) async fn rotate(&mut self, request: Credential) -> Result<Value> {
+        validate_credential(&request)?;
+        let cipher = vault()?;
+        let (version, response) = self
+            .insert(Save {
+                key: request.key,
+                title: request.title,
+                expected_revision: request.expected_revision,
+                kind: "CREDENTIAL".into(),
+                dependencies: vec![],
+                body: json!({"allowedIdentities":request.allowed_identities}),
+            })
+            .await?;
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let plaintext = Zeroizing::new(request.secret.to_string());
+        let aad = format!("veriq:{}:{}", self.workspace, version);
+        let ciphertext = cipher
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| VAULT_ERROR)?;
+        sqlx::query(
+            "INSERT INTO credential_secrets
+            (workspace_id,version_id,nonce,ciphertext,created_by,updated_by) VALUES (?,?,?,?,?,?)",
+        )
+        .bind(self.workspace)
+        .bind(version)
+        .bind(nonce.as_slice())
+        .bind(ciphertext)
+        .bind(self.actor)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?;
+        Ok(response)
+    }
+}
+
+fn validate_credential(request: &Credential) -> Result<()> {
+    let secret = request.secret.as_object().ok_or(INVALID)?;
+    if secret.is_empty()
+        || request.secret.to_string().len() > 32768
+        || request.allowed_identities.is_empty()
+    {
+        return Err(INVALID);
+    }
+    for identity in &request.allowed_identities {
+        readable(identity, 100)?
+    }
+    for (field, value) in secret {
+        readable(field, 100)?;
+        if matches!(field.as_str(), "username" | "password" | "token" | "apiKey")
+            || value.is_string()
+        {
+            readable(value.as_str().ok_or(INVALID)?, 32768)?;
+        }
+    }
+    Ok(())
+}
+
+const VAULT_ERROR: AssetError = AssetError {
+    status: 503,
+    code: "VAULT_UNAVAILABLE",
+};
+
+fn vault() -> Result<Aes256Gcm> {
+    let key = Zeroizing::new(std::env::var("VERIQ_ASSET_KEY").map_err(|_| VAULT_ERROR)?);
+    let raw = Zeroizing::new(hex::decode(key.as_bytes()).map_err(|_| VAULT_ERROR)?);
+    Aes256Gcm::new_from_slice(&raw).map_err(|_| VAULT_ERROR)
+}
+
+/// Resolve an exact secret version for an authenticated attempt under its current lease lock.
+/// The device adapter independently validates the session, device, epoch, fence and lease token.
+/// Never cache, log or persist this return value in a receipt or audit payload.
+pub async fn resolve(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    attempt: i64,
+    version: Uuid,
+    identity: &str,
+) -> Result<Value> {
+    readable(identity, 100)?;
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload
+        FROM attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
+        JOIN publication_assets pa ON pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id
+        JOIN asset_versions v ON v.workspace_id=pa.workspace_id AND v.id=pa.version_id AND v.kind='CREDENTIAL'
+        JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
+        WHERE a.workspace_id=? AND a.id=? AND v.public_id=? AND a.phase IN ('ACTIVATED','RUNNING')
+        AND a.expires_at>UTC_TIMESTAMP(6) AND a.cancel=0 AND a.capacity='HELD'
+        AND a.deleted=0 AND j.deleted=0 AND pa.deleted=0 AND v.deleted=0 AND s.deleted=0 FOR SHARE")
+        .bind(workspace).bind(attempt).bind(version.to_string()).fetch_optional(tx).await?.ok_or(FORBIDDEN)?;
+    let body: Value = row.try_get("body")?;
+    let job: Value = row.try_get("payload")?;
+    if job["identity"].as_str() != Some(identity)
+        || !body["allowedIdentities"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|v| v == identity))
+    {
+        return Err(FORBIDDEN);
+    }
+    let id: i64 = row.try_get("version_id")?;
+    let nonce: [u8; 12] = row
+        .try_get::<Vec<u8>, _>("nonce")?
+        .try_into()
+        .map_err(|_| VAULT_ERROR)?;
+    let ciphertext: Vec<u8> = row.try_get("ciphertext")?;
+    let aad = format!("veriq:{workspace}:{id}");
+    let plaintext = Zeroizing::new(
+        vault()?
+            .decrypt(
+                &nonce.into(),
+                Payload {
+                    msg: &ciphertext,
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| VAULT_ERROR)?,
+    );
+    serde_json::from_slice(&plaintext).map_err(|_| VAULT_ERROR)
+}
