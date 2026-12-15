@@ -9,6 +9,7 @@ function denied(): never {
 }
 
 const api: Partial<DesktopBridge> = {
+    artifact: (input) => invoke("artifact", { input }),
     configure: (origin, proxy) => invoke("configure", { origin, proxy }),
     directory: () => invoke("directory"),
     state: () => invoke<DesktopState>("desktop_state"),

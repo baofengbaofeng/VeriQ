@@ -56,6 +56,20 @@ window.addEventListener("load", async () => {
             artifacts.items.some((v) => v.kind === "TRACE" && v.state === "AVAILABLE"),
             "artifacts",
         );
+        const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
+        const save = (local) =>
+            bridge.artifact({
+                local,
+                runId,
+                attemptId,
+                artifactId: local ? artifactId : crypto.randomUUID(),
+                action: "save",
+            });
+        check((await save(true)) == null, "local save");
+        check((await save(false)) == null, "cloud save");
+        check((await save(false).then(() => "unexpected", String)) === "ARTIFACT_CHANGED", "tampered");
+        check((await save(false).then(() => "unexpected", String)) === "ARTIFACT_DOWNLOAD_DENIED", "revoked");
+        check((await save(true).then(() => "unexpected", String)) === "ARTIFACT_DOWNLOAD_DENIED", "no permission");
         for (const [operation, params] of [
             ["historyPage", { workspaceId: crypto.randomUUID() }],
             ["reportEvents", { runId, attemptId: crypto.randomUUID(), afterSequence: 0 }],

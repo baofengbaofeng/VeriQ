@@ -24,6 +24,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     const host = process.env.VERIQ_REPORT_HOST_TEST;
     const employee = randomUUID();
     const owner = host ? randomUUID() : "local";
+    const sample = Buffer.from("private-cloud-content");
+    let reads = 0;
+    let revoked = false;
     const server = createServer(async (req, res) => {
         if (host && req.url === `/api/v1/workspaces/${workspace}/devices/${device}`) {
             assert.equal(req.headers.authorization, "Bearer " + employee);
@@ -31,13 +34,43 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
                 .writeHead(200, { "content-type": "application/json" })
                 .end(JSON.stringify({ runtimeId: device, name: "local", online: true, engineId }));
         }
+        if (host && req.url.startsWith(`/api/v1/workspaces/${workspace}/runs/`)) {
+            assert.equal(req.headers.authorization, "Bearer " + employee);
+            const query = new URL(req.url, origin);
+            assert.equal(
+                query.pathname,
+                `/api/v1/workspaces/${workspace}/runs/${JSON.parse(payload).packageId}/report/artifacts`,
+            );
+            const entry = {
+                id: query.searchParams.get("q"),
+                attemptId: id,
+                kind: "BINARY",
+                state: "AVAILABLE",
+                sizeBytes: sample.length,
+                sha256: createHash("sha256").update(sample).digest("hex"),
+            };
+            return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items: [entry] }));
+        }
+        if (host && req.url.includes("/artifacts/") && req.headers.authorization === "Bearer " + employee) {
+            assert.ok(req.url.startsWith(`/api/v1/workspaces/${workspace}/attempts/${id}/artifacts/`));
+            reads += 1;
+            if (reads === 3) revoked = true;
+            return res.writeHead(200).end(reads === 2 ? Buffer.alloc(sample.length) : sample);
+        }
         if (host && req.url === "/api/v1/me") {
             assert.equal(req.headers.authorization, "Bearer " + employee);
             return res.writeHead(200, { "content-type": "application/json" }).end(
                 JSON.stringify({
                     accountId: owner,
                     email: "local@example.test",
-                    workspaces: [{ workspaceId: workspace, name: "local", role: "VIEWER" }],
+                    workspaces: [
+                        {
+                            workspaceId: workspace,
+                            name: "local",
+                            role: "VIEWER",
+                            permissions: revoked ? ["download"] : ["download", "manage_environment"],
+                        },
+                    ],
                 }),
             );
         }
@@ -176,12 +209,39 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "published version",
             "timeline",
             "artifacts",
+            "local save",
+            "cloud save",
+            "tampered",
+            "revoked",
+            "no permission",
             "denied",
             "denied",
             "denied",
         ]);
+        const saved = (await readdir(root)).filter((f) => f.startsWith("veriq-evidence-"));
+        assert.equal(saved.length, 2);
+        assert.equal(reads, 3);
+        assert.deepEqual(
+            await readFile(
+                join(
+                    root,
+                    saved.find((f) => f.endsWith(".bin")),
+                ),
+            ),
+            sample,
+        );
+        assert.deepEqual(
+            await readFile(
+                join(
+                    root,
+                    saved.find((f) => f.endsWith(".zip")),
+                ),
+            ),
+            await readFile(join(attempts, id, "evidence", "trace.zip")),
+        );
+        assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
     await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));

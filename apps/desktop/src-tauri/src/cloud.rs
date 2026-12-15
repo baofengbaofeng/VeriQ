@@ -25,7 +25,7 @@ struct Slot {
 }
 #[derive(Default)]
 pub struct Directory {
-    epoch: u64,
+    pub(super) epoch: u64,
     handles: BTreeMap<String, Arc<Slot>>,
 }
 impl Directory {

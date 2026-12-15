@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod artifact;
 mod auth;
 mod cloud;
 mod connection;
@@ -630,6 +631,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             connection::configure,
             connection::directory,
             console::preferences,
+            artifact::artifact,
             cloud::cloud_request,
             cloud::cloud_open,
             cloud::cloud_pull,

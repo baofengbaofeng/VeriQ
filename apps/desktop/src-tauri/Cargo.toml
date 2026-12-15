@@ -20,7 +20,10 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 uuid = { version = "1", features = ["v4"] }
 url = "2"
 open = "5"
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+tempfile = "3"
 sha2 = "0.11"
+hex = "0.4"
 base64 = "0.22"
 tokio = { version = "1", features = ["net","time","io-util","sync","macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots","system-proxy","json"] }
@@ -28,7 +31,7 @@ tracing = "0.1"
 veriq-telemetry = { path = "../../../crates/foundation/telemetry", features = ["control-http"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["process", "fs"] }
 
 [features]
 # Only the ignored Linux test compiles the WebView log collector.
@@ -38,6 +41,3 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(windows)'.dependencies]
 veriq-platform-native = { path = "../../../crates/platform/native" }
-
-[dev-dependencies]
-tempfile = "3"

@@ -6,7 +6,14 @@
         if (typeof line === "string" && line.includes("||source=desktop.renderer||")) lines.push(line);
         log(line);
     };
+    const capture = console.log;
     window.addEventListener("load", async () => {
+        // Tauri installs its bridge first and then imports the app asynchronously.
+        // The load event can precede installation of the diagnostics wrappers.
+        const deadline = performance.now() + 5000;
+        while (console.log === capture && performance.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
         const invoke = window.__TAURI_INTERNALS__.invoke;
         await Promise.allSettled([invoke("account"), invoke("account")]);
         lines.length = 0;
