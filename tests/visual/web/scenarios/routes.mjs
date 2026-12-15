@@ -59,7 +59,14 @@ const data = {
 };
 // Use the original employee and device under the control API response format.
 function controlResponse(path, current) {
-    const membership = { workspaceId: workspace.id, name: workspace.name, role: workspace.role };
+    const membership = {
+        workspaceId: workspace.id,
+        name: workspace.name,
+        role: workspace.role,
+        key: workspace.key,
+        createdAt: workspace.createdAt,
+        revision: 1,
+    };
     const list = (item) => ({ items: [item], page: 1, size: 10, total: 1 });
     if (path === "/me") {
         if (guest.includes(current)) return { status: 401, json: { code: "AUTHENTICATION_REQUIRED" } };
@@ -123,6 +130,28 @@ async function serve(route, dist, state) {
             }
             const response = controlResponse(path, state.route);
             if (response) return route.fulfill(response);
+            if (path === "/notifications/stream") return route.fulfill({ status: 204 });
+            if (path === `${base}/quality/dashboard`) return route.fulfill({ json: data[path] });
+            const collection = path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+            if (
+                [
+                    "/account/sessions",
+                    "/admin/audit",
+                    "/admin/users",
+                    "/ai/generations",
+                    "/ai/generations/usage",
+                    "/ai/providers",
+                    "/audit",
+                    "/execution-plans",
+                    "/manual-tests",
+                    "/requirement-documents",
+                    "/resources",
+                    "/runs",
+                    "/test-defects",
+                ].includes(collection)
+            )
+                return route.fulfill({ json: paged() });
+            throw new Error(`Missing control fixture for ${path}`);
         }
         if (path === "/auth/session" && guest.includes(state.route)) return error(401, "UNAUTHENTICATED");
         if (path === "/notifications/stream") return route.fulfill({ status: 204 });
@@ -192,7 +221,7 @@ export async function captureWeb({
     assert(routes.includes("/runtimes") && routes.includes("/login"));
     // Compare the archived original and candidate under identical software
     // rasterization. Preserve the historical default renderer independently.
-    if (subset && process.env.VERIQ_VISUAL_SOFTWARE === "1") {
+    if (process.env.VERIQ_VISUAL_SOFTWARE === "1") {
         environment.chromiumArgs = [
             "--disable-gpu",
             "--num-raster-threads=1",
@@ -239,6 +268,10 @@ export async function captureWeb({
                 await page.goto(origin + path, { waitUntil: "networkidle" });
                 await page.locator("#root > *").first().waitFor({ state: "attached" });
                 if (route === "/runtimes") await page.getByText(runtime.name, { exact: true }).waitFor();
+                // Home redirects to the profile. The source editor starts after the initial React commit.
+                if (route === "/") await page.getByRole("heading", { name: "Profile", exact: true }).waitFor();
+                if (route === "/ai/generation-analysis")
+                    await page.getByRole("textbox", { name: "Supplied nonsecret test data JSON" }).waitFor();
                 if (route === "/component-preview") {
                     // Each variant is a real same-origin renderer with its own fonts and lazy imports.
                     await page.locator("iframe[data-preview][height]").nth(2).waitFor({ timeout: 90000 });

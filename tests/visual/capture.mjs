@@ -13,9 +13,13 @@ import { captureDesktop } from "./desktop/scenarios/workbench.mjs";
 import { capturePanel } from "./desktop/scenarios/panel.mjs";
 
 const [target, directory, output] = process.argv.slice(2);
-if (!["web", "web-reference", "web-control", "desktop", "panel"].includes(target) || !directory || !output) {
+if (
+    !["web", "web-reference", "web-control", "web-all-control", "desktop", "panel"].includes(target) ||
+    !directory ||
+    !output
+) {
     throw Error(
-        "Usage: node tests/visual/capture.mjs web|web-reference|web-control|desktop|panel <built source root> <new output directory>",
+        "Usage: node tests/visual/capture.mjs web|web-reference|web-control|web-all-control|desktop|panel <built source root> <new output directory>",
     );
 }
 const root = resolve(directory);
@@ -149,6 +153,7 @@ const run = {
     web: captureWeb,
     "web-reference": captureWeb,
     "web-control": captureWeb,
+    "web-all-control": captureWeb,
     desktop: captureDesktop,
     panel: capturePanel,
 }[target];
@@ -159,7 +164,7 @@ await run({
     profiles,
     environment,
     capture,
-    control: target === "web-control",
+    control: target === "web-control" || target === "web-all-control",
     subset: target === "web-reference" || target === "web-control",
 });
 await writeFile(join(output, "inventory.json"), `${JSON.stringify({ environment, inventory }, null, 4)}\n`);

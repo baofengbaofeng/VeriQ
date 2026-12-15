@@ -143,6 +143,12 @@
         "scope": "Expanded software comparison to 14 states. A device claim reports the approved platform and Chromium. Details, sharing, confirm, filter pending and empty results were added. An initial rerun checked focus too early. The repeat now waits up to two seconds for focus to return on its own.",
         "result": "14 archived original structures matched the stored baseline. Both candidate runs matched all 14 original PNGs, structures and interactions byte for byte."
     },
+    "completeWebInventory": {
+        "driver": "tests/visual/web-pair.sh",
+        "scope": "All 52 registered captures from the Web baseline. Linux Chromium using the fixed software renderer, emulated API responses and the production Web builds. The four locale, theme and display profiles cover login and device pages. Other routes use the primary English light profile.",
+        "result": "Two candidate passes matched the rebuilt 49dd5d4b original in all 52 PNGs, layout and accessibility snapshots, and interactions. The historical inventory is unchanged. Fifty historical structures match directly. The root redirect and the AI source editors previously captured during loading now wait for the profile and the final editor. Both historical and settled structures are pinned by hash in the driver.",
+        "limits": "This comparison cannot establish native WebView equivalence, server behavior or the remaining interaction states."
+    },
     "desktop": {
         "scope": "Electron 45.3.1 source workbench in Xvfb. Tray creation and hide then menu restore exercised with KDE selected. Browser OAuth uses the local issuer and an isolated keyring.",
         "deviceAndEnroll": "Chromium renderer with a fixed offline state projection for controls hidden in source mode.",
