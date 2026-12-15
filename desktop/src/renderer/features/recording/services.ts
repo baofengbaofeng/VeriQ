@@ -94,15 +94,21 @@ export function createRecordingServices(workspaceId: string) {
         return resources.validate(resourceId, { revision, sourceHash: preview.sourceHash }, signal);
     }
 
-    async function publishDraft(resourceId: string, revision: number, signal?: AbortSignal) {
+    async function waitForValidation(jobId: string, signal?: AbortSignal) {
         const timeout = AbortSignal.timeout(180_000);
         const polling = signal ? AbortSignal.any([signal, timeout]) : timeout;
-        let job = await validateDraft(resourceId, revision, polling);
+        let job = await resources.job(jobId, polling);
         while (job.state !== "FINISHED") {
             await waitForPoll(polling);
             job = await resources.job(job.id, polling);
         }
         if (job.outcome !== "PASSED") throw new Error(job.errorCode ?? "VALIDATION_FAILED");
+    }
+
+    async function publishDraft(resourceId: string, revision: number, signal?: AbortSignal) {
+        const polling = signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000);
+        const job = await validateDraft(resourceId, revision, polling);
+        await waitForValidation(job.id, polling);
         const receipt = await resources.receipt(job.id, polling);
         return resources.publish(resourceId, { revision, validationReceiptId: receipt.id }, polling);
     }
@@ -124,8 +130,14 @@ export function createRecordingServices(workspaceId: string) {
         publishDraft,
         runtimes,
         runtime,
-        startTrial: (data: Schema["RunCreate"], idempotencyKey: string, signal?: AbortSignal) =>
-            cloud<Schema["RunDTO"]>({ operation: "createRun", params, data, idempotencyKey }, signal),
+        async startTrial(data: Schema["RunCreate"], idempotencyKey: string, signal?: AbortSignal) {
+            if (!data.draftValidationJobId) throw new Error("VALIDATION_REQUIRED");
+            await waitForValidation(data.draftValidationJobId, signal);
+            return cloud<Pick<Schema["RunDTO"], "id">>(
+                { operation: "createRun", params, data, idempotencyKey },
+                signal,
+            );
+        },
         cancelTrial: (runId: string, signal?: AbortSignal) =>
             cloud<Schema["RunDTO"]>(
                 { operation: "cancelRun", params: { workspaceId, runId }, data: { reason: "Cancelled from recorder" } },

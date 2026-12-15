@@ -16,6 +16,21 @@ pub(super) async fn register(
     if !matches!(asset["kind"].as_str(), Some("CASE" | "SUITE")) {
         return Ok(());
     }
+    let (script, resource, inventory) = compile_case(a, s, bundle)?;
+    let doc = &asset["document"];
+    let result=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
+        SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM draft_validations WHERE workspace_id=? AND id=?")
+        .bind(version_no).bind(doc["title"].as_str().unwrap_or(&s.name)).bind(&script).bind(digest(&script)).bind(inventory)
+        .bind(resource).bind(ENGINE).bind(a.uid).bind(a.uid).bind(a.w).bind(proof).execute(db).await?;
+    checked(result.rows_affected() == 1, CONFLICT)
+}
+
+pub(super) fn compile_case(
+    a: &Access,
+    s: &snapshot::Snapshot,
+    bundle: &[u8],
+) -> Result<(String, Option<String>, Value)> {
+    let asset = &s.input["assets"][0];
     let compiled: Value = serde_json::from_slice(bundle).map_err(|_| INVALID)?;
     checked(compiled["sourceHash"] == s.input["sourceHash"], CONFLICT)?;
     let script = if asset["kind"] == "CASE" {
@@ -59,9 +74,5 @@ pub(super) async fn register(
     } else {
         None
     };
-    let result=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
-        SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM draft_validations WHERE workspace_id=? AND id=?")
-        .bind(version_no).bind(doc["title"].as_str().unwrap_or(&s.name)).bind(&script).bind(digest(&script)).bind(inventory)
-        .bind(resource).bind(ENGINE).bind(a.uid).bind(a.uid).bind(a.w).bind(proof).execute(db).await?;
-    checked(result.rows_affected() == 1, CONFLICT)
+    Ok((script, resource, inventory))
 }

@@ -6,6 +6,7 @@ use sqlx::{MySqlConnection as Db, query};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod suite;
+pub mod trial;
 pub const SUITE: &str = "VERIQ_SUITE_V1\n";
 pub const MAGIC: &str = "VERIQ_EDITOR_V1\n";
 const ADAPTER: &str = "AUTH_ADAPTER";
@@ -97,7 +98,7 @@ pub async fn pins(
     }
     Ok(adapters.into_values().collect())
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Selection {
     environment_version_id: Uuid,
@@ -111,7 +112,7 @@ struct Selection {
 }
 
 struct Case {
-    version: i64,
+    version: Option<i64>,
     source: Value,
     wid: String,
     public: String,
@@ -186,7 +187,7 @@ async fn authorize(db: &mut Db, w: i64, role: &Value, identity: &str) -> Result<
 }
 #[derive(Clone)]
 struct Binding {
-    case: i64,
+    case: Option<i64>,
     env: i64,
     primary: Grant,
     fixture: Option<Grant>,

@@ -1496,6 +1496,36 @@ path("post", ws + "compilations/{id}/review", "session", {
             }),
         },
     };
+    const trial = ws + "draft-trials";
+    const one = (items) => ({ type: "array", items, minItems: 1, maxItems: 1 });
+    const identifier = { ...uuid, not: { const: "00000000-0000-0000-0000-000000000000" } };
+    const label = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" };
+    const axes = {
+        draftValidationJobId: identifier,
+        environmentVersionId: identifier,
+        roleKeys: one(label),
+        browsers: one({ const: "chromium" }),
+        runtimeIds: one(identifier),
+        variables: { type: "object" },
+    };
+    path(
+        "post",
+        trial,
+        "session",
+        object(
+            {
+                ...axes,
+                dataRowKeys: { type: "array", items: label, uniqueItems: true, minItems: 1, maxItems: 100 },
+            },
+            Object.keys(axes),
+        ),
+    );
+    paths[trial].post.parameters.push({ name: "Idempotency-Key", in: "header", schema: identifier, required: true });
+    paths[trial].post.responses["200"].content = {
+        "application/json": {
+            schema: object({ id: identifier, workspaceId: identifier, triggerKind: { const: "DEBUG" } }),
+        },
+    };
     path("post", ws + "runs/{id}/cancel", "session", object({ reason: { type: "string", maxLength: 512 } }, []));
 }
 path("post", ws + "runs", "session", {

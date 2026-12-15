@@ -418,6 +418,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return resources::sources::get(r,&a,wid,rid,vid,!tail.is_empty()).await
  },
+ ("POST",["draft-trials"]) if r.query.is_empty()=>{
+    tx.commit().await?;
+    return resources::trials::create(r,&a,wid).await
+ },
  ("POST",["resources",rid,"publish"]) if r.query.is_empty()=>{
     tx.commit().await?;
     return resources::publication::publish(r,&a,wid,rid).await

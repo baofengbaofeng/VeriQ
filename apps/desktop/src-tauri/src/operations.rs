@@ -30,6 +30,7 @@ const ALLOWED: &[&str] = &[
     "createProvider",
     "createRequirementCaseLink",
     "createResource",
+    "createRun",
     "createServiceAccount",
     "createTableQuery",
     "createTestDefect",
@@ -174,6 +175,9 @@ fn rules() -> Option<Rules> {
         "../../../../desktop/src/shared/operations.generated.json"
     ))
     .ok()?;
+    // The recorder may submit a validated trial. The publication endpoint
+    // has a different request type and is not exposed through this command.
+    catalog.get_mut("createRun")?.path = "/api/v1/workspaces/{workspaceId}/draft-trials".into();
     catalog.retain(|op, _| ALLOWED.binary_search(&op.as_str()).is_ok());
     if catalog.len() != ALLOWED.len() {
         return None;
@@ -218,6 +222,7 @@ fn rules() -> Option<Rules> {
             props["data"] = json!({"$ref":format!("#/$defs/api_{name}")});
         }
         let workspace_route = match op.as_str() {
+            "createRun" => Some("/api/v1/workspaces/{wid}/draft-trials"),
             "createWorkspace" => Some("/api/v1/workspaces"),
             "renameWorkspace" => Some("/api/v1/workspaces/{wid}"),
             "updateMember" | "removeMember" => Some("/api/v1/workspaces/{wid}/members/{id}"),
@@ -421,6 +426,9 @@ impl Operation {
         {
             return Err(INVALID);
         }
+        if self.operation == "createRun" {
+            uuid(self.idempotency_key.as_deref().ok_or(INVALID)?)?;
+        }
         if let Some(id) = &self.agent_form_turn_id {
             if !rule.agent_form {
                 return Err(DENIED);
@@ -551,7 +559,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 142);
+        assert_eq!(rules.catalog.len(), 143);
         for (name, rule) in &rules.catalog {
             let path = rule.path.replace("/runtimes", "/devices");
             assert!(path.starts_with("/api/v1/"));
@@ -610,6 +618,19 @@ mod tests {
         ] {
             assert!(build(&t, value.clone(), false).is_err(), "{value}");
         }
+    }
+    #[test]
+    fn recorder_can_only_submit_validated_trials() {
+        let t = target();
+        let mut command = json!({"operation":"createRun","params":{"workspaceId":t.selected},"data":{
+            "draftValidationJobId":key(),"environmentVersionId":key(),"runtimeIds":[key()],"roleKeys":["reader"],
+            "browsers":["chromium"],"variables":{},"dataRowKeys":["first"]}});
+        assert!(build(&t, command.clone(), false).is_err());
+        command["idempotencyKey"] = json!(key());
+        let req = build(&t, command.clone(), false).unwrap();
+        assert!(req.url().path().ends_with("/draft-trials"));
+        command["data"]["publicationId"] = json!(key());
+        assert!(build(&t, command, false).is_err());
     }
     #[test]
     fn mutations_require_versions_and_permitted_idempotency_headers() {

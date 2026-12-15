@@ -109,6 +109,7 @@ export async function exercise({
     secret,
     withSetup,
     liveOptions,
+    trial,
     suite,
     fixtureSecret,
 }) {
@@ -318,6 +319,17 @@ export async function exercise({
         const idle = await call(a, base + "/devices", token, { name: "reserved-" + randomUUID(), quota: 1 });
         const reserved = base + "/devices/" + idle.runtimeId;
         await call(a, "runtime/enroll", null, { enrollmentToken: idle.enrollmentToken });
+        const draft = {
+            ...selection,
+            draftValidationJobId: trial.job,
+            runtimeIds: [idle.runtimeId],
+            dataRowKeys: ["a", "z"],
+            variables: {},
+        };
+        const trials = base + "/draft-trials";
+        const submitTrial = (host, body, key, status = 200, user = token) =>
+            call(host, trials, user, body, status, { "idempotency-key": key });
+        await submitTrial(a, draft, randomUUID(), 403);
         const input = {
             ...selection,
             name: "Nightly " + randomUUID(),
@@ -333,6 +345,61 @@ export async function exercise({
         await update(a, reserved + "/trust", "PUT", { trustStatus: "MANAGED" }, 200);
         await update(a, reserved + "/credential-delivery", "PUT", { allowCredentialDelivery: true }, 200);
         await call(a, plans, token, { ...input, runtimeIds: [randomUUID()] }, 403);
+        await call(a, trials, token, draft, 422);
+        const trialKey = randomUUID();
+        const countRuns = async () => (await call(a, path, token)).total;
+        const beforeTrials = await countRuns();
+        await submitTrial(b, draft, trialKey, 403, viewer);
+        for (const [patch, status] of [
+            [{ draftValidationJobId: randomUUID() }, 409],
+            [{ runtimeIds: [randomUUID()] }, 403],
+            [{ roleKeys: ["wrong"] }, 422],
+            [{ browsers: ["firefox"] }, 422],
+            [{ dataRowKeys: ["a", "a"] }, 422],
+            [{ dataRowKeys: ["a", "missing"] }, 422],
+            [{ debug: false }, 422],
+        ])
+            await submitTrial(a, { ...draft, ...patch }, trialKey, status);
+        assert.equal(await countRuns(), beforeTrials);
+        const [queuedTrial, sameTrial] = await Promise.all([a, b].map((host) => submitTrial(host, draft, trialKey)));
+        assert.deepEqual(queuedTrial, sameTrial);
+        assert.equal(await countRuns(), beforeTrials + 1);
+        const waiting = path + "/" + queuedTrial.id;
+        await submitTrial(b, { ...draft, variables: { x: 1 } }, trialKey, 409);
+        await sleep(1500);
+        assert.equal((await call(b, waiting, token)).state, "QUEUED");
+        await call(b, waiting + "/cancel", viewer, {}, 403);
+        await call(a, waiting + "/cancel", token, {});
+        await call(b, waiting + "/cancel", token, {});
+        assert.equal((await call(b, waiting, token)).outcome, "CANCELLED");
+        const running = await submitTrial(a, { ...draft, runtimeIds: [grant.runtimeId] }, randomUUID());
+        const debugPath = path + "/" + running.id;
+        await trial.advance();
+        await submitTrial(a, draft, randomUUID(), 409);
+        const result = await poll(async () => {
+            const status = await call(b, debugPath, token);
+            return status.state === "FINISHED" && status;
+        });
+        assert.equal(result.triggerKind, "DEBUG");
+        assert.equal(result.outcome, "PASSED");
+        assert.deepEqual(
+            result.items.map((r) => r.rowKey),
+            draft.dataRowKeys,
+        );
+        assert.ok(result.items.every((r) => r.debug && r.capacity === "RELEASED"));
+        const debugReport = await call(a, debugPath + "/report", token);
+        assert.equal(debugReport.cases.length, 2);
+        const attempt = result.items[0].attemptId;
+        const labels = await call(b, debugPath + "/attempts/" + attempt + "/display", token);
+        assert.deepEqual(
+            labels.display.steps.map((step) => step.action),
+            ["goto", "click"],
+        );
+        assert.equal((await call(a, "reports/" + attempt, token)).publicationId, trial.candidate);
+        await call(b, path, token, { ...request, requestId: randomUUID(), publicationId: trial.candidate }, 404);
+        console.log(
+            "PASS immutable unpublished trial, selected device, row order, cancellation and isolated debug report",
+        );
         for (const patch of [
             { suiteVersionId: withSetup.id },
             { roleKeys: ["unknown"] },

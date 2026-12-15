@@ -72,12 +72,12 @@ pub(crate) async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result
 }
 
 pub(super) async fn display(db: &mut Db, w: i64, run: i64, attempt: &str) -> Result<Value> {
-    let row=query("SELECT p.public_id,p.title,d.content->'$.document' AS doc
+    let row=query("SELECT COALESCE(p.public_id,tr.public_id) AS public_id,COALESCE(p.title,tr.title) AS title,d.content->'$.document' AS doc
         FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-        JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
+        LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
         LEFT JOIN execution_bindings b ON b.job_id=j.id AND b.workspace_id=j.workspace_id AND b.deleted=0
         LEFT JOIN resource_versions v ON v.workspace_id=j.workspace_id AND v.id=b.case_version
-        LEFT JOIN draft_validations q ON q.workspace_id=j.workspace_id AND q.id=v.validation_id
+        LEFT JOIN draft_validations q ON q.workspace_id=j.workspace_id AND q.id=COALESCE(v.validation_id,tr.validation_id)
         LEFT JOIN authoring_drafts d ON d.workspace_id=j.workspace_id AND d.id=q.draft_id
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.public_id=?")
         .bind(w).bind(run).bind(attempt).fetch_one(db).await?;
@@ -177,13 +177,13 @@ pub(super) async fn artifacts(
     // if all announced files reached the immutable completion manifest.
     let rows=query(&format!("WITH records AS (
         SELECT f.id,f.public_id,f.size_bytes,f.created_at,LOWER(HEX(f.digest)) AS sha256,
-        a.id AS aid,a.fence,a.public_id AS attempt,j.public_id AS job,p.title,
+        a.id AS aid,a.fence,a.public_id AS attempt,j.public_id AS job,COALESCE(p.title,tr.title) AS title,
         IF(f.deleted=1 OR a.evidence IN ('RETIRING','RETIRED'),'EXPIRED','AVAILABLE') AS state,
         JSON_LENGTH(c.manifest,'$.artifacts') AS declared,
         JSON_UNQUOTE(JSON_SEARCH(c.manifest,'one',LOWER(HEX(f.digest)),NULL,'$.artifacts[*]')) AS position_path
         FROM artifacts f JOIN attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
         JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
-        JOIN publications p ON p.id=j.publication_id AND p.workspace_id=j.workspace_id
+        LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
         JOIN completion_receipts c ON c.attempt_id=a.id AND c.workspace_id=a.workspace_id AND c.deleted=0
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.deleted=0
         AND (? IS NULL OR a.id=?) AND (? IS NULL OR j.public_id=?)),

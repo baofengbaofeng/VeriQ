@@ -342,6 +342,12 @@ pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Re
         .bind(pk)
         .execute(&mut *db)
         .await?;
+    query("UPDATE draft_trials SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?")
+        .bind(actor)
+        .bind(w)
+        .bind(pk)
+        .execute(&mut *db)
+        .await?;
     query("UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
     query("UPDATE attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
 
@@ -365,9 +371,17 @@ pub(super) async fn cancel(
         }),
         INVALID,
     )?;
-    let run=query("SELECT t.run_id,t.cancelled FROM console_triggers t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=? AND r.public_id=? FOR UPDATE")
+    let run=query("SELECT r.id AS run_id,COALESCE(t.cancelled,tr.cancelled) AS cancelled,tr.created_by AS trial_author
+        FROM runs r LEFT JOIN console_triggers t ON r.workspace_id=t.workspace_id AND r.id=t.run_id
+        LEFT JOIN draft_trials tr ON r.workspace_id=tr.workspace_id AND r.id=tr.run_id AND tr.deleted=0
+        WHERE r.workspace_id=? AND r.public_id=? AND (t.id IS NOT NULL OR tr.id IS NOT NULL) FOR UPDATE")
         .bind(a.w).bind(rid).fetch_one(&mut *db).await?;
-    if !run.try_get::<bool, _>("cancelled")? {
+    checked(
+        run.try_get::<Option<i64>, _>("trial_author")?
+            .is_none_or(|author| a.workspace || author == a.uid),
+        FORBIDDEN,
+    )?;
+    if run.try_get::<i64, _>("cancelled")? == 0 {
         let pk: i64 = run.try_get("run_id")?;
         checked(request_stop(db, a.w, pk, a.uid).await?, CONFLICT)?;
         audit(db, a.w, &a.uid.to_string(), "run.cancel", rid, r.rid).await?;
@@ -422,7 +436,7 @@ pub(super) const OUTCOME:&str="CAST(ELT(MAX(CASE
     WHEN a.outcome='FAILED' THEN 7
     WHEN a.outcome='ERROR' THEN 6
     WHEN a.outcome='INCOMPLETE' OR (j.state='CLOSED' AND a.outcome IS NULL) THEN 5
-    WHEN t.cancelled=1 OR a.outcome='CANCELLED' THEN 4
+    WHEN t.cancelled=1 OR tr.cancelled=1 OR a.outcome='CANCELLED' THEN 4
     WHEN j.state='SKIPPED' THEN 3
     WHEN j.fence>1 AND a.outcome='PASSED' AND EXISTS(
         SELECT 1 FROM attempts old WHERE old.job_id=j.id AND old.fence<j.fence AND old.outcome IN ('ERROR','FAILED')
@@ -430,4 +444,5 @@ pub(super) const OUTCOME:&str="CAST(ELT(MAX(CASE
     ELSE 1 END),'PASSED','UNSTABLE','SKIPPED','CANCELLED','INCOMPLETE','ERROR','FAILED') AS CHAR CHARACTER SET utf8mb4)";
 pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
     LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.fence=j.fence
-    LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id";
+    LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id
+    LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0";

@@ -44,9 +44,9 @@ impl Input {
                 err
             }
         })?;
-        let row=query("SELECT j.payload,j.created_by,b.context_hash,p.script,p.digest,w.public_id AS wid,v.public_id AS env
+        let row=query("SELECT j.payload,j.created_by,b.context_hash,COALESCE(p.script,tr.script) AS script,COALESCE(p.digest,tr.digest) AS digest,w.public_id AS wid,v.public_id AS env
     FROM jobs j JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
-    JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND p.deleted=0
+    LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND p.deleted=0 LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
     JOIN resource_versions v ON v.workspace_id=b.workspace_id AND v.id=b.environment_version AND v.deleted=0
     JOIN workspaces w ON w.id=j.workspace_id AND w.deleted=0
     WHERE j.workspace_id=? AND j.id=? AND j.deleted=0 FOR SHARE")

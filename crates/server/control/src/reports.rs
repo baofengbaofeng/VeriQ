@@ -37,7 +37,7 @@ struct History {
 
 use collection::{envelope, order, pagination, selection};
 pub(super) const STATE:&str="CAST(CASE WHEN COUNT(*)=COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) THEN 'FINISHED'
-    WHEN t.cancelled=1 THEN 'CANCEL_REQUESTED' WHEN MAX(j.fence)>0 THEN 'RUNNING' ELSE 'QUEUED' END AS CHAR CHARACTER SET utf8mb4)";
+    WHEN t.cancelled=1 OR MAX(tr.cancelled)=1 THEN 'CANCEL_REQUESTED' WHEN MAX(j.fence)>0 THEN 'RUNNING' ELSE 'QUEUED' END AS CHAR CHARACTER SET utf8mb4)";
 
 fn summary(where_clause: &str) -> String {
     format!("SELECT r.id,r.public_id,r.created_at,r.digest,w.public_id AS workspace,
@@ -219,17 +219,17 @@ impl Case {
 // Only public identifiers and ordinal dimensions from the frozen selection
 // are report metadata. Never copy row values, overrides or credential handles.
 async fn overview(db: &mut Db, w: i64, run: i64) -> Result<Vec<Case>> {
-    let rows=query(&format!("SELECT j.id,j.public_id,j.created_at,j.fence,j.matrix_index,p.public_id AS version,p.title,
+    let rows=query(&format!("SELECT j.id,j.public_id,j.created_at,j.fence,j.matrix_index,COALESCE(p.public_id,tr.public_id) AS version,COALESCE(p.title,tr.title) AS title,
         {STATE} AS state,{OUTCOME} AS result,
         (SELECT x.outcome FROM attempts x WHERE x.job_id=j.id AND x.fence=1) AS first_result,
         (SELECT GROUP_CONCAT(DISTINCT x.outcome ORDER BY x.outcome) FROM attempts x WHERE x.job_id=j.id AND x.outcome IN ('FAILED','ERROR','INCOMPLETE')) AS codes,
         JSON_OBJECT('matrixIndex',j.matrix_index,'debug',j.debug,'suiteEntryIndex',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
         'rowKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key'),'roleKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.roleKey'),
         'browser',IF(b.id IS NULL,NULL,j.payload->>'$.execution.browser')) AS provenance
-        {FINAL_ATTEMPTS} JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
+        {FINAL_ATTEMPTS} LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
         LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0
-        GROUP BY j.id,p.id,b.id,t.cancelled ORDER BY j.matrix_index")).bind(w).bind(run).fetch_all(db).await?;
+        GROUP BY j.id,p.id,tr.id,b.id,t.cancelled ORDER BY j.matrix_index")).bind(w).bind(run).fetch_all(db).await?;
     rows.into_iter()
         .map(|row| {
             let state: String = row.try_get("state")?;

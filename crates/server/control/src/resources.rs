@@ -9,6 +9,7 @@ pub(crate) mod http_preview;
 pub(crate) mod publication;
 pub(super) mod snapshot;
 pub(crate) mod sources;
+pub(crate) mod trials;
 
 pub(super) const KINDS: [&str; 8] = [
     "CASE",

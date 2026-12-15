@@ -205,7 +205,7 @@ const catalogPath = root + "/" + catalog.id;
 const versions = async (path) => call(a, path + "/versions?page=1&size=10", token);
 assert.equal((await versions(catalogPath)).total, 0);
 const preview = async (path) => call(b, path + "/validation-preview", token);
-const validate = async (path, success = true) => {
+const validate = async (path, success = true, forTrial = false) => {
     const p = await preview(path);
     const input = { revision: p.revision, sourceHash: p.sourceHash };
     await call(a, path + "/validate", token, { ...input, sourceHash: "0".repeat(64) }, 409);
@@ -231,6 +231,7 @@ const validate = async (path, success = true) => {
     assert.equal(receipt.serverCompilationId, job.id);
     assert.match(receipt.compiledBundleSha256, /^[0-9a-f]{64}$/);
     assert.equal(receipt.compilerTrust, "MANAGED");
+    if (forTrial) return job.id;
     return { revision: p.revision, validationReceiptId: receipt.id };
 };
 const publish = async (path, proof) => {
@@ -494,7 +495,34 @@ const suite = await publishDocument("SUITE", {
         { versionId: withSetup.id },
     ],
 });
+const trialKey = "trial_" + randomUUID();
+const trialContent = { kind, document: { ...proposed.document, caseKey: trialKey, datasetVersionId: table.id } };
+const trialCase = await call(
+    a,
+    root,
+    token,
+    { kind, key: trialKey, name: "Unpublished trial", content: trialContent },
+    201,
+);
+const trialPath = root + "/" + trialCase.id;
 const trigger = await exercise({
+    trial: {
+        job: await validate(trialPath, true, true),
+        candidate: (await preview(trialPath)).candidateVersionId,
+        async advance() {
+            assert.equal((await versions(trialPath)).total, 0);
+            await update(
+                b,
+                trialPath + "/draft",
+                "PUT",
+                {
+                    revision: 1,
+                    content: { kind, document: { ...trialContent.document, title: "Changed trial" } },
+                },
+                200,
+            );
+        },
+    },
     liveOptions: { accountId: session.accountId, catalogVersionId: firstVersion.id },
     suite,
     withSetup,

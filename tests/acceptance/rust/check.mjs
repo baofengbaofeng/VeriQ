@@ -455,6 +455,7 @@ for (const path of [
     schema.assistantMigration,
     schema.approvalMigration,
     schema.offlineMigration,
+    schema.transferMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -471,8 +472,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 33);
-assert.equal(schema.columns, 1208);
+assert.equal(schema.version, 34);
+assert.equal(schema.columns, 1227);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -503,6 +504,7 @@ for (const migration of [
     schema.assistantMigration,
     schema.approvalMigration,
     schema.offlineMigration,
+    schema.transferMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

@@ -137,7 +137,7 @@ pub(super) async fn workspace(
                         && row.get::<String, _>("state") == "CLOSED",
                     CONFLICT,
                 )?;
-                checked(query("SELECT j.id FROM jobs j JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id WHERE j.id=? AND t.cancelled=1 FOR SHARE")
+                checked(query("SELECT j.id FROM jobs j LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id WHERE j.id=? AND (t.cancelled=1 OR j.publication_id IS NULL) FOR SHARE")
                     .bind(row.get::<i64,_>("job_id")).fetch_optional(&mut *db).await?.is_none(),CONFLICT)?;
                 query("UPDATE jobs SET state='QUEUED' WHERE id=?")
                     .bind(row.get::<i64, _>("job_id"))
@@ -166,7 +166,7 @@ pub(super) async fn report(
     let after = cursor.after.unwrap_or(0);
     let limit = cursor.limit.unwrap_or(100);
     checked(after >= 0 && (1..=100).contains(&limit), INVALID)?;
-    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN effective_memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND a.deleted=0 AND j.deleted=0 AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
+    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,COALESCE(p.public_id,tr.public_id) AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0 JOIN effective_memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND a.deleted=0 AND j.deleted=0 AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
     let count: i64 = row.get("sequence_no");
     let pk: i64 = row.get("id");
     checked(after <= count, INVALID)?;

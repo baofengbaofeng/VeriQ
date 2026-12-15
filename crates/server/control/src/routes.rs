@@ -123,6 +123,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
         ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
         ["workspaces", _, "execution-plans"] => "/api/v1/workspaces/{id}/execution-plans",
+        ["workspaces", _, "draft-trials"] => "/api/v1/workspaces/{id}/draft-trials",
         ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["workspaces", _, "manual-tests"] => "/api/v1/workspaces/{id}/manual-tests",
         ["workspaces", _, "test-defects"] => "/api/v1/workspaces/{id}/test-defects",
