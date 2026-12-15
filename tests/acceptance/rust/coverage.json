@@ -79,12 +79,23 @@
     "generator": "benchmarks/control-load.mjs",
     "report": "tests/acceptance/rust/linux-control.json",
     "replay": "tests/acceptance/rust/control.mjs",
-    "series": "First cycle and three repeats for each tier. One local API, debug builds, MySQL 8.4.13 and FILE. Linux x64, 4 vCPU and 16 GiB cgroup shared with builds and idle sampling. The small run overlapped part of the original medium run. Global MySQL counters include other schemas. These measurements do not establish a production capacity.",
-    "workload": "Simulated devices use authenticated runtime and workspace routes. Each steady phase has three 10 s windows with renewals, presence, rotation of one job per ten devices per window, empty claims, queries, step events and 4 KiB uploads. Replay checks peak active inventory, stop and completion receipts, artifact bytes, released reservations and frozen pools. Stop proofs are synthetic.",
+    "series": "First cycle and three planned repeats for each tier. Interrupted runs are marked separately. One local API, debug builds, MySQL 8.4.13 and FILE. Linux x64, 4 vCPU and 16 GiB cgroup shared with builds and idle sampling. The small run overlapped part of the original medium run. Global MySQL counters include other schemas. These measurements do not establish a production capacity.",
+    "workload": "Simulated devices use authenticated runtime and workspace routes. Each steady phase targets three 10 s windows with renewals, presence, rotation of one job per ten devices per window, empty claims, queries, step events and 4 KiB uploads. Replay checks peak active inventory, stop and completion receipts, artifact bytes, released reservations and frozen pools. Stop proofs are synthetic.",
     "small": "20 devices / 20 active tasks against fb03cf8. One workspace. The packaged Runtime is not involved.",
     "medium": "200 devices / 400 active tasks against 7857a27. Four workspaces. A server-only debug build ran the load, and a separate workspace build was packaged.",
+    "large": "1,000 devices / 2,000 active tasks on 7857a27 with 20 workspaces. The load generator at 77b20f7 used 12 parallel lanes. Building, integration tests and idle sampling overlapped. Scheduled rates exclude additional protective heartbeats. These are closed-loop measurements and elapsed time includes queueing.",
+    "interrupted": {
+      "devices": 1000,
+      "completedCycles": 3,
+      "closedAtShutdown": 7299,
+      "settling": 8,
+      "heldAttempts": 1893,
+      "heldReservations": 7572,
+      "frozenPools": 0,
+      "notes": "All four cycles reached the requested active inventory. Cycle four took 110.551 s for the three nominal renewal windows. The first rejected completion followed the reconnect wave. The trace contains 9 HTTP 409 responses at interruption. At shutdown the eight settling attempts had updates 14.33–15.22 seconds after device presence. Presence expires after 15 seconds. No forced release or retries. The replay counts only the first three fully reconciled cycles. The harness now refreshes stale presence proactively before a queued request."
+    },
     "firstFailure": "Before 7857a27, a seal request in the third medium cycle returned HTTP 503 while two assemblies overlapped. One 4096-byte upload was fully staged but unsealed. The isolated run stopped at 939 completed, one settling and 399 active or activated. No manual release. Repeated all cycles on a new database with bounded waiting.",
-    "excluded": "No physical browser or process containment in this simulation. Large tiers, slow object storage and peak revocation are evaluated separately."
+    "excluded": "No physical browser or process containment in this simulation. Further large runs, slow object storage and peak revocation are evaluated separately."
   },
   "recordingEditor": {
     "migration": "database/sqlite/recording/migrations/0001_initial/up.sql",
@@ -168,10 +179,25 @@
     "originalSourcesVerified": 6,
     "notes": "HTTP and MySQL on Linux. Both XMind encodings, cached formula results, revision diff, ZIP entries, aggregate expansion, file, byte and citation bounds. Rust tests separately held the blocking pool for a real timeout and verified busy rejection followed by recovery."
   },
+  "externalEvidence": {
+    "revision": "7a47b54b6fa9c707fff1124b7354f8bf7d887d65",
+    "relay": "crates/server/delivery/src/tests/relay.rs",
+    "fixture": "tests/integration/assets/evidence.mjs",
+    "source": "crates/server/control/src/evidence/source.rs",
+    "migration": "database/mysql/migrations/0004_source_receipts/up.sql",
+    "receipts": 2,
+    "attachments": 2,
+    "hashesVerified": 2,
+    "published": 2,
+    "notes": "Local verified TLS and STARTTLS with AUTH PLAIN and an ephemeral private CA. Refusal, untrusted CA, no mechanism after upgrade, 454, 535 and a missing final acknowledgement are distinguished. Local operator-approved Git mirror and structured JSONL export. Concurrent identical captures and replay returned the same receipt. Cross-workspace input, arbitrary paths, mutable refs, a changed request, stale revision and viewer access were rejected. No external messages sent."
+  },
   "schemaUpgrade": {
-    "version": 3,
+    "version": 4,
+    "drift": "tests/integration/distributed/schema.sh",
+    "inventory": "database/mysql/column-inventory.sql",
+    "columns": 640,
     "script": "tests/integration/distributed/recovery.sh",
-    "notes": "Upgraded a disposable v2 schema twice and checked doctor. A separate fresh v3 FILE recovery replayed signed checkpoints across log rotation. The S3 recovery below used v2."
+    "notes": "Replayed v2 to v3, then tested v3 to v4 and repeated migration. Verified fresh v4 FILE recovery across log rotation. A rehearsal database was missing preferences and owner_hash despite a matching migration ledger. After restoring those columns, verified the inventory on both fresh and upgraded schemas. In a separate disposable database renaming owner_hash caused doctor to fail and restoring its name recovered readiness. The S3 recovery below used v2."
   },
   "recovery": {
     "script": "tests/integration/distributed/recovery.sh",
@@ -199,8 +225,8 @@
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板、暂停恢复、草稿持久化与修订冲突、分阶段选项分页和重启恢复", "其他平台等价宿主、未接入的云端命令、完整调试和升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、MCP 审批与失权重放", "外部模型互操作、完整工具权限及生成用例入库流程"],
-    "R10": ["crates/server/delivery/src/tests.rs", "SMTP、Webhook 回环、CLI、MCP 与 SSE 实现", "真实邮件认证、Git 和受限日志源"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第三版重复迁移、四类 Linux 调试包签名和校验", "异机恢复、S3 写回、正式签名、公证、安装升级卸载"],
+    "R10": ["crates/server/delivery/src/tests.rs", "SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第四版重复迁移、字段漂移检测、四类 Linux 调试包签名和校验", "异机恢复、S3 写回、正式签名、公证、安装升级卸载"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [
@@ -228,8 +254,8 @@
     "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。尚无三轮各 30 分钟的记录。",
     "P02": "Linux 空队列强退三次后，首次恢复状态查询分别耗时 161.97、107.879、108.211 ms。查询可用后接单仍需等待服务端对账。",
     "P03": "同机四档各 1 冷 3 热、每轮 8 个真实浏览器任务，共 128 项全部完成。1、2、4 槽均达到请求并发，8 槽实际峰值 4，不放开 8 槽。共享负载观测，未作独占硬件认证。",
-    "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。大档与慢存储、集中撤权待验。",
-    "P05": "已保留两档原始请求、每千请求 API CPU 秒、各角色 RSS、MySQL 全局连接与锁等待及证据存储字节。两档共 1,944 份回执，最终容量均归零。仍需同条件回归和大档验证。",
+    "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。千台探索档前三轮实际平均续租量为每秒 116.987、87.155、88.685 次，第四轮在结算中断。五千台档、慢存储和集中撤权待验。",
+    "P05": "已保留三档原始请求、每千请求 API CPU 秒、各角色 RSS、MySQL 全局连接与锁等待及证据存储字节。小中两档共 1,944 份回执，最终容量均归零。千台档完整三轮共 6,900 份，第四轮中断状态另列。仍需同条件回归和五千台验证。",
     "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
     "P07": "已演练 FILE、S3 固定版本至 FILE 恢复和 MySQL 检查点回放。UI05 和异机灾备仍待验。"
   }

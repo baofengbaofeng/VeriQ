@@ -47,8 +47,32 @@ const control = controlLoad();
 assert.deepEqual(control, load("linux-control.json"));
 assert.deepEqual(
     control.map((s) => s.completed),
-    [104, 1840],
+    [104, 1840, 6900],
 );
+assert.deepEqual(control[2].abort.statusCounts, { 409: 9 });
+assert.equal(control[2].abort.peakConfirmed, 2000);
+assert.equal(control[2].abort.round, 3);
+assert.ok(control[2].rows.every((r) => r.overrunMs > 0));
+const stopped = matrix.controlLoad.interrupted;
+assert.equal(stopped.devices, control[2].devices);
+assert.equal(stopped.completedCycles, control[2].rows.length);
+assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
+assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
+const external = matrix.externalEvidence;
+assert.match(external.revision, /^[0-9a-f]{40}$/);
+for (const path of [
+    external.relay,
+    external.fixture,
+    external.source,
+    external.migration,
+    matrix.schemaUpgrade.drift,
+    matrix.schemaUpgrade.inventory,
+]) {
+    assert.ok(existsSync(join(root, path)), path);
+}
+assert.equal(matrix.schemaUpgrade.version, 4);
+assert.equal(matrix.schemaUpgrade.columns, 640);
+assert.deepEqual([external.receipts, external.attachments, external.hashesVerified, external.published], [2, 2, 2, 2]);
 const editor = matrix.recordingEditor;
 for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe]) {
     assert.ok(existsSync(join(root, path)), path);

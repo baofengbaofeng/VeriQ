@@ -1,4 +1,4 @@
-// Replay the two smaller synthetic tiers, including rotation while all slots are occupied.
+// Replay the synthetic tiers, including rotation while all slots are occupied.
 // The first cycle is reported separately from the three subsequent measurements.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { summary, tiers } from "../../../benchmarks/control-load.mjs";
 import { latency } from "../../../benchmarks/measure.mjs";
 
 const rounded = (x) => Math.round(x * 1000) / 1000;
-export function replayControl(bytes) {
+export function replayControl(bytes, { interrupted = false } = {}) {
     const records = bytes
         .toString("utf8")
         .trimEnd()
@@ -24,14 +24,17 @@ export function replayControl(bytes) {
     const completed = tasks + rotated;
     const perRound = 4096 * (tasks / 10 + rotated);
     const rows = [];
+    let abort;
     for (let i = 0; i <= rounds; i++) {
         const start = records.shift();
         assert.ok(start.event === "start" && start.i === i && start.cold === (i === 0));
         const p = [],
             requests = [],
             cycles = [];
-        let active, reconnected;
-        while (records.length && records[0].event !== "summary") {
+        let active,
+            reconnected,
+            partial = false;
+        while (records.length && !["summary", "aborted"].includes(records[0].event)) {
             const r = records.shift();
             switch (r.event) {
                 case "process":
@@ -46,7 +49,13 @@ export function replayControl(bytes) {
                 case "window":
                     cycles.push(r);
                     break;
+                case "partialRequests":
+                    assert.ok(interrupted && (partial || requests.length === 0));
+                    partial = true;
+                    requests.push(...r.items);
+                    break;
                 case "requests":
+                    assert.ok(!partial);
                     requests.push(...r.items);
                     break;
                 default:
@@ -55,6 +64,30 @@ export function replayControl(bytes) {
         }
         const result = records.shift();
         assert.equal(result.i, i);
+        if (result.event === "aborted") {
+            assert.ok(interrupted && partial && requests.length && result.elapsedMs > 0);
+            assert.deepEqual(latency(requests), result.request);
+            if (active) assert.equal(active.tasks, tasks);
+            if (reconnected) assert.equal(reconnected.devices, devices);
+            assert.ok(cycles.length <= windows);
+            cycles.forEach((cycle, index) => assert.equal(cycle.w, index));
+            const errors = requests.filter(({ status }) => status >= 400);
+            abort = {
+                round: i,
+                peakConfirmed: active?.tasks ?? null,
+                elapsedMs: rounded(result.elapsedMs),
+                completedWindows: cycles.map((c) => rounded(c.elapsedMs)),
+                reconnectMs: reconnected ? rounded(reconnected.reconnectMs) : null,
+                requests: requests.length,
+                errors: errors.length,
+                statusCounts: Object.fromEntries(
+                    Object.entries(Object.groupBy(errors, (r) => r.status)).map(([k, v]) => [k, v.length]),
+                ),
+                failureRate: errors.length / requests.length,
+            };
+            break;
+        }
+        assert.ok(!partial);
         assert.equal(active.tasks, tasks);
         assert.equal(active.ramp, result.ramp);
         assert.equal(reconnected.devices, devices);
@@ -80,6 +113,12 @@ export function replayControl(bytes) {
         assert.equal(steady.emptyClaim.successMs.count, (windows * devices) / 20);
         assert.equal(steady.query.successMs.count, rotated);
         assert.ok(steady.heartbeat.successMs.count >= tasks * windows);
+        const windowMs = cycles.map(({ elapsedMs }, index) => {
+            const length = elapsedMs - (cycles[index - 1]?.elapsedMs ?? 0);
+            assert.ok(length > 0 && elapsedMs <= result.steadyMs);
+            return rounded(length);
+        });
+        assert.ok(result.steadyMs - cycles.at(-1).elapsedMs < 1000);
         const claim = steady.claim.successMs.p95,
             heartbeat = steady.heartbeat.successMs.p99,
             query = steady.query.successMs.p95;
@@ -90,7 +129,13 @@ export function replayControl(bytes) {
             heartbeatP99: rounded(heartbeat),
             queryP95: rounded(query),
             heartbeats: steady.heartbeat.successMs.count,
+            windowMs,
             steadyMs: rounded(result.steadyMs),
+            // Extra lease protection on a lagging generator does not count as scheduled throughput.
+            targetRenewalsPerSecond: tasks / 10,
+            scheduledRenewalsPerSecond: rounded((tasks * windows * 1000) / result.steadyMs),
+            extraHeartbeats: steady.heartbeat.successMs.count - tasks * windows,
+            overrunMs: rounded(Math.max(0, result.steadyMs - windows * 10000)),
             reconnectMs: rounded(result.reconnectMs),
             finishMs: rounded(result.finishMs),
             latencyWithinTargets: claim <= 200 && heartbeat <= 500 && query <= 200,
@@ -102,6 +147,7 @@ export function replayControl(bytes) {
         });
     }
     assert.equal(records.length, 0);
+    assert.equal(Boolean(abort), interrupted);
     return {
         devices,
         tasks,
@@ -109,14 +155,18 @@ export function replayControl(bytes) {
         sha256: createHash("sha256").update(bytes).digest("hex"),
         completed: completed * rows.length,
         artifactBytes: perRound * rows.length,
+        bytesPerCompletion: rounded(perRound / completed),
         rows,
+        ...(abort ? { abort } : {}),
     };
 }
 
 export function controlLoad() {
-    return [20, 200].map((n) => {
+    return [20, 200, 1000].map((n) => {
         const file = new URL("./samples/control-" + n + ".ndjson.gz", import.meta.url);
-        const result = replayControl(gunzipSync(readFileSync(file), { maxOutputLength: 32 * 1024 ** 2 }));
+        const result = replayControl(gunzipSync(readFileSync(file), { maxOutputLength: 128 * 1024 ** 2 }), {
+            interrupted: n === 1000,
+        });
         assert.equal(result.devices, n);
         return result;
     });

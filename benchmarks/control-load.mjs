@@ -121,13 +121,23 @@ async function presence(device) {
     device.seen = now();
 }
 
+// A global reconnect sweep can itself exceed the 15 s presence lifetime. Do not
+// rely on the sweep or the background scan reaching this device before settlement.
+// Refresh before sending, never replay a rejected operation or override a lost lease.
+async function refresh(device) {
+    if (now() - device.seen >= 6000) await presence(device);
+}
+
 async function claim(device, empty = false) {
+    await refresh(device);
     const a = await device.api("claims", { ...device.claim, requestId: randomUUID() }, empty ? 204 : 200);
     if (empty) return;
     const { attemptId, fencingToken, leaseToken, nonce } = a;
     const { runtimeId, sessionEpoch } = device.claim;
-    const act = (op, extra = {}) =>
-        device.api(`attempts/${attemptId}/${op}`, { sessionEpoch, fencingToken, leaseToken, ...extra });
+    const act = async (op, extra = {}) => {
+        await refresh(device);
+        return device.api(`attempts/${attemptId}/${op}`, { sessionEpoch, fencingToken, leaseToken, ...extra });
+    };
     await act("activate");
     const attempt = { act, attemptId, fencingToken, leaseToken, nonce, runtimeId, device, sequence: 0, renewed: now() };
     device.attempts.push(attempt);
@@ -171,6 +181,7 @@ async function finish(a, withUpload) {
             "x-fencing-token": fencingToken,
         };
         for (const method of ["PUT", "POST"]) {
+            await refresh(device);
             const response = await fetch(path, {
                 method,
                 signal: AbortSignal.timeout(15000),
