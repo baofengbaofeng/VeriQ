@@ -94,6 +94,7 @@ if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
     const { checkMcp } = await import("../../e2e/browser/journeys/rust-mcp.mjs");
     await checkMcp({
         baseURL: a,
+        language: (await read(a, "account/preferences", web)).language ?? "en",
         login,
         path: proposal.reviewPath,
         name,
