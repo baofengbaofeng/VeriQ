@@ -23,6 +23,7 @@ if [[ $product != cli ]]; then
     pnpm install --frozen-lockfile
 fi
 if [[ $product == all || $product == desktop ]]; then
+    cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path apps/desktop/src-tauri/Cargo.toml
     pnpm --filter @veriq/runner-worker exec playwright install chromium
 elif [[ $product == runtime ]]; then
     pnpm --filter @veriq/runner-worker exec playwright install --only-shell chromium

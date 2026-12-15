@@ -131,7 +131,10 @@ impl Pressure {
         if hot || m.disk < settings.disk {
             self.cap = Some(0)
         } else if settings.dynamic && (warm || cpu) {
-            self.cap = Some(self.cap.unwrap_or(8).min(occupied))
+            // Throttle idle devices to serial work while budgets still allow it.
+            // Only the hard stop above may set zero. A previous hard stop
+            // remains latched until a full stable observation window.
+            self.cap = Some(self.cap.unwrap_or(8).min(occupied.max(1)))
         } else if stable {
             self.stable = None;
             self.cap = self.cap.filter(|&cap| cap < 7).map(|cap| cap + 1);
@@ -174,6 +177,43 @@ impl Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn soft_pressure_preserves_serial_progress_but_cannot_undo_a_hard_stop() {
+        let settings = Settings {
+            revision: 1,
+            limit: 4,
+            dynamic: true,
+            memory: 512,
+            disk: 512,
+            transfers: 2,
+        };
+        let mut pressure = Pressure::default();
+        let mut m = Metrics {
+            cores: 4,
+            total: 32768,
+            memory: 25600,
+            disk: 8192,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        pressure.observe(m, at(0), &settings, 0);
+        pressure.observe(m, at(30), &settings, 0);
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0), (1, "pressure"));
+        m.memory = 29000;
+        pressure.observe(m, at(31), &settings, 0);
+        pressure.observe(m, at(46), &settings, 0);
+        m.memory = 25600;
+        pressure.observe(m, at(47), &settings, 0);
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0).0, 0);
+        m.memory = 4096;
+        pressure.observe(m, at(48), &settings, 0);
+        pressure.observe(m, at(107), &settings, 0);
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0).0, 0);
+        pressure.observe(m, at(108), &settings, 0);
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0).0, 1);
+    }
+
     #[test]
     fn commitments_and_observed_memory_are_not_double_counted() {
         let s = Settings {

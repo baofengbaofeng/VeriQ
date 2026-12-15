@@ -61,6 +61,15 @@ jobs:
           tests/integration/distributed/verify.sh
           node --test tests/fault-injection/worker/isolated.test.mjs
           node --test tests/integration/runtime/agent.test.mjs
+          VERIQ_AGENT="$PWD/target/debug/veriq-agent" node --test tests/stability/*.test.mjs
+      - name: Exercise all six database-dependent tests in a separate migrated schema
+        env:
+          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_plans_test
+          VERIQ_TEST_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_plans_test
+        run: |
+          MYSQL_PWD=local-ci-only mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_plans_test COLLATE utf8mb4_0900_as_cs'
+          target/debug/veriq-admin migrate
+          cargo test --locked --workspace --features veriq-server/s3 -- --ignored --test-threads=1
 
   native-supervisor:
     strategy:
