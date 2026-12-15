@@ -143,6 +143,7 @@ pub async fn prepare(workspace: i64, action: &str, input: Value) -> Result<Value
                 .map_err(|_| bad("IMPORT_LIMIT"))?
                 .map_err(|_| bad("INVALID_DOCUMENT"))?
         }
+        "check-dataset" | "preview-dataset" => datasets::inspect(workspace, action, input).await,
         "import-dataset" => datasets::external(workspace, input).await,
         _ => Ok(input),
     }
@@ -192,6 +193,7 @@ pub async fn dispatch(
         "get-version" => ctx.detail(parse(input)?).await,
         "list-versions" => ctx.versions(parse(input)?).await,
         "rotate-credential" => ctx.rotate(parse(input)?).await,
+        "check-dataset" | "preview-dataset" => Ok(datasets::observed(parse(input)?)),
         "import-dataset" => ctx.save_import(parse(input)?).await,
         "get-precheck" => datasets::precheck(parse(input)?),
         "copy-table" => ctx.copy(parse(input)?).await,

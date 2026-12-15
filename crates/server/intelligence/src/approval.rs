@@ -64,7 +64,7 @@ pub(super) async fn command(
             .fetch_one(&mut *db)
             .await?;
             let change = change(&mid, p.expected_revision, &p.title);
-            let digest = hash(change.to_string());
+            let digest = hash(veriq_crypto::canonical_json(change.clone()));
             let id = Uuid::new_v4().to_string();
             query("INSERT INTO approvals(workspace_id,public_id,grant_id,manual_id,target_revision,membership_revision,title,
                 digest,state,expires_at,created_by,updated_by)
@@ -122,7 +122,7 @@ pub(super) async fn command(
     let mid: String = row.get("public_id");
     let title: String = row.get("title");
     let change = change(&mid, revision, &title);
-    let digest = hash(change.to_string());
+    let digest = hash(veriq_crypto::canonical_json(change.clone()));
     check(row.get::<Vec<u8>, _>("digest") == digest, STALE)?;
     let key: i64 = row.get("id");
     let state: String = row.get("state");

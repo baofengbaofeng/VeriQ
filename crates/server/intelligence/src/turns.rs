@@ -252,11 +252,12 @@ pub(super) async fn command(
                 let summary:Value=query_scalar("SELECT JSON_OBJECT('title',title,'outcome',outcome,'revision',revision)
                     FROM manual_tests WHERE workspace_id=? AND public_id=? AND deleted=0 AND outcome IN ('FAILED','BLOCKED') FOR SHARE")
                     .bind(a.w).bind(id.to_string()).fetch_one(&mut *db).await?;
-                messages.push(json!({"role":"user","content":summary.to_string()}));
+                messages
+                    .push(json!({"role":"user","content":veriq_crypto::canonical_json(summary)}));
             }
             messages.push(json!({"role":"user","content":p.prompt}));
             let context = json!({"provider":alias,"model":provider.model,"messages":messages,"maxOutput":limit,"revision":model.get::<i64,_>("revision")});
-            let encoded = context.to_string();
+            let encoded = veriq_crypto::canonical_json(context.clone());
             check(encoded.len() <= 256 * 1024, INVALID)?;
             // Bind the preview to the exact operator-approved endpoint without disclosing it.
             let digest = hash(json!([encoded, provider.endpoint]).to_string());

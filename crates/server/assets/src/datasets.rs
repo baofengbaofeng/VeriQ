@@ -12,6 +12,8 @@ struct Source {
     workspace: i64,
     kind: String,
     url: String,
+    #[serde(rename = "caPem")]
+    ca_pem: Option<String>,
     #[cfg(feature = "oracle")]
     username: Option<String>,
     #[cfg(feature = "oracle")]
@@ -25,6 +27,7 @@ struct Import {
     title: String,
     expected_revision: i64,
     source: String,
+    expected_sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -140,13 +143,31 @@ pub(super) fn precheck(request: Rows) -> Result<Value> {
     Ok(json!({"rowCount":request.rows.len()}))
 }
 
-async fn http_rows(url: &str) -> Result<Vec<Value>> {
-    let client = reqwest::Client::builder()
+async fn http_rows(source: &Source) -> Result<Vec<Value>> {
+    let url = reqwest::Url::parse(&source.url).map_err(|_| SOURCE_ERROR)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(SOURCE_ERROR);
+    }
+    let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
-        .no_proxy()
-        .build()
-        .map_err(|_| SOURCE_ERROR)?;
+        .no_proxy();
+    // A private root applies only to this registered endpoint. Disable public
+    // roots in this mode so that a public certificate cannot replace the pin.
+    if let Some(pem) = &source.ca_pem {
+        if pem.len() > 65536 {
+            return Err(SOURCE_ERROR);
+        }
+        let ca = reqwest::Certificate::from_pem(pem.as_bytes()).map_err(|_| SOURCE_ERROR)?;
+        builder = builder
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(ca);
+    }
+    let client = builder.build().map_err(|_| SOURCE_ERROR)?;
     let mut response = client.get(url).send().await.map_err(|_| SOURCE_ERROR)?;
     if !response.status().is_success() {
         return Err(SOURCE_ERROR);
@@ -251,8 +272,11 @@ async fn read(source: &Source) -> Result<Vec<Value>> {
     // The operator provisions a read-only view returning a JSON object per row.
     // The sentinel row turns overflow into an error instead of publishing a truncated table.
     let statement = "SELECT row_json FROM veriq_dataset ORDER BY row_key LIMIT 10001";
+    if source.ca_pem.is_some() && source.kind != "HTTP" {
+        return Err(SOURCE_ERROR);
+    }
     match source.kind.as_str() {
-        "HTTP" => http_rows(&source.url).await,
+        "HTTP" => http_rows(source).await,
         #[cfg(feature = "mongodb")]
         "MONGODB" => mongo(source).await,
         #[cfg(feature = "oracle")]
@@ -273,21 +297,127 @@ async fn read(source: &Source) -> Result<Vec<Value>> {
     }
 }
 
-pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
-    let request: Import = parse(input)?;
-    readable(&request.source, 100)?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckSource {
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PreviewSource {
+    source: String,
+    expected_sha256: String,
+    page: i64,
+    size: i64,
+}
+
+// Keep browser-visible results behind the caller's second authorization check.
+// The wire parser accepts only the source alias and bounded paging parameters.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Observation {
+    kind: String,
+    sha256: String,
+    row_count: usize,
+    rows: Option<Vec<Value>>,
+    observed_at: String,
+}
+
+pub(super) fn observed(data: Observation) -> Value {
+    let mut result = json!({"kind":data.kind,"sha256":data.sha256,"rowCount":data.row_count,"observedAt":data.observed_at});
+    if let Some(rows) = data.rows {
+        result["rows"] = Value::Array(rows);
+    }
+    result
+}
+
+async fn capture(
+    workspace: i64,
+    alias: &str,
+    expected: Option<&str>,
+) -> Result<(String, Vec<Value>, String)> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+    readable(alias, 100)?;
+    if let Some(digest) = expected
+        && (digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    {
+        return Err(INVALID);
+    }
     let registry: BTreeMap<String, Source> =
         serde_json::from_str(&std::env::var("VERIQ_ASSET_SOURCES").map_err(|_| SOURCE_ERROR)?)
             .map_err(|_| SOURCE_ERROR)?;
     let source = registry
-        .get(&request.source)
+        .get(alias)
         .filter(|s| s.workspace == workspace)
         .ok_or(MISSING)?;
+    let _slot = SLOTS.try_acquire().map_err(|_| AssetError {
+        code: "SOURCE_BUSY",
+        status: 429,
+    })?;
     let rows = tokio::time::timeout(Duration::from_secs(10), read(source))
         .await
         .map_err(|_| SOURCE_ERROR)??;
     validate(&rows)?;
-    Ok(json!({"request":request,"kind":source.kind,"rows":rows,"observedAt":chrono::Utc::now()}))
+    let digest = hex::encode(Sha256::digest(veriq_crypto::canonical_json(json!(&rows))));
+    if expected.is_some_and(|e| e != digest) {
+        return Err(conflict("SOURCE_CHANGED"));
+    }
+    Ok((source.kind.clone(), rows, digest))
+}
+
+pub(super) async fn inspect(workspace: i64, action: &str, input: Value) -> Result<Value> {
+    let (alias, window, expected) = match action {
+        "check-dataset" => (parse::<CheckSource>(input)?.source, None, None),
+        "preview-dataset" => {
+            let p: PreviewSource = parse(input)?;
+            let offset = Page {
+                page: p.page,
+                size: p.size,
+                q: String::new(),
+            }
+            .offset()?;
+            (
+                p.source,
+                Some((offset as usize, p.size as usize)),
+                Some(p.expected_sha256),
+            )
+        }
+        _ => return Err(INVALID),
+    };
+    let (kind, rows, sha256) = capture(workspace, &alias, expected.as_deref()).await?;
+    let row_count = rows.len();
+    let page = window.map(|(offset, limit)| {
+        rows.into_iter()
+            .skip(offset)
+            .take(limit)
+            .collect::<Vec<_>>()
+    });
+    Ok(
+        json!({"kind":kind,"sha256":sha256,"row_count":row_count,"rows":page,"observed_at":chrono::Utc::now()}),
+    )
+}
+
+pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
+    if input.get("expectedSha256").is_some_and(Value::is_null) {
+        return Err(INVALID);
+    }
+    let request: Import = parse(input)?;
+    readable(&request.key, 100)?;
+    readable(&request.title, 200)?;
+    if request.expected_revision < 0 {
+        return Err(INVALID);
+    }
+    let (kind, rows, _) = capture(
+        workspace,
+        &request.source,
+        request.expected_sha256.as_deref(),
+    )
+    .await?;
+    Ok(json!({"request":request,"kind":kind,"rows":rows,"observedAt":chrono::Utc::now()}))
 }
 
 impl Context<'_> {
@@ -298,8 +428,12 @@ impl Context<'_> {
             title,
             expected_revision,
             source,
+            expected_sha256,
         } = captured.request;
-        let digest = Sha256::digest(json!(&captured.rows).to_string());
+        let digest = Sha256::digest(veriq_crypto::canonical_json(json!(&captured.rows)));
+        if expected_sha256.is_some_and(|expected| expected != hex::encode(digest)) {
+            return Err(conflict("SOURCE_CHANGED"));
+        }
         let body = json!({"rows":captured.rows,"provenance":{"source":source,"kind":captured.kind,
             "policy":"SNAPSHOT","observedAt":captured.observed_at,"sha256":hex::encode(digest)}});
         Ok(self

@@ -122,7 +122,7 @@ pub(super) async fn handle(
         return Ok(response(existing));
     }
     let key = id();
-    let bytes = serde_json::to_vec(&value).map_err(|_| BUSY)?;
+    let bytes = veriq_crypto::canonical_json(value.clone()).into_bytes();
     let hash = digest(&bytes);
     let attachment=query("INSERT INTO defect_attachments
         (workspace_id,public_id,defect_id,filename,content,created_by,updated_by) VALUES (?,?,?,?,?,?,?)")

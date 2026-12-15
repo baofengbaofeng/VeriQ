@@ -266,9 +266,9 @@ impl Context<'_> {
         let closure = self.closure(&dependencies, Some(&key)).await?;
         let revision = expected_revision.checked_add(1).ok_or(STALE)?;
         let id = Uuid::new_v4().to_string();
-        let digest = Sha256::digest(
-            json!({"kind":kind,"body":body,"dependencies":dependencies}).to_string(),
-        );
+        let digest = Sha256::digest(veriq_crypto::canonical_json(
+            json!({"kind":kind,"body":body,"dependencies":dependencies}),
+        ));
         let internal = sqlx::query(
             "INSERT INTO asset_versions
             (workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by)

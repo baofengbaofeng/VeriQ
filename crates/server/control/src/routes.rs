@@ -30,6 +30,15 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
+        ["workspaces", _, "assets", "check-dataset"] => {
+            "/api/v1/workspaces/{id}/assets/check-dataset"
+        }
+        ["workspaces", _, "assets", "preview-dataset"] => {
+            "/api/v1/workspaces/{id}/assets/preview-dataset"
+        }
+        ["workspaces", _, "assets", "import-dataset"] => {
+            "/api/v1/workspaces/{id}/assets/import-dataset"
+        }
         ["workspaces", _, "assets", _] => "/api/v1/workspaces/{id}/assets/{action}",
         ["workspaces", _, "ai", _] => "/api/v1/workspaces/{id}/ai/{action}",
         ["workspaces", _, "identity", _] => "/api/v1/workspaces/{id}/identity/{action}",

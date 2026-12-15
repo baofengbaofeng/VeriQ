@@ -60,7 +60,7 @@ fn id() -> String {
     Uuid::new_v4().to_string()
 }
 fn hash(value: Value) -> Vec<u8> {
-    Sha256::digest(value.to_string()).to_vec()
+    Sha256::digest(veriq_crypto::canonical_json(value)).to_vec()
 }
 
 #[derive(Deserialize)]

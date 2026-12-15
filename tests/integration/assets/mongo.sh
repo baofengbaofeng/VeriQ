@@ -25,10 +25,21 @@ cleanup(){
 }
 trap cleanup EXIT
 export MONGO_PORT=$(docker port "$name" 27017/tcp | cut -d: -f2)
-for n in {1..50}; do
-    docker exec "$name" mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1 && break
+# The image starts an unauthenticated temporary process during bootstrap.
+# A ping from that process must not authorize seeding or opening the API.
+ready=false
+for n in {1..60}; do
+    if docker exec "$name" sh -c 'test "$(cat /proc/1/comm)" = mongod' &&
+        docker exec "$name" mongosh --quiet --eval '
+          db.getSiblingDB("admin").auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD);
+          if (!db.adminCommand({connectionStatus:1}).authInfo.authenticatedUsers.length) quit(1);
+        ' >/dev/null 2>&1; then
+        ready=true
+        break
+    fi
     sleep 1
 done
+[[ $ready == true ]] || { echo 'MongoDB readiness timeout' >&2; exit 1; }
 # Pass secrets through the private process environment. The API account gets
 # only find on the projected collection, with no privilege on the source.
 docker exec -e READER_SECRET "$name" mongosh --quiet --eval '

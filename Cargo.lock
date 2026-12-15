@@ -3469,6 +3469,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+ "veriq-crypto",
  "zeroize",
  "zip",
 ]
@@ -3500,11 +3501,19 @@ dependencies = [
  "tracing",
  "uuid",
  "veriq-assets",
+ "veriq-crypto",
  "veriq-delivery",
  "veriq-identity",
  "veriq-intelligence",
  "veriq-plans",
  "veriq-telemetry",
+]
+
+[[package]]
+name = "veriq-crypto"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -3563,6 +3572,7 @@ dependencies = [
  "tracing",
  "uuid",
  "veriq-assets",
+ "veriq-crypto",
 ]
 
 [[package]]
@@ -3592,6 +3602,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+ "veriq-crypto",
 ]
 
 [[package]]

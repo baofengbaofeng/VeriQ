@@ -174,6 +174,31 @@ path("patch", api + "account/preferences", "session", {
 });
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);
+const sha256 = { type: "string", pattern: "^[0-9a-f]{64}$" };
+const source = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" };
+for (const [action, fields] of Object.entries({
+    "check-dataset": { source },
+    "preview-dataset": {
+        source,
+        expectedSha256: sha256,
+        page: { type: "integer", minimum: 1, maximum: 1000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+    },
+    "import-dataset": {
+        source,
+        key: source,
+        title: { ...source, maxLength: 200 },
+        expectedRevision: { type: "integer", minimum: 0 },
+        expectedSha256: sha256,
+    },
+})) {
+    path("post", ws + "assets/" + action, "session", {
+        type: "object",
+        additionalProperties: false,
+        required: Object.keys(fields).filter((k) => k !== "expectedSha256" || action !== "import-dataset"),
+        properties: fields,
+    });
+}
 for (const name of [
     "assets/{action}",
     "ai/{action}",
@@ -193,7 +218,6 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
 for (const name of ["presence", "offline"]) path("post", rt + name, "device");
 for (const name of ["activate", "heartbeat", "events", "stop", "complete", "reconcile", "credentials"])
     path("post", at + name, "device");
-const sha256 = { type: "string", pattern: "^[0-9a-f]{64}$" };
 const positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };
 paths[at + "stop"].post.requestBody = {
     required: true,

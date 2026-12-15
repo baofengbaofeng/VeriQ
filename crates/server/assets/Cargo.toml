@@ -17,6 +17,7 @@ reqwest.workspace = true
 roxmltree = "0.21"
 serde.workspace = true
 serde_json.workspace = true
+veriq-crypto = { path = "../../foundation/crypto" }
 sha2.workspace = true
 sqlx = { workspace = true, features = ["postgres"] }
 tokio.workspace = true

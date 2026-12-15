@@ -276,7 +276,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  let result=veriq_intelligence::dispatch(&r.app.pool,digest(token),a.w,uid,action,value).await.map_err(|e|Fault(e.status,e.code))?;
  if *action=="events" && header(r.headers,"accept")==Some("text/event-stream"){
  let mut encoded=String::new();
- for item in result["items"].as_array().ok_or(BUSY)?{encoded.push_str(&format!("id: {}\ndata: {}\n\n",item["cursor"],item));}
+ for item in result["items"].as_array().ok_or(BUSY)?{encoded.push_str(&format!("id: {}\ndata: {}\n\n",item["cursor"],veriq_crypto::canonical_json(item.clone())));}
  encoded.push_str(&format!("event: status\ndata: {}\n\n",result["status"]));
  return Ok(([("content-type","text/event-stream")],encoded).into_response())
  }

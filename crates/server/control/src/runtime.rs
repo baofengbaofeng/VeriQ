@@ -222,7 +222,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         FORBIDDEN,
     )?;
     checked((1..=8).contains(&c.available_slots), INVALID)?;
-    let hash = digest(parse::<Value>(r.body)?.to_string());
+    let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     let token = secret();
     if let Some(receipt)=query("SELECT attempt_id,digest FROM claim_receipts WHERE runtime_id=? AND request_key=? FOR UPDATE").bind(d.pk).bind(&request).fetch_optional(&mut *db).await?{
  checked(receipt.get::<Vec<u8>,_>("digest")==hash,CONFLICT)?;
@@ -491,7 +491,7 @@ async fn lifecycle(
                     INVALID,
                 )?;
             }
-            let hash = digest(event.to_string());
+            let hash = digest(veriq_crypto::canonical_json(event.clone()));
             let cursor: i64 = a.get("sequence_no");
             if seq <= cursor {
                 let old: Vec<u8> = query_scalar(
@@ -534,7 +534,7 @@ async fn lifecycle(
                 parsed.sequence == expected || (op == "reconcile" && parsed.sequence >= expected),
                 CONFLICT,
             )?;
-            let hash = digest(proof.to_string());
+            let hash = digest(veriq_crypto::canonical_json(proof.clone()));
             let old: Option<Vec<u8>> =
                 query_scalar("SELECT digest FROM stop_receipts WHERE attempt_id=?")
                     .bind(pk)
@@ -581,7 +581,7 @@ async fn lifecycle(
             }
         }
         "complete" => {
-            let hash = digest(Value::Object(body.clone()).to_string());
+            let hash = digest(veriq_crypto::canonical_json(Value::Object(body.clone())));
             let manifest = body.remove("manifest").ok_or(INVALID)?;
             let value = body.remove("outcome").ok_or(INVALID)?;
             let outcome = value.as_str().ok_or(INVALID)?;
@@ -711,7 +711,7 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let proof: Proof = serde_json::from_value(data.proof.clone()).map_err(|_| INVALID)?;
     let aid = data.attempt_id.to_string();
     proof.validate(d, &aid)?;
-    let hash = digest(parse::<Value>(r.body)?.to_string());
+    let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     if let Some(old) =
         query("SELECT public_id,digest FROM offline_reports WHERE runtime_id=? AND attempt_key=?")
             .bind(d.pk)
@@ -774,7 +774,7 @@ pub(super) async fn verify_shutdown(
     let pk: i64 = row.get("id");
     let receipt = id();
     let proof = json!({"scope":"external_verification","runtimeId":input.runtime_id,"attemptId":aid,"fencingToken":input.fencing_token,"evidenceId":input.evidence_id,"evidenceSha256":input.evidence_sha256,"reason":input.reason,"requestId":r.rid});
-    query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(proof.to_string())).bind(proof).bind(access.uid).execute(&mut *db).await?;
+    query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(veriq_crypto::canonical_json(proof.clone()))).bind(proof).bind(access.uid).execute(&mut *db).await?;
     release(db, pk).await?;
     query("UPDATE attempts SET phase='CLOSED',capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
     query("UPDATE jobs SET state='CLOSED' WHERE id=?")

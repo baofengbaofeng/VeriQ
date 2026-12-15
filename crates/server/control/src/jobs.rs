@@ -73,7 +73,7 @@ pub(super) async fn workspace(
                 INVALID,
             )?;
             let request = input.request_id.to_string();
-            let hash = digest(parse::<Value>(r.body)?.to_string());
+            let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
             let pub_id:i64=query_scalar("SELECT id FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE").bind(w).bind(input.publication_id.to_string()).fetch_one(&mut *db).await?;
             let rid = id();
             query("INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id,created_by) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id").bind(w).bind(&rid).bind(&request).bind(&hash).bind(pub_id).bind(a.uid).execute(&mut *db).await?;
