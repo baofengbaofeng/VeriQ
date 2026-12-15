@@ -24,6 +24,22 @@ for (const [path, observed, pending] of Object.values(matrix.requirements)) {
 }
 for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
 assert.ok(existsSync(join(root, matrix.environment.nativeSmoke)));
+const stream = matrix.modelStream;
+assert.ok(existsSync(join(root, stream.script)));
+assert.equal(stream.calls, 2);
+assert.deepEqual(stream.states, ["INCOMPLETE", "INCOMPLETE"]);
+assert.deepEqual(stream.savedEvents, [2, 2]);
+assert.equal(stream.reported[0], null);
+assert.ok(stream.reported[1] > 0 && stream.reported[1] < stream.reserved[1]);
+assert.deepEqual(
+    stream.charged,
+    stream.reserved.map((amount, i) => stream.reported[i] ?? amount),
+);
+assert.equal(
+    stream.spent,
+    stream.charged.reduce((total, n) => total + n, 0),
+);
+assert.equal(stream.remainingReservation, 0);
 const upload = matrix.resumableUpload;
 const docs = matrix.documentImport;
 for (const path of [upload.script, upload.agentTest, docs.http, docs.unit, matrix.schemaUpgrade.script]) {

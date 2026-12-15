@@ -1,6 +1,6 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "e4fdc2c1754c3bfe8934687e3e16bde57a12f433",
+  "revision": "baa8b6658540e99d4ac792a6512e98d71e9db269",
   "release": "BLOCKED",
   "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],
   "environment": {
@@ -9,7 +9,7 @@
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
     "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
     "databaseTests": "Five ignored Rust tests on a new migrated test database and the plan test on veriq_plans_test. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
-    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49515695369",
+    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49517317754",
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49513058764",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at bb16c47 passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
@@ -33,6 +33,36 @@
     "survivingApiVerifiedTrace": true,
     "inboxCursorReplay": "tests/integration/server/stream.mjs",
     "dependencyOutage": "tests/integration/distributed/outage.mjs"
+  },
+  "modelStream": {
+    "script": "tests/integration/server/model-stream.mjs",
+    "provider": "loopback HTTP SSE",
+    "apiHosts": 1,
+    "calls": 2,
+    "replaysPerTurn": 2,
+    "states": [
+      "INCOMPLETE",
+      "INCOMPLETE"
+    ],
+    "savedEvents": [
+      2,
+      2
+    ],
+    "reserved": [
+      943,
+      943
+    ],
+    "reported": [
+      null,
+      23
+    ],
+    "charged": [
+      943,
+      23
+    ],
+    "spent": 966,
+    "remainingReservation": 0,
+    "notes": "Dropped the upstream stream after a valid JSON data line without a terminating blank line. Neither partial output nor hidden reasoning entered replay or history. Unknown usage consumed the reservation once."
   },
   "resumableUpload": {
     "script": "tests/integration/server/control.mjs",
@@ -97,7 +127,7 @@
     "R06": ["tests/integration/runtime/full-stack.mjs", "步骤、截图、Trace、按设备启用 WebM、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "完整报告视图、证据保留和退役、视频预算、慢链路及大文件并发"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板与暂停恢复", "其他平台等价宿主、未接入的云端命令、编辑持久化与升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
-    "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、模型流、审批和预算的回环验证", "外部模型、完整工具权限与真实流式中断验证"],
+    "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、MCP 审批与失权重放", "外部模型互操作、完整工具权限及生成用例入库流程"],
     "R10": ["crates/server/delivery/src/tests.rs", "SMTP、Webhook 回环、CLI、MCP 与 SSE 实现", "真实邮件认证、Git 和受限日志源"],
     "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第三版重复迁移、四类 Linux 调试包签名和校验", "异机恢复、S3 写回、正式签名、公证、安装升级卸载"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
@@ -111,7 +141,7 @@
     ["F16", "F17", "F18", "tests/integration/distributed/failover.mjs", "已验证单机 API 退出后读取回执与 Trace、MySQL 断开时拒绝写入及恢复。提交结果未知仍待验"],
     ["F19", "F20", "F21", "tests/integration/server/control.mjs", "已验证 S3 中断保持偏移、重复块幂等、错摘要拒绝、同机双 API 续传、末槽竞争和运行中撤权。独立双主机延期"],
     ["F22", "F23", "F24", "tests/fault-injection/worker/isolated.test.mjs", "已验证单独取消、过期拒绝和部分平台的进程回收，真机休眠待验"],
-    ["F25", "F26", "F27", "crates/server/intelligence/tests/journey.rs", "收件箱 SSE 跨实例续读和失权断流已验证，模型断流及跨主机离线重复补传待验"],
+    ["F25", "F26", "F27", "crates/server/intelligence/tests/journey.rs", "权限变化后审批拒绝、收件箱 SSE 续读与撤权断流、上游模型断流及跨 API 重放收费已验证。跨主机离线重复补传待验"],
     ["F28", "F29", "F30", "tests/integration/server/control.mjs", "已验证旧取消、双任务降额和面板竞态，原生前端重连待验"]
   ],
   "milestones": {
