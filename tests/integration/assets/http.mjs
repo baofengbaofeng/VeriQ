@@ -59,6 +59,8 @@ try {
     const viewer = await post("login", null, { email, password });
     await post(adminPath + "invite", viewer.token, { email, role: "ADMIN" }, 403);
     await post(prefix + "import-requirement", viewer.token, request, 403);
+    await post(prefix + "check-evidence", viewer.token, { source: "orders" }, 403);
+    await post(prefix + "capture-evidence", viewer.token, {}, 403);
     const edit = { accountId, expectedRevision: 1, role: "EDITOR" };
     await admin("update-member", edit);
     await admin("update-member", edit, 409);

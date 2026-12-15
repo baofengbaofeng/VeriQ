@@ -13,6 +13,8 @@ hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Git object identifier verification for existing SHA-1 repositories only.
+sha1 = "0.10"
 sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true

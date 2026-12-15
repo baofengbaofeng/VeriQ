@@ -10,7 +10,11 @@ export VERIQ_STORE=${VERIQ_STORE:-$(mktemp -d)}
 : "${VERIQ_ADMIN_PASSWORD:?}"
 "$bin/veriq-admin" migrate
 "$bin/veriq-admin" migrate
-"$bin/veriq-admin" init --email admin@example.test
+setup=$("$bin/veriq-admin" init --email admin@example.test)
+workspace=$(node -p 'JSON.parse(process.argv[1]).workspaceId' "$setup")
+evidence_dir=$(mktemp -d)
+VERIQ_EVIDENCE_SOURCES=$(node tests/integration/assets/evidence.mjs "$evidence_dir" "$workspace")
+export VERIQ_EVIDENCE_SOURCES
 "$bin/veriq-admin" doctor
 pids=()
 export VERIQ_REPORT_PROBE="$(mktemp)"
@@ -18,6 +22,7 @@ stop_services() {
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     wait || true
     unlink "$VERIQ_REPORT_PROBE"
+    rm -rf -- "$evidence_dir"
 }
 trap stop_services EXIT
 trap 'exit 1' INT TERM

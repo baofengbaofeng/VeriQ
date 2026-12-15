@@ -1,5 +1,6 @@
 // Requires an isolated control plane with an active compiler, a fresh database,
 // built Linux runtime binaries and the pinned Playwright Chromium installation.
+import { checkEvidence } from "../assets/evidence.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -232,6 +233,7 @@ try {
     assert.equal(ids.size, 3);
     const failed = final[2].attemptId;
     const defect = await asset("open-defect", { attemptId: failed, title: "Unexpected checkout message" });
+    if (env.VERIQ_EVIDENCE_SOURCES) await checkEvidence(asset, defect.id);
     const manual = await asset("assign-manual", {
         publicationId: publication.publicationId,
         assigneeId: login.accountId,

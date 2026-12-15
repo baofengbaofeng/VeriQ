@@ -20,7 +20,14 @@ const DDL: &str = concat!(
 const DEVICE_ACCESS: &str =
     include_str!("../../../../database/mysql/migrations/0002_device_access/up.sql");
 const UPLOADS: &str = include_str!("../../../../database/mysql/migrations/0003_uploads/up.sql");
-const MIGRATIONS: [(i64, &str); 3] = [(1, DDL), (2, DEVICE_ACCESS), (3, UPLOADS)];
+const SOURCE_RECEIPTS: &str =
+    include_str!("../../../../database/mysql/migrations/0004_source_receipts/up.sql");
+const MIGRATIONS: [(i64, &str); 4] = [
+    (1, DDL),
+    (2, DEVICE_ACCESS),
+    (3, UPLOADS),
+    (4, SOURCE_RECEIPTS),
+];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;

@@ -108,20 +108,30 @@ impl Context<'_> {
 
     pub(super) async fn download(&mut self, request: Owned, is_source: bool) -> Result<Value> {
         let query = if is_source {
-            "SELECT s.filename,s.content FROM requirement_sources s JOIN asset_versions v
+            "SELECT s.filename,s.content,NULL AS expected FROM requirement_sources s JOIN asset_versions v
              ON v.workspace_id=s.workspace_id AND s.version_id=v.id
              WHERE s.workspace_id=? AND s.public_id=? AND v.public_id=? AND s.deleted=0 AND v.deleted=0"
         } else {
-            "SELECT s.filename,s.content FROM defect_attachments s JOIN defects d
+            "SELECT s.filename,s.content,r.content_hash FROM defect_attachments s JOIN defects d
              ON d.workspace_id=s.workspace_id AND s.defect_id=d.id
+             LEFT JOIN source_receipts r ON r.workspace_id=s.workspace_id AND r.attachment_id=s.id
              WHERE s.workspace_id=? AND s.public_id=? AND d.public_id=? AND s.deleted=0 AND d.deleted=0"
         };
-        let (name, bytes): (String, Vec<u8>) = sqlx::query_as(query)
+        let (name, bytes, expected): (String, Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(query)
             .bind(self.workspace)
             .bind(request.id.to_string())
             .bind(request.parent_id.to_string())
             .fetch_one(&mut *self.tx)
             .await?;
+        if let Some(hash) = expected {
+            use sha2::{Digest, Sha256};
+            if Sha256::digest(&bytes).as_slice() != hash.as_slice() {
+                return Err(AssetError {
+                    status: 410,
+                    code: "EVIDENCE_CORRUPT",
+                });
+            }
+        }
         Ok(json!({"name":name,"dataBase64":STANDARD.encode(bytes)}))
     }
 

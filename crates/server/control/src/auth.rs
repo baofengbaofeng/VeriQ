@@ -248,6 +248,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  }
  return Ok(response(result))
  },
+ ("POST",["assets",action @ ("check-evidence"|"capture-evidence")])=>{
+ tx.commit().await?;
+ return evidence::handle(r,wid,&a,action).await
+ },
  ("POST",["assets",action])=>{
  let write=!action.starts_with("get-")&&!action.starts_with("list-");
  checked(!write||a.edit,FORBIDDEN)?;
