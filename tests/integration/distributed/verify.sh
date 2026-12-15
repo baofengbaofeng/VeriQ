@@ -48,6 +48,7 @@ node tests/integration/server/employees.mjs
 node tests/integration/server/recovery-mail.mjs "$bin/veriq-worker"
 node tests/integration/server/workspaces.mjs
 node tests/integration/server/members.mjs
+node tests/integration/server/invitations.mjs
 node tests/integration/server/reviews.mjs
 if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then
     node tests/e2e/browser/journeys/rust-workspaces.mjs

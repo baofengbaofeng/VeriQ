@@ -5,7 +5,7 @@ mod membership;
 pub mod oauth;
 mod redemption;
 pub use membership::change_membership;
-pub use redemption::{accept_for_account, redeem};
+pub use redemption::{accept_for_account, redeem, register_invited};
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -236,15 +236,36 @@ async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()>
     }
 }
 
+/// Share the live issuer and replay checks with the headless identity endpoint.
+/// The console explicitly advertises a single-use, seven-day invitation.
+pub async fn invite_from_console(
+    db: &mut Db,
+    w: i64,
+    actor: i64,
+    email: &str,
+    role: &str,
+) -> Result<Value> {
+    let revision = require_admin(db, w, actor).await?;
+    issue(
+        db,
+        w,
+        actor,
+        revision,
+        Some(168),
+        json!({"email":email,"role":role}),
+    )
+    .await
+}
+
 async fn issue(
     db: &mut Db,
     w: i64,
     actor: i64,
     issuer: i64,
-    invitation: bool,
+    invitation_hours: Option<i64>,
     input: Value,
 ) -> Result<Value> {
-    let (purpose, email, role, target_revision, hours) = if invitation {
+    let (purpose, email, role, target_revision, hours) = if let Some(hours) = invitation_hours {
         let request: Invite = parse(input)?;
         let email = email(&request.email)?;
         role(&request.role)?;
@@ -260,7 +281,7 @@ async fn issue(
         if member.is_some() {
             return Err(CONFLICT);
         }
-        ("INVITE", email, request.role, None, 24)
+        ("INVITE", email, request.role, None, hours)
     } else {
         let request: Target = parse(input)?;
         let revision = request.expected_revision;
@@ -433,7 +454,15 @@ pub async fn dispatch(
     let revision = require_admin(db, workspace, actor).await?;
     match action {
         "invite" | "issue-reset" => {
-            issue(db, workspace, actor, revision, action == "invite", input).await
+            issue(
+                db,
+                workspace,
+                actor,
+                revision,
+                (action == "invite").then_some(24),
+                input,
+            )
+            .await
         }
         "list-members" | "list-services" => {
             list(db, workspace, parse(input)?, action == "list-services").await

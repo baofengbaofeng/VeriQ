@@ -204,6 +204,18 @@ assert.equal(
     true,
 );
 assert.ok(setupApi.post.responses["201"]);
+for (const key of ["test", "source", "mail", "web"])
+    assert.ok(existsSync(join(root, matrix.workspaceInvitations[key])));
+const invitationsApi = spec.paths["/api/v1/workspaces/{wid}/invitations"];
+assert.ok(invitationsApi.post.responses["201"]);
+assert.ok(spec.paths["/api/v1/workspaces/{wid}/invitations/{id}"].delete);
+const accepting =
+    spec.paths["/api/v1/auth/invitations/accept"].post.requestBody.content["application/json"].schema.oneOf;
+assert.deepEqual(
+    accepting.map((variant) => variant.required),
+    [["token"], ["token", "password", "displayName"]],
+);
+assert.ok(accepting.every((variant) => variant.properties.token.writeOnly));
 const memberApi = spec.paths["/api/v1/workspaces/{wid}/members/{id}"];
 for (const verb of ["put", "delete"])
     assert.ok(memberApi[verb].requestBody.content["application/json"].schema.required.includes("expectedRevision"));

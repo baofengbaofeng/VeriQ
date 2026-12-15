@@ -87,7 +87,8 @@ function device(item: Device, workspaceId: string) {
 export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
-        /^\/workspaces\/[^/]+\/members(?:\/[^/]+)?$/.test(route) ||
+        /^\/workspaces\/[^/]+\/(?:members|invitations)(?:\/[^/]+)?$/.test(route) ||
+        route === "/auth/invitations/accept" ||
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||
         route === "/account/password" ||

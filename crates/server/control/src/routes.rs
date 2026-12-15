@@ -66,6 +66,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", "read-all"] => "/api/v1/notifications/read-all",
         ["notifications", "agent-seen"] => "/api/v1/notifications/agent-seen",
         ["notifications", "stream"] => "/api/v1/notifications/stream",
+        ["auth", "invitations", "accept"] => "/api/v1/auth/invitations/accept",
         ["admin", "users"] => "/api/v1/admin/users",
         ["auth", "password-reset"] => "/api/v1/auth/password-reset",
         ["auth", "password-reset", "confirm"] => "/api/v1/auth/password-reset/confirm",
@@ -88,6 +89,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", _] => "/api/v1/notifications/{id}",
         ["notifications", _, "read"] => "/api/v1/notifications/{id}/read",
         ["notifications", _, "accept"] => "/api/v1/notifications/{id}/accept",
+        ["workspaces", _, "invitations"] => "/api/v1/workspaces/{id}/invitations",
         ["admin", "users", _] => "/api/v1/admin/users/{id}",
         ["admin", "users", _, "reset-link"] => "/api/v1/admin/users/{id}/reset-link",
         ["admin", "users", _, "sessions", "revoke"] => "/api/v1/admin/users/{id}/sessions/revoke",
@@ -123,6 +125,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/devices/{id}/credential-delivery"
         }
         ["workspaces", _, "members", _] => "/api/v1/workspaces/{id}/members/{id}",
+        ["workspaces", _, "invitations", _] => "/api/v1/workspaces/{id}/invitations/{id}",
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",

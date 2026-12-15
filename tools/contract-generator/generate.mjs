@@ -444,6 +444,72 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         for (const param of operation.parameters) param.schema = identifier;
         operation.responses["200"].content = { "application/json": { schema: output } };
     }
+    const invitations = ws + "invitations";
+    const accept = api + "auth/invitations/accept";
+    const invitedRole = { type: "string", enum: roles.slice(1) };
+    const invitationStatus = { type: "string", enum: ["PENDING", "ACCEPTED", "REVOKED", "EXPIRED"] };
+    const summary = object({
+        id: identifier,
+        email,
+        role: invitedRole,
+        status: invitationStatus,
+        createdAt: date,
+        expiresAt: date,
+    });
+    path("get", invitations);
+    path(
+        "post",
+        invitations,
+        "session",
+        {
+            ...object({ email, role: invitedRole, sendEmail: { ...bool, default: false } }),
+            required: ["email", "role"],
+        },
+        "201",
+    );
+    path("delete", invitations + "/{id}");
+    const token = { type: "string", pattern: "^vq_link_[0-9a-f]{64}$", writeOnly: true };
+    path("post", accept, "public", { oneOf: [object({ token }), object({ token, password, displayName })] });
+    paths[accept].post.description =
+        "Token alone requires the invited employee's live session with normal CSRF checks. Anonymous requests must supply both a display name and a new password and cannot modify an existing account.";
+    paths[accept].post.responses["200"].content = { "application/json": { schema: person } };
+    paths[invitations].get.responses["200"].content = {
+        "application/json": {
+            schema: object({
+                items: { type: "array", items: summary },
+                page: count,
+                size: count,
+                total: count,
+                totalPages: count,
+            }),
+        },
+    };
+    paths[invitations].post.responses["201"].content = {
+        "application/json": {
+            schema: object({
+                id: identifier,
+                invitationUrl: { type: "string", format: "uri" },
+                expiresAt: date,
+                delivery: { type: "string", enum: ["NOT_REQUESTED", "SENT", "FAILED"] },
+            }),
+        },
+    };
+    for (const [name, schema] of Object.entries({
+        page: { type: "integer", minimum: 1, maximum: 10000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        status: invitationStatus,
+        role: { type: "array", minItems: 1, uniqueItems: true, items: invitedRole },
+        sort: {
+            type: "string",
+            pattern: "^(?:(?:createdAt|expiresAt|role):(?:asc|desc)(?:,(?:createdAt|expiresAt|role):(?:asc|desc))*)?$",
+        },
+    }))
+        paths[invitations].get.parameters.push({
+            name,
+            in: "query",
+            schema,
+            ...(name === "role" ? { style: "form", explode: false } : {}),
+        });
     const patch = {
         type: "object",
         minProperties: 1,

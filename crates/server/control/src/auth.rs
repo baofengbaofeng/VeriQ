@@ -314,7 +314,6 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                     | (
                         "POST",
                         ["identity", "invite" | "update-member" | "remove-member"]
-                            | ["invitations"]
                     )
             ) {
                 query("SELECT id FROM workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")

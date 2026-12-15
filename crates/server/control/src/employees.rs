@@ -447,7 +447,7 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
 }
 
 pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
-    let Some(relay) = veriq_delivery::RecoveryRelay::configured()? else {
+    let Some(relay) = veriq_delivery::IdentityRelay::recovery()? else {
         return Ok(false);
     };
     let mut tx = app.pool.begin().await?;

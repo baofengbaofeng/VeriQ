@@ -354,45 +354,78 @@ async fn process(pool: &MySqlPool, targets: &[Target]) -> Result<bool> {
     Ok(false)
 }
 
-/// Recovery uses a separate installation relay. No workspace notification
-/// target can redirect a recovery link or receive it via a webhook.
+/// Operator-only relays for single-use links. Workspace notification targets
+/// cannot redirect a link or receive it via a webhook.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RecoveryRelay {
+pub struct IdentityRelay {
     host: String,
     port: u16,
     from: String,
     #[serde(default)]
     transport: smtp::Transport,
 }
-impl RecoveryRelay {
-    pub fn configured() -> Result<Option<Self>> {
-        let Ok(raw) = env::var("VERIQ_RECOVERY_SMTP") else {
+impl IdentityRelay {
+    pub fn recovery() -> Result<Option<Self>> {
+        Self::load("VERIQ_RECOVERY_SMTP")
+    }
+    pub fn invitations() -> Result<Option<Self>> {
+        Self::load("VERIQ_INVITATION_SMTP")
+    }
+    fn load(key: &str) -> Result<Option<Self>> {
+        let Ok(raw) = env::var(key) else {
             return Ok(None);
         };
         let relay: Self =
-            serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid recovery relay"))?;
+            serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid identity relay"))?;
         ensure!(
             relay.port > 0
                 && smtp::valid_host(&relay.host)
                 && smtp::mailbox(&relay.from)
                 && relay.transport.valid(&relay.host),
-            "Invalid recovery relay"
+            "Invalid identity relay"
         );
         Ok(Some(relay))
     }
     pub async fn send(&self, to: &str, link: &str) -> Result<()> {
+        self.deliver_link(
+            to,
+            link,
+            "VeriQ password reset",
+            "Reset your VeriQ password within 15 minutes.",
+            "account.recovery",
+        )
+        .await
+    }
+    pub async fn invite(&self, to: &str, link: &str) -> Result<()> {
+        self.deliver_link(
+            to,
+            link,
+            "VeriQ workspace invitation",
+            "Join the VeriQ workspace within seven days.",
+            "workspace.invitation",
+        )
+        .await
+    }
+    async fn deliver_link(
+        &self,
+        to: &str,
+        link: &str,
+        subject: &'static str,
+        instruction: &str,
+        uri: &str,
+    ) -> Result<()> {
         ensure!(
             smtp::mailbox(to) && link.len() <= 900 && !link.chars().any(char::is_control),
-            "Invalid recovery mail"
+            "Invalid identity mail"
         );
         let event = Uuid::new_v4().to_string();
         let body = zeroize::Zeroizing::new(format!(
-            "Reset your VeriQ password within 15 minutes.\r\n{link}\r\nIf you did not request this message, you can ignore it."
+            "{instruction}\r\n{link}\r\nIf you did not request this message, you can ignore it."
         ));
         let mail = smtp::Mail {
             event_id: &event,
-            subject: "VeriQ password reset",
+            subject,
             body: &body,
         };
         let started = std::time::Instant::now();
@@ -407,10 +440,10 @@ impl RecoveryRelay {
         .await;
         let proc_time = started.elapsed().as_secs_f64();
         if outcome != Outcome::Sent {
-            tracing::error!(target:"veriq",tag="_com_smtp_failure",event="recovery.failed",uri="account.recovery",proc_time,errno=outcome.name(),errmsg="Recovery delivery was not acknowledged");
-            return Err(anyhow!("Recovery delivery was not acknowledged"));
+            tracing::error!(target:"veriq",tag="_com_smtp_failure",event="identity.delivery_failed",uri,proc_time,errno=outcome.name(),errmsg="Identity delivery was not acknowledged");
+            return Err(anyhow!("Identity delivery was not acknowledged"));
         }
-        tracing::info!(target:"veriq",tag="_com_smtp_success",event="recovery.sent",uri="account.recovery",proc_time);
+        tracing::info!(target:"veriq",tag="_com_smtp_success",event="identity.sent",uri,proc_time);
         Ok(())
     }
 }

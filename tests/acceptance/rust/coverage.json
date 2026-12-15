@@ -13,6 +13,14 @@
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49548327535",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 17b3f2a passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
+  "workspaceInvitations": {
+    "source": "crates/server/control/src/invitations.rs",
+    "test": "tests/integration/server/invitations.mjs",
+    "mail": "tests/integration/server/recovery-mail.mjs",
+    "web": "tests/e2e/browser/journeys/rust-workspaces.mjs",
+    "observed": "The console issues a seven-day single-use invitation. Verified pagination, sort, role and status filters, reissue and revocation, distinct workspace scopes, rejection of existing-account replacement and authenticated acceptance by the intended employee. An isolated SMTP service confirmed delivery and log redaction. A second browser context used the private link from the React form to create a new profile and verified fragment removal.",
+    "limits": "External provider delivery has not been verified. VERIQ_INVITATION_SMTP is configured on the API and independently validated. When delivery is not acknowledged the issuer can copy the same link. The machine identity endpoint keeps its 24-hour validity."
+  },
   "memberRoles": {
     "source": "crates/server/identity/src/membership.rs",
     "browser": "tests/e2e/browser/journeys/rust-workspaces.mjs",
@@ -382,7 +390,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、五种工作区角色、成员修订并发、停用恢复和移除、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、工作区邀请界面及自定义权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区网页邀请、列表、撤销、独立浏览器接受与本地邮件交付、五种工作区角色、成员修订并发、停用恢复和移除、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离", "外部身份服务互操作、自定义权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器、可视审批及编译器制品外存"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、预检与分页、快照摘要、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "全功能离线发行包复验"],

@@ -84,7 +84,7 @@ const JOINS: &str = "
  LEFT JOIN plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
  LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
 const SCOPE: &str = " WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))";
-const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
+pub(super) const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
  WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR issuer.role NOT IN ('OWNER','ADMIN') OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
  WHEN l.expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE 'PENDING' END";
 fn projection() -> String {

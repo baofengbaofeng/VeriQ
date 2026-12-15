@@ -85,6 +85,48 @@ pub async fn redeem(pool: &MySqlPool, action: &str, input: Value) -> Result<Valu
     Ok(response)
 }
 
+/// Accept through the explicit "new account" form. This path never signs in
+/// or changes the profile of an existing employee, even in a registration race.
+pub async fn register_invited(
+    pool: &MySqlPool,
+    token: &str,
+    password: String,
+    name: &str,
+) -> Result<i64> {
+    if token.len() != 72
+        || !token.starts_with("vq_link_")
+        || password.len() > 512
+        || !(1..=160).contains(&name.trim().chars().count())
+        || name.chars().any(char::is_control)
+    {
+        return Err(INVALID);
+    }
+    let hash = digest(token);
+    if query(
+        "SELECT l.id FROM access_links l LEFT JOIN accounts a ON a.email=l.email
+        WHERE l.purpose='INVITE' AND l.token_hash=? AND l.deleted=0 AND l.consumed_at IS NULL
+        AND l.expires_at>UTC_TIMESTAMP(6) AND a.id IS NULL",
+    )
+    .bind(&hash)
+    .fetch_optional(pool)
+    .await?
+    .is_none()
+    {
+        return Err(DENIED);
+    }
+    let proof = prove(password, None, false).await?;
+    let mut tx = pool.begin().await?;
+    let result = consume(&mut tx, &hash, "INVITE", proof).await?;
+    let uid: i64 = query_scalar("SELECT id FROM accounts WHERE public_id=?")
+        .bind(result["accountId"].as_str().ok_or(UNAVAILABLE)?)
+        .fetch_one(&mut *tx)
+        .await?;
+    query("INSERT INTO account_profiles(account_id,display_name,created_by,updated_by) VALUES (?,?,?,?)")
+        .bind(uid).bind(name.trim()).bind(uid).bind(uid).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(uid)
+}
+
 /// An already authenticated account may accept only its own pending invitation.
 /// Reuse the single-use path, including issuer revision and audit checks.
 pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> {

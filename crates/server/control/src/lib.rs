@@ -6,6 +6,7 @@ mod client_audit;
 mod device_access;
 mod employees;
 mod evidence;
+mod invitations;
 mod jobs;
 mod maintenance;
 mod notifications;
@@ -348,6 +349,10 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
             Ok(response(
                 veriq_identity::redeem(&r.app.pool, action, parse(r.body)?).await?,
             ))
+        }
+        ("POST", ["auth", "invitations", "accept"]) => invitations::accept(r).await,
+        (_, ["workspaces", wid, "invitations", rest @ ..]) => {
+            invitations::handle(r, wid, rest).await
         }
         ("POST", ["auth", "password-reset"]) => employees::request_reset(r).await,
         (_, ["admin", "users", rest @ ..]) => employees::handle(r, rest).await,

@@ -132,6 +132,38 @@ try {
     const inactive = await context.request.get(endpoint + "/members?active=false");
     assert.equal((await inactive.json()).items[0].email, employee);
     console.log("PASS React membership revision and employee suspension");
+    await first.getByRole("tab", { name: /^(?:邀请|Invitations)$/ }).click();
+    await button(first, /^(?:邀请成员|Invite a member)$/).click();
+    const email = randomUUID() + "@example.test";
+    await first.locator("#workspace-invite-email").fill(email);
+    const issuing = first.waitForResponse(
+        (r) => r.url() === endpoint + "/invitations" && r.request().method() === "POST",
+    );
+    await first.getByRole("dialog").locator("button[type=submit]").click();
+    assert.equal((await issuing).status(), 201);
+    await success(first);
+    const url = await first.locator("input.vq-invite-link").inputValue();
+    assert.ok(url.startsWith(baseURL + "/invitations/accept#token=vq_link_"));
+    const guest = await browser.newContext({ baseURL, locale: "en-US" });
+    try {
+        const page = await guest.newPage();
+        page.setDefaultTimeout(12000);
+        await page.goto(url).catch(() => {
+            throw Error("Unable to load invitation form");
+        });
+        await page.getByText("Create a new account", { exact: true }).click();
+        await page.locator('input[name="displayName"]').fill("Invited Colleague");
+        await page.locator('input[name="password"]').fill(randomUUID());
+        const accepting = page.waitForResponse((r) => r.url() === baseURL + "/api/v1/auth/invitations/accept");
+        await button(page, "Accept invitation").click();
+        const result = await accepting;
+        assert.equal(result.status(), 200);
+        assert.equal((await result.json()).email, email);
+        assert.ok(!page.url().includes("vq_link_"));
+        console.log("PASS React invitation form, one-time private URL, fresh profile and fragment removal");
+    } finally {
+        await guest.close();
+    }
     await first.goto("/notifications");
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);

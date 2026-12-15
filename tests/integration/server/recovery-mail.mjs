@@ -1,5 +1,6 @@
 // Dedicated loopback SMTP fixture. Do not print the reset URL or message body.
 import assert from "node:assert/strict";
+import { isolatedApi } from "../distributed/isolated-api.mjs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
@@ -67,7 +68,10 @@ async function post(path, body, auth, status = 200) {
     return response.json();
 }
 try {
-    const { token } = await post("login", { email: "admin@example.test", password: process.env.VERIQ_ADMIN_PASSWORD });
+    const { token, workspaces } = await post("login", {
+        email: "admin@example.test",
+        password: process.env.VERIQ_ADMIN_PASSWORD,
+    });
     const password = randomUUID();
     await post("admin/users", { email, displayName: "Mail fixture", systemAdmin: false, password }, token, 201);
     const path = "auth/password-reset";
@@ -97,6 +101,34 @@ try {
     await post("login", { email, password: change.newPassword });
     assert.equal(messages.length, 1);
     assert.ok(!output.includes(secret));
+    process.env.VERIQ_INVITATION_SMTP = JSON.stringify({
+        host: "127.0.0.1",
+        port: server.address().port,
+        from: "support@example.test",
+    });
+    const invitationPath = "workspaces/" + workspaces[0].workspaceId + "/invitations";
+    let invitationUrl;
+    await isolatedApi(
+        async ({ api }) => {
+            const issued = await fetch(api + "/api/v1/" + invitationPath, {
+                method: "POST",
+                headers: { "content-type": "application/json", authorization: "Bearer " + token },
+                body: JSON.stringify({ email, role: "VIEWER", sendEmail: true }),
+            });
+            assert.equal(issued.status, 201);
+            const invite = await issued.json();
+            assert.equal(invite.delivery, "SENT");
+            invitationUrl = invite.invitationUrl;
+            assert.ok(invitationUrl.startsWith(api + "/invitations/accept#token=vq_link_"));
+        },
+        (s) => {
+            output += s;
+        },
+    );
+    assert.equal(messages.length, 2);
+    assert.ok(messages[1].includes(invitationUrl));
+    assert.ok(!output.includes(invitationUrl.split("#token=")[1]));
+    console.log("PASS private workspace invitation mail, operator relay and redaction");
     console.log(
         "PASS loopback recovery mail, uniform request, throttling, single concurrent consumption and redaction",
     );
