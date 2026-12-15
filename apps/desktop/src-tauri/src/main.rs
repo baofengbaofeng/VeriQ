@@ -3,6 +3,7 @@
 mod auth;
 mod guides;
 mod ipc;
+mod recording;
 
 use ipc::{Command, Scope};
 use reqwest::{Client, Url};
@@ -20,6 +21,8 @@ use uuid::Uuid;
 type Result<T> = std::result::Result<T, &'static str>;
 
 struct Host {
+    editing: recording::Editing,
+    recorder: Option<recording::Recorder>,
     origin: String,
     profile: PathBuf,
     binding: Scope,
@@ -90,6 +93,8 @@ impl Host {
             device: env::var("VERIQ_DEVICE").unwrap_or_default(),
         };
         Ok(Self {
+            recorder: None,
+            editing: Default::default(),
             origin: origin(
                 &env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8888".into()),
             )?,
@@ -247,6 +252,8 @@ async fn logout(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     }
     let result = host.request("logout").await;
     host.token = None;
+    host.editing = Default::default();
+    host.recorder = None;
     result.map(|_| ())
 }
 
@@ -307,6 +314,9 @@ async fn select_workspace(
     check(&window)?;
     let mut host = session.lock().await;
     let selected = member(&host.identity().await?, &workspace)?;
+    if host.selected != workspace {
+        host.recorder = None;
+    }
     host.selected = workspace;
     Ok(selected)
 }
@@ -442,6 +452,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            recording::recording,
+            recording::recording_data,
             attempt_report,
             account,
             workspaces,

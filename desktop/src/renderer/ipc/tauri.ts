@@ -1,3 +1,4 @@
+import { recordingBridge } from "./recording";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
 import type { Snapshot } from "../../shared/concurrency";
@@ -14,6 +15,16 @@ const api: Partial<DesktopBridge> = {
     workspaces: (query) => invoke("workspaces", { query: query ?? {} }),
     cloud: async (command) => {
         switch (command.operation) {
+            case "listResourceVersionOptions": {
+                const { kind = "ENVIRONMENT", page = 1, size = 10, q = "" } = command.query ?? {};
+                return invoke("recording", {
+                    request: { op: "list", workspace: command.params.workspaceId, kind, page, size, q },
+                });
+            }
+            case "getResourceVersionOption":
+                return invoke("recording", {
+                    request: { op: "version", workspace: command.params.workspaceId, id: command.params.versionId },
+                });
             case "getAccount":
                 return invoke("account");
             case "listWorkspaces":
@@ -37,7 +48,7 @@ const api: Partial<DesktopBridge> = {
     login: () => invoke("login"),
     loginCancel: () => invoke("login_cancel"),
     logout: () => invoke("logout"),
-    recordingEvents: () => () => undefined,
+    ...recordingBridge,
 };
 
 // The renderer imports modules that capture the bridge at module scope. Install it first.
