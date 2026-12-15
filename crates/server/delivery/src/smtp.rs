@@ -1,4 +1,4 @@
-//! Trusted SMTP relay. Implicit TLS off-host, plain TCP only for an installation's loopback relay.
+//! Trusted SMTP relay. Require verified TLS for all authenticated and non-loopback sessions.
 use std::{sync::Arc, time::Duration};
 
 use tokio::{
@@ -42,16 +42,109 @@ pub(super) fn mailbox(address: &str) -> bool {
 
 type Result<T> = std::result::Result<T, Outcome>;
 
-pub(super) async fn send(host: &str, port: u16, from: &str, to: &str, event: &Notice) -> Outcome {
+#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Security {
+    None,
+    StartTls,
+    Tls,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Auth {
+    username: String,
+    password_env: String,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Transport {
+    security: Option<Security>,
+    ca_pem: Option<String>,
+    auth: Option<Auth>,
+}
+
+impl Transport {
+    fn security(&self, host: &str) -> Security {
+        self.security.unwrap_or(if host == "127.0.0.1" {
+            Security::None
+        } else {
+            Security::Tls
+        })
+    }
+
+    pub(super) fn valid(&self, host: &str) -> bool {
+        if self.security(host) == Security::None {
+            return host == "127.0.0.1" && self.auth.is_none() && self.ca_pem.is_none();
+        }
+        if let Some(auth) = &self.auth {
+            let name = &auth.password_env;
+            if auth.username.is_empty()
+                || auth.username.len() > 128
+                || auth.username.chars().any(char::is_control)
+                || name.len() > 128
+                || !(name == "VERIQ_SMTP_PASSWORD"
+                    || name
+                        .strip_prefix("VERIQ_SMTP_PASSWORD_")
+                        .is_some_and(|suffix| {
+                            !suffix.is_empty()
+                                && suffix.bytes().all(|b| {
+                                    b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'
+                                })
+                        }))
+            {
+                return false;
+            }
+        }
+        self.ca_pem.is_none() || self.roots().is_ok()
+    }
+
+    fn roots(&self) -> Result<RootCertStore> {
+        use tokio_rustls::rustls::pki_types::{CertificateDer, pem::PemObject};
+        let Some(pem) = &self.ca_pem else {
+            return Ok(RootCertStore::from_iter(
+                webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+            ));
+        };
+        // An explicit trust bundle replaces the public roots for this relay only.
+        if pem.len() > 65536 || pem.contains("PRIVATE KEY") {
+            return Err(Outcome::Dead);
+        }
+        let mut roots = RootCertStore::empty();
+        for item in CertificateDer::pem_slice_iter(pem.as_bytes()) {
+            roots
+                .add(item.map_err(|_| Outcome::Dead)?)
+                .map_err(|_| Outcome::Dead)?;
+        }
+        if roots.is_empty() {
+            return Err(Outcome::Dead);
+        }
+        Ok(roots)
+    }
+}
+
+pub(super) async fn send(
+    host: &str,
+    port: u16,
+    from: &str,
+    to: &str,
+    event: &Notice,
+    transport: &Transport,
+) -> Outcome {
+    if !transport.valid(host) {
+        return Outcome::Dead;
+    }
     let mut submitted = false;
     let run = async {
         let socket = TcpStream::connect((host, port))
             .await
             .map_err(|_| Outcome::Retry)?;
-        if host == "127.0.0.1" {
-            return exchange(socket, from, to, event, &mut submitted).await;
+        let mode = transport.security(host);
+        if mode == Security::None {
+            return exchange(socket, from, to, event, &mut submitted, true, None).await;
         }
-        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let roots = transport.roots()?;
         let provider = tokio_rustls::rustls::crypto::CryptoProvider::get_default()
             .cloned()
             .unwrap_or_else(|| {
@@ -65,11 +158,35 @@ pub(super) async fn send(host: &str, port: u16, from: &str, to: &str, event: &No
             .with_root_certificates(roots)
             .with_no_client_auth();
         let server = ServerName::try_from(host.to_owned()).map_err(|_| Outcome::Dead)?;
+        let socket = if mode == Security::StartTls {
+            let mut reader = BufReader::new(socket);
+            reply(&mut reader, 220, Outcome::Retry).await?;
+            if !hello(&mut reader).await?.upgrade {
+                return Err(Outcome::Dead);
+            }
+            command(&mut reader, b"STARTTLS\r\n").await?;
+            reply(&mut reader, 220, Outcome::Retry).await?;
+            if !reader.buffer().is_empty() {
+                return Err(Outcome::Dead);
+            }
+            reader.into_inner()
+        } else {
+            socket
+        };
         let stream = TlsConnector::from(Arc::new(config))
             .connect(server, socket)
             .await
             .map_err(|_| Outcome::Retry)?;
-        exchange(stream, from, to, event, &mut submitted).await
+        exchange(
+            stream,
+            from,
+            to,
+            event,
+            &mut submitted,
+            mode == Security::Tls,
+            transport.auth.as_ref(),
+        )
+        .await
     };
     match timeout(Duration::from_secs(15), run).await {
         Ok(Ok(())) => Outcome::Sent,
@@ -79,11 +196,18 @@ pub(super) async fn send(host: &str, port: u16, from: &str, to: &str, event: &No
     }
 }
 
+#[derive(Default)]
+struct Features {
+    upgrade: bool,
+    plain: bool,
+}
+
 async fn reply<S: AsyncRead + Unpin>(
     reader: &mut BufReader<S>,
     want: u16,
     lost: Outcome,
-) -> Result<()> {
+) -> Result<Features> {
+    let mut features = Features::default();
     for _ in 0..32 {
         let mut line = Vec::new();
         let n = (&mut *reader)
@@ -91,7 +215,10 @@ async fn reply<S: AsyncRead + Unpin>(
             .read_until(b'\n', &mut line)
             .await
             .map_err(|_| lost)?;
-        if !(5..=512).contains(&n) || !line.ends_with(b"\r\n") {
+        if !(5..=512).contains(&n)
+            || !line.ends_with(b"\r\n")
+            || !line[..3].iter().all(u8::is_ascii_digit)
+        {
             return Err(lost);
         }
         let code = std::str::from_utf8(&line[..3])
@@ -104,14 +231,64 @@ async fn reply<S: AsyncRead + Unpin>(
         if (500..600).contains(&code) {
             return Err(Outcome::Dead);
         }
-        if code != want {
+        if code != want || !(n == 5 || matches!(line[3], b'-' | b' ')) {
             return Err(lost);
         }
+        if n > 5 {
+            let mut fields = line[4..n - 2]
+                .split(u8::is_ascii_whitespace)
+                .filter(|s| !s.is_empty());
+            if let Some(key) = fields.next() {
+                features.upgrade |= key.eq_ignore_ascii_case(b"STARTTLS");
+                features.plain |= key.eq_ignore_ascii_case(b"AUTH")
+                    && fields.any(|v| v.eq_ignore_ascii_case(b"PLAIN"));
+            }
+        }
         if line[3] != b'-' {
-            return Ok(());
+            return Ok(features);
         }
     }
     Err(lost)
+}
+
+async fn command<S: AsyncRead + AsyncWrite + Unpin>(
+    reader: &mut BufReader<S>,
+    line: &[u8],
+) -> Result<()> {
+    reader
+        .get_mut()
+        .write_all(line)
+        .await
+        .map_err(|_| Outcome::Retry)?;
+    reader.get_mut().flush().await.map_err(|_| Outcome::Retry)
+}
+
+async fn hello<S: AsyncRead + AsyncWrite + Unpin>(reader: &mut BufReader<S>) -> Result<Features> {
+    command(reader, b"EHLO veriq.local\r\n").await?;
+    reply(reader, 250, Outcome::Retry).await
+}
+
+async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
+    reader: &mut BufReader<S>,
+    auth: &Auth,
+) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use zeroize::Zeroizing;
+    let password = Zeroizing::new(std::env::var(&auth.password_env).map_err(|_| Outcome::Retry)?);
+    if password.is_empty()
+        || password.chars().any(char::is_control)
+        || auth.username.len() + password.len() > 360
+    {
+        return Err(Outcome::Dead);
+    }
+    let data = Zeroizing::new(format!("\0{}\0{}", auth.username, password.as_str()));
+    let mut line = Zeroizing::new(String::with_capacity(512));
+    line.push_str("AUTH PLAIN ");
+    STANDARD.encode_string(data.as_bytes(), &mut line);
+    line.push_str("\r\n");
+    command(reader, line.as_bytes()).await?;
+    reply(reader, 235, Outcome::Retry).await?;
+    Ok(())
 }
 
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
@@ -120,20 +297,27 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     to: &str,
     n: &Notice,
     submitted: &mut bool,
+    greeting: bool,
+    auth: Option<&Auth>,
 ) -> Result<()> {
     let mut reader = BufReader::new(socket);
-    reply(&mut reader, 220, Outcome::Retry).await?;
+    if greeting {
+        reply(&mut reader, 220, Outcome::Retry).await?;
+    }
+    // Pre-upgrade features are untrusted. Negotiate again inside the encrypted session.
+    let features = hello(&mut reader).await?;
+    if let Some(auth) = auth {
+        if !features.plain {
+            return Err(Outcome::Dead);
+        }
+        authenticate(&mut reader, auth).await?;
+    }
     for (line, code) in [
-        ("EHLO veriq.local".to_owned(), 250),
         (format!("MAIL FROM:<{from}>"), 250),
         (format!("RCPT TO:<{to}>"), 250),
         ("DATA".to_owned(), 354),
     ] {
-        reader
-            .get_mut()
-            .write_all(format!("{line}\r\n").as_bytes())
-            .await
-            .map_err(|_| Outcome::Retry)?;
+        command(&mut reader, format!("{line}\r\n").as_bytes()).await?;
         reply(&mut reader, code, Outcome::Retry).await?;
     }
     let message = format!(
@@ -143,12 +327,11 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
         n.body
     );
     *submitted = true;
-    reader
-        .get_mut()
-        .write_all(message.as_bytes())
+    command(&mut reader, message.as_bytes())
         .await
         .map_err(|_| Outcome::Unknown)?;
     reply(&mut reader, 250, Outcome::Unknown).await?;
-    let _ = reader.get_mut().write_all(b"QUIT\r\n").await;
+    // No network wait after the definitive acceptance. Even a stalled QUIT must
+    // never turn an acknowledged delivery into a retry or ambiguous outcome.
     Ok(())
 }

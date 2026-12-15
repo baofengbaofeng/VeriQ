@@ -37,6 +37,8 @@ enum Target {
         port: u16,
         from: String,
         to: String,
+        #[serde(default)]
+        transport: smtp::Transport,
     },
 }
 
@@ -78,9 +80,14 @@ impl Target {
                 port,
                 from,
                 to,
+                transport,
             } => {
                 ensure!(
-                    *port > 0 && smtp::valid_host(host) && smtp::mailbox(from) && smtp::mailbox(to),
+                    *port > 0
+                        && smtp::valid_host(host)
+                        && smtp::mailbox(from)
+                        && smtp::mailbox(to)
+                        && transport.valid(host),
                     invalid
                 );
                 (*workspace_id, *since, "SMTP", to.to_owned())
@@ -103,8 +110,12 @@ impl Target {
                 port,
                 from,
                 to,
+                transport,
                 ..
-            } => ("smtp", smtp::send(host, *port, from, to, event).await),
+            } => (
+                "smtp",
+                smtp::send(host, *port, from, to, event, transport).await,
+            ),
         };
         let proc_time = started.elapsed().as_secs_f64();
         if result == Outcome::Sent {

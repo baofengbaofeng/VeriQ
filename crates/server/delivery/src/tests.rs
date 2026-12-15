@@ -104,6 +104,7 @@ async fn smtp_requires_final_acceptance() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let notice = event();
+    let transport = smtp::Transport::default();
     for (status, want) in [
         (250, Outcome::Sent),
         (450, Outcome::Retry),
@@ -144,7 +145,14 @@ async fn smtp_requires_final_acceptance() {
         };
         let (_, result) = tokio::join!(
             receiver,
-            smtp::send("127.0.0.1", port, "from@local", "to@local", &notice)
+            smtp::send(
+                "127.0.0.1",
+                port,
+                "from@local",
+                "to@local",
+                &notice,
+                &transport
+            )
         );
         assert_eq!(result, want);
     }
@@ -263,3 +271,6 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
             .unwrap();
     assert_eq!(unknown, 2);
 }
+
+#[cfg(target_os = "linux")]
+mod relay;

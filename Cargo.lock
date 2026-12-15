@@ -3511,6 +3511,7 @@ name = "veriq-delivery"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "hex",
  "hmac 0.12.1",
@@ -3519,11 +3520,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "tokio",
  "tokio-rustls",
  "tracing",
  "uuid",
  "webpki-roots 1.0.12",
+ "zeroize",
 ]
 
 [[package]]
