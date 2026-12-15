@@ -84,6 +84,7 @@ export async function exercise({
     fixture,
     secret,
     withSetup,
+    suite,
     fixtureSecret,
 }) {
     const path = base + "/runs";
@@ -230,6 +231,47 @@ export async function exercise({
         const lifecycle = ["identity", "fixture identity", "prepare", "page", "clicked", "fixture identity", "cleanup"];
         assert.deepEqual(fixture.hits, ["identity", "page", "clicked", ...lifecycle, ...lifecycle]);
         console.log("PASS independent fixture authorization, prepare, namespace and verified cleanup");
+        const selection = {
+            environmentVersionId: entry.environmentVersionId,
+            roleKeys: ["reader"],
+            browsers: ["chromium"],
+        };
+        const suiteRun = { requestId: randomUUID(), publicationId: suite.id, matrix: [selection] };
+        for (const [patch, status] of [
+            [{ roleKeys: [] }, 422],
+            [{ roleKeys: ["reader", "reader"] }, 422],
+            [{ browsers: ["firefox"] }, 422],
+            [{ identities: { reader: "unapproved" } }, 403],
+            [{ roleKeys: ["unknown"] }, 422],
+            [{ suiteEntryIndex: 1 }, 422],
+        ])
+            await call(a, path, token, { ...suiteRun, matrix: [{ ...selection, ...patch }] }, status);
+        const batch = await call(a, path, token, suiteRun);
+        assert.deepEqual(await call(b, path, token, suiteRun), batch);
+        const jobs = await poll(async () => {
+            const { items } = await call(b, path + "/" + batch.runId, token);
+            assert.equal(items.length, 3);
+            return items.every((item) => item.phase === "CLOSED") && items;
+        });
+        assert.deepEqual(
+            jobs.map((j) => j.suiteEntryIndex),
+            [0, 0, 1],
+        );
+        assert.deepEqual(
+            jobs.map((j) => j.rowKey),
+            ["z", "a", null],
+        );
+        for (const [index, job] of jobs.entries()) {
+            assert.equal(job.outcome, "PASSED");
+            const observed = await call(b, "reports/" + job.attemptId, token);
+            assert.equal(observed.publicationId, index === 2 ? withSetup.id : request.publicationId);
+            assert.equal(observed.runId, batch.runId);
+            assert.equal(summary(observed).cleanupStatus, index === 2 ? "SUCCEEDED" : "NOT_REQUIRED");
+            inspect(JSON.stringify(observed));
+        }
+        console.log(
+            "PASS suite role and engine filters, frozen row order, pinned member reports and idempotent expansion",
+        );
         fixture.refuseCleanup();
         const failure = await call(b, path, token, {
             ...request,

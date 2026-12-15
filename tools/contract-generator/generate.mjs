@@ -1348,6 +1348,28 @@ path("post", ws + "runs", "session", {
                 "Published editor cases require the selection schema on every row. Reviewed standalone scripts receive arbitrary JSON objects.",
             items: {
                 type: "object",
+                "x-suite-selection": {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["environmentVersionId", "roleKeys", "browsers"],
+                    properties: {
+                        environmentVersionId: uuid,
+                        roleKeys: {
+                            type: "array",
+                            minItems: 1,
+                            maxItems: 100,
+                            uniqueItems: true,
+                            items: { type: "string", minLength: 1 },
+                        },
+                        browsers: { type: "array", minItems: 1, maxItems: 1, items: { const: "chromium" } },
+                        identities: {
+                            type: "object",
+                            additionalProperties: { type: "string", minLength: 1, maxLength: 100 },
+                        },
+                        fixtureIdentity: { type: "string", minLength: 1, maxLength: 100 },
+                        variables: { type: "object" },
+                    },
+                },
                 "x-editor-selection": {
                     type: "object",
                     additionalProperties: false,

@@ -60,7 +60,7 @@ pub(super) async fn workspace(
                     veriq_assets::execution::prepare(db, w, pub_id, &rid, &json!(input.matrix))
                         .await?;
                 for (index, job) in rows.into_iter().enumerate() {
-                    let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").bind(w).bind(&job.id).bind(row.get::<i64,_>("id")).bind(pub_id).bind(index as i32).bind(job.payload()).bind(input.debug).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+                    let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").bind(w).bind(&job.id).bind(row.get::<i64,_>("id")).bind(job.publication).bind(index as i32).bind(job.payload()).bind(input.debug).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
                     job.persist(db, w, a.uid, pk).await?;
                 }
                 audit(db, w, &actor, "run.create", &rid, &request).await?;
@@ -75,8 +75,28 @@ pub(super) async fn workspace(
                 .fetch_one(&mut *db)
                 .await?;
             let total:i64=query_scalar("SELECT COUNT(*) FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=?").bind(run).fetch_one(&mut *db).await?;
-            let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,a.public_id AS attempt,a.phase,a.capacity,a.outcome,a.evidence,a.fence FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=? ORDER BY j.matrix_index,a.fence LIMIT ? OFFSET ?").bind(run).bind(size).bind((page-1)*size).fetch_all(db).await?;
-            let items:Vec<_>=list.iter().map(|row| json!({"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"state":row.get::<String,_>("state"),"matrixIndex":row.get::<i32,_>("matrix_index"),"attemptId":row.get::<Option<String>,_>("attempt"),"fencingToken":row.get::<Option<i64>,_>("fence").map(|x|x.to_string()),"phase":row.get::<Option<String>,_>("phase"),"capacity":row.get::<Option<String>,_>("capacity"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<Option<String>,_>("evidence")})).collect();
+            let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,
+            JSON_OBJECT('entry',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
+                'row',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key')) AS axes,a.public_id AS attempt,a.phase,a.capacity,a.outcome,a.evidence,a.fence FROM jobs j LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=? ORDER BY j.matrix_index,a.fence LIMIT ? OFFSET ?").bind(run).bind(size).bind((page-1)*size).fetch_all(db).await?;
+            let items = list
+                .iter()
+                .map(|row| -> Result<Value> {
+                    let axes: Value = row.try_get("axes")?;
+                    Ok(json!({
+                        "suiteEntryIndex":axes["entry"],"rowKey":axes["row"],
+                        "debug":row.try_get::<bool,_>("debug")?,
+                        "jobId":row.try_get::<String,_>("job")?,
+                        "state":row.try_get::<String,_>("state")?,
+                        "matrixIndex":row.try_get::<i32,_>("matrix_index")?,
+                        "attemptId":row.try_get::<Option<String>,_>("attempt")?,
+                        "phase":row.try_get::<Option<String>,_>("phase")?,
+                        "capacity":row.try_get::<Option<String>,_>("capacity")?,
+                        "outcome":row.try_get::<Option<String>,_>("outcome")?,
+                        "evidence":row.try_get::<Option<String>,_>("evidence")?,
+                        "fencingToken":row.try_get::<Option<i64>,_>("fence")?.map(|x|x.to_string())
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?;
             Ok(response(
                 json!({"items":items,"page":page,"size":size,"total":total}),
             ))

@@ -463,6 +463,11 @@ const selection = spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.c
 ].schema.properties.matrix.items["x-editor-selection"];
 assert.deepEqual(selection.required, ["environmentVersionId", "identity"]);
 assert.equal(selection.additionalProperties, false);
+const suiteSelection = spec.paths["/api/v1/workspaces/{wid}/runs"].post.requestBody.content[
+    "application/json"
+].schema.properties.matrix.items["x-suite-selection"];
+assert.deepEqual(suiteSelection.required, ["environmentVersionId", "roleKeys", "browsers"]);
+assert.equal(suiteSelection.additionalProperties, false);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -483,6 +488,7 @@ for (const path of [
     drafts.runtimeTest,
     drafts.suspension,
     drafts.workerContract,
+    drafts.suite,
     drafts.snapshot,
     drafts.sources,
     matrix.schemaUpgrade.script,

@@ -12,16 +12,37 @@ pub(super) async fn register(
     version_no: i64,
     bundle: &[u8],
 ) -> Result<()> {
-    if s.input["assets"][0]["kind"] != "CASE" {
+    let asset = &s.input["assets"][0];
+    if !matches!(asset["kind"].as_str(), Some("CASE" | "SUITE")) {
         return Ok(());
     }
     let compiled: Value = serde_json::from_slice(bundle).map_err(|_| INVALID)?;
-    let plan = &compiled["cases"][0];
-    checked(
-        compiled["sourceHash"] == s.input["sourceHash"] && plan["caseVersionId"] == s.candidate,
-        CONFLICT,
-    )?;
-    let script = format!("{MAGIC}{}", json!({"source":s.input,"plan":plan}));
+    checked(compiled["sourceHash"] == s.input["sourceHash"], CONFLICT)?;
+    let script = if asset["kind"] == "CASE" {
+        let plan = &compiled["cases"][0];
+        checked(plan["caseVersionId"] == s.candidate, CONFLICT)?;
+        format!("{MAGIC}{}", json!({"source":s.input,"plan":plan}))
+    } else {
+        // A suite is only a parent run target. Workers receive the original
+        // immutable CASE publication selected for the concrete job.
+        let plans = compiled["cases"].as_array().ok_or(CONFLICT)?;
+        checked(
+            s.input["entryCaseVersionIds"]
+                .as_array()
+                .is_some_and(|ids| {
+                    !ids.is_empty()
+                        && ids
+                            .iter()
+                            .all(|id| plans.iter().any(|p| p["caseVersionId"] == *id))
+                }),
+            CONFLICT,
+        )?;
+        format!(
+            "{}{}",
+            veriq_assets::execution::SUITE,
+            s.input["sourceHash"].as_str().ok_or(CONFLICT)?
+        )
+    };
     checked(
         script.len() <= 512 * 1024,
         Fault(413, "EXECUTION_SNAPSHOT_LIMIT"),
@@ -40,7 +61,7 @@ pub(super) async fn register(
     };
     let result=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
         SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM draft_validations WHERE workspace_id=? AND id=?")
-        .bind(version_no).bind(doc["title"].as_str().ok_or(INVALID)?).bind(&script).bind(digest(&script)).bind(inventory)
+        .bind(version_no).bind(doc["title"].as_str().unwrap_or(&s.name)).bind(&script).bind(digest(&script)).bind(inventory)
         .bind(resource).bind(ENGINE).bind(a.uid).bind(a.uid).bind(a.w).bind(proof).execute(db).await?;
     checked(result.rows_affected() == 1, CONFLICT)
 }

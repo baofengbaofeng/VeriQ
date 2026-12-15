@@ -289,7 +289,7 @@ async fn enqueue(
         let rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
         for (index, job) in rows.into_iter().enumerate() {
             let job_id=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(w).bind(&job.id).bind(pk).bind(publication).bind(index as i32).bind(job.payload())
+                .bind(w).bind(&job.id).bind(pk).bind(job.publication).bind(index as i32).bind(job.payload())
                 .bind(if sequential && index>0{"WAITING"}else{"QUEUED"}).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
             job.persist(db, w, uid, job_id).await?;
         }

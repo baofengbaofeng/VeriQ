@@ -478,7 +478,24 @@ const publishDocument = async (kind, document) => {
 };
 const setup = await publishDocument("FIXTURE", documentSamples.FIXTURE);
 const withSetup = await publishDocument("CASE", { ...proposed.document, fixtureVersionId: setup.id });
+const table = await publishDocument("DATASET", {
+    ...documentSamples.DATASET,
+    source: {
+        kind: "STATIC",
+        rows: [
+            { key: "z", values: { name: "one" } },
+            { key: "a", values: { name: "two" } },
+        ],
+    },
+});
+const suite = await publishDocument("SUITE", {
+    cases: [
+        { versionId: firstCase.id, datasetVersionId: table.id, roleKeys: ["reader"], browsers: ["chromium"] },
+        { versionId: withSetup.id },
+    ],
+});
 const trigger = await exercise({
+    suite,
     withSetup,
     fixtureSecret,
     a,

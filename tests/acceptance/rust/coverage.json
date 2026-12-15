@@ -317,6 +317,8 @@
     "runtime": "packages/runner-sdk/src/managed.mjs",
     "runtimeTest": "tests/integration/runtime/managed-case.mjs",
     "suspension": "tests/integration/distributed/editor-plan.sh",
+    "suite": "crates/server/assets/src/execution/suite.rs",
+    "suiteBounds": "Up to 1000 jobs and 16 MiB of execution contexts, in frozen entry, static table row and selected role order. The approved browser is Chromium. Each job references the exact member publication. An unknown role, unsupported browser or empty selection cannot create a run.",
     "workerContract": "crates/contracts/worker/src/lib.rs",
     "runtimeBounds": "Linux Chromium. New CASE publications use a protected in-memory plan and a live role credential. Earlier v18 drafts must be published again. Agents declare editorProtocol 2. Independent business and fixture credentials, one identity per grant, 512 KiB execution snapshot and 128 KiB row. Protected sessions suppress ordinary video, trace, screenshots and downloads. A typed summary retains up to 1024 top-level steps and 4096 assertion outcomes. Nested and restricted evidence remain open.",
     "identityConsole": "tests/e2e/browser/journeys/rust-environment.mjs",
@@ -452,7 +454,7 @@
   "requirements": {
     "R01": ["tests/integration/assets/http.mjs", "首次安装表单、并发初始化互斥、邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销、员工目录与权限变更、原界面创建员工、停用与重新启用、管理员和本地邮件重置、会话分页和当前会话保护、修改密码使全部会话失效、工作区网页邀请、列表、撤销、独立浏览器接受与本地邮件交付、五种工作区角色、成员修订并发、停用恢复和移除、工作区自定义标识、搜索、原页面中英文双标签改名冲突、跨区角色和资产隔离、原页面自定义角色权限、所有者保护、并发修改、跨节点撤权、部署服务账号签发与停用", "外部身份服务互操作、各业务操作授权组合全覆盖"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响、原 React 页面导入与 Monaco 校订、双节点同请求回放、乐观冲突、只读角色限制、原件摘要核对、单元格关联和继承引用复测", "大批量交互和真实编辑器导出样本的界面验收"],
-    "R03": ["tests/integration/runtime/full-stack.mjs", "八类原编辑器草稿、元素目录和用例版本、结构化用例的 Chromium 认证和点击、独立夹具登录及清理故障、编译回执、跨节点并发发布、失败隔离、并发修订、归档与恢复、真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "结构化套件、完整编辑器和可视审批"],
+    "R03": ["tests/integration/runtime/full-stack.mjs", "八类原编辑器草稿、元素目录和用例版本、结构化用例的 Chromium 认证和点击、独立夹具登录及清理故障、套件静态数据行与角色展开、成员版本报告、编译回执、跨节点并发发布、失败隔离、并发修订、归档与恢复、真实录制、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、调试与正式执行的统计和缺陷隔离", "完整编辑器和可视审批"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、凭据加密轮换、认证适配器、身份白名单、环境发布时复查撤权、受信设备激活后按身份和版本下发凭据、预检与分页、快照摘要、分数据源连接池、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "受限证据、全功能离线发行包复验"],
     "R05": ["tests/integration/server/control.mjs", "个人设备、CLI 私有文件登记、部署设备单次兑换与撤权、候选凭据并发确认和旧凭据失效、指定成员共享、运行中撤权、凭据许可、竞争领取、重试、降额、过期隔离、结构化用例顺序计划和撤权暂停", "多主机大规模资源竞争和能力探测"],
     "R06": ["tests/integration/runtime/full-stack.mjs", "业务结果与清理结果独立留痕、受保护步骤状态和耗时、104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、FILE 证据退役与中断恢复、证据缺失与断言失败独立记录、手工验证、复测、历史看板、释放槽位后按 1 MiB 续传并校验", "完整报告视图、S3 退役和保留策略复验、视频预算、慢链路及大文件并发"],

@@ -5,6 +5,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{MySqlConnection as Db, query};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod suite;
+pub const SUITE: &str = "VERIQ_SUITE_V1\n";
 pub const MAGIC: &str = "VERIQ_EDITOR_V1\n";
 const ADAPTER: &str = "AUTH_ADAPTER";
 const CREDENTIAL: &str = "CREDENTIAL";
@@ -124,11 +126,15 @@ async fn load(db: &mut Db, w: i64, p: i64) -> Result<Option<Case>> {
     let script: &str = row.try_get("script")?;
     checked(
         !row.try_get::<bool, _>("archived")?
-            && script.starts_with(MAGIC)
+            && (script.starts_with(MAGIC) || script.starts_with(SUITE))
             && digest(script) == row.try_get::<Vec<u8>, _>("digest")?,
         CONFLICT,
     )?;
     let source: Value = serde_json::from_str(row.try_get("source")?).map_err(|_| CONFLICT)?;
+    checked(
+        (source["assets"][0]["kind"] == "SUITE") == script.starts_with(SUITE),
+        CONFLICT,
+    )?;
     let wid = source["workspaceId"].as_str().ok_or(INVALID)?.to_owned();
     Ok(Some(Case {
         version: row.try_get("id")?,
@@ -187,7 +193,14 @@ struct Binding {
     context: Value,
 }
 impl Case {
-    async fn resolve(&self, db: &mut Db, w: i64, run: &str, choice: &Selection) -> Result<Binding> {
+    async fn resolve(
+        &self,
+        db: &mut Db,
+        w: i64,
+        run: &str,
+        choice: &Selection,
+        override_role: Option<&str>,
+    ) -> Result<Binding> {
         let row=query("SELECT v.id,d.content,d.document_hash,q.source_hash,c.source FROM resource_versions v
             JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
             JOIN draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
@@ -213,13 +226,20 @@ impl Case {
             .as_array()
             .ok_or(INVALID)?
             .iter()
-            .find(|role| role["roleKey"] == doc["roleKey"])
+            .find(|role| {
+                role["roleKey"].as_str() == override_role.or_else(|| doc["roleKey"].as_str())
+            })
             .ok_or(INVALID)?;
-        let primary = authorize(db, w, role, &choice.identity).await?;
+        let identity = if override_role.is_some() && choice.identity.is_empty() {
+            single_id(role).ok_or(INVALID)?
+        } else {
+            &choice.identity
+        };
+        let primary = authorize(db, w, role, identity).await?;
         let mut secrets = vec![pin(role)];
         let mut scope = env.clone();
         scope["roles"] = json!([role]);
-        scope["roles"][0]["allowedIdentityIds"] = json!([choice.identity]);
+        scope["roles"][0]["allowedIdentityIds"] = json!([identity]);
         let fixture = if doc.get("fixtureVersionId").is_some() {
             let target = env.get("fixtureIdentity").ok_or(INVALID)?;
             checked(
@@ -247,7 +267,7 @@ impl Case {
             "environmentVersionId":choice.environment_version_id,"environment":scope,"roleKey":role["roleKey"],"browser":"chromium",
             "secretVersions":secrets,
             "attemptNo":1,"caseVersionId":self.public,"authAdapters":adapters});
-        let context = json!({"identity":choice.identity,"execution":execution});
+        let context = json!({"identity":identity,"execution":execution});
         Ok(Binding {
             case: self.version,
             env: row.try_get("id")?,
@@ -258,15 +278,24 @@ impl Case {
     }
 }
 impl Case {
-    fn apply(&self, binding: &mut Binding, choice: Selection, job: &str) -> Result<()> {
+    fn initialize(
+        &self,
+        execution: &mut Value,
+        job: &str,
+        variables: &serde_json::Map<String, Value>,
+    ) {
         let doc = &self.source["assets"][0]["document"];
-        let execution = &mut binding.context["execution"];
         execution["caseExecutionId"] = json!(job);
         execution["namespace"] = json!(format!("run_{job}"));
-        execution["variables"] = Value::Object(choice.variables);
+        execution["variables"] = json!(variables);
         if let Some(bindings) = doc.get("datasetBindings") {
             execution["datasetBindings"] = bindings.clone();
         }
+    }
+    fn apply(&self, binding: &mut Binding, choice: Selection, job: &str) -> Result<()> {
+        let doc = &self.source["assets"][0]["document"];
+        let execution = &mut binding.context["execution"];
+        self.initialize(execution, job, &choice.variables);
         if let Some(vid) = doc.get("datasetVersionId") {
             let dataset = self.source["assets"]
                 .as_array()
@@ -303,6 +332,7 @@ impl Binding {
 }
 
 pub struct Job {
+    pub publication: i64,
     pub id: String,
     data: Value,
     binding: Option<Binding>,
@@ -329,12 +359,18 @@ pub async fn prepare(
     let rows = matrix.as_array().ok_or(INVALID)?;
     checked((1..=100).contains(&rows.len()), INVALID)?;
     let case = load(db, w, publication).await?;
+    if let Some(suite) = &case
+        && suite.source["assets"][0]["kind"] == "SUITE"
+    {
+        return suite::expand(db, w, run, suite, rows).await;
+    }
     let mut cache = BTreeMap::new();
     let mut jobs = Vec::with_capacity(rows.len());
     for data in rows {
         let id = Uuid::new_v4().to_string();
         let Some(case) = &case else {
             jobs.push(Job {
+                publication,
                 id,
                 data: data.clone(),
                 binding: None,
@@ -352,13 +388,14 @@ pub async fn prepare(
             choice.fixture_identity.clone(),
         );
         let mut binding = match cache.entry(key) {
-            std::collections::btree_map::Entry::Vacant(v) => {
-                v.insert(case.resolve(db, w, run, &choice).await?).clone()
-            }
+            std::collections::btree_map::Entry::Vacant(v) => v
+                .insert(case.resolve(db, w, run, &choice, None).await?)
+                .clone(),
             std::collections::btree_map::Entry::Occupied(v) => v.get().clone(),
         };
         case.apply(&mut binding, choice, &id)?;
         jobs.push(Job {
+            publication,
             id,
             data: Value::Null,
             binding: Some(binding),
