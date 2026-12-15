@@ -513,11 +513,17 @@ fn decrypt(workspace: i64, row: &sqlx::mysql::MySqlRow) -> Result<Value> {
 
 /// A sealed password cannot be replayed across connection or workspace boundaries.
 pub fn seal_connection(workspace: i64, id: &str, password: &str) -> Result<Vec<u8>> {
+    seal_scoped("evidence", workspace, id, password)
+}
+pub fn seal_model_key(workspace: i64, id: &str, password: &str) -> Result<Vec<u8>> {
+    seal_scoped("model", workspace, id, password)
+}
+fn seal_scoped(scope: &str, workspace: i64, id: &str, password: &str) -> Result<Vec<u8>> {
     if password.is_empty() || password.len() > 16384 || password.contains('\0') {
         return Err(INVALID);
     }
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-    let aad = format!("veriq:evidence:{workspace}:{id}");
+    let aad = format!("veriq:{scope}:{workspace}:{id}");
     let mut sealed = nonce.to_vec();
     sealed.extend(
         vault()?
@@ -537,8 +543,14 @@ pub(crate) fn connection_secret(
     id: &str,
     sealed: &[u8],
 ) -> Result<Zeroizing<String>> {
+    open_scoped("evidence", workspace, id, sealed)
+}
+pub fn model_key(workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {
+    open_scoped("model", workspace, id, sealed)
+}
+fn open_scoped(scope: &str, workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {
     let (nonce, msg) = sealed.split_at_checked(12).ok_or(VAULT_ERROR)?;
-    let aad = format!("veriq:evidence:{workspace}:{id}");
+    let aad = format!("veriq:{scope}:{workspace}:{id}");
     let bytes = vault()?
         .decrypt(
             nonce.into(),

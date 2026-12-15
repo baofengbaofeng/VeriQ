@@ -71,6 +71,7 @@ if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then
     node tests/e2e/browser/journeys/rust-environment.mjs
 fi
 node tests/integration/server/model-stream.mjs
+node tests/integration/server/providers.mjs "$workspace"
 node tests/contracts/logging/live.mjs
 node tests/integration/runtime/full-stack.mjs
 if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then

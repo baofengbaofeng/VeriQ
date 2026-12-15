@@ -455,6 +455,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;
  response(result)
  },
+ (_,["ai",head @ ("providers"|"generations"|"context"),tail @ ..]) if r.method!="POST" || *head!="providers" || !tail.is_empty() || parse::<Value>(r.body)?!=json!({})=>{
+    tx.commit().await?;
+    return providers::handle(r,&a,wid,head,tail).await
+ },
  ("POST",["ai",action])=>{
  let value=parse(r.body)?;
  tx.commit().await?;

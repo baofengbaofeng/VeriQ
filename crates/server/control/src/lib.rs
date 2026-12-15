@@ -23,6 +23,7 @@ mod policy;
 mod pools;
 mod preferences;
 mod protocol;
+mod providers;
 mod reports;
 mod resources;
 mod retention;

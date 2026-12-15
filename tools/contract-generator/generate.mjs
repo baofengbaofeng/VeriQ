@@ -1811,6 +1811,31 @@ for (const op of [
     paths[verifyDatabase].post.responses[200].content = evidenceJson("DatabaseEvidenceSnapshot");
     paths[verifyDatabase].post.description =
         "Correlate the frozen execution with the approved equality lookup. Requires both database evidence grants. Reuse requestId for retries. A revision change invalidates earlier observations.";
+    const aiRef = (name) => ({
+        $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/" + name,
+    });
+    const aiJson = (name) => ({ "application/json": { schema: aiRef(name) } });
+    const providers = "ai/providers";
+    read(providers, {
+        ...table("enabled|createdAt"),
+        adapter: ["OPENAI_COMPATIBLE", "ANTHROPIC"],
+        enabled: flag,
+    }).responses[200].content = aiJson("ProviderDTOPageEnvelope/properties/data");
+    read(providers + "/{id}").responses[200].content = aiJson("ProviderDTO");
+    path("post", ws + providers, "session", { oneOf: [aiRef("ProviderWrite"), closed({})] }, "201");
+    const createProvider = paths[ws + providers].post;
+    createProvider.responses[200] = { description: "Legacy alias lookup with an empty object" };
+    createProvider.responses[201].content = aiJson("ProviderDTO");
+    createProvider.description =
+        "Requires manage_workspace to create a provider. The HTTPS endpoint and adapter must be authorized by VERIQ_AI_TARGETS. The write-only key is required on creation and when switching endpoints.";
+    path("put", ws + providers + "/{id}", "session", aiRef("ProviderWrite"));
+    paths[ws + providers + "/{id}"].put.responses[200].content = aiJson("ProviderDTO");
+    path("delete", ws + providers + "/{id}");
+    const connectionTest = ws + providers + "/{id}/connection-tests";
+    path("post", connectionTest, "session", aiRef("AiConnectionRequest"));
+    paths[connectionTest].post.responses[200].content = aiJson("GenerationDTO");
+    paths[connectionTest].post.description =
+        "Requires manage_workspace. Repeat with the same requestId to recover the existing receipt. Ambiguous delivery retains a reservation and is never automatically retried.";
     const httpPreview = ws + "resources/{id}/http-preview";
     const probe = closed({
         at: { type: "string", format: "date-time" },

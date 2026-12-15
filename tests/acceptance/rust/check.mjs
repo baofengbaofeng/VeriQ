@@ -450,6 +450,7 @@ for (const path of [
     schema.editorQueriesMigration,
     schema.httpPreviewMigration,
     schema.databaseObservationMigration,
+    schema.datasetReadMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -466,8 +467,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 28);
-assert.equal(schema.columns, 1073);
+assert.equal(schema.version, 29);
+assert.equal(schema.columns, 1108);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -493,6 +494,7 @@ for (const migration of [
     schema.editorQueriesMigration,
     schema.httpPreviewMigration,
     schema.databaseObservationMigration,
+    schema.datasetReadMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -550,6 +552,10 @@ assert.deepEqual(lifecycle.installed.toSorted(), Object.keys(kits.products).sort
 assert.equal(lifecycle.removed, lifecycle.installed.length);
 assert.equal(lifecycle.externalFilesRetained, lifecycle.installed.length);
 assert.equal(lifecycle.runningRemovalDenied, true);
+for (const name of ["script", "browser", "control", "pool", "accounting"]) {
+    const file = matrix.workspaceModels[name];
+    assert.ok(existsSync(join(root, file)), file);
+}
 const stream = matrix.modelStream;
 assert.ok(existsSync(join(root, stream.script)));
 assert.equal(stream.calls, 2);

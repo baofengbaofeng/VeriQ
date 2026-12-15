@@ -133,6 +133,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "quality", "evidence-connections"] => {
             "/api/v1/workspaces/{id}/quality/evidence-connections"
         }
+        ["workspaces", _, "ai", "providers"] => "/api/v1/workspaces/{id}/ai/providers",
         ["workspaces", _, "resources", "dataset-copies"] => {
             "/api/v1/workspaces/{id}/resources/dataset-copies"
         }
@@ -273,6 +274,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "runs", _, "database-evidence", "verify-v2"] => {
             "/api/v1/workspaces/{id}/runs/{id}/database-evidence/verify-v2"
+        }
+        ["workspaces", _, "ai", "providers", _] => "/api/v1/workspaces/{id}/ai/providers/{id}",
+        ["workspaces", _, "ai", "providers", _, "connection-tests"] => {
+            "/api/v1/workspaces/{id}/ai/providers/{id}/connection-tests"
         }
         ["workspaces", _, "resources", _, "http-preview"] => {
             "/api/v1/workspaces/{id}/resources/{id}/http-preview"

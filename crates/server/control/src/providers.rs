@@ -1,0 +1,266 @@
+//! Configuration and charge records shared by all API replicas.
+use super::*;
+use auth::Access;
+use collection::{envelope, order, pagination, selection};
+mod calls;
+mod transport;
+
+const KEY: Fault = Fault(422, "AI_KEY_REQUIRED");
+const HELD: Fault = Fault(409, "AI_BUDGET_HELD");
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Write {
+    name: String,
+    adapter: String,
+    #[serde(rename = "baseURL")]
+    base: String,
+    model: String,
+    enabled: bool,
+    #[serde(default, deserialize_with = "required_when_present")]
+    supports_images: Option<bool>,
+    monthly_budget_usd: f64,
+    input_usd_per_million: f64,
+    output_usd_per_million: f64,
+    max_output_tokens: i64,
+    max_request_usd: f64,
+    #[serde(default, deserialize_with = "required_when_present")]
+    api_key: Option<String>,
+}
+impl Write {
+    fn settings(&self, old: &Value) -> Result<Value> {
+        let text = |s: &str| {
+            !s.trim().is_empty() && s.chars().count() <= 160 && !s.chars().any(char::is_control)
+        };
+        checked(
+            text(&self.name)
+                && text(&self.model)
+                && matches!(self.adapter.as_str(), "ANTHROPIC" | "OPENAI_COMPATIBLE")
+                && (1..=2048).contains(&self.base.len())
+                && (0.0..=10000.0).contains(&self.monthly_budget_usd)
+                && (0.0..=1000.0).contains(&self.input_usd_per_million)
+                && (0.0..=1000.0).contains(&self.output_usd_per_million)
+                && (32..=128000).contains(&self.max_output_tokens)
+                && (0.0..=5.0).contains(&self.max_request_usd)
+                && self.api_key.as_deref().is_none_or(|v| {
+                    (1..=4096).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_graphic())
+                }),
+            INVALID,
+        )?;
+        Ok(
+            json!({"name":self.name.trim(),"adapter":self.adapter,"model":self.model.trim(),"baseURL":self.base,
+ "supportsImages":self.supports_images.or_else(||old["supportsImages"].as_bool()).unwrap_or(false),
+ "monthlyBudgetUsd":self.monthly_budget_usd,"inputUsdPerMillion":self.input_usd_per_million,
+ "outputUsdPerMillion":self.output_usd_per_million,"maxRequestUsd":self.max_request_usd,"maxOutputTokens":self.max_output_tokens}),
+        )
+    }
+}
+
+fn micros(v: &Value) -> Result<i64> {
+    Ok((v.as_f64().ok_or(BUSY)? * 1_000_000.).round() as i64)
+}
+fn usd(n: i64) -> f64 {
+    n as f64 / 1_000_000.
+}
+struct Budget {
+    month: String,
+    used: i64,
+    held: i64,
+}
+impl Budget {
+    fn available(&self, cfg: &Value) -> Result<i64> {
+        Ok(micros(&cfg["monthlyBudgetUsd"])? - self.used - self.held)
+    }
+    fn dto(&self, cfg: &Value) -> Result<Value> {
+        Ok(
+            json!({"month":self.month,"estimatedUsedUsd":usd(self.used),"heldUsd":usd(self.held),"availableUsd":usd(self.available(cfg)?.max(0)),"pricingBasis":"CONFIGURED_ESTIMATE"}),
+        )
+    }
+}
+async fn budget(db: &mut Db, w: i64, p: i64) -> Result<Budget> {
+    let row=query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m') month_key,CAST(COALESCE(SUM(cost_micros),0) AS SIGNED) used_amount,CAST(COALESCE(SUM(IF(cost_micros IS NULL,reserved_micros,0)),0) AS SIGNED) held_amount FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')")
+ .bind(w).bind(p).fetch_one(db).await?;
+    Ok(Budget {
+        month: row.try_get("month_key")?,
+        used: row.get("used_amount"),
+        held: row.get("held_amount"),
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Filter {
+    page: Option<i64>,
+    size: Option<i64>,
+    sort: String,
+    q: String,
+    enabled: Option<bool>,
+    adapter: String,
+}
+
+async fn directory(db: &mut Db, w: i64, raw: &str, pid: Option<&str>) -> Result<Value> {
+    let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
+    let (p, n) = pagination(f.page, f.size, &f.q)?;
+    selection(&f.adapter, &["OPENAI_COMPATIBLE", "ANTHROPIC"])?;
+    let sort = order(
+        &f.sort,
+        &[("createdAt", "created_at"), ("enabled", "enabled")],
+        "id DESC",
+    )?;
+    let rows=query(&format!("SELECT id,public_id,settings,revision,enabled FROM workspace_providers WHERE workspace_id=? AND deleted=0 ORDER BY {sort} LIMIT 20"))
+ .bind(w).fetch_all(&mut *db).await?;
+    let mut items = vec![];
+    let mut total = 0;
+    let q = f.q.trim().to_lowercase();
+    for row in rows {
+        let id: String = row.get("public_id");
+        let enabled = row.get::<i8, _>("enabled") != 0;
+        let mut s: Value = row.try_get("settings")?;
+        if pid.is_some_and(|k| k != id)
+            || f.enabled.is_some_and(|v| enabled != v)
+            || (!f.adapter.is_empty() && !f.adapter.split(',').any(|v| s["adapter"] == v))
+            || !["name", "baseURL", "model"].iter().any(|k| {
+                s[*k]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .contains(&q)
+            })
+        {
+            continue;
+        }
+        total += 1;
+        if total <= (p - 1) * n || total > p * n {
+            continue;
+        }
+        s["budget"] = budget(db, w, row.get("id")).await?.dto(&s)?;
+        s["id"] = json!(id);
+        s["keyConfigured"] = json!(true);
+        s["enabled"] = json!(enabled);
+        s["revision"] = json!(row.get::<i64, _>("revision"));
+        if pid.is_some() {
+            return Ok(s);
+        }
+        items.push(s)
+    }
+    checked(pid.is_none(), MISSING)?;
+    Ok(envelope(items, p, n, total))
+}
+
+async fn verify(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str, manage: bool) -> Result<()> {
+    let uid = auth::actor(db, r).await?;
+    let now = auth::access(db, uid, wid).await?;
+    checked(
+        uid == a.uid && now.w == a.w && if manage { now.workspace } else { now.edit },
+        FORBIDDEN,
+    )
+}
+async fn write(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    wid: &str,
+    pid: Option<&str>,
+) -> Result<Response> {
+    let key = pid.map(str::to_owned).unwrap_or_else(id);
+    let (w, u) = (a.w, a.uid);
+    let row = if pid.is_some() {
+        Some(query("SELECT id,settings FROM workspace_providers WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE").bind(w).bind(&key).fetch_one(&mut *db).await?)
+    } else {
+        None
+    };
+    if r.method == "DELETE" {
+        checked(r.body.is_empty(), INVALID)?;
+        query("UPDATE workspace_providers SET deleted=1,enabled=0,sealed_key=NULL,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?").bind(u).bind(w).bind(&key).execute(&mut *db).await?;
+        audit(db, w, &u.to_string(), "ai.provider_deleted", &key, r.rid).await?;
+        return Ok(response(json!({})));
+    }
+    let req: Write = parse(r.body)?;
+    let old: Value = row
+        .as_ref()
+        .map(|v| v.try_get("settings"))
+        .transpose()?
+        .unwrap_or_default();
+    let cfg = req.settings(&old)?;
+    let changed = req.api_key.is_some() || old != cfg;
+    if changed || req.enabled {
+        transport::approved(wid, &cfg)?;
+    }
+    let sealed = req
+        .api_key
+        .as_deref()
+        .map(|v| veriq_assets::seal_model_key(w, &key, v))
+        .transpose()?;
+    if let Some(row) = row {
+        let p: i64 = row.get("id");
+        checked(
+            sealed.is_some()
+                || (old["baseURL"] == cfg["baseURL"] && old["adapter"] == cfg["adapter"]),
+            KEY,
+        )?;
+        checked(budget(db, w, p).await?.available(&cfg)? >= 0, HELD)?;
+        if changed {
+            calls::expire(db, w, p).await?;
+            checked(query("SELECT id FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND state='RUNNING' LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
+        }
+        query("UPDATE workspace_providers SET revision=revision+1,enabled=?,settings=?,sealed_key=COALESCE(?,sealed_key),updated_by=? WHERE workspace_id=? AND id=?").bind(req.enabled).bind(cfg).bind(sealed).bind(u).bind(w).bind(p).execute(&mut *db).await?;
+    } else {
+        let count: i64 = query_scalar(
+            "SELECT COUNT(*) FROM workspace_providers WHERE workspace_id=? AND deleted=0",
+        )
+        .bind(w)
+        .fetch_one(&mut *db)
+        .await?;
+        checked(count < 20, Fault(409, "AI_PROVIDER_LIMIT"))?;
+        query("INSERT INTO workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by) VALUES(?,?,1,?,?,?,?,?)").bind(w).bind(&key).bind(req.enabled).bind(cfg).bind(sealed.ok_or(KEY)?).bind(u).bind(u).execute(&mut *db).await?;
+    }
+    audit(db, w, &u.to_string(), "ai.provider_configured", &key, r.rid).await?;
+    let dto = directory(db, w, "", Some(&key)).await?;
+    Ok((
+        if pid.is_none() {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        Json(dto),
+    )
+        .into_response())
+}
+
+pub(super) async fn handle(
+    r: &Request<'_>,
+    a: &Access,
+    wid: &str,
+    head: &str,
+    tail: &[&str],
+) -> Result<Response> {
+    checked(r.method == "GET" || r.query.is_empty(), INVALID)?;
+    checked(r.body.len() <= 131072, INVALID)?;
+    if let ("POST", "providers", [pid, "connection-tests"]) = (r.method, head, tail) {
+        return calls::test(r, a, wid, pid).await;
+    }
+    let mut tx = r.app.pool.begin().await?;
+    let response = match (r.method, head, tail) {
+        ("GET", "providers", [] | [_]) => {
+            checked(tail.is_empty() || r.query.is_empty(), INVALID)?;
+            let uid = auth::actor(&mut tx, r).await?;
+            checked(
+                uid == a.uid && auth::access(&mut tx, uid, wid).await?.w == a.w,
+                FORBIDDEN,
+            )?;
+            response(directory(&mut tx, a.w, r.query, tail.first().copied()).await?)
+        }
+        ("POST", "providers", []) | ("PUT" | "DELETE", "providers", [_]) => {
+            checked(a.workspace, FORBIDDEN)?;
+            query("SELECT id FROM workspaces WHERE id=? AND deleted=0 FOR UPDATE")
+                .bind(a.w)
+                .fetch_one(&mut *tx)
+                .await?;
+            verify(&mut tx, r, a, wid, true).await?;
+            write(&mut tx, r, a, wid, tail.first().copied()).await?
+        }
+        _ => return Err(MISSING),
+    };
+    tx.commit().await?;
+    Ok(response)
+}
