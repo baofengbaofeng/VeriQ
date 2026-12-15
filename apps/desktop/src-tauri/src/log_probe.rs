@@ -17,7 +17,11 @@ fn native_console() {
             .starts_with("http://127.0.0.1:")
     );
     veriq_telemetry::init();
-    let init = include_str!("../../../../tests/contracts/logging/renderer-probe.js");
+    let init = if std::env::var("VERIQ_DRAFT_PROBE").as_deref() == Ok("1") {
+        include_str!("../../../../tests/integration/desktop/draft-probe.js")
+    } else {
+        include_str!("../../../../tests/contracts/logging/renderer-probe.js")
+    };
     let app = super::desktop()
         .any_thread()
         .plugin(

@@ -269,12 +269,20 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             void bridge
                 .recordingDraft({ workspaceId, owner, action: "put", draft: next })
                 .then(() => {
-                    if (draftRef.current.id === next.id) setDraftSaved(true);
+                    if (draftRef.current === next) setDraftSaved(true);
                     return queries.invalidateQueries({
                         queryKey: ["workspace", workspaceId, "recording-drafts", owner],
                     });
                 })
-                .catch(() => setError("无法写入本机草稿 / Local draft could not be saved"));
+                .catch((reason) => {
+                    if (draftRef.current !== next) return;
+                    const message = reason instanceof Error ? reason.message : String(reason);
+                    setError(
+                        message === "DRAFT_CONFLICT"
+                            ? "草稿已在其他窗口更改，请复制为新草稿或重新载入 / Draft changed elsewhere. Save a copy or reload."
+                            : "无法写入本机草稿 / Local draft could not be saved",
+                    );
+                });
         },
         [owner, workspaceId, queries],
     );

@@ -1,0 +1,72 @@
+// Loaded in the isolated Linux WebKitGTK test only. Exercise the real bundled bridge.
+window.addEventListener("load", async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const lines = [];
+    const require = (ok, label) => {
+        if (!ok) throw new Error(label);
+        lines.push(label);
+    };
+    const rejects = async (fn, error) => {
+        try {
+            await fn();
+        } catch (reason) {
+            require(String(reason) === error, error);
+            return;
+        }
+        throw new Error("unexpected access");
+    };
+    try {
+        const { origin, user, workspace } = await window.veriq.state();
+        const scope = { workspaceId: workspace.id, owner: JSON.stringify([origin, user.user.id, workspace.id]) };
+        const request = (command) => window.veriq.recordingDraft({ ...scope, ...command });
+        const id = "399312df-d82d-4f6a-9695-fc10fb89aeb9";
+        const page = () => request({ action: "page", query: { page: 1, size: 1, q: "回归" } });
+        if (workspace.role === "VIEWER") {
+            await rejects(page, "RECORDING_DENIED");
+            await rejects(() => request({ action: "get", id }), "RECORDING_DENIED");
+        } else if (workspace.role === "EDITOR") {
+            require((await page()).total === 0, "empty");
+            const draft = {
+                id,
+                title: "",
+                roleKey: "",
+                kind: "READ",
+                environmentVersionId: "",
+                catalogVersionId: "",
+                datasetVersionId: "",
+                dataRowKeys: [],
+                datasetBindings: {},
+                prepare: [],
+                SUCCESS: [],
+                FAILURE: [],
+                CANCELLED: [],
+                annotations: [],
+                proposals: [],
+                steps: [{ step: { id: "fill_1", action: "fill", target: "button" } }],
+            };
+            await Promise.all(
+                ["回", "回归", "回归 A"].map((title) => request({ action: "put", draft: { ...draft, title } })),
+            );
+            require((await page()).items[0].label === "回归 A", "ordered");
+        } else {
+            require((await page()).total === 1, "reopened");
+            const draft = await request({ action: "get", id });
+            require(draft.title === "回归 A" && draft.steps[0].step.action === "fill", "restored");
+            await rejects(() => request({ action: "get", id, owner: "forged" }), "RECORDING_DENIED");
+            await invoke("recording_data", {
+                table: false,
+                command: {
+                    ...scope,
+                    action: "put",
+                    expectedRevision: 3,
+                    draft: { ...draft, title: "回归 B" },
+                },
+            });
+            await rejects(() => request({ action: "put", draft }), "DRAFT_CONFLICT");
+            require((await request({ action: "get", id })).title === "回归 B", "preserved");
+        }
+    } catch (error) {
+        lines.push("FAILED", String(error).slice(0, 80));
+    }
+    await invoke("collect_diagnostics", { lines });
+});

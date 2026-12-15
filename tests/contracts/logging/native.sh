@@ -17,3 +17,4 @@ probe=$(
 )
 test -x "$probe"
 dbus-run-session -- node tests/contracts/logging/native.mjs "$probe"
+dbus-run-session -- node tests/integration/desktop/drafts.mjs "$probe"

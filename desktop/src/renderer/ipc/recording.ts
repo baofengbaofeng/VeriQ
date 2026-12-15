@@ -1,3 +1,4 @@
+import { draftTransport } from "./draft-transport";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge } from "../../shared/bridge";
 import type { RecordingEvent } from "../../shared/recording";
@@ -48,7 +49,7 @@ export const recordingBridge: Partial<DesktopBridge> = {
     },
     // Chromium owns a separate native window and has no overlapping embedded bounds.
     recordingBounds: async () => undefined,
-    recordingDraft: (command) => invoke("recording_data", { table: false, command }),
+    recordingDraft: draftTransport((command) => invoke("recording_data", { table: false, command })),
     localTable: (command) => {
         if ("rows" in command && command.rows instanceof Uint8Array) {
             return invoke("recording_data", {

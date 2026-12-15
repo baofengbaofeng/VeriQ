@@ -233,6 +233,8 @@ async fn login(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     }
     host.login = None;
     host.token = Some(result?);
+    host.editing = Default::default();
+    host.recorder = None;
     let me = host.identity().await?;
     Ok(json!({"user":account_view(&me),"expiresAt":me["expiresAt"]}))
 }
@@ -318,6 +320,7 @@ async fn select_workspace(
     let mut host = session.lock().await;
     let selected = member(&host.identity().await?, &workspace)?;
     if host.selected != workspace {
+        host.editing = Default::default();
         host.recorder = None;
     }
     host.selected = workspace;
@@ -446,9 +449,22 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
                     }
                 });
             }
-            app.manage(Mutex::new(
-                Host::new(enabled).map_err(std::io::Error::other)?,
-            ));
+            let mut host = Host::new(enabled).map_err(std::io::Error::other)?;
+            if env::var_os("VERIQ_PROFILE").is_none() {
+                // A standalone editor may be used before this device is bound to an Agent.
+                let base = app.path().app_local_data_dir()?;
+                std::fs::create_dir_all(&base)?;
+                let path = base.join("editor-profile");
+                #[cfg(unix)]
+                if !path.try_exists()? {
+                    use std::os::unix::fs::DirBuilderExt;
+                    std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+                }
+                #[cfg(windows)]
+                veriq_platform_native::private_directory(&path)?;
+                host.profile = path;
+            }
+            app.manage(Mutex::new(host));
             tracing::info!(target:"veriq.runtime",source="desktop",event="desktop.started");
             Ok(())
         })

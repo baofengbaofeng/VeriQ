@@ -14,6 +14,7 @@ tauri-build = "2"
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite"] }
 uuid = { version = "1", features = ["v4"] }
 url = "2"
 open = "5"
@@ -35,3 +36,6 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(windows)'.dependencies]
 veriq-platform-native = { path = "../../../crates/platform/native" }
+
+[dev-dependencies]
+tempfile = "3"

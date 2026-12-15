@@ -47,6 +47,7 @@ jobs:
           node tools/architecture-check/check.mjs
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
+          pnpm --filter @veriq/desktop exec node --import tsx --test tests/recording-transport.test.ts tests/recording-draft.test.ts tests/recording-draft-schema.test.ts
           node tests/acceptance/rust/check.mjs
       - run: |
           echo "VERIQ_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
