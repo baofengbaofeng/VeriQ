@@ -533,7 +533,7 @@ assert.ok(
 );
 assert.deepEqual([external.receipts, external.attachments, external.hashesVerified, external.published], [2, 2, 2, 2]);
 const editor = matrix.recordingEditor;
-for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe]) {
+for (const path of [editor.migration, editor.store, editor.selectors, editor.bridge, editor.webview, editor.probe, editor.observer, editor.isolated, editor.chromium]) {
     assert.ok(existsSync(join(root, path)), path);
 }
 assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);

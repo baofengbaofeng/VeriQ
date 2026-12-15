@@ -12,14 +12,16 @@ try {
             browser = await start(msg.origin);
             await browser.navigate(msg.path);
         } else if (msg.op === "navigate") await browser.navigate(msg.path);
-        else if (msg.op === "mode") reply = browser.mode(msg.mode);
+        else if (msg.op === "mode") reply = await browser.mode(msg.mode);
+        else if (msg.op === "choose") reply = await browser.choose(msg.target, msg.action);
+        else if (msg.op === "capture") reply = browser.get(msg.capture, msg.query);
         else if (msg.op === "poll") reply = { events: browser.poll() };
         else if (msg.op === "close") {
             reply = { source: browser.source() };
             await browser.close();
             browser = undefined;
         } else throw Error("INVALID_COMMAND");
-        process.stdout.write(JSON.stringify(reply) + "\n");
+        process.stdout.write(`${JSON.stringify(reply)}\n`);
         if (msg.op === "close") break;
     }
 } catch {

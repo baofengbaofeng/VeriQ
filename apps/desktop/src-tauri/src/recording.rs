@@ -40,6 +40,20 @@ pub enum Request {
         version: String,
         path: String,
     },
+    Choose {
+        id: Uuid,
+        target: Uuid,
+        action: Annotation,
+    },
+    Capture {
+        id: Uuid,
+        capture: Uuid,
+    },
+    Preview {
+        id: Uuid,
+        capture: Uuid,
+        query: PreviewQuery,
+    },
     Poll {
         id: String,
     },
@@ -54,6 +68,44 @@ pub enum Request {
     Close {
         id: String,
     },
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Annotation {
+    Catalog,
+    Click,
+    Fill,
+    CaptureOptions,
+    BindColumn,
+    ExtractData,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    q: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sort: Option<String>,
+}
+impl PreviewQuery {
+    fn valid(&self) -> bool {
+        self.page != Some(0)
+            && self.size.is_none_or(|v| (1..=100).contains(&v))
+            && self
+                .q
+                .as_ref()
+                .is_none_or(|v| v.encode_utf16().count() <= 254)
+            && matches!(
+                self.sort.as_deref(),
+                None | Some("position:asc" | "position:desc")
+            )
+    }
 }
 
 type Operation = (Value, oneshot::Sender<Result<Value>>);
@@ -162,7 +214,8 @@ impl Recorder {
                     let mut line = Vec::new();
                     output
                         .by_ref()
-                        .take(524288)
+                        // At most 200 x 12 strings of 256 UTF-16 units, including JSON escapes.
+                        .take(4 * 1024 * 1024)
                         .read_until(b'\n', &mut line)
                         .map_err(|_| FAILED)?;
                     if line.last() != Some(&b'\n') {
@@ -325,6 +378,17 @@ pub async fn recording(
         Request::Navigate { id, path } if safe_path(&path) => {
             (id, json!({"op":"navigate","path":path}))
         }
+        Request::Choose { id, target, action } => (
+            id.to_string(),
+            json!({"op":"choose","target":target,"action":action}),
+        ),
+        Request::Capture { id, capture } => {
+            (id.to_string(), json!({"op":"capture","capture":capture}))
+        }
+        Request::Preview { id, capture, query } if query.valid() => (
+            id.to_string(),
+            json!({"op":"capture","capture":capture,"query":query}),
+        ),
         Request::Poll { id } => (id, json!({"op":"poll"})),
         Request::Close { id } => (id, json!({"op":"close"})),
         _ => return Err(DENIED),
@@ -337,6 +401,9 @@ pub async fn recording(
         host.recorder = None;
         return Err(FAILED);
     };
+    if data["denied"] == true {
+        return Err(DENIED);
+    }
     if message["op"] == "close" {
         host.recorder = None;
         let dir = drafts(&host.profile)?;
@@ -500,6 +567,46 @@ pub async fn recording_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn annotation_reads_require_typed_ids_actions_and_bounded_preview() {
+        let id = Uuid::new_v4();
+        for action in [
+            "catalog",
+            "click",
+            "fill",
+            "captureOptions",
+            "bindColumn",
+            "extractData",
+        ] {
+            assert!(
+                serde_json::from_value::<Request>(
+                    json!({"op":"choose","id":id,"target":id,"action":action})
+                )
+                .is_ok()
+            );
+        }
+        for bad in [
+            json!({"op":"choose","id":id,"target":id,"action":"evaluate"}),
+            json!({"op":"capture","id":id,"capture":id,"selector":"input"}),
+            json!({"op":"capture","id":id,"capture":"../private"}),
+            json!({"op":"preview","id":id,"capture":id,"query":null}),
+            json!({"op":"preview","id":id,"capture":id,"query":{"offset":3}}),
+        ] {
+            assert!(serde_json::from_value::<Request>(bad).is_err());
+        }
+        for q in [
+            json!({"page":0}),
+            json!({"size":101}),
+            json!({"q":"😀".repeat(128)}),
+            json!({"sort":"key:asc"}),
+        ] {
+            assert!(!serde_json::from_value::<PreviewQuery>(q).unwrap().valid());
+        }
+        let valid = json!({"page":2,"size":25,"sort":"position:desc"});
+        let query = serde_json::from_value::<PreviewQuery>(valid.clone()).unwrap();
+        assert!(query.valid());
+        assert_eq!(json!(query), valid);
+    }
     #[test]
     fn destinations_and_choice_pages_are_bounded() {
         for denied in [

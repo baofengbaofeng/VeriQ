@@ -37,6 +37,9 @@ export const recordingBridge: Partial<DesktopBridge> = {
         setTimeout(() => void poll(result.sessionId), 0);
         return result;
     },
+    recordingAnnotationAction: (id, target, action) => send({ op: "choose", id, target, action }),
+    recordingCapture: (id, capture) => send({ op: "capture", id, capture }),
+    recordingPreview: (id, capture, query) => send({ op: "preview", id, capture, query }),
     recordingMode: (id, mode) => send({ op: "mode", id, mode }),
     recordingNavigate: (id, path) => send({ op: "navigate", id, path }),
     recordingClose: async (id) => {

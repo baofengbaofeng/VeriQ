@@ -417,7 +417,9 @@ function stageProduct(product, stage) {
         }
     }
     if (product === "desktop") {
-        tree(join(root, "desktop/recorder"), join(stage, "engines/packages/desktop/recorder"));
+        const recorder = join(stage, "engines/packages/desktop/recorder");
+        tree(join(root, "desktop/recorder"), recorder);
+        run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], {cwd:root});
     }
     if (product === "runtime" || product === "desktop") {
         browsers(stage, components, product === "desktop");

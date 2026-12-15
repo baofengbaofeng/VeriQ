@@ -56,6 +56,7 @@ jobs:
           node tools/architecture-check/check.mjs
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
+          pnpm --filter @veriq/desktop test:recorder
           pnpm --filter @veriq/desktop exec node --import tsx --test tests/recording-transport.test.ts tests/recording-draft.test.ts tests/recording-draft-schema.test.ts
           pnpm --filter @veriq/web exec node --import tsx --test tests/unit/control.test.ts
           pnpm --filter @veriq/runner-worker check

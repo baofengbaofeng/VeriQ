@@ -1,3 +1,4 @@
+import { isolate } from "./isolated.mjs";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
@@ -10,7 +11,7 @@ function pathFor(origin, value) {
 }
 
 // Never read field contents, accessible names, page text or attributes. A fill is an unresolved binding.
-function observe() {
+function observe(submit) {
     if (window !== window.top) return;
     const selector = (element) => {
         const parts = [];
@@ -19,7 +20,7 @@ function observe() {
             let index = 1;
             for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
                 if (sibling.localName === node.localName) index++;
-            parts.unshift(node.localName + ":nth-of-type(" + index + ")");
+            parts.unshift(`${node.localName}:nth-of-type(${index})`);
         }
         return parts.join(">");
     };
@@ -37,7 +38,7 @@ function observe() {
                 )
                     return;
                 const path = selector(node);
-                if (path) void window.veriqRecord(kind, path);
+                if (path) submit(kind, path);
             },
             true,
         );
@@ -62,8 +63,7 @@ export async function start(origin, headless = false, trustedFixture = false) {
         if (browser.version() !== "158.0.8127.18") throw Error("ENGINE_MISMATCH");
         const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
         const page = await context.newPage();
-        let mode = "annotate",
-            navigation = 0;
+        let navigation = 0;
         const events = [],
             steps = [];
         function emit(payload) {
@@ -99,30 +99,51 @@ export async function start(origin, headless = false, trustedFixture = false) {
             if (popup !== page) void popup.close();
         });
         page.on("download", (download) => void download.cancel());
-        await page.exposeBinding("veriqRecord", ({ frame }, kind, selector) => {
-            if (
-                frame !== page.mainFrame() ||
-                new URL(frame.url()).origin !== origin ||
-                mode === "paused" ||
-                !["click", "change"].includes(kind) ||
-                typeof selector !== "string" ||
-                selector.length > 512 ||
-                !/^[a-z][a-z0-9-]*:nth-of-type\([1-9]\d*\)(>[a-z][a-z0-9-]*:nth-of-type\([1-9]\d*\))*$/.test(selector)
-            )
-                return;
-            const candidates = [{ locator: { by: "css", value: selector }, matches: 1 }];
-            if (mode === "annotate") {
-                if (kind === "click" && events.length < 500) emit({ type: "annotation", candidates });
-                return;
-            }
-            const action = kind === "change" ? "fill" : "click";
-            step({ action, selector }, { type: action === "fill" ? "fill-pending" : "click", candidates });
+        const observer = await isolate(
+            page,
+            origin,
+            observe,
+            (event) => {
+                if (events.length >= 500) return;
+                if (event.type === "annotation-action" && ["click", "fill"].includes(event.action)) {
+                    const css = event.candidates.find((c) => c.locator.by === "css" && c.matches === 1);
+                    if (css && steps.length < 500) steps.push({ action: event.action, selector: css.locator.value });
+                }
+                events.push(event);
+            },
+            (kind, selector) => {
+                if (
+                    !["click", "change"].includes(kind) ||
+                    typeof selector !== "string" ||
+                    selector.length > 512 ||
+                    !/^[a-z][a-z0-9-]*:nth-of-type\([1-9]\d*\)(>[a-z][a-z0-9-]*:nth-of-type\([1-9]\d*\))*$/.test(
+                        selector,
+                    )
+                )
+                    return;
+                const candidates = [{ locator: { by: "css", value: selector }, matches: 1 }];
+                const action = kind === "change" ? "fill" : "click";
+                step({ action, selector }, { type: action === "fill" ? "fill-pending" : "click", candidates });
+            },
+        );
+        let manual = false;
+        page.on("domcontentloaded", () => {
+            if (manual || new URL(page.url()).origin !== origin) return;
+            void observer.attach().catch(() => {
+                if (events.length < 500) emit({ type: "notice", code: "LOAD_FAILED" });
+            });
         });
-        await page.addInitScript(observe);
         const navigate = async (path) => {
             const url = pathFor(origin, path);
-            const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+            manual = true;
+            let response;
+            try {
+                response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+            } finally {
+                manual = false;
+            }
             if (!response?.ok() || new URL(page.url()).origin !== origin) throw Error("NAVIGATION_DENIED");
+            await observer.attach();
             navigation++;
             step(
                 { action: "goto", url: url.href },
@@ -135,9 +156,11 @@ export async function start(origin, headless = false, trustedFixture = false) {
             navigate,
             close: () => browser.close(),
             poll: () => events.splice(0, 16),
-            mode(next) {
+            choose: observer.choose,
+            get: observer.get,
+            async mode(next) {
                 if (!["paused", "annotate", "record"].includes(next)) throw Error("MODE_DENIED");
-                mode = next;
+                await observer.mode(next);
                 const location = steps.findLast((item) => item.action === "goto");
                 return location ? { path: new URL(location.url).pathname } : {};
             },
@@ -145,10 +168,10 @@ export async function start(origin, headless = false, trustedFixture = false) {
                 let key = 0;
                 const code = ["export default async function ({ page, data }) {"];
                 for (const item of steps) {
-                    const loc = "page.locator(" + JSON.stringify(item.selector) + ")";
-                    if (item.action === "goto") code.push("    await page.goto(" + JSON.stringify(item.url) + ");");
-                    if (item.action === "click") code.push("    await " + loc + ".click();");
-                    if (item.action === "fill") code.push("    await " + loc + ".fill(data.input" + ++key + ");");
+                    const loc = `page.locator(${JSON.stringify(item.selector)})`;
+                    if (item.action === "goto") code.push(`    await page.goto(${JSON.stringify(item.url)});`);
+                    if (item.action === "click") code.push(`    await ${loc}.click();`);
+                    if (item.action === "fill") code.push(`    await ${loc}.fill(data.input${++key});`);
                 }
                 return code.concat("}", "").join("\n");
             },

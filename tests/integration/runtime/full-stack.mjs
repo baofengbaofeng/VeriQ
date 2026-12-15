@@ -86,7 +86,7 @@ const recorder = await start("http://127.0.0.1:" + fixture.address().port, true,
 let source;
 try {
     await recorder.navigate("/checkout");
-    recorder.mode("record");
+    await recorder.mode("record");
     await recorder.page.locator("button").click();
     await poll("recorded click", () => recorder.poll().some((event) => event.type === "click"));
     source = recorder
