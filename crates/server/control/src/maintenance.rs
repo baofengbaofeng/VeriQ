@@ -75,7 +75,9 @@ const ASSISTANT_APPROVALS: &str =
     include_str!("../../../../database/mysql/migrations/0031_assistant_approvals/up.sql");
 const OFFLINE_PACKAGES: &str =
     include_str!("../../../../database/mysql/migrations/0032_offline_packages/up.sql");
-const MIGRATIONS: [(i64, &str); 32] = [
+const OFFLINE_UPLOADS: &str =
+    include_str!("../../../../database/mysql/migrations/0033_offline_uploads/up.sql");
+const MIGRATIONS: [(i64, &str); 33] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -108,6 +110,7 @@ const MIGRATIONS: [(i64, &str); 32] = [
     (30, ASSISTANT),
     (31, ASSISTANT_APPROVALS),
     (32, OFFLINE_PACKAGES),
+    (33, OFFLINE_UPLOADS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -204,7 +207,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "36153c20f291e41909069018ad43260fae3cbb73a60abf28b788e8c876343727",
+            == "6973a61cd564883dbc18137201fc806462c55d82b6d24426633b1c9100de7c0a",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

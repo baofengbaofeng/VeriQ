@@ -206,3 +206,96 @@ pub(super) fn manifest(package: &MySqlRow, value: &Value) -> Result<()> {
         INVALID,
     )
 }
+
+// Replaying a matching report can populate declarations for an import that
+// predates evidence transfer. A receipt never authorizes an undeclared digest.
+pub(super) async fn declare(
+    db: &mut Db,
+    d: &runtime::Device,
+    report: i64,
+    manifest: &Value,
+) -> Result<()> {
+    let files: Manifest = serde_json::from_value(manifest.clone()).map_err(|_| INVALID)?;
+    for file in files.artifacts {
+        query("INSERT INTO offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,created_by,updated_by)
+            VALUES(?,?,?,UNHEX(?),?,JSON_ARRAY(),?,?) ON DUPLICATE KEY UPDATE id=id")
+            .bind(d.w).bind(id()).bind(report).bind(file.sha256).bind(file.size).bind(d.pk).bind(d.pk).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
+async fn evidence(
+    db: &mut Db,
+    r: &Request<'_>,
+    wid: &str,
+    package: &str,
+    hash: &str,
+) -> Result<(i64, i64, String, i64)> {
+    let uid = auth::actor(db, r).await?;
+    let access = auth::access(db, uid, wid).await?;
+    checked(
+        access.download && access.environment && access.execute,
+        FORBIDDEN,
+    )?;
+    let (key,size):(String,i64)=sqlx::query_as("SELECT f.object_key,f.size_bytes FROM offline_packages p
+        JOIN offline_reports o ON p.report_id=o.id AND p.workspace_id=o.workspace_id AND p.runtime_id=o.runtime_id
+        JOIN offline_uploads f ON f.workspace_id=o.workspace_id AND f.report_id=o.id AND f.created_by=o.runtime_id
+        WHERE p.workspace_id=? AND p.public_id=? AND p.created_by=? AND f.digest=UNHEX(?)
+        AND p.deleted=0 AND o.deleted=0 AND f.deleted=0 AND f.sealed=1 FOR SHARE")
+        .bind(access.w).bind(package).bind(uid).bind(hash).fetch_optional(&mut *db).await?.ok_or(MISSING)?;
+    Ok((uid, access.w, key, size))
+}
+
+pub(super) async fn download(
+    r: &Request<'_>,
+    wid: &str,
+    package: &str,
+    hash: &str,
+) -> Result<Response> {
+    checked(
+        r.query.is_empty()
+            && hash.len() == 64
+            && hash
+                .bytes()
+                .all(|v| v.is_ascii_hexdigit() && !v.is_ascii_uppercase()),
+        INVALID,
+    )?;
+    let mut tx = r.app.pool.begin().await?;
+    let initial = evidence(&mut tx, r, wid, package, hash).await?;
+    tx.commit().await?;
+    let bytes = r.app.store.get(&initial.2).await?;
+    let expected = hex::decode(hash).map_err(|_| INVALID)?;
+    let size = initial.3;
+    let verified = tokio::task::spawn_blocking(move || {
+        (bytes.len() as i64 == size && digest(&bytes) == expected).then_some(bytes)
+    })
+    .await
+    .map_err(|_| BUSY)?
+    .ok_or(Fault(410, "EVIDENCE_CORRUPT"))?;
+    r.recheck().await?;
+    let mut tx = r.app.pool.begin().await?;
+    checked(
+        evidence(&mut tx, r, wid, package, hash).await? == initial,
+        FORBIDDEN,
+    )?;
+    audit(
+        &mut tx,
+        initial.1,
+        &initial.0.to_string(),
+        "offline.artifact.read",
+        package,
+        r.rid,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        [
+            ("content-type", "application/octet-stream"),
+            ("content-disposition", "attachment"),
+            ("cache-control", "no-store"),
+            ("x-content-type-options", "nosniff"),
+        ],
+        verified,
+    )
+        .into_response())
+}

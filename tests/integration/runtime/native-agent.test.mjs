@@ -31,6 +31,8 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     const imageId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let reads = 0;
     let revoked = false;
+    const reportReceipt = randomUUID();
+    const cursors = new Map();
     const server = createServer(async (req, res) => {
         if (host && req.url === `/api/v1/workspaces/${workspace}/devices/${device}`) {
             assert.equal(req.headers.authorization, "Bearer " + employee);
@@ -90,12 +92,34 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         assert.equal(req.headers.authorization, "Bearer " + token);
         const chunks = [];
         for await (const c of req) chunks.push(c);
+        if (req.url.startsWith(`/api/v1/uploads/offline/${reportReceipt}/`)) {
+            const cursor = cursors.get(req.url.split("/").at(-1));
+            assert.ok(cursor);
+            assert.equal(req.headers["x-lease-token"], undefined);
+            if (req.method === "PUT") {
+                const bytes = Buffer.concat(chunks);
+                assert.equal(Number(req.headers["x-upload-offset"]), cursor.offset);
+                assert.equal(req.headers["x-chunk-sha256"], createHash("sha256").update(bytes).digest("hex"));
+                cursor.chunks.push(req.headers["x-chunk-sha256"]);
+                cursor.offset += bytes.length;
+            } else if (req.method === "POST") {
+                assert.equal(cursor.offset, cursor.size);
+                cursor.complete = true;
+            }
+            return res.end(JSON.stringify(cursor));
+        }
         const body = JSON.parse(Buffer.concat(chunks));
         if (req.url.endsWith("/presence"))
             return res.end(
                 JSON.stringify({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", engineId, quota: 1 }),
             );
-        if (req.url.endsWith("/offline")) return res.end(JSON.stringify({ receipt: randomUUID() }));
+        if (req.url.endsWith("/offline")) {
+            for (const { sha256, size } of body.manifest.artifacts) {
+                if (!cursors.has(sha256))
+                    cursors.set(sha256, { size, offset: 0, complete: false, chunks: [], chunkSize: 1024 * 1024 });
+            }
+            return res.end(JSON.stringify({ receipt: reportReceipt, transfer: "CHUNKED" }));
+        }
         assert.ok(req.url.endsWith("/claims"));
         assert.equal(body.capabilities.engineId, engineId);
         return res.writeHead(204).end();
@@ -183,6 +207,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     }
     assert.equal(status?.device, device);
     assert.equal(status.online, true);
+    const synced = () => cursors.size > 0 && [...cursors.values()].every((c) => c.complete);
+    for (let i = 0; i < 100 && !synced(); i++) await sleep(150);
+    assert.ok(synced());
     await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));
     assert.equal((await invoke("pause")).paused, true);
     assert.equal((await invoke("resume")).paused, false);

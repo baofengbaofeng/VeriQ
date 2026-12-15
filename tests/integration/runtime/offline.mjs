@@ -144,7 +144,7 @@ try {
     await assert.rejects(cli(...args));
     const signed = JSON.parse(await readFile(file));
     const payload = JSON.parse(signed.payload);
-    assert.equal(payload.publicationId,record.publicationId);
+    assert.equal(payload.publicationId, record.publicationId);
     assert.equal(payload.packageId, receipt.packageId);
     assert.equal(payload.user, session.accountId);
     const input = { requestId, runtimeId: device.runtimeId, publicationId: record.publicationId, validSeconds: 3600 };
@@ -192,6 +192,27 @@ try {
         assert.equal(result.report.receipt, acknowledgment);
         assert.equal(result.report.outcome, "PASSED");
         assert.deepEqual(result.report.manifest, exported.manifest);
+        assert.ok(exported.manifest.artifacts.some((f) => f.name === "trace.zip"));
+        for (const file of exported.manifest.artifacts) {
+            const state = journal
+                .prepare("SELECT sealed,confirmed_bytes FROM upload_queue WHERE attempt=? AND sha256=?")
+                .get(exported.attemptId, file.sha256);
+            assert.equal(state.sealed, 1);
+            assert.equal(state.confirmed_bytes, file.size);
+            const path = root + "offline-packages/" + payload.packageId + "/artifacts/" + file.sha256;
+            const response = await fetch(b + "/api/v1/" + path, { headers: { authorization: "Bearer " + actor } });
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("cache-control"), "no-store");
+            const bytes = Buffer.from(await response.arrayBuffer());
+            assert.equal(bytes.length, file.size);
+            assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
+            assert.deepEqual(
+                bytes,
+                await readFile(join(profile, "execution/attempts", exported.attemptId, "evidence", file.name)),
+            );
+            await api(a, path.replace(payload.packageId, randomUUID()), undefined, 404);
+            await api(b, path, undefined, 401, device.token);
+        }
     } finally {
         journal.close();
         child.kill("SIGTERM");
@@ -218,11 +239,69 @@ try {
         422,
     );
     assert.equal((await cli(...query)).report.receipt, left.receipt);
+    // A second signed package carries a synthetic, explicitly untrusted result.
+    // Exercise cross-node recovery and denial without a second browser process.
+    const next = await api(a, root + "offline-packages", { ...input, requestId: randomUUID() });
+    const nextId = JSON.parse(next.payload).packageId;
+    const data = Buffer.alloc(1024 * 1024 + 7, 42);
+    const sum = (v) => createHash("sha256").update(v).digest("hex");
+    const hash = sum(data);
+    const declared = {
+        ...exported,
+        packageId: nextId,
+        attemptId,
+        proof: { ...exported.proof, attempt_id: attemptId },
+        manifest: {
+            ...exported.manifest,
+            packageSha256: sum(next.payload),
+            artifacts: [{ name: "downloads.tar", size: data.length, sha256: hash }],
+        },
+    };
+    const receipt2 = await upload(a, declared);
+    assert.equal(receipt2.transfer, "CHUNKED");
+    const transfer = "uploads/offline/" + receipt2.receipt + "/" + hash;
+    const download = root + "offline-packages/" + nextId + "/artifacts/" + hash;
+    const put = async (origin, bytes, offset, status) => {
+        const res = await fetch(origin + "/api/v1/" + transfer, {
+            method: "PUT",
+            headers: {
+                authorization: "Bearer " + device.token,
+                "x-veriq-instance": instance,
+                "x-upload-offset": String(offset),
+                "x-chunk-sha256": sum(bytes),
+                "content-type": "application/octet-stream",
+            },
+            body: bytes,
+        });
+        assert.equal(res.status, status);
+        return res.json();
+    };
+    await api(b, download, undefined, 404);
+    await api(b, transfer.replace(hash, "0".repeat(64)), undefined, 403, device.token);
+    const chunk = data.subarray(0, 1024 * 1024);
+    await put(a, chunk, 0, 200);
+    assert.equal((await api(b, transfer, undefined, 200, device.token)).offset, chunk.length);
+    await put(b, chunk, 0, 200);
+    await put(a, Buffer.alloc(chunk.length, 1), 0, 409);
+    await put(b, data.subarray(chunk.length), chunk.length, 200);
+    const seal = async (origin) => {
+        const res = await fetch(origin + "/api/v1/" + transfer, {
+            method: "POST",
+            headers: { authorization: "Bearer " + device.token, "x-veriq-instance": instance },
+        });
+        assert.equal(res.status, 200);
+        assert.equal((await res.json()).complete, true);
+    };
+    await Promise.all([seal(a), seal(b)]);
+    const delivered = await fetch(b + "/api/v1/" + download, { headers: { authorization: "Bearer " + actor } });
+    assert.equal(delivered.status, 200);
+    assert.deepEqual(Buffer.from(await delivered.arrayBuffer()), data);
     await api(a, root + "devices/" + device.runtimeId + "/revoke", {});
+    await api(b, transfer, undefined, 401, device.token);
     await upload(a, exported, 401);
     await api(a, "logout", {});
     console.log(
-        "PASS signed publication, both APIs down, headless offline Chromium, local export, restart, durable receipt and deduplication by package",
+        "PASS signed publication, both APIs down, headless offline Chromium, local export, restart, receipt deduplication, evidence, cross-node chunk replay, duplicate seal and revocation",
     );
 } finally {
     await stopAPIs();

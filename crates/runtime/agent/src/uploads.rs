@@ -86,9 +86,15 @@ pub(super) enum Operation {
     Seal,
 }
 
-async fn transfer(rt: &Runtime, a: &Assignment, dir: &Path, file: &File) -> Result<()> {
+pub(super) async fn transfer(
+    rt: &Runtime,
+    a: &Assignment,
+    dir: &Path,
+    file: &File,
+    receipt: Option<uuid::Uuid>,
+) -> Result<()> {
     let hash = &file.sha256;
-    let mut state = rt.api.transfer(a, hash, Operation::Query).await?;
+    let mut state = rt.api.transfer(a, hash, Operation::Query, receipt).await?;
     state.validate(file.size)?;
     if state.complete {
         return state.record(rt, a, hash).await;
@@ -128,7 +134,7 @@ async fn transfer(rt: &Runtime, a: &Assignment, dir: &Path, file: &File) -> Resu
             }
             state = rt
                 .api
-                .transfer(a, hash, Operation::Put { offset, sum, bytes })
+                .transfer(a, hash, Operation::Put { offset, sum, bytes }, receipt)
                 .await?;
             state.validate(file.size)?;
             ensure!(
@@ -145,7 +151,7 @@ async fn transfer(rt: &Runtime, a: &Assignment, dir: &Path, file: &File) -> Resu
         hex::encode(hasher.finalize()) == *hash,
         "artifact digest mismatch"
     );
-    let sealed = rt.api.transfer(a, hash, Operation::Seal).await?;
+    let sealed = rt.api.transfer(a, hash, Operation::Seal, receipt).await?;
     sealed.validate(file.size)?;
     ensure!(
         sealed.complete && sealed.chunks == sums,
@@ -164,7 +170,7 @@ pub(super) async fn manifest(
 ) -> Result<Value> {
     let mut hashes = Vec::new();
     for file in files {
-        transfer(rt, a, dir, file)
+        transfer(rt, a, dir, file, None)
             .await
             .context("upload evidence")?;
         hashes.push(&file.sha256);

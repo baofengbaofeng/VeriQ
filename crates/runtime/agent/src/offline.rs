@@ -188,12 +188,45 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
 }
 
 pub async fn sync(rt: Runtime) -> Result<()> {
-    let pending:Option<(i64,String)>=sqlx::query_as("SELECT id,report FROM offline_queue WHERE report IS NOT NULL AND receipt IS NULL ORDER BY id LIMIT 1")
-       .fetch_optional(&rt.db.0).await?;
-    if let Some((id, report)) = pending {
+    // Scan the partial pending index, independent of completed history size.
+    let pending: Option<(i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT o.id,o.report,j.assignment,r.receipt FROM offline_queue o
+         JOIN attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
+         LEFT JOIN offline_receipts r ON r.attempt=o.attempt
+         WHERE o.deleted=0 AND o.report IS NOT NULL AND o.receipt IS NULL
+         ORDER BY o.updated_at,o.id LIMIT 1",
+    )
+    .fetch_optional(&rt.db.1)
+    .await?;
+    if let Some((id, report, assignment, previous)) = pending {
+        let a: Assignment = serde_json::from_str(&assignment)?;
+        let value: Value = serde_json::from_str(&report)?;
+        ensure!(
+            value["attemptId"] == a.attempt_id.to_string()
+                && value["packageId"] == a.job_id.to_string(),
+            "offline report mismatch"
+        );
+        let plan = crate::uploads::plan(&value["manifest"])?;
+        let dir = profile::dir(&rt.root, a.attempt_id);
+        sqlx::query("UPDATE offline_queue SET updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(id)
+            .execute(&rt.db.0)
+            .await?;
         let receipt = rt.api.offline(report).await?;
+        if let Some(original) = previous {
+            ensure!(original == receipt.to_string(), "offline receipt changed");
+        } else {
+            sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+                .bind(a.attempt_id.to_string())
+                .bind(receipt.to_string())
+                .execute(&rt.db.0)
+                .await?;
+        }
+        for file in &plan {
+            crate::uploads::transfer(&rt, &a, &dir, file, Some(receipt)).await?;
+        }
         sqlx::query("UPDATE offline_queue SET receipt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-            .bind(receipt)
+            .bind(receipt.to_string())
             .bind(id)
             .execute(&rt.db.0)
             .await?;

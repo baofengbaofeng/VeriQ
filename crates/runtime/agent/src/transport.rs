@@ -294,7 +294,7 @@ impl Api {
         Ok(())
     }
 
-    pub async fn offline(&self, report: String) -> Result<String> {
+    pub async fn offline(&self, report: String) -> Result<Uuid> {
         let _permit = self
             .transfers
             .acquire(u64::MAX, Duration::from_secs(2))
@@ -312,7 +312,13 @@ impl Api {
             .as_str()
             .filter(|v| !v.is_empty())
             .ok_or_else(|| anyhow::anyhow!("missing acknowledgment"))?;
-        Ok(receipt.to_owned())
+        ensure!(
+            result["transfer"] == "CHUNKED",
+            "offline evidence unsupported"
+        );
+        let id = Uuid::parse_str(receipt)?;
+        ensure!(!id.is_nil(), "invalid offline receipt");
+        Ok(id)
     }
     pub async fn claim(&self, body: String) -> Result<Option<Assignment>> {
         let _permit = self
@@ -442,13 +448,17 @@ impl Api {
         a: &Assignment,
         hash: &str,
         op: crate::uploads::Operation,
+        receipt: Option<Uuid>,
     ) -> Result<crate::uploads::Cursor> {
         let _permit = self
             .transfers
             .acquire(u64::MAX, Duration::from_secs(2))
             .await?;
         use crate::uploads::Operation;
-        let url = format!("{}/api/v1/uploads/{}/{hash}", self.server, a.attempt_id);
+        let url = match receipt {
+            Some(id) => format!("{}/api/v1/uploads/offline/{id}/{hash}", self.server),
+            None => format!("{}/api/v1/uploads/{}/{hash}", self.server, a.attempt_id),
+        };
         let (req, method) = match op {
             Operation::Query => (self.upload.get(url), "GET"),
             Operation::Put { offset, sum, bytes } => (
@@ -465,9 +475,12 @@ impl Api {
                 "POST",
             ),
         };
-        let req = req
-            .header("x-lease-token", &a.lease_token)
-            .header("x-fencing-token", &a.fencing_token);
+        let req = if receipt.is_some() {
+            req
+        } else {
+            req.header("x-lease-token", &a.lease_token)
+                .header("x-fencing-token", &a.fencing_token)
+        };
         Ok(serde_json::from_value(
             self.send(
                 req,

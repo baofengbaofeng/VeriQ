@@ -152,6 +152,7 @@ test(
         const proofs = new Map();
         const files = new Set();
         const uploads = new Map();
+        const offlineReceipt = randomUUID();
         let lostChunk, interruptUpload;
         let resumed = false;
         let report;
@@ -206,9 +207,15 @@ test(
             const send = (value) => res.end(JSON.stringify(value));
             if (parts[3] === "uploads") {
                 const id = parts.at(-2);
-                assert.ok(proofs.has(id), "attempt must stop before transferring bytes");
-                assert.equal(req.headers["x-lease-token"], assigned.get(id).leaseToken);
-                assert.equal(req.headers["x-fencing-token"], "1");
+                if (parts[4] === "offline") {
+                    assert.equal(id, offlineReceipt);
+                    assert.equal(req.headers["x-lease-token"], undefined);
+                    assert.equal(req.headers["x-fencing-token"], undefined);
+                } else {
+                    assert.ok(proofs.has(id), "attempt must stop before transferring bytes");
+                    assert.equal(req.headers["x-lease-token"], assigned.get(id).leaseToken);
+                    assert.equal(req.headers["x-fencing-token"], "1");
+                }
                 const status = uploads.get(id + op);
                 assert.ok(status);
                 if (req.method === "PUT") {
@@ -236,7 +243,17 @@ test(
             }
             if (op === "offline") {
                 report = body;
-                return send({ receipt: randomUUID() });
+                for (const { sha256, size } of body.manifest.artifacts) {
+                    if (!uploads.has(offlineReceipt + sha256))
+                        uploads.set(offlineReceipt + sha256, {
+                            size,
+                            offset: 0,
+                            complete: false,
+                            chunks: [],
+                            chunkSize: 1024 * 1024,
+                        });
+                }
+                return send({ receipt: offlineReceipt, transfer: "CHUNKED" });
             }
             if (op === "claims") {
                 if (!first) {
@@ -402,6 +419,10 @@ test(
         assert.equal((await call("cancel", cancel)).ok, true);
         // The server stored the first chunk, but the old process never saw its acknowledgment.
         await until(() => lostChunk);
+        assert.ok(
+            exported.manifest.artifacts.length > 0 &&
+                exported.manifest.artifacts.every((f) => uploads.get(offlineReceipt + f.sha256)?.complete),
+        );
         const uploading = (await call("status")).data;
         assert.ok(uploading.uploadBacklog > 0);
         assert.ok(!uploading.slots.some((slot) => slot.attempt === b.attemptId));

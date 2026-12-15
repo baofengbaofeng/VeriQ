@@ -830,20 +830,22 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             linked == Some(old.get::<i64, _>("id")) && old.get::<Vec<u8>, _>("digest") == hash,
             CONFLICT,
         )?;
+        super::offline::declare(db, d, old.get("id"), &data.manifest).await?;
         return Ok(response(
-            json!({"receipt":old.get::<String,_>("public_id")}),
+            json!({"receipt":old.get::<String,_>("public_id"),"transfer":"CHUNKED"}),
         ));
     }
     let receipt = id();
     checked(linked.is_none(), CONFLICT)?;
-    let pk=query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?.last_insert_id();
+    let pk=query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(&data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?.last_insert_id();
     query("UPDATE offline_packages SET report_id=? WHERE id=? AND report_id IS NULL")
         .bind(pk)
         .bind(package.get::<i64, _>("id"))
         .execute(&mut *db)
         .await?;
+    super::offline::declare(db, d, pk as i64, &data.manifest).await?;
     audit(db, d.w, &d.did, "offline.report", &aid, r.rid).await?;
-    Ok(response(json!({"receipt":receipt})))
+    Ok(response(json!({"receipt":receipt,"transfer":"CHUNKED"})))
 }
 
 /// An independently authenticated administrator can submit evidence after device revocation.

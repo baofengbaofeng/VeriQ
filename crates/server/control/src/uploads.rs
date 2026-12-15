@@ -81,6 +81,24 @@ pub(super) async fn require_sealed(db: &mut Db, attempt: i64, files: &[String]) 
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Target<'a> {
+    Attempt(&'a str),
+    Offline(&'a str),
+}
+impl<'a> Target<'a> {
+    fn identifier(self) -> &'a str {
+        match self {
+            Self::Attempt(id) | Self::Offline(id) => id,
+        }
+    }
+    fn table(self) -> &'static str {
+        match self {
+            Self::Attempt(_) => "uploads",
+            Self::Offline(_) => "offline_uploads",
+        }
+    }
+}
 struct Upload {
     pk: i64,
     workspace: i64,
@@ -112,8 +130,26 @@ impl Upload {
             self.workspace, self.namespace, index, self.chunks[index]
         )
     }
-    async fn load(db: &mut Db, r: &Request<'_>, aid: &str, hash: &str) -> Result<Self> {
+    async fn load(db: &mut Db, r: &Request<'_>, target: Target<'_>, hash: &str) -> Result<Self> {
         let d = runtime::device(db, r).await?;
+        let aid = target.identifier();
+        if let Target::Offline(receipt) = target {
+            checked(
+                header(r.headers, "x-fencing-token").is_none()
+                    && header(r.headers, "x-lease-token").is_none(),
+                INVALID,
+            )?;
+            let row=query("SELECT f.*,f.report_id AS attempt_id FROM offline_reports o
+                JOIN offline_packages p ON p.workspace_id=o.workspace_id AND p.report_id=o.id AND p.runtime_id=o.runtime_id
+                JOIN device_permissions dp ON dp.workspace_id=o.workspace_id AND dp.runtime_id=o.runtime_id AND dp.owner_id=p.created_by
+                JOIN effective_memberships m ON m.workspace_id=o.workspace_id AND m.account_id=p.created_by
+                JOIN offline_uploads f ON f.workspace_id=o.workspace_id AND f.report_id=o.id AND f.created_by=o.runtime_id
+                WHERE o.workspace_id=? AND o.runtime_id=? AND o.public_id=? AND f.digest=UNHEX(?)
+                AND o.deleted=0 AND p.deleted=0 AND dp.deleted=0 AND m.deleted=0 AND f.deleted=0
+                AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
+                FOR UPDATE").bind(d.w).bind(d.pk).bind(receipt).bind(hash).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+            return Self::decode(&row);
+        }
         let a = runtime::attempt(
             db,
             &d,
@@ -164,10 +200,11 @@ fn decimal(value: &str) -> Result<i64> {
     checked(number >= 0 && number.to_string() == value, INVALID)?;
     Ok(number)
 }
-pub(super) async fn dispatch(r: &Request<'_>, aid: &str, hash: &str) -> Result<Response> {
+pub(super) async fn dispatch(r: &Request<'_>, target: Target<'_>, hash: &str) -> Result<Response> {
     checked(
         valid_hash(hash)
-            && Uuid::parse_str(aid).is_ok_and(|id| id.to_string() == aid)
+            && Uuid::parse_str(target.identifier())
+                .is_ok_and(|id| id.to_string() == target.identifier())
             && r.query.is_empty(),
         INVALID,
     )?;
@@ -183,29 +220,29 @@ pub(super) async fn dispatch(r: &Request<'_>, aid: &str, hash: &str) -> Result<R
             valid_hash(sum) && hex::encode(digest(r.body)) == sum,
             INVALID,
         )?;
-        return append(r, aid, hash, offset, sum).await;
+        return append(r, target, hash, offset, sum).await;
     }
     checked(r.body.is_empty(), INVALID)?;
     let mut tx = r.app.pool.begin().await?;
-    let upload = Upload::load(&mut tx, r, aid, hash).await?;
+    let upload = Upload::load(&mut tx, r, target, hash).await?;
     tx.commit().await?;
     match r.method {
         "GET" => Ok(upload.status()),
         "POST" if upload.sealed => Ok(upload.status()),
-        "POST" => seal(r, aid, hash, upload).await,
+        "POST" => seal(r, target, hash, upload).await,
         _ => Err(MISSING),
     }
 }
 
 async fn append(
     r: &Request<'_>,
-    aid: &str,
+    target: Target<'_>,
     hash: &str,
     offset: i64,
     sum: &str,
 ) -> Result<Response> {
     let mut tx = r.app.pool.begin().await?;
-    let mut u = Upload::load(&mut tx, r, aid, hash).await?;
+    let mut u = Upload::load(&mut tx, r, target, hash).await?;
     checked(
         offset <= u.offset && offset < u.total && offset % CHUNK == 0,
         CONFLICT,
@@ -221,27 +258,33 @@ async fn append(
     } else {
         // Reserve one immutable hash before I/O. A retry may only write the same bytes.
         u.chunks.push(sum.to_owned());
-        query("UPDATE uploads SET chunks=? WHERE id=?")
-            .bind(json!(&u.chunks))
-            .bind(u.pk)
-            .execute(&mut *tx)
-            .await?;
+        query(&format!(
+            "UPDATE {} SET chunks=? WHERE id=?",
+            target.table()
+        ))
+        .bind(json!(&u.chunks))
+        .bind(u.pk)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     r.app.store.put(&u.key(index), r.body).await?;
     let mut tx = r.app.pool.begin().await?;
-    let mut current = Upload::load(&mut tx, r, aid, hash).await?;
+    let mut current = Upload::load(&mut tx, r, target, hash).await?;
     checked(
         current.pk == u.pk && current.chunks.get(index) == Some(&u.chunks[index]),
         CONFLICT,
     )?;
     if current.offset == offset {
         current.offset += size;
-        query("UPDATE uploads SET confirmed_bytes=? WHERE id=?")
-            .bind(current.offset)
-            .bind(u.pk)
-            .execute(&mut *tx)
-            .await?;
+        query(&format!(
+            "UPDATE {} SET confirmed_bytes=? WHERE id=?",
+            target.table()
+        ))
+        .bind(current.offset)
+        .bind(u.pk)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(current.status())
@@ -268,18 +311,37 @@ async fn assemble(store: &storage::Store, u: &Upload, hash: &str) -> Result<Vec<
     Ok(bytes)
 }
 
-async fn seal(r: &Request<'_>, aid: &str, hash: &str, u: Upload) -> Result<Response> {
+async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Result<Response> {
     checked(u.offset == u.total, CONFLICT)?;
-    let key = format!("{}/{aid}/{hash}", u.workspace);
+    let namespace = match target {
+        Target::Attempt(id) => id,
+        Target::Offline(_) => &u.namespace,
+    };
+    let key = format!("{}/{namespace}/{hash}", u.workspace);
     {
         let _permit = assembly_slot(&ASSEMBLY, &WAITING, Duration::from_secs(1)).await?;
         let bytes = assemble(&r.app.store, &u, hash).await?;
         r.app.store.put(&key, &bytes).await?;
     }
     let mut tx = r.app.pool.begin().await?;
-    let mut current = Upload::load(&mut tx, r, aid, hash).await?;
+    let mut current = Upload::load(&mut tx, r, target, hash).await?;
     checked(current.pk == u.pk && current.chunks == u.chunks, CONFLICT)?;
-    if !current.sealed {
+    if !current.sealed
+        && let Target::Offline(receipt) = target
+    {
+        query("UPDATE offline_uploads SET sealed=1,object_key=?,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?")
+            .bind(&key).bind(u.pk).execute(&mut *tx).await?;
+        audit(
+            &mut tx,
+            u.workspace,
+            receipt,
+            "offline.artifact.sealed",
+            hash,
+            r.rid,
+        )
+        .await?;
+        current.sealed = true;
+    } else if !current.sealed {
         query(
             "INSERT INTO artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key)
           VALUES(?,?,?,UNHEX(?),?,?) ON DUPLICATE KEY UPDATE id=id",
@@ -310,11 +372,18 @@ async fn seal(r: &Request<'_>, aid: &str, hash: &str, u: Upload) -> Result<Respo
 // Retain the cursor and digests for retries. Only remove private staging
 // keys, and keep a retry deadline if the worker or the object store fails.
 pub(super) async fn cleanup(app: &App) -> Result<()> {
+    cleanup_one(app, false).await?;
+    cleanup_one(app, true).await
+}
+async fn cleanup_one(app: &App, offline: bool) -> Result<()> {
     let mut tx = app.pool.begin().await?;
-    let row = query(
+    let row=query(if offline {
+        "SELECT *,report_id AS attempt_id FROM offline_uploads WHERE deleted=0 AND sealed=1 AND cleanup_at<=UTC_TIMESTAMP(6)
+        ORDER BY cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"
+    } else {
         "SELECT * FROM uploads WHERE deleted=0 AND cleanup_at<=UTC_TIMESTAMP(6)
-        ORDER BY cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
-    )
+        ORDER BY cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"
+    })
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
@@ -322,18 +391,29 @@ pub(super) async fn cleanup(app: &App) -> Result<()> {
         return Ok(());
     };
     let u = Upload::decode(&row)?;
-    query("UPDATE uploads SET cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?")
-        .bind(u.pk)
-        .execute(&mut *tx)
-        .await?;
+    let table = if offline {
+        "offline_uploads"
+    } else {
+        "uploads"
+    };
+    query(&format!(
+        "UPDATE {table} SET cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?"
+    ))
+    .bind(u.pk)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     for i in 0..u.chunks.len() {
         app.store.remove_object(&u.key(i)).await?;
     }
-    query("UPDATE uploads SET deleted=1,cleanup_at=NULL WHERE id=?")
-        .bind(u.pk)
-        .execute(&app.pool)
-        .await?;
+    query(if offline {
+        "UPDATE offline_uploads SET cleanup_at=NULL WHERE id=?"
+    } else {
+        "UPDATE uploads SET deleted=1,cleanup_at=NULL WHERE id=?"
+    })
+    .bind(u.pk)
+    .execute(&app.pool)
+    .await?;
     Ok(())
 }
 

@@ -76,7 +76,9 @@ check_links() {
 
 artifacts() {
     sql "SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM artifacts
-        WHERE deleted=0 ORDER BY object_key,id"
+        WHERE deleted=0 UNION ALL
+        SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM offline_uploads
+        WHERE deleted=0 AND sealed=1 ORDER BY object_key"
 }
 
 verify_object() {

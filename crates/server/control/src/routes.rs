@@ -313,6 +313,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "offline-packages", _] => "/api/v1/workspaces/{id}/offline-packages/{id}",
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
+        ["uploads", "offline", _, _] => "/api/v1/uploads/offline/{id}/{value}",
         [
             "workspaces",
             _,
@@ -377,6 +378,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ] => "/api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}/confirm",
         ["workspaces", _, "agent", "sessions", _, "tasks", _, "stop"] => {
             "/api/v1/workspaces/{id}/agent/sessions/{id}/tasks/{taskId}/stop"
+        }
+        ["workspaces", _, "offline-packages", _, "artifacts", _] => {
+            "/api/v1/workspaces/{id}/offline-packages/{id}/artifacts/{value}"
         }
         _ => "unknown",
     }

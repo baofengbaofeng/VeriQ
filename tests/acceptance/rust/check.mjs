@@ -454,6 +454,7 @@ for (const path of [
     schema.workspaceProviderMigration,
     schema.assistantMigration,
     schema.approvalMigration,
+    schema.offlineMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -470,8 +471,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 32);
-assert.equal(schema.columns, 1192);
+assert.equal(schema.version, 33);
+assert.equal(schema.columns, 1208);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -501,6 +502,7 @@ for (const migration of [
     schema.workspaceProviderMigration,
     schema.assistantMigration,
     schema.approvalMigration,
+    schema.offlineMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {
@@ -545,12 +547,14 @@ for (const key of ["wire", "read", "pool", "webview", "native", "inventory", "sa
     assert.ok(existsSync(join(root, localReports[key])), key);
 }
 const offline = matrix.offlinePackages;
-for (const file of [offline.server, offline.agent, offline.test]) assert.ok(existsSync(join(root, file)), file);
+for (const file of [offline.server, offline.agent, offline.test, offline.cursor, offline.upload, offline.contract]) assert.ok(existsSync(join(root, file)), file);
 const packages = spec.paths["/api/v1/workspaces/{wid}/offline-packages"].post;
 assert.equal(packages.requestBody.content["application/json"].schema.properties.validSeconds.maximum, offline.maxValiditySeconds);
 const sync = spec.paths["/api/v1/runtime/offline"].post;
 assert.ok(sync.parameters.some((p) => p.name === "x-veriq-instance" && p.required));
 assert.equal(sync.requestBody.content["application/json"].schema.properties.manifest.properties.source.const, "OFFLINE");
+assert.equal(sync.responses[200].content["application/json"].schema.properties.transfer.const, "CHUNKED");
+assert.ok(spec.paths["/api/v1/workspaces/{wid}/offline-packages/{id}/artifacts/{hash}"].get.responses[200].content["application/octet-stream"]);
 const nativeCloud = matrix.desktopCloud;
 for (const path of [nativeCloud.host, nativeCloud.bridge, nativeCloud.fixture, nativeCloud.probe, nativeCloud.connection, nativeCloud.connectionProbe]) {
     assert.ok(existsSync(join(root, path)), path);

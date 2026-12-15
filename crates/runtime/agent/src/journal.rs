@@ -69,7 +69,7 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
-        ensure!((0..=3).contains(&version), "unsupported runtime schema");
+        ensure!((0..=4).contains(&version), "unsupported runtime schema");
         if version < 2 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
@@ -80,6 +80,13 @@ impl Journal {
         if version < 3 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0003_slot_release/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        if version < 4 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0004_offline_receipts/state.sql"
             ))
             .execute(&mut *tx)
             .await?;
@@ -228,6 +235,34 @@ mod tests {
     use super::*;
     use crate::profile;
     use serde_json::json;
+    #[tokio::test]
+    async fn v3_offline_receipts_migrate_once_and_keep_original_server_identity() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let db = Journal::open(&root).await?;
+        sqlx::raw_sql("DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;
+           INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}','CLOSED','now'),(1,'b','{}','CLOSED','now');
+           INSERT INTO offline_queue(package,attempt,digest,report,receipt) VALUES
+           ('one','a','hash',json_object('manifest',json_object('artifacts',json_array(1))),'original'),
+           ('two','b','hash',json_object('manifest',json_object('artifacts',json_array())),'empty');").execute(&db.0).await?;
+        db.0.close().await;
+        for _ in 0..2 {
+            let reopened = Journal::open(&root).await?;
+            let rows:Vec<(String,Option<String>,String)>=sqlx::query_as("SELECT o.attempt,o.receipt,r.receipt FROM offline_queue o JOIN offline_receipts r ON r.attempt=o.attempt ORDER BY o.id").fetch_all(&reopened.1).await?;
+            assert_eq!(
+                rows,
+                vec![
+                    ("a".into(), None, "original".into()),
+                    ("b".into(), Some("empty".into()), "empty".into())
+                ]
+            );
+            reopened.0.close().await;
+            reopened.1.close().await;
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn two_read_only_report_sessions_leave_the_journal_writer_available() -> Result<()> {
         let dir = tempfile::tempdir()?;

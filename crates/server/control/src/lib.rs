@@ -415,7 +415,23 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
         ("POST", ["auth", "password-reset", "confirm"]) => employees::confirm(r).await,
         ("POST", ["login"]) => auth::login(r).await,
         ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
-        (_, ["uploads", aid, hash]) => uploads::dispatch(r, aid, hash).await,
+        (_, ["uploads", aid, hash]) => {
+            uploads::dispatch(r, uploads::Target::Attempt(aid), hash).await
+        }
+        (_, ["uploads", "offline", receipt, hash]) => {
+            uploads::dispatch(r, uploads::Target::Offline(receipt), hash).await
+        }
+        (
+            "GET",
+            [
+                "workspaces",
+                wid,
+                "offline-packages",
+                package,
+                "artifacts",
+                hash,
+            ],
+        ) => offline::download(r, wid, package, hash).await,
         ("POST", ["runtime", "enrollments", "service"]) => service_accounts::enroll(r).await,
         (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
         ("GET", ["workspaces", wid, "attempts", aid, "artifacts", artifact]) => {

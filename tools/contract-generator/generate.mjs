@@ -2106,7 +2106,11 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
     const upload = rt + "offline";
     path("post", upload, "device", sealed({ packageId: uuid, attemptId: uuid, outcome, manifest, proof: { type: "object" } }));
     paths[upload].post.parameters.push({ in: "header", name: "x-veriq-instance", required: true, schema: uuid });
-    paths[upload].post.responses[200].content = content(sealed({ receipt: uuid }));
+    paths[upload].post.responses[200].content = content(sealed({ receipt: uuid, transfer: { const: "CHUNKED" } }));
+    const file = get + "/artifacts/{hash}";
+    path("get",file);
+    paths[file].get.parameters[2].schema = sha;
+    paths[file].get.responses[200].content = { "application/octet-stream": { schema: { type: "string", format:"binary" } } };
 }
 {
     const object = (properties) => ({
@@ -2196,7 +2200,8 @@ paths[at + "stop"].post.requestBody = {
         },
     },
 };
-const transfer = api + "uploads/{id}/{hash}";
+for (const transfer of [api + "uploads/{id}/{hash}", api + "uploads/offline/{id}/{hash}"]) {
+const offline = transfer.includes("/offline/");
 for (const method of ["get", "put", "post"]) {
     path(method, transfer, "device");
     const op = paths[transfer][method];
@@ -2209,8 +2214,10 @@ for (const method of ["get", "put", "post"]) {
     op.parameters[1].schema = sha256;
     for (const [name, schema] of Object.entries({
         "x-veriq-instance": { type: "string", format: "uuid" },
-        "x-fencing-token": positive,
-        "x-lease-token": { type: "string", minLength: 1 },
+        ...(!offline && {
+            "x-fencing-token": positive,
+            "x-lease-token": { type: "string", minLength: 1 },
+        }),
         ...(method === "put" && {
             "x-upload-offset": { type: "integer", minimum: 0, maximum: 133169152, multipleOf: 1048576 },
             "x-chunk-sha256": sha256,
@@ -2229,6 +2236,7 @@ for (const method of ["get", "put", "post"]) {
     op.responses[200].content = {
         "application/json": { schema: { $ref: "../../schemas/runtime/v1/upload-cursor.schema.json" } },
     };
+}
 }
 const securitySchemes = {
     bearer: {

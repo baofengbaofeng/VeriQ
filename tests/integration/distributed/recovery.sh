@@ -70,6 +70,7 @@ v29=database/mysql/migrations/0029_workspace_providers/up.sql
 v30=database/mysql/migrations/0030_assistant/up.sql
 v31=database/mysql/migrations/0031_assistant_approvals/up.sql
 v32=database/mysql/migrations/0032_offline_packages/up.sql
+v33=database/mysql/migrations/0033_offline_uploads/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
@@ -103,6 +104,7 @@ source_db veriq_dr_test < "$v29"
 source_db veriq_dr_test < "$v30"
 source_db veriq_dr_test < "$v31"
 source_db veriq_dr_test < "$v32"
+source_db veriq_dr_test < "$v33"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
@@ -136,10 +138,22 @@ INSERT INTO schema_versions(version,digest) VALUES
  (29,UNHEX('$(sha256sum < "$v29" | cut -d' ' -f1)')),
  (30,UNHEX('$(sha256sum < "$v30" | cut -d' ' -f1)')),
  (31,UNHEX('$(sha256sum < "$v31" | cut -d' ' -f1)')),
- (32,UNHEX('$(sha256sum < "$v32" | cut -d' ' -f1)'));
+ (32,UNHEX('$(sha256sum < "$v32" | cut -d' ' -f1)')),
+ (33,UNHEX('$(sha256sum < "$v33" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
+SET @w=LAST_INSERT_ID(), @file=UUID(), @sha=SHA2('offline proof',256);
+INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine)
+    VALUES(@w,UUID(),'offline',UNHEX(SHA2(UUID(),256)),'fixture');
+SET @d=LAST_INSERT_ID();
+INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
+    VALUES(@w,UUID(),@d,UUID(),UUID(),JSON_OBJECT(),JSON_OBJECT(),'PASSED',UNHEX(@sha));
+INSERT INTO offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,confirmed_bytes,chunks,sealed,object_key,created_by,updated_by)
+    VALUES(@w,@file,LAST_INSERT_ID(),UNHEX(@sha),13,13,JSON_ARRAY(@sha),1,CONCAT(@w,'/',@file,'/',@sha),@d,@d);
 SQL
 mkdir "$root/kit" "$root/store"
+offline_key=$(source_db -N veriq_dr_test -e 'SELECT object_key FROM offline_uploads')
+mkdir -p "$root/store/${offline_key%/*}"
+printf 'offline proof' > "$root/store/$offline_key"
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$root/sign.pem"
 openssl pkey -in "$root/sign.pem" -pubout -out "$root/verify.pem"
 recovery=deploy/recovery/veriq-recovery
@@ -156,5 +170,7 @@ replay() {
 if replay "$root/full"; then exit 1; fi
 [[ $(target_db -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='veriq_restore_check'") = 0 ]]
 replay "$root/point"
+cmp "$root/store/$offline_key" "$root/recovered/$offline_key"
+[[ $(target_db -N veriq_restore_check -e 'SELECT object_key FROM offline_uploads') = "$offline_key" ]]
 [[ $(target_db -N veriq_restore_check -e 'SELECT name FROM workspaces') = 'after rotation' ]]
 echo 'PASS signed recovery across log rotation and rejection of a mismatched checkpoint'

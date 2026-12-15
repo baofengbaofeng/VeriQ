@@ -62,3 +62,20 @@ test("status, chunk and sealing operations carry identical device and lease requ
         );
     }
 });
+
+test("offline transfers require the device session without online execution lease headers", () => {
+    const { paths } = JSON.parse(readFileSync("contracts/openapi/v1/openapi.yaml"));
+    const transfer = paths["/api/v1/uploads/offline/{id}/{hash}"];
+    for (const method of ["get", "put", "post"]) {
+        const op = transfer[method];
+        assert.deepEqual(op.security, [{ device: [] }]);
+        assert.deepEqual(
+            op.parameters.filter((p) => p.in === "header" && p.required).map((p) => p.name),
+            ["x-veriq-instance", ...(method === "put" ? ["x-upload-offset", "x-chunk-sha256"] : [])],
+        );
+        assert.equal(
+            op.responses[200].content["application/json"].schema.$ref,
+            "../../schemas/runtime/v1/upload-cursor.schema.json",
+        );
+    }
+});

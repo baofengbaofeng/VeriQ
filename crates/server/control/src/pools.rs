@@ -72,6 +72,14 @@ impl Pools {
         match path {
             ["uploads", ..]
             | ["reports", _, "artifacts", _]
+            | [
+                "workspaces",
+                _,
+                "offline-packages" | "attempts",
+                _,
+                "artifacts",
+                _,
+            ]
             | ["runtime", "offline"]
             | ["runtime", "attempts", _, "datasets"] => &self.transfer,
             ["runtime", ..] => &self.runtime,
