@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Run on Linux with MySQL 8.4 clients, GNU coreutils and OpenSSL. Quiesce writers
+# before capture. Archive, engine kit and credentials must reside in separate locations.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+started=$SECONDS
+fail() { printf 'Recovery aborted: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat >&2 <<'HELP'
+veriq-recovery backup CLIENT_CNF DATABASE FILE_ROOT_OR_S3_URI ENGINE_KIT PRIVATE_PEM NEW_ARCHIVE
+veriq-recovery verify PUBLIC_PEM ARCHIVE
+veriq-recovery restore CLIENT_CNF veriq_restore_NAME PUBLIC_PEM ARCHIVE NEW_FILE_ROOT
+
+Use a private absolute MySQL client options file. Require a dedicated server with
+binary logging and no writes during capture. Supply an approved self-contained
+engine kit without secrets. Config capture uses selected non-secret environment
+settings. Escrow database credentials and the asset key separately.
+For versioned S3 use s3://BUCKET with an authenticated AWS CLI. Restore targets
+a fresh socket-only instance and a new FILE root. No automatic admission or
+binlog replay. Preserve binlogs separately for point-in-time recovery review.
+HELP
+    exit 2
+}
+
+client() {
+    cnf=$1
+    db=$2
+    [[ $cnf = /* && -f $cnf && ! -L $cnf && $(stat -c %a "$cnf") =~ ^[46]00$ ]] ||
+        fail "private absolute MySQL options file required"
+    [[ $db =~ ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$ ]] || fail "invalid database name"
+    mysql_args=(--defaults-file="$cnf" --batch --skip-column-names --raw --binary-mode --skip-reconnect)
+    local version
+    version=$(mysql "${mysql_args[@]}" -e 'SELECT VERSION()')
+    [[ $version = 8.4.* ]] || fail "expected a MySQL 8.4 server"
+}
+
+sql() { mysql "${mysql_args[@]}" "$db" -e "$1"; }
+instance() { mysql "${mysql_args[@]}" -e "$1"; }
+
+# Include inventory, row checksums, constraint order and the sequence watermark.
+# The source and restored schema names differ, so strip the database prefix.
+inventory() {
+    local names name
+    names=$(sql "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
+        AND table_type='BASE TABLE' AND engine='InnoDB' ORDER BY table_name")
+    [[ -n $names ]] || fail "empty data dictionary"
+    sql "SELECT version, HEX(digest) FROM schema_versions ORDER BY version"
+    sql "SELECT table_name, auto_increment FROM information_schema.tables
+        WHERE table_schema=DATABASE() ORDER BY table_name"
+    sql "SELECT table_name,column_name,ordinal_position,column_type,is_nullable,column_default,extra
+        FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY table_name,ordinal_position"
+    sql "SELECT table_name,constraint_name,column_name,referenced_table_name,referenced_column_name
+        FROM information_schema.key_column_usage WHERE table_schema=DATABASE()
+        ORDER BY table_name,constraint_name,ordinal_position"
+    while IFS= read -r name; do
+        [[ $name =~ ^[a-zA-Z0-9_]+$ ]] || fail "unexpected table identifier"
+        printf 'CHECKSUM TABLE `%s` EXTENDED;\n' "$name"
+    done <<< "$names" | mysql "${mysql_args[@]}" "$db" | cut -d. -f2-
+}
+
+check_links() {
+    local violations
+    violations=$(mysql "${mysql_args[@]}" "$db" < "$script_dir/check-links.sql" |
+        mysql "${mysql_args[@]}" "$db")
+    [[ -z $violations ]] || fail "orphaned database references"
+}
+
+artifacts() {
+    sql "SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM artifacts
+        WHERE deleted=0 ORDER BY object_key,id"
+}
+
+verify_object() {
+    local file=$1 size=$2 digest=$3 actual
+    [[ -f $file && ! -L $file && $(stat -c %s "$file") = "$size" ]] || fail "object size mismatch"
+    actual=$(sha256sum < "$file")
+    [[ ${actual%% *} = "$digest" ]] || fail "object digest mismatch"
+}
+
+capture_objects() {
+    local store=$1 root=$2 key size digest to version from
+    mkdir "$root/objects"
+    : > "$root/versions.tsv"
+    if [[ $store != s3://* ]]; then
+        [[ -d $store ]] || fail "FILE root unavailable"
+        store=$(realpath -e "$store")
+    fi
+    while IFS=$'\t' read -r key size digest; do
+        [[ $key =~ ^[0-9]+/[a-f0-9-]{36}/[a-f0-9]{64}$ && ${key##*/} = "$digest" ]] ||
+            fail "unexpected object key"
+        to="$root/objects/$key"
+        mkdir -p -- "$(dirname "$to")"
+        if [[ $store = s3://* ]]; then
+            version=$(aws s3api head-object --bucket "${store#s3://}" --key "$key" --query VersionId --output text)
+            [[ -n $version && $version != None && $version != null ]] || fail "S3 versioning required"
+            aws s3api get-object --bucket "${store#s3://}" --key "$key" --version-id "$version" "$to" >/dev/null
+        else
+            from=$(realpath -e "$store/$key")
+            [[ $from = "$store/$key" ]] || fail "linked object"
+            cp -- "$from" "$to"
+            version=$digest
+        fi
+        verify_object "$to" "$size" "$digest"
+        printf '%s\t%s\n' "$key" "$version" >> "$root/versions.tsv"
+    done < "$root/artifacts.tsv"
+}
+
+capture_logs() {
+    local root=$1 file bytes encrypted
+    mkdir "$root/binlogs"
+    sql "SHOW BINARY LOGS" > "$root/logs.tsv"
+    [[ -s $root/logs.tsv ]] || fail "no retained binary logs"
+    while IFS=$'\t' read -r file bytes encrypted; do
+        [[ $file =~ ^[a-zA-Z0-9_.-]+\.[0-9]+$ ]] || fail "invalid binary log name"
+        mysqlbinlog --defaults-file="$cnf" --read-from-remote-server --raw \
+            --result-file="$root/binlogs/" "$file"
+        [[ $(stat -c %s "$root/binlogs/$file") = "$bytes" ]] || fail "incomplete binary log"
+        mysqlbinlog --verify-binlog-checksum "$root/binlogs/$file" > /dev/null
+    done < "$root/logs.tsv"
+}
+
+sign_inventory() {
+    local root=$1 private=$2
+    (
+        cd -- "$root"
+        find . -type f -print0 | sort -z | xargs -0 sha256sum > ../checksums
+        mv ../checksums SHA256SUMS
+        openssl dgst -sha256 -sign "$private" -out SHA256SUMS.sig SHA256SUMS
+    )
+}
+
+backup() {
+    client "$1" "$2"
+    local store=$3 kit key destination=$6 stage root database_count
+    kit=$(realpath -e "$4")
+    key=$(realpath -e "$5")
+    [[ -d $kit && -f $key && ! -e $destination && ! -L $destination ]] || fail "invalid backup paths"
+    [[ $key != "$kit/"* && $cnf != "$kit/"* && $(realpath -m "$destination") != "$kit/"* ]] ||
+        fail "separate key material and output from engine kit"
+    [[ -z $(find "$kit" ! -type d ! -type f -print -quit) ]] || fail "unsupported engine kit entry"
+    database_count=$(sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
+        NOT IN ('mysql','sys','information_schema','performance_schema',DATABASE())")
+    [[ $database_count = 0 ]] || fail "binary log capture requires a dedicated VeriQ instance"
+    [[ $(sql "SELECT COUNT(*) FROM schema_versions WHERE version=1") = 1 ]] || fail "missing schema head"
+    stage=$(mktemp -d -- "$destination.partial.XXXXXXXX")
+    root=$stage/archive
+    mkdir -- "$root"
+    sql "SELECT @@server_uuid" > "$root/source.uuid"
+    sql "SHOW BINARY LOG STATUS" > "$root/position.tsv"
+    [[ -s $root/position.tsv ]] || fail "enable binary logging"
+    check_links
+    inventory > "$root/inventory.tsv"
+    mysqldump --defaults-file="$cnf" --single-transaction --quick --hex-blob --set-gtid-purged=OFF \
+        --no-tablespaces --skip-add-drop-table --skip-add-locks --skip-lock-tables \
+        --skip-dump-date --order-by-primary "$db" > "$root/database.sql"
+    artifacts > "$root/artifacts.tsv"
+    capture_objects "$store" "$root"
+    cp -R -- "$kit" "$root/engines"
+    printf 'MODE=%s\nORIGIN=%s\nS3_BUCKET=%s\n' "${VERIQ_MODE:-standalone}" "${VERIQ_ORIGIN:-}" \
+        "${VERIQ_S3_BUCKET:-}" > "$root/settings.txt"
+    capture_logs "$root"
+    sql "SHOW BINARY LOG STATUS" | cmp - "$root/position.tsv" || fail "source changed while backing up"
+    sign_inventory "$root" "$key"
+    mv -T --no-clobber -- "$root" "$destination"
+    rmdir "$stage"
+    printf 'Signed backup complete in %ss\n' "$((SECONDS-started))"
+}
+
+verify() {
+    local public root key size digest
+    public=$(realpath -e "$1")
+    root=$(realpath -e "$2")
+    [[ $public != "$root/"* ]] || fail "use an independently trusted public key"
+    [[ -d $root && -z $(find "$root" ! -type f ! -type d -print -quit) ]] || fail "unsupported archive entry"
+    (
+        cd -- "$root"
+        openssl dgst -sha256 -verify "$public" -signature SHA256SUMS.sig SHA256SUMS >/dev/null
+        find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sig -print0 |
+            sort -z | xargs -0 sha256sum | cmp - SHA256SUMS
+        while IFS=$'\t' read -r key size digest; do
+            verify_object "objects/$key" "$size" "$digest"
+        done < artifacts.tsv
+        printf 'Archive signature and contents verified.\n'
+    )
+}
+
+restore() {
+    client "$1" "$2"
+    local public=$3 root=$4 store=$5
+    [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ! -e $store && ! -L $store ]] || fail "new isolated target required"
+    verify "$public" "$root"
+    [[ $(instance "SELECT @@server_uuid") != "$(cat "$root/source.uuid")" ]] || fail "cannot restore on source"
+    [[ $(instance "SELECT @@skip_networking") = 1 ]] || fail "restore requires a socket-only server"
+    [[ $(instance "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
+        NOT IN ('mysql','sys','information_schema','performance_schema')") = 0 ]] || fail "restore server is not empty"
+    instance "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs"
+    mysql "${mysql_args[@]}" "$db" < "$root/database.sql"
+    inventory | cmp - "$root/inventory.tsv"
+    check_links
+    artifacts | cmp - "$root/artifacts.tsv"
+    mkdir -- "$store"
+    cp -R -- "$root/objects/." "$store/"
+    while IFS=$'\t' read -r key size digest; do
+        verify_object "$store/$key" "$size" "$digest"
+    done < "$root/artifacts.tsv"
+    mysql "${mysql_args[@]}" "$db" < "$script_dir/isolate.sql"
+    [[ $(sql "SELECT COUNT(*) FROM capacity_pools p WHERE p.occupied<>(
+        SELECT COUNT(*) FROM capacity_reservations r WHERE r.pool_id=p.id AND r.state='QUARANTINED')") = 0 ]] ||
+        fail "capacity mismatch; keep instance offline"
+    sql "SELECT public_id,phase,capacity FROM attempts WHERE phase<>'CLOSED' OR capacity='QUARANTINED'"
+    printf 'Isolated restore verified in %ss. Keep scheduling disabled pending execution review.\n' \
+        "$((SECONDS-started))"
+}
+
+case "${1:-}" in
+    backup) [[ $# = 7 ]] || usage; shift; backup "$@" ;;
+    restore) [[ $# = 6 ]] || usage; shift; restore "$@" ;;
+    verify) [[ $# = 3 ]] || usage; shift; verify "$@" ;;
+    *) usage ;;
+esac
