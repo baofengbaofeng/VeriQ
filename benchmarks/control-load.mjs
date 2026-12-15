@@ -130,6 +130,7 @@ async function refresh(device) {
 
 async function claim(device, empty = false) {
     await refresh(device);
+    const sent = now();
     const a = await device.api("claims", { ...device.claim, requestId: randomUUID() }, empty ? 204 : 200);
     if (empty) return;
     const { attemptId, fencingToken, leaseToken, nonce } = a;
@@ -139,7 +140,7 @@ async function claim(device, empty = false) {
         return device.api(`attempts/${attemptId}/${op}`, { sessionEpoch, fencingToken, leaseToken, ...extra });
     };
     await act("activate");
-    const attempt = { act, attemptId, fencingToken, leaseToken, nonce, runtimeId, device, sequence: 0, renewed: now() };
+    const attempt = { act, attemptId, fencingToken, leaseToken, nonce, runtimeId, device, sequence: 0, renewed: sent };
     device.attempts.push(attempt);
     return attempt;
 }
@@ -149,6 +150,7 @@ async function event(a) {
     await a.act("events", { sequence, event: { seq: sequence, type: "STEP_FINISHED", outcome: "PASSED" } });
 }
 async function finish(a, withUpload) {
+    await a.protecting;
     const { nonce, attemptId, runtimeId, fencingToken, leaseToken, device } = a;
     const sequence = ++a.sequence;
     await a.act("events", { sequence, event: { seq: sequence, type: "COMPLETED", outcome: "PASSED" } });
@@ -248,6 +250,28 @@ export function summary(processes, requests, tasks) {
     };
 }
 
+// A complete, fixed-order presence sweep can take longer than the remaining
+// lease when the API is saturated. Re-evaluate deadlines between small batches.
+// Only protective traffic is prioritized; the scheduled ten-second windows and
+// their measured overruns remain independent.
+const protectAfter = 25000;
+export function renewalBatch(agents, at, limit) {
+    const due = [];
+    for (const d of agents) {
+        let oldest = Infinity;
+        for (const a of d.attempts) {
+            if (!a.done && !a.finishing) oldest = Math.min(oldest, a.renewed);
+        }
+        if (!Number.isFinite(oldest)) continue;
+        const lease = at - oldest >= protectAfter;
+        if (lease || at - d.seen >= 6000) due.push({ device: d, lease, since: lease ? oldest : d.seen });
+    }
+    return due
+        .sort((a, b) => Number(b.lease) - Number(a.lease) || a.since - b.since)
+        .slice(0, limit)
+        .map((item) => item.device);
+}
+
 async function round(state, write, sql, i, tasks, windows, parallelism) {
     const { clients, agents } = state;
     for (const d of agents) d.attempts = [];
@@ -285,30 +309,30 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
     let keepAlive;
     const pending = new Set();
     const ensure = async (d) => {
-        if (d.busy || d.attempts.length === 0 || d.attempts.every((a) => a.done)) return;
-        if (now() - d.seen < 6000 && d.attempts.every((a) => a.done || now() - a.renewed < 25000)) return;
-        d.busy = true;
-        try {
-            await presence(d);
-            for (const a of d.attempts)
-                if (!a.done && !a.finishing && now() - a.renewed > 25000) {
-                    await a.act("heartbeat");
-                    a.renewed = now();
-                }
-        } finally {
-            d.busy = false;
+        if (!d.attempts.some((a) => !a.done && !a.finishing)) return;
+        await refresh(d);
+        for (const a of d.attempts) {
+            if (!a.done && !a.finishing && now() - a.renewed >= protectAfter) {
+                const sent = now();
+                a.protecting = a.act("heartbeat");
+                await a.protecting;
+                a.renewed = Math.max(a.renewed, sent);
+                a.protecting = undefined;
+            }
         }
     };
     try {
         keepAlive = setInterval(() => {
             if (pending.size || failure) return;
-            const op = concurrent(agents, parallelism, ensure)
+            const batch = renewalBatch(agents, now(), 8 * parallelism);
+            if (!batch.length) return;
+            const op = concurrent(batch, parallelism, ensure)
                 .catch((e) => {
                     failure = e;
                 })
                 .finally(() => pending.delete(op));
             pending.add(op);
-        }, 1000);
+        }, 250);
         // Only one concurrent claimer per workspace. The final candidate can otherwise be skipped while locked.
         await concurrent(clients, parallelism, async (group) => {
             for (const device of agents.filter((d) => d.group === group)) {
@@ -336,8 +360,9 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
                 if (failure) throw failure;
                 await presence(d);
                 for (const a of d.attempts) {
+                    const sent = now();
                     await a.act("heartbeat");
-                    a.renewed = now();
+                    a.renewed = Math.max(a.renewed, sent);
                 }
                 if (j % 10 === 0) await query(j / 10 + w);
                 if (j % 5 === 0) await event(d.attempts[w % d.slots]);
@@ -439,6 +464,8 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
             }),
         );
     } catch (error) {
+        clearInterval(keepAlive);
+        await Promise.all([...pending]);
         // Keep measurements on overload, without recording device identifiers, tokens or server payloads.
         const requests = interval();
         for (let j = 0; j < requests.length; j += 500) write("partialRequests", { items: requests.slice(j, j + 500) });

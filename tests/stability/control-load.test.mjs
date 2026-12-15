@@ -60,3 +60,19 @@ test("server cost and lock waits come from deltas and empty claims stay separate
     assert.equal(s.lockWaits, 2);
     assert.equal(s.lockMs, 12);
 });
+
+test("overloaded renewal batches favor expiring work across the entire fleet", async () => {
+    const { renewalBatch } = await import("../../benchmarks/control-load.mjs");
+    const device = (seen, ...attempts) => ({ seen, attempts });
+    const waiting = device(0, { renewed: 59000 });
+    const leases = device(59999, { renewed: 50000 }, { renewed: 22000 });
+    const first = device(51000, { renewed: 1000 });
+    const stale = device(0, { renewed: 0, done: true }, { renewed: 0, finishing: true });
+    const fleet = [waiting, stale, device(0), leases, first];
+    assert.deepEqual(renewalBatch(fleet, 60000, 2), [first, leases]);
+    assert.deepEqual(renewalBatch(fleet, 60000, 20), [first, leases, waiting]);
+    first.attempts[0].renewed = 60000;
+    first.seen = 60000;
+    leases.attempts[1].finishing = true;
+    assert.deepEqual(renewalBatch(fleet, 60001, 2), [waiting]);
+});
