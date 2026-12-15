@@ -164,7 +164,7 @@ pub async fn execute(
     Ok(())
 }
 
-async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) async fn open(path: &Path) -> Result<tokio::fs::File> {
     let mut opts = tokio::fs::OpenOptions::new();
     #[cfg(unix)]
     opts.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
@@ -172,6 +172,11 @@ async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     opts.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
     let file = opts.read(true).open(path).await?;
     ensure!(file.metadata().await?.is_file(), "invalid evidence file");
+    Ok(file)
+}
+
+async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let file = open(path).await?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).await?;
     ensure!(bytes.len() as u64 <= limit, "evidence too large");
@@ -214,27 +219,7 @@ pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()
     rt.db.stopped(a.attempt_id, &terminal).await
 }
 
-async fn upload(rt: &Runtime, a: &Assignment, terminal: &Value, cursor: i64) -> Result<Value> {
-    let dir = profile::dir(&rt.root, a.attempt_id);
-    let mut hashes = Vec::new();
-    for artifact in terminal["artifacts"]
-        .as_array()
-        .context("invalid manifest")?
-    {
-        let name = artifact["name"].as_str().context("missing artifact name")?;
-        ensure!(
-            matches!(name, "screenshot.png" | "trace.zip" | "video.webm"),
-            "invalid artifact"
-        );
-        let bytes = read(&dir.join("evidence").join(name), 32 * 1024 * 1024).await?;
-        let (hash, bytes) = tokio::task::spawn_blocking(move || (digest(&bytes), bytes)).await?;
-        ensure!(
-            artifact["size"] == bytes.len() && artifact["sha256"] == hash,
-            "corrupt artifact"
-        );
-        rt.api.upload(a, &hash, bytes).await?;
-        hashes.push(hash);
-    }
+async fn events(rt: &Runtime, a: &Assignment, dir: &Path, cursor: i64) -> Result<i64> {
     let events = read(&dir.join("events.jsonl"), 1024 * 1024).await?;
     let mut sequence = 0i64;
     for line in events
@@ -256,7 +241,8 @@ async fn upload(rt: &Runtime, a: &Assignment, terminal: &Value, cursor: i64) -> 
             rt.db.event(a.attempt_id, sequence).await?;
         }
     }
-    Ok(json!({"artifacts":hashes,"eventCount":sequence,"reason":terminal["reason"]}))
+    ensure!(sequence >= cursor, "event journal truncated");
+    Ok(sequence)
 }
 
 pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()> {
@@ -272,11 +258,31 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
         let manifest = if let Some(manifest) = record.manifest {
             serde_json::from_str(&manifest)?
         } else {
-            let manifest = upload(&rt, &a, &terminal, record.sequence).await?;
+            let dir = profile::dir(&rt.root, a.attempt_id);
+            let files = crate::uploads::plan(&terminal)?;
+            let sequence = events(&rt, &a, &dir, record.sequence).await?;
+            let stopped = rt
+                .api
+                .call(
+                    &a,
+                    &rt.epoch,
+                    "stop",
+                    json!({"proof":terminal["proof"],"uploads":files}),
+                )
+                .await?;
+            if stopped.phase == "CLOSED" {
+                bail!(Rejection(409, None));
+            }
+            ensure!(
+                stopped.capacity == "RELEASED" && stopped.phase == "SETTLING",
+                "stop not acknowledged"
+            );
+            rt.db.release_slot(a.attempt_id).await?;
+            let manifest =
+                crate::uploads::manifest(&rt, &a, &dir, &files, sequence, &terminal).await?;
             sqlx::query("UPDATE attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?").bind(manifest.to_string()).bind(a.attempt_id.to_string()).execute(&rt.db.0).await?;
             manifest
         };
-        rt.api.call(&a, &rt.epoch, "stop", proof.clone()).await?;
         rt.api
             .call(
                 &a,

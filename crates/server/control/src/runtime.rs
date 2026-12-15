@@ -48,9 +48,6 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
     })
 }
 pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
-    if let ("PUT", ["attempts", aid, "artifacts", hash]) = (r.method, p) {
-        return storage::upload(r, aid, hash).await;
-    }
     checked(r.method == "POST", MISSING)?;
     let mut tx = r.app.pool.begin().await?;
     if p == ["enroll"] {
@@ -437,6 +434,12 @@ async fn lifecycle(
         "reconcile" if body.is_empty() => {}
         "stop" | "reconcile" => {
             let proof = body.remove("proof").ok_or(INVALID)?;
+            let files: Vec<uploads::Declaration> = if op == "stop" {
+                serde_json::from_value(body.remove("uploads").unwrap_or_else(|| json!([])))
+                    .map_err(|_| INVALID)?
+            } else {
+                vec![]
+            };
             checked(body.is_empty(), INVALID)?;
             let parsed: Proof = serde_json::from_value(proof.clone()).map_err(|_| INVALID)?;
             parsed.validate(d, aid)?;
@@ -456,6 +459,9 @@ async fn lifecycle(
                     .bind(pk)
                     .fetch_optional(&mut *db)
                     .await?;
+            if op == "stop" {
+                uploads::declare(db, d, pk, files, old.is_some()).await?;
+            }
             if let Some(previous) = old {
                 checked(previous == hash, CONFLICT)?;
                 if phase == "SETTLING"
@@ -482,7 +488,7 @@ async fn lifecycle(
                         .execute(&mut *db)
                         .await?;
                 } else {
-                    query("UPDATE attempts SET phase='SETTLING',capacity='RELEASED' WHERE id=?")
+                    query("UPDATE attempts SET phase='SETTLING',capacity='RELEASED',expires_at=UTC_TIMESTAMP(6)+INTERVAL 24 HOUR WHERE id=?")
                         .bind(pk)
                         .execute(&mut *db)
                         .await?;
@@ -534,6 +540,7 @@ async fn lifecycle(
                 let files = &parsed.artifacts;
                 let mut unique = std::collections::HashSet::new();
                 checked(files.len() <= 256, INVALID)?;
+                uploads::require_sealed(db, pk, files).await?;
                 let mut verified = true;
                 for file in files {
                     let expected = hex::decode(file).map_err(|_| INVALID)?;

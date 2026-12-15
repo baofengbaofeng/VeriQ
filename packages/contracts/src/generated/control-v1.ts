@@ -13,6 +13,17 @@ export interface Claim {
     availableSlots: number;
     capabilities: Capabilities;
 }
+export interface UploadDeclaration {
+    sha256: string;
+    size: number;
+}
+export interface UploadCursor {
+    size: number;
+    offset: number;
+    chunks: string[];
+    chunkSize: 1048576;
+    complete: boolean;
+}
 export const claimSchema = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Claim",
@@ -87,6 +98,67 @@ export const claimSchema = {
                     ]
                 }
             }
+        }
+    }
+} as const;
+export const uploadSchema = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "UploadDeclaration",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "sha256",
+        "size"
+    ],
+    "properties": {
+        "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 134217728
+        }
+    }
+} as const;
+export const uploadCursorSchema = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "UploadCursor",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "size",
+        "offset",
+        "chunks",
+        "chunkSize",
+        "complete"
+    ],
+    "properties": {
+        "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 134217728
+        },
+        "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 134217728
+        },
+        "chunks": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+            }
+        },
+        "chunkSize": {
+            "type": "integer",
+            "const": 1048576
+        },
+        "complete": {
+            "type": "boolean"
         }
     }
 } as const;

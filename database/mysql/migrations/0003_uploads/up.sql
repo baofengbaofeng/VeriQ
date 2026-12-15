@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS uploads (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    public_id VARCHAR(45) NOT NULL UNIQUE COMMENT 'Private staging namespace',
+    attempt_id BIGINT NOT NULL COMMENT 'Attempt holding the verified stop receipt',
+    digest BINARY(32) NOT NULL COMMENT 'Immutable expected full SHA-256',
+    size_bytes BIGINT NOT NULL COMMENT 'Declared size' CHECK (size_bytes BETWEEN 1 AND 134217728),
+    confirmed_bytes BIGINT NOT NULL DEFAULT 0 COMMENT 'Contiguous verified prefix',
+    chunks JSON NOT NULL COMMENT 'Ordered SHA-256 values, including any in-flight part',
+    sealed TINYINT NOT NULL DEFAULT 0 COMMENT 'Full artifact published' CHECK (sealed IN (0,1)),
+    cleanup_at DATETIME(6) NULL COMMENT 'Temporary object sweep eligibility or retry deadline',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Staging objects retired' CHECK (deleted IN (0,1)),
+    created_by BIGINT NOT NULL DEFAULT 0 COMMENT 'Runtime identity',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Created at',
+    updated_by BIGINT NOT NULL DEFAULT 0 COMMENT 'Updating principal or system zero',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Updated at',
+    CONSTRAINT ck_uploads_prefix CHECK (confirmed_bytes BETWEEN 0 AND size_bytes),
+    UNIQUE(workspace_id,id),
+    UNIQUE(attempt_id,digest),
+    INDEX ix_uploads_cleanup(deleted,cleanup_at),
+    CONSTRAINT fk_uploads_attempt FOREIGN KEY(workspace_id,attempt_id) REFERENCES attempts(workspace_id,id)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Stopped attempt upload progress';

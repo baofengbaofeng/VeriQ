@@ -152,6 +152,7 @@ pub async fn register(
     let mut slots = Vec::new();
     let max_slot = active
         .iter()
+        .filter(|r| !r.released)
         .map(|r| r.slot)
         .chain(pending)
         .max()
@@ -159,7 +160,7 @@ pub async fn register(
         .max(settings.limit);
     ensure!(max_slot <= 8, "invalid slot in journal");
     for slot in 1..=max_slot {
-        if let Some(r) = active.iter().find(|r| r.slot == slot) {
+        if let Some(r) = active.iter().find(|r| !r.released && r.slot == slot) {
             let assignment = r.assignment()?;
             let state = if r.phase == "QUARANTINED" {
                 "quarantined"
@@ -219,7 +220,7 @@ impl Coordinator {
                     .active()
                     .await?
                     .into_iter()
-                    .find(|r| r.slot == slot)
+                    .find(|r| !r.released && r.slot == slot)
                     .context("slot empty")?;
                 let a = record.assignment()?;
                 ensure!(
@@ -261,10 +262,10 @@ impl Coordinator {
         for n in 1..=self
             .settings
             .limit
-            .max(records.last().map_or(0, |r| r.slot))
+            .max(records.iter().rfind(|r| !r.released).map_or(0, |r| r.slot))
             .max(pending.unwrap_or(0))
         {
-            if let Some(r) = records.iter().find(|r| r.slot == n) {
+            if let Some(r) = records.iter().find(|r| !r.released && r.slot == n) {
                 let a = r.assignment()?;
                 let mut slot = json!({"slot":n,"state":r.state(),"name":a.title,"attempt":a.attempt_id,
                     "generation":a.fencing_token.parse::<u64>()?,"startedAt":r.started});

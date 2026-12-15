@@ -19,3 +19,18 @@ pub struct Claim {
     pub available_slots: u8,
     pub capabilities: Capabilities,
 }
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadDeclaration {
+    pub sha256: String,
+    pub size: i64,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadCursor {
+    pub size: i64,
+    pub offset: i64,
+    pub chunks: Vec<String>,
+    pub chunk_size: i64,
+    pub complete: bool,
+}

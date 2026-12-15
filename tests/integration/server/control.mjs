@@ -1,4 +1,5 @@
 // Run against two API processes sharing an isolated, freshly bootstrapped database.
+import { isolatedApi } from "../distributed/isolated-api.mjs";
 import { strict as assert } from "node:assert";
 import { randomUUID, createHash } from "node:crypto";
 const [a, b] = [process.env.VERIQ_A, process.env.VERIQ_B];
@@ -154,23 +155,23 @@ const second = await post(b, { ...claim, requestId: randomUUID() });
 const endpoint = "runtime/attempts/" + second.attemptId + "/";
 const current = { sessionEpoch, fencingToken: second.fencingToken, leaseToken: second.leaseToken };
 await call(a, endpoint + "activate", device.token, current);
-const bytes = Buffer.from("frozen evidence " + randomUUID());
-const digest = createHash("sha256").update(bytes).digest("hex");
-const url = endpoint + "artifacts/" + digest;
 const headers = {
     "x-veriq-instance": instance,
     authorization: "Bearer " + device.token,
     "x-lease-token": second.leaseToken,
     "x-fencing-token": second.fencingToken,
 };
-const upload = (body) => fetch(a + "/api/v1/" + url, { method: "PUT", headers, body });
-assert.equal((await upload("wrong")).status, 422);
-assert.equal((await upload(bytes)).status, 200);
-const read = await fetch(b + "/api/v1/reports/" + second.attemptId + "/artifacts/" + digest, {
-    headers: { authorization: "Bearer " + token },
-});
-assert.equal(read.status, 200);
-assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
+// Unrestricted single-shot uploads would bypass the immutable stop declaration.
+assert.equal(
+    (
+        await fetch(a + "/api/v1/" + endpoint + "artifacts/" + "a".repeat(64), {
+            method: "PUT",
+            headers,
+            body: "anything",
+        })
+    ).status,
+    404,
+);
 const stoppedB = {
     ...proof,
     sequence: 1,
@@ -178,13 +179,94 @@ const stoppedB = {
     nonce: second.nonce,
     fence: Number(second.fencingToken),
 };
-await call(b, endpoint + "stop", device.token, { ...current, proof: stoppedB });
-await call(a, endpoint + "complete", device.token, {
-    ...current,
-    outcome: "ERROR",
-    manifest: { artifacts: [digest], eventCount: 0 },
-});
-assert.equal((await upload(bytes)).status, 409);
+// F19. Bind the digest and total to a verified stop. A torn upload is never a readable artifact.
+const block = Buffer.alloc(1024 * 1024, 7);
+const tail = Buffer.from(randomUUID());
+const parts = process.env.VERIQ_TEST_LARGE_UPLOAD === "1" ? 33 : 1;
+const whole = Buffer.concat([...Array(parts).fill(block), tail]);
+const nextChunk = whole.subarray(block.length, 2 * block.length);
+const sha = (buf) => createHash("sha256").update(buf).digest("hex");
+const hash = sha(whole);
+const route = "/api/v1/uploads/" + second.attemptId + "/" + hash;
+const evidence = "/api/v1/reports/" + second.attemptId + "/artifacts/" + hash;
+const access = { headers: { authorization: "Bearer " + token } };
+const cursor = async (base) => {
+    const response = await fetch(base + route, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+};
+const put = (base, offset, chunk, sum = sha(chunk)) =>
+    fetch(base + route, {
+        method: "PUT",
+        headers: {
+            ...headers,
+            "content-type": "application/octet-stream",
+            "x-upload-offset": String(offset),
+            "x-chunk-sha256": sum,
+        },
+        body: chunk,
+    });
+const seal = (base) => fetch(base + route, { method: "POST", headers });
+const stop = { ...current, proof: stoppedB, uploads: [{ sha256: hash, size: whole.length }] };
+assert.equal((await put(a, 0, block)).status, 409);
+await call(a, endpoint + "stop", device.token, { ...stop, uploads: [{ sha256: hash, size: -1 }] }, 422);
+await call(a, endpoint + "stop", device.token, { ...stop, uploads: [...stop.uploads, ...stop.uploads] }, 422);
+const released = await call(b, endpoint + "stop", device.token, stop);
+assert.equal(released.capacity, "RELEASED");
+assert.equal(released.phase, "SETTLING");
+await call(a, endpoint + "stop", device.token, stop);
+await call(a, endpoint + "stop", device.token, { ...stop, uploads: [] }, 409);
+assert.equal((await fetch(a + route, { headers: { ...headers, "x-lease-token": randomUUID() } })).status, 409);
+assert.equal((await fetch(a + route, { headers: { ...headers, "x-fencing-token": "99999" } })).status, 409);
+assert.equal((await put(a, block.length, tail)).status, 409);
+assert.equal((await put(a, 0, block, sha(tail))).status, 422);
+assert.equal((await cursor(b)).offset, 0);
+const twin = await Promise.all([put(a, 0, block), put(b, 0, block)]);
+assert.deepEqual(
+    twin.map((r) => r.status),
+    [200, 200],
+);
+assert.equal((await put(b, 0, Buffer.alloc(block.length, 1))).status, 409);
+assert.equal((await cursor(a)).offset, block.length);
+assert.equal((await seal(b)).status, 409);
+assert.equal((await fetch(b + evidence, access)).status, 404);
+const submit = { ...current, outcome: "ERROR", manifest: { artifacts: [hash], eventCount: 0 } };
+await call(a, endpoint + "complete", device.token, submit, 409);
+if (process.env.VERIQ_S3_BUCKET) {
+    const pulse = setInterval(() => call(a, "runtime/presence", device.token, {}), 4000);
+    try {
+        await isolatedApi(async ({ api, bucket }) => {
+            bucket.disconnect();
+            assert.equal((await put(api, block.length, nextChunk)).status, 503);
+            assert.equal((await cursor(b)).offset, block.length);
+            assert.equal((await fetch(b + evidence, access)).status, 404);
+            bucket.restore();
+            console.log("PASS S3 connection loss preserved the confirmed offset without publishing partial bytes");
+        });
+    } finally {
+        clearInterval(pulse);
+    }
+}
+for (let n = 1; n <= parts; n++) {
+    if (n % 4 === 1) await call(a, "runtime/presence", device.token, {});
+    const start = n * block.length;
+    const segment = whole.subarray(start, start + block.length);
+    assert.equal((await put(n % 2 ? b : a, start, segment)).status, 200);
+}
+assert.equal((await cursor(a)).offset, whole.length);
+assert.equal((await fetch(a + evidence, access)).status, 404);
+assert.equal((await seal(a)).status, 200);
+assert.equal((await seal(b)).status, 200);
+assert.equal((await cursor(b)).complete, true);
+assert.equal((await cursor(b)).chunks.length, parts + 1);
+await call(b, endpoint + "complete", device.token, { ...submit, manifest: { artifacts: [], eventCount: 0 } }, 409);
+const verified = await fetch(b + evidence, access);
+assert.equal(verified.status, 200);
+assert.deepEqual(Buffer.from(await verified.arrayBuffer()), whole);
+await call(a, endpoint + "complete", device.token, submit);
+assert.equal((await put(b, block.length, tail)).status, 409);
+console.log("PASS stopped upload, duplicate chunk, tamper rejection, cross-node resume, final digest and replay");
+
 console.log("PASS object read from alternate API, invalid and late uploads denied");
 
 // F21. A second employee can use this personal device only after an

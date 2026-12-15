@@ -411,7 +411,7 @@ impl Attempt<'_> {
             .filter_map(|name| {
                 let path = self.dir.join("evidence").join(name);
                 let meta = path.symlink_metadata().ok()?;
-                if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
+                if !meta.is_file() || meta.len() == 0 || meta.len() > 128 * 1024 * 1024 {
                     return None;
                 }
                 let mut digest = Sha256::new();

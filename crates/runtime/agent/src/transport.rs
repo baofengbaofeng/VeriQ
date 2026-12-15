@@ -169,7 +169,7 @@ impl Api {
             tracing::info!(target:"veriq.runtime",tag="_com_http_success",cspanid=ctx.span_id(),
             uri=op,method=method,proc_time=start.elapsed().as_secs_f64(),errno=status)
         });
-        if status == 204 || method == "PUT" {
+        if status == 204 {
             return Ok(None);
         }
         let mut response = res?;
@@ -258,15 +258,36 @@ impl Api {
             self.send(req, op, "POST").await?.unwrap_or_default(),
         )?)
     }
-    pub async fn upload(&self, a: &Assignment, hash: &str, bytes: Vec<u8>) -> Result<()> {
-        let req = self
-            .upload
-            .put(self.path(&format!("attempts/{}/artifacts/{hash}", a.attempt_id)))
+    pub async fn transfer(
+        &self,
+        a: &Assignment,
+        hash: &str,
+        op: crate::uploads::Operation,
+    ) -> Result<crate::uploads::Cursor> {
+        use crate::uploads::Operation;
+        let url = format!("{}/api/v1/uploads/{}/{hash}", self.server, a.attempt_id);
+        let (req, method) = match op {
+            Operation::Query => (self.upload.get(url), "GET"),
+            Operation::Put { offset, sum, bytes } => (
+                self.upload
+                    .put(url)
+                    .header("content-type", "application/octet-stream")
+                    .header("x-upload-offset", offset)
+                    .header("x-chunk-sha256", sum)
+                    .body(bytes),
+                "PUT",
+            ),
+            Operation::Seal => (
+                self.upload.post(url).timeout(Duration::from_secs(180)),
+                "POST",
+            ),
+        };
+        let req = req
             .header("x-lease-token", &a.lease_token)
-            .header("x-fencing-token", &a.fencing_token)
-            .body(bytes);
-        self.send(req, "artifacts", "PUT").await?;
-        Ok(())
+            .header("x-fencing-token", &a.fencing_token);
+        Ok(serde_json::from_value(
+            self.send(req, "uploads", method).await?.unwrap_or_default(),
+        )?)
     }
 }
 

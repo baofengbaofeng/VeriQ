@@ -7,6 +7,7 @@ mod preferences;
 mod protocol;
 mod runtime;
 mod storage;
+mod uploads;
 use axum::{
     Json, Router,
     body::Bytes,
@@ -262,6 +263,7 @@ async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
         }
         ("POST", ["login"]) => auth::login(r).await,
         ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
+        (_, ["uploads", aid, hash]) => uploads::dispatch(r, aid, hash).await,
         (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
         ("GET", ["reports", attempt, "artifacts", hash]) => {
             storage::download(r, attempt, hash).await

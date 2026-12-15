@@ -16,6 +16,7 @@ pub struct Journal(pub SqlitePool);
 #[derive(sqlx::FromRow)]
 pub struct Record {
     pub slot: u32,
+    pub released: bool,
     pub assignment: String,
     pub phase: String,
     pub identity: Option<String>,
@@ -67,8 +68,21 @@ impl Journal {
             ))
             .execute(&mut *tx)
             .await?;
-        } else {
-            ensure!(version == 1, "unsupported runtime schema");
+        }
+        ensure!((0..=3).contains(&version), "unsupported runtime schema");
+        if version < 2 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        if version < 3 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0003_slot_release/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
         }
         let checks: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
             .fetch_all(&mut *tx)
@@ -107,7 +121,7 @@ impl Journal {
         Ok(())
     }
     pub async fn reserve(&self, slot: u32, request: &str) -> Result<()> {
-        let result=sqlx::query("INSERT INTO pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempt_journal WHERE slot=? AND phase!='CLOSED')")
+        let result=sqlx::query("INSERT INTO pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempt_journal WHERE slot=? AND phase!='CLOSED' AND released=0)")
           .bind(slot).bind(request).bind(digest(request)).bind(slot).execute(&self.0).await?;
         ensure!(result.rows_affected() == 1, "slot occupied");
         Ok(())
@@ -175,6 +189,11 @@ impl Journal {
             .bind(body.to_string()).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"duplicate terminal");
         Ok(())
     }
+    pub async fn release_slot(&self, id: Uuid) -> Result<()> {
+        ensure!(sqlx::query("UPDATE attempt_journal SET released=1,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL")
+            .bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"release without stop");
+        Ok(())
+    }
     pub async fn event(&self, id: Uuid, sequence: i64) -> Result<()> {
         sqlx::query(
             "UPDATE attempt_journal SET sequence=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
@@ -230,9 +249,30 @@ mod tests {
         assert!(db.register(request, Some(&a)).await.is_err());
         assert!(db.pending().await?.is_some());
         db.register(request, None).await?;
+        assert!(db.release_slot(a.attempt_id).await.is_err());
         db.quarantine(a.attempt_id).await?;
         assert!(db.close(a.attempt_id, Some("receipt")).await.is_err());
         assert!(db.reserve(1, request).await.is_err());
+        db.stopped(a.attempt_id, &json!({"proof":"persisted"}))
+            .await?;
+        assert!(db.reserve(1, request).await.is_err());
+        db.release_slot(a.attempt_id).await?;
+        db.0.close().await;
+        let db = Journal::open(&root).await?;
+        let mut next = a.clone();
+        next.attempt_id = Uuid::new_v4();
+        db.reserve(1, request).await?;
+        db.register(request, Some(&next)).await?;
+        let records = db.active().await?;
+        assert_eq!(records.len(), 2);
+        assert_eq!(records.iter().filter(|r| !r.released).count(), 1);
+        db.release_slot(a.attempt_id).await?;
+        db.close(a.attempt_id, Some("late-upload-receipt")).await?;
+        assert!(db.reserve(1, request).await.is_err());
+        assert_eq!(
+            db.active().await?[0].assignment()?.attempt_id,
+            next.attempt_id
+        );
         Ok(())
     }
 }

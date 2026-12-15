@@ -37,6 +37,7 @@ fn process(stat: &str) -> Option<Process> {
 pub fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
     records
         .iter()
+        .filter(|r| !r.released)
         .filter_map(|r| {
             let id = r.assignment().ok()?.attempt_id;
             let ready: Value = serde_json::from_str(r.identity.as_ref()?).ok()?;

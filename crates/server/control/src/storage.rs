@@ -1,46 +1,5 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
-async fn authorize(db: &mut Db, r: &Request<'_>, aid: &str) -> Result<(i64, i64)> {
-    let d = runtime::device(db, r).await?;
-    let a = runtime::attempt(
-        db,
-        &d,
-        aid,
-        header(r.headers, "x-fencing-token").ok_or(UNAUTH)?,
-        Some(header(r.headers, "x-lease-token").ok_or(UNAUTH)?),
-    )
-    .await?;
-    checked(
-        runtime::active(&a)
-            && matches!(
-                a.get::<String, _>("phase").as_str(),
-                "ACTIVATED" | "RUNNING"
-            ),
-        CONFLICT,
-    )?;
-    Ok((d.w, a.get("id")))
-}
-pub(super) async fn upload(r: &Request<'_>, aid: &str, hash: &str) -> Result<Response> {
-    let aid = Uuid::parse_str(aid).map_err(|_| INVALID)?.to_string();
-    let mut tx = r.app.pool.begin().await?;
-    let (w, pk) = authorize(&mut tx, r, &aid).await?;
-    tx.commit().await?;
-    let bytes = r.body.to_vec();
-    let (bytes, computed) = tokio::task::spawn_blocking(move || {
-        let h = digest(&bytes);
-        (bytes, h)
-    })
-    .await
-    .map_err(|_| BUSY)?;
-    checked(hex::encode(&computed) == hash, INVALID)?;
-    let key = format!("{w}/{aid}/{hash}");
-    r.app.store.put(&key, &bytes).await?;
-    let mut tx = r.app.pool.begin().await?;
-    checked(authorize(&mut tx, r, &aid).await? == (w, pk), FORBIDDEN)?;
-    query("INSERT INTO artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id").bind(w).bind(id()).bind(pk).bind(computed).bind(bytes.len() as i64).bind(key).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(response(json!({"sha256":hash})))
-}
 pub(super) async fn download(r: &Request<'_>, aid: &str, hash: &str) -> Result<Response> {
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
@@ -136,7 +95,7 @@ impl Store {
         }
         Ok(())
     }
-    async fn put(&self, key: &str, bytes: &[u8]) -> Result<()> {
+    pub(super) async fn put(&self, key: &str, bytes: &[u8]) -> Result<()> {
         match self {
             Self::Local(root) => {
                 let target = root.join(key);
@@ -166,7 +125,21 @@ impl Store {
         }
         Ok(())
     }
-    async fn get(&self, key: &str) -> Result<Vec<u8>> {
+    pub(super) async fn remove_part(&self, key: &str) -> Result<()> {
+        match self {
+            Self::Local(root) => match tokio::fs::remove_file(root.join(key)).await {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(_) => Err(BUSY),
+            },
+            #[cfg(feature = "s3")]
+            Self::Bucket(s3) => match s3.delete(&key.into()).await {
+                Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
+                Err(_) => Err(BUSY),
+            },
+        }
+    }
+    pub(super) async fn get(&self, key: &str) -> Result<Vec<u8>> {
         checked(
             key.split('/')
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')),
@@ -179,7 +152,7 @@ impl Store {
             #[cfg(feature = "s3")]
             Self::Bucket(s3) => {
                 let result = s3.get(&key.into()).await.map_err(|_| BUSY)?;
-                checked(result.meta.size <= 32 * 1024 * 1024, BUSY)?;
+                checked(result.meta.size <= uploads::MAX_BYTES as u64, BUSY)?;
                 Ok(result.bytes().await.map_err(|_| BUSY)?.to_vec())
             }
         }

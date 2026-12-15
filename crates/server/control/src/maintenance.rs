@@ -19,7 +19,8 @@ const DDL: &str = concat!(
 );
 const DEVICE_ACCESS: &str =
     include_str!("../../../../database/mysql/migrations/0002_device_access/up.sql");
-const MIGRATIONS: [(i64, &str); 2] = [(1, DDL), (2, DEVICE_ACCESS)];
+const UPLOADS: &str = include_str!("../../../../database/mysql/migrations/0003_uploads/up.sql");
+const MIGRATIONS: [(i64, &str); 3] = [(1, DDL), (2, DEVICE_ACCESS), (3, UPLOADS)];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
@@ -299,6 +300,9 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     Ok(planned || !expired.is_empty())
 }
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
+    if uploads::cleanup(app).await.is_err() {
+        tracing::warn!(target:"veriq",event="upload.cleanup_failed");
+    }
     let delivered = veriq_delivery::deliver(&app.pool)
         .await
         .unwrap_or_else(|_| {

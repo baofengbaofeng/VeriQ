@@ -52,6 +52,9 @@ test(
         const heartbeats = new Set();
         const proofs = new Map();
         const files = new Set();
+        const uploads = new Map();
+        let lostChunk, interruptUpload;
+        let resumed = false;
         let report;
         let first;
         let lost;
@@ -84,10 +87,31 @@ test(
             for await (const chunk of req) chunks.push(chunk);
             const bytes = Buffer.concat(chunks);
             const send = (value) => res.end(JSON.stringify(value));
-            if (req.method === "PUT") {
-                assert.equal(op, digest(bytes));
-                files.add(op);
-                return send({});
+            if (parts[3] === "uploads") {
+                const id = parts.at(-2);
+                assert.ok(proofs.has(id), "attempt must stop before transferring bytes");
+                assert.equal(req.headers["x-lease-token"], assigned.get(id).leaseToken);
+                assert.equal(req.headers["x-fencing-token"], "1");
+                const status = uploads.get(id + op);
+                assert.ok(status);
+                if (req.method === "PUT") {
+                    assert.equal(Number(req.headers["x-upload-offset"]), status.offset);
+                    assert.equal(req.headers["x-chunk-sha256"], digest(bytes));
+                    status.chunks.push(digest(bytes));
+                    status.offset += bytes.length;
+                    if (!lostChunk && id === interruptUpload) {
+                        lostChunk = id + op;
+                        return req.socket.destroy();
+                    }
+                } else if (req.method === "POST") {
+                    assert.equal(status.size, status.offset);
+                    status.complete = true;
+                    files.add(op);
+                } else {
+                    assert.equal(req.method, "GET");
+                    if (lostChunk === id + op && status.offset > 0) resumed = true;
+                }
+                return send(status);
             }
             const body = JSON.parse(bytes);
             if (op === "presence") {
@@ -130,6 +154,16 @@ test(
                 assert.equal(body.proof.drained, true);
                 assert.equal(body.proof.attempt_id, id);
                 proofs.set(id, body.proof);
+                for (const { sha256, size } of body.uploads) {
+                    if (!uploads.has(id + sha256))
+                        uploads.set(id + sha256, {
+                            size,
+                            offset: 0,
+                            complete: false,
+                            chunks: [],
+                            chunkSize: 1024 * 1024,
+                        });
+                }
                 if (id === expired) {
                     if (!lostStop) {
                         lostStop = bytes;
@@ -149,8 +183,8 @@ test(
                 complete.set(id, body);
             }
             return send({
-                phase: op === "complete" ? "CLOSED" : "RUNNING",
-                capacity: op === "complete" ? "RELEASED" : "HELD",
+                phase: op === "complete" ? "CLOSED" : op === "stop" ? "SETTLING" : "RUNNING",
+                capacity: ["complete", "stop"].includes(op) ? "RELEASED" : "HELD",
                 cancel: false,
                 serverTime: new Date().toISOString(),
                 expiresAt: new Date(Date.now() + 60000).toISOString(),
@@ -230,6 +264,7 @@ test(
         });
         const a = assignment(30000);
         const b = assignment(12000);
+        interruptUpload = b.attemptId;
         pending.push(a, b);
         const firstExit = start();
         await until(async () => (await readdir(profile)).includes("agent.sock"));
@@ -245,10 +280,24 @@ test(
         const cancel = { slot: slot.slot, state: "running", attempt: slot.attempt, generation: slot.generation };
         assert.equal((await call("cancel", { ...cancel, generation: 2 })).ok, false);
         assert.equal((await call("cancel", cancel)).ok, true);
+        // The server stored the first chunk, but the old process never saw its acknowledgment.
+        await until(() => lostChunk);
+        const uploading = (await call("status")).data;
+        assert.ok(uploading.uploadBacklog > 0);
+        assert.ok(!uploading.slots.some((slot) => slot.attempt === b.attemptId));
+        assert.equal(complete.has(b.attemptId), false);
+        agent.kill("SIGKILL");
+        assert.deepEqual(await firstExit, [null, "SIGKILL"]);
+        const oldOwner = owner;
+        owner = undefined;
+        const resumedExit = start();
         await until(() => complete.size === 2);
+        assert.notEqual(owner, oldOwner);
+        assert.equal(assigned.size, 2, "resuming uploads must not reexecute browser work");
         assert.equal(complete.get(a.attemptId).outcome, "CANCELLED");
         assert.equal(complete.get(b.attemptId).outcome, "PASSED");
         assert.ok(heartbeats.has(b.attemptId));
+        assert.equal(resumed, true, "lost chunk acknowledgment must resume from server cursor");
         assert.equal(complete.get(b.attemptId).manifest.artifacts.length, 2);
         assert.ok(complete.get(b.attemptId).manifest.artifacts.every((hash) => files.has(hash)));
         assert.deepEqual(report, exported);
@@ -258,7 +307,7 @@ test(
         await call("resume");
         await until(async () => (await call("status")).data.running === 1);
         agent.kill("SIGKILL");
-        await firstExit;
+        await resumedExit;
         await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
         restarting = true;
         expired = c.attemptId;

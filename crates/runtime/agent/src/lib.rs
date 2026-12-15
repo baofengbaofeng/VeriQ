@@ -27,6 +27,7 @@ mod journal;
 mod offline;
 mod profile;
 mod transport;
+mod uploads;
 mod usage;
 
 use admission::{Metrics, Pressure, Settings};
@@ -92,7 +93,7 @@ impl Coordinator {
         !self.rt.api.revoked() && self.last_seen.elapsed() < Duration::from_secs(12)
     }
     fn capacity(&self, records: &[Record], pending: bool) -> (u32, u32, Option<&'static str>) {
-        let occupied = records.len() as u32 + u32::from(pending);
+        let occupied = records.iter().filter(|r| !r.released).count() as u32 + u32::from(pending);
         let uploads = records.iter().filter(|r| r.phase == "SETTLING").count() as u32;
         let (effective, resource) =
             self.pressure
@@ -289,7 +290,7 @@ impl Coordinator {
                 self.metrics,
                 self.sampled,
                 &self.settings,
-                records.len() as u32,
+                records.iter().filter(|r| !r.released).count() as u32,
             );
         }
         if self.in_flight.is_some() || self.next_claim > Instant::now() || !self.online() {
@@ -309,7 +310,7 @@ impl Coordinator {
                 return Ok(());
             }
             let slot = (1..=effective)
-                .find(|&n| records.iter().all(|r| r.slot != n))
+                .find(|&n| records.iter().all(|r| r.released || r.slot != n))
                 .context("no slot")?;
             let request = json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
             "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
