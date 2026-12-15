@@ -34,7 +34,7 @@ async function poll(label, read, timeout = 180000, interval = 500) {
     throw new Error(`Timed out waiting for ${label}`);
 }
 
-export async function control(origin, password) {
+export async function control(origin, password, workspaceId) {
     const server = new URL(origin);
     assert.ok(
         ["http:", "https:"].includes(server.protocol) &&
@@ -68,7 +68,11 @@ export async function control(origin, password) {
         if (now() < expires) return;
         const login = await api("login", { email: "admin@example.test", password }, 200, null);
         actor = login.token;
-        const id = login.workspaces[0].workspaceId;
+        const id = workspaceId ?? login.workspaces[0].workspaceId;
+        assert.ok(
+            login.workspaces.some((row) => row.workspaceId === id),
+            "Unknown benchmark workspace",
+        );
         if (workspace) assert.equal(id, workspace);
         workspace = id;
         expires = now() + 10 * 3600000;
