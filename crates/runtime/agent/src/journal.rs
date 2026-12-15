@@ -185,7 +185,7 @@ impl Journal {
         .await?;
         Ok(())
     }
-    pub async fn close(&self, id: Uuid, receipt: &str) -> Result<()> {
+    pub async fn close(&self, id: Uuid, receipt: Option<&str>) -> Result<()> {
         ensure!(sqlx::query("UPDATE attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING'")
           .bind(receipt).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"receipt without verified stop");
         Ok(())
@@ -231,7 +231,7 @@ mod tests {
         assert!(db.pending().await?.is_some());
         db.register(request, None).await?;
         db.quarantine(a.attempt_id).await?;
-        assert!(db.close(a.attempt_id, "receipt").await.is_err());
+        assert!(db.close(a.attempt_id, Some("receipt")).await.is_err());
         assert!(db.reserve(1, request).await.is_err());
         Ok(())
     }

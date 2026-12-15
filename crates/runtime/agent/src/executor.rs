@@ -277,8 +277,8 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
             )
             .await
     };
-    let reply = match finalize.await {
-        Ok(reply) => reply,
+    let (reply, reconciled) = match finalize.await {
+        Ok(reply) => (reply, false),
         Err(error) => {
             match error.downcast_ref::<Rejection>() {
                 Some(Rejection(409 | 410 | 422, _)) => {}
@@ -286,16 +286,21 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
             }
             // Reconciliation never restores a lease or starts another worker.
             a.lease_token.clear();
-            rt.api.call(&a, &rt.epoch, "reconcile", proof).await?
+            (rt.api.call(&a, &rt.epoch, "reconcile", proof).await?, true)
         }
     };
-    ensure!(reply.capacity == "RELEASED", "server retained capacity");
-    rt.db
-        .close(
-            a.attempt_id,
-            reply.receipt.as_deref().unwrap_or("RECONCILED"),
-        )
-        .await?;
+    // A stopped tree can release remote capacity before settlement. Only CLOSED
+    // is terminal. Preserve a null receipt for expired attempts reconciled as incomplete.
+    ensure!(
+        reply.phase == "CLOSED" && reply.capacity == "RELEASED",
+        "settlement still pending"
+    );
+    let receipt = reply.receipt.as_deref().filter(|v| !v.trim().is_empty());
+    if receipt.is_none() {
+        ensure!(reconciled, "completion not acknowledged");
+        tracing::warn!(target:"veriq.runtime",source="agent",event="attempt.incomplete",attempt=%a.attempt_id);
+    }
+    rt.db.close(a.attempt_id, receipt).await?;
     if path.exists() {
         tokio::fs::remove_file(path).await?;
     }

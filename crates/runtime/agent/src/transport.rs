@@ -85,6 +85,8 @@ pub struct Api {
     control: Client,
     upload: Client,
     pub server: String,
+    // Process-local, not persisted in a profile or inherited by the Supervisor.
+    instance: Uuid,
     token: Arc<String>,
     revoked: Arc<AtomicBool>,
     trace: TraceContext,
@@ -115,6 +117,7 @@ impl Api {
             control: client(5)?,
             upload: client(25)?,
             server: url.origin().ascii_serialization(),
+            instance: Uuid::new_v4(),
             token: Arc::new(token),
             revoked: Arc::default(),
             trace: TraceContext::new(),
@@ -138,7 +141,11 @@ impl Api {
             req = req.header(key, value);
         }
         let start = Instant::now();
-        let res = req.bearer_auth(self.token.as_str()).send().await;
+        let res = req
+            .header("x-veriq-instance", self.instance.to_string())
+            .bearer_auth(self.token.as_str())
+            .send()
+            .await;
         let status = res.as_ref().map_or(0, |r| r.status().as_u16());
         if !(200..300).contains(&status) {
             self.trace.span().in_scope(||tracing::error!(target:"veriq.runtime",tag="_com_http_failure",cspanid=ctx.span_id(),
@@ -176,6 +183,22 @@ impl Api {
             body.extend(chunk);
         }
         Ok(Some(serde_json::from_slice(&body)?))
+    }
+    pub async fn register(&self) -> Result<Presence> {
+        // The previous process may have crashed during a 15 second owner lease.
+        // Only presence can acquire ownership. Do not send work while waiting.
+        let started = boot_ms();
+        loop {
+            match self.presence().await {
+                Err(error)
+                    if boot_ms().saturating_sub(started) < 20_000
+                        && matches!(error.downcast_ref::<Rejection>(), Some(Rejection(409, _))) =>
+                {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                result => return result,
+            }
+        }
     }
     pub async fn presence(&self) -> Result<Presence> {
         let result = self

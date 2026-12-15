@@ -175,7 +175,7 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
         .bind(id)
         .execute(&rt.db.0)
         .await?;
-    rt.db.close(a.attempt_id, "LOCAL_EXPORT").await?;
+    rt.db.close(a.attempt_id, Some("LOCAL_EXPORT")).await?;
     Ok(true)
 }
 

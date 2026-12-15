@@ -68,7 +68,7 @@ struct Coordinator {
 }
 impl Coordinator {
     fn online(&self) -> bool {
-        !self.rt.api.revoked() && self.last_seen.elapsed() < Duration::from_secs(20)
+        !self.rt.api.revoked() && self.last_seen.elapsed() < Duration::from_secs(12)
     }
     fn capacity(&self, records: &[Record], pending: bool) -> (u32, u32, Option<&'static str>) {
         let occupied = records.len() as u32 + u32::from(pending);
@@ -98,7 +98,16 @@ impl Coordinator {
     async fn refresh(&mut self) -> Result<()> {
         let now = Instant::now();
         if self.presence.as_ref().is_some_and(|p| p.is_finished()) {
-            if let Ok(p) = self.presence.take().unwrap().await? {
+            let response = self.presence.take().unwrap().await?;
+            if let Err(error) = &response
+                && matches!(
+                    error.downcast_ref::<Rejection>(),
+                    Some(Rejection(401 | 403 | 409, _))
+                )
+            {
+                anyhow::bail!("device instance ownership lost");
+            }
+            if let Ok(p) = response {
                 ensure!(
                     p.runtime_id == self.rt.device
                         && p.workspace_id == self.workspace
@@ -332,7 +341,7 @@ pub async fn run() -> Result<()> {
     }
     let token = profile::secret(Path::new(&env::var("VERIQ_TOKEN_FILE")?))?;
     let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
-    let presence = api.presence().await?;
+    let presence = api.register().await?;
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
         .unwrap_or(env::current_exe()?.with_file_name("veriq-supervisor"))

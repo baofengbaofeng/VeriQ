@@ -55,10 +55,31 @@ test(
         let report;
         let first;
         let lost;
+        let owner, candidate, expired, lostStop;
+        let reconciles = 0;
+        let restarting = false;
         const server = createServer(async (req, res) => {
             assert.equal(req.headers.authorization, `Bearer ${token}`);
             const parts = req.url.split("/");
             const op = parts.at(-1);
+            const instance = req.headers["x-veriq-instance"];
+            assert.match(instance, /^[0-9a-f-]{36}$/);
+            if (!owner) {
+                assert.equal(op, "presence");
+                owner = instance;
+            }
+            if (restarting) {
+                assert.equal(op, "presence");
+                assert.notEqual(instance, owner);
+                if (!candidate) {
+                    candidate = instance;
+                    return res.writeHead(409).end();
+                }
+                assert.equal(candidate, instance);
+                owner = instance;
+                restarting = false;
+            }
+            assert.equal(instance, owner);
             const chunks = [];
             for await (const chunk of req) chunks.push(chunk);
             const bytes = Buffer.concat(chunks);
@@ -88,6 +109,20 @@ test(
                 return send(a);
             }
             const id = parts.at(-2);
+            if (op === "reconcile") {
+                assert.equal(id, expired);
+                assert.equal(body.leaseToken, undefined);
+                assert.deepEqual(body.proof, proofs.get(id));
+                reconciles++;
+                return send({
+                    phase: reconciles === 1 ? "SETTLING" : "CLOSED",
+                    capacity: "RELEASED",
+                    cancel: false,
+                    serverTime: new Date().toISOString(),
+                    expiresAt: new Date(Date.now() - 5000).toISOString(),
+                    receipt: null,
+                });
+            }
             assert.equal(body.leaseToken, assigned.get(id).leaseToken);
             assert.equal(body.fencingToken, "1");
             if (op === "heartbeat") heartbeats.add(id);
@@ -95,6 +130,14 @@ test(
                 assert.equal(body.proof.drained, true);
                 assert.equal(body.proof.attempt_id, id);
                 proofs.set(id, body.proof);
+                if (id === expired) {
+                    if (!lostStop) {
+                        lostStop = bytes;
+                        return req.socket.destroy();
+                    }
+                    assert.deepEqual(bytes, lostStop);
+                    return res.writeHead(409).end();
+                }
             }
             if (op === "complete") {
                 assert.ok(proofs.has(id));
@@ -106,7 +149,7 @@ test(
                 complete.set(id, body);
             }
             return send({
-                phase: "RUNNING",
+                phase: op === "complete" ? "CLOSED" : "RUNNING",
                 capacity: op === "complete" ? "RELEASED" : "HELD",
                 cancel: false,
                 serverTime: new Date().toISOString(),
@@ -217,9 +260,14 @@ test(
         agent.kill("SIGKILL");
         await firstExit;
         await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
+        restarting = true;
+        expired = c.attemptId;
         const lastExit = start();
-        await until(() => complete.has(c.attemptId));
-        assert.equal(complete.get(c.attemptId).outcome, "INCOMPLETE");
+        await until(() => reconciles === 2);
+        await until(async () => !(await call("status")).data.slots.some((slot) => slot.attempt === expired));
+        assert.equal(complete.has(expired), false);
+        const stopped = JSON.parse(await readFile(join(attempts, expired, "stopped.json")));
+        assert.equal(stopped.outcome, "INCOMPLETE");
         assert.equal(assigned.size, 3);
         agent.kill("SIGTERM");
         assert.equal((await lastExit)[0], 0);
