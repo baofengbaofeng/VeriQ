@@ -7,6 +7,15 @@ pub(super) fn collect_diagnostics(app: AppHandle, lines: Vec<String>) {
     app.exit(0);
 }
 
+#[tauri::command]
+pub(super) fn screenshot_count(app: AppHandle) -> usize {
+    use tauri::Manager;
+    app.webview_windows()
+        .keys()
+        .filter(|label| label.starts_with("screenshot-"))
+        .count()
+}
+
 #[test]
 #[ignore = "requires a compiled renderer, test token, isolated loopback API and virtual display"]
 fn native_console() {

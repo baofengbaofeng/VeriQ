@@ -25,6 +25,10 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     const employee = randomUUID();
     const owner = host ? randomUUID() : "local";
     const sample = Buffer.from("private-cloud-content");
+    const image = host
+        ? await readFile(new URL("../../../apps/desktop/src-tauri/icons/icon.png", import.meta.url))
+        : null;
+    const imageId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let reads = 0;
     let revoked = false;
     const server = createServer(async (req, res) => {
@@ -34,6 +38,10 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
                 .writeHead(200, { "content-type": "application/json" })
                 .end(JSON.stringify({ runtimeId: device, name: "local", online: true, engineId }));
         }
+        if (host && req.url === "/api/v1/logout") {
+            assert.equal(req.headers.authorization, "Bearer " + employee);
+            return res.writeHead(200, { "content-type": "application/json" }).end("{}");
+        }
         if (host && req.url.startsWith(`/api/v1/workspaces/${workspace}/runs/`)) {
             assert.equal(req.headers.authorization, "Bearer " + employee);
             const query = new URL(req.url, origin);
@@ -41,18 +49,21 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
                 query.pathname,
                 `/api/v1/workspaces/${workspace}/runs/${JSON.parse(payload).packageId}/report/artifacts`,
             );
+            const screenshot = query.searchParams.get("q") === imageId;
+            const source = screenshot ? image : sample;
             const entry = {
                 id: query.searchParams.get("q"),
                 attemptId: id,
-                kind: "BINARY",
+                kind: screenshot ? "SCREENSHOT" : "BINARY",
                 state: "AVAILABLE",
-                sizeBytes: sample.length,
-                sha256: createHash("sha256").update(sample).digest("hex"),
+                sizeBytes: source.length,
+                sha256: createHash("sha256").update(source).digest("hex"),
             };
             return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items: [entry] }));
         }
         if (host && req.url.includes("/artifacts/") && req.headers.authorization === "Bearer " + employee) {
             assert.ok(req.url.startsWith(`/api/v1/workspaces/${workspace}/attempts/${id}/artifacts/`));
+            if (req.url.endsWith("/" + imageId)) return res.writeHead(200).end(image);
             reads += 1;
             if (reads === 3) revoked = true;
             return res.writeHead(200).end(reads === 2 ? Buffer.alloc(sample.length) : sample);
@@ -213,6 +224,8 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "timeline",
             "artifacts",
             "viewer cannot stop",
+            "preview mismatch",
+            "isolated preview",
             "local save",
             "cloud save",
             "tampered",
@@ -222,6 +235,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "denied",
             "denied",
             "stopped",
+            "preview closed",
         ]);
         assert.equal(child.exitCode, 0);
         const saved = (await readdir(root)).filter((f) => f.startsWith("veriq-evidence-"));
@@ -247,7 +261,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
         assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS isolated preview with logout cleanup, confirmed stop and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
 });

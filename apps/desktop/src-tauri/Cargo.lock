@@ -4411,6 +4411,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "open",
+ "png",
  "reqwest 0.12.28",
  "rfd",
  "rustix",

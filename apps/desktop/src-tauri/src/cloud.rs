@@ -26,11 +26,15 @@ struct Slot {
 #[derive(Default)]
 pub struct Directory {
     pub(super) epoch: u64,
+    pub(super) screenshot: Option<WebviewWindow>,
     handles: BTreeMap<String, Arc<Slot>>,
 }
 impl Directory {
     pub fn clear(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
+        if let Some(window) = self.screenshot.take() {
+            let _ = window.destroy();
+        }
         for (_, slot) in std::mem::take(&mut self.handles) {
             slot.closed.notify_one();
         }

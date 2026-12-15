@@ -30,6 +30,7 @@ pub struct Input {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Action {
+    Preview,
     Save,
 }
 
@@ -252,9 +253,6 @@ async fn choose(window: &WebviewWindow, file: String) -> Option<PathBuf> {
     if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1") {
         return Some(PathBuf::from(std::env::var_os("VERIQ_PROFILE")?).join(file));
     }
-    if !crate::lifecycle::confirm(window,"原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?").await {
-        return None;
-    }
     rfd::AsyncFileDialog::new()
         .set_parent(window)
         .set_file_name(file)
@@ -273,14 +271,23 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
         input.authorize(&host, epoch).await?;
         (epoch, input.resolve(&host).await?)
     };
-    let Action::Save = input.action;
-    let Some(path) = choose(
-        &window,
-        format!("veriq-evidence-{}.{}", entry.id, entry.extension()?),
-    )
-    .await
-    else {
+    if matches!(input.action, Action::Preview) && entry.kind != "SCREENSHOT" {
+        return Err("SCREENSHOT_REQUIRED");
+    }
+    if !crate::lifecycle::confirm(&window,"原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?").await {
         return Ok(());
+    }
+    let path = match input.action {
+        Action::Save => match choose(
+            &window,
+            format!("veriq-evidence-{}.{}", entry.id, entry.extension()?),
+        )
+        .await
+        {
+            None => return Ok(()),
+            Some(path) => Some(path),
+        },
+        Action::Preview => None,
     };
     check(&window)?;
     let source = {
@@ -295,6 +302,29 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
         check(&window)?;
         input.authorize(&host, epoch).await?;
     }
+    let Some(path) = path else {
+        let html = tokio::task::spawn_blocking(move || {
+            entry.verify(&bytes)?;
+            crate::preview::decode(bytes)
+        })
+        .await
+        .map_err(|_| INVALID)??;
+        let viewer = crate::preview::create(&window, html).await?;
+        let mut host = session.lock().await;
+        if let Err(err) = input
+            .authorize(&host, epoch)
+            .await
+            .and_then(|_| check(&window))
+            .and_then(|_| viewer.show().map_err(|_| INVALID))
+        {
+            let _ = viewer.destroy();
+            return Err(err);
+        }
+        if let Some(previous) = host.streams.screenshot.replace(viewer) {
+            let _ = previous.destroy();
+        }
+        return Ok(());
+    };
     let (temp, path) = tokio::task::spawn_blocking(move || {
         entry.verify(&bytes)?;
         Result::Ok((stage(&path, &bytes)?, path))

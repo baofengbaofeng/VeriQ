@@ -1,4 +1,5 @@
 window.addEventListener("load", async () => {
+    if (window.__TAURI_INTERNALS__.metadata.currentWebview.label !== "main") return;
     const lines = [];
     const check = (condition, label) => {
         if (!condition) throw Error(label);
@@ -61,6 +62,13 @@ window.addEventListener("load", async () => {
             "viewer cannot stop",
         );
         const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
+        const preview = (local, id) => bridge.artifact({ local, runId, attemptId, artifactId: id, action: "preview" });
+        check(
+            (await preview(true, artifactId).then(() => "unexpected", String)) === "SCREENSHOT_REQUIRED",
+            "preview mismatch",
+        );
+        await preview(false, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        check((await window.__TAURI_INTERNALS__.invoke("screenshot_count")) === 1, "isolated preview");
         const save = (local) =>
             bridge.artifact({
                 local,
@@ -85,6 +93,11 @@ window.addEventListener("load", async () => {
         await bridge.lifecycle("stop");
         const stopped = (await bridge.state()).agent;
         check(stopped.pid === 0 && !stopped.online, "stopped");
+        await bridge.logout();
+        for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("screenshot_count")) > 0; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        check((await window.__TAURI_INTERNALS__.invoke("screenshot_count")) === 0, "preview closed");
     } catch (e) {
         lines.push("FAILED", String(e).slice(0, 80));
     }

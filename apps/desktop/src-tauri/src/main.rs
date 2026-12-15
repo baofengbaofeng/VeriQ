@@ -9,6 +9,7 @@ mod guides;
 mod ipc;
 mod lifecycle;
 mod operations;
+mod preview;
 mod recording;
 
 use ipc::{Command, Scope};
@@ -579,6 +580,7 @@ async fn lifecycle(window: WebviewWindow, session: Session<'_>, action: String) 
 fn desktop() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .register_uri_scheme_protocol("veriq", guides::guide)
+        .register_uri_scheme_protocol("evidence", preview::serve)
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "VeriQ", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show])?;
@@ -650,6 +652,8 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             login_cancel,
             logout,
             lifecycle,
+            #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
+            log_probe::screenshot_count,
             #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
             log_probe::collect_diagnostics
         ])
