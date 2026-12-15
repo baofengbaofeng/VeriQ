@@ -77,6 +77,8 @@ function controlResponse(path, current) {
     }
     if (path === "/setup") return { json: { initialized: current !== "/setup" } };
     if (path === "/account/preferences") return { json: { timeZone: "UTC", sorts: {} } };
+    if (path === "/notifications") return { json: data[path] };
+    if (path === `${base}/service-accounts`) return { json: paged() };
     if (path === "/workspaces") return { json: list(membership) };
     if (path === base) return { json: membership };
     if (path === `${base}/devices`)
@@ -160,12 +162,34 @@ async function deviceJourney(page, profile, capture, state) {
     await capture(page, profile, "device-empty", "Release empty filtered page");
 }
 
-export async function captureWeb({ playwright, root, clock, profiles, environment, capture, control = false }) {
+export async function captureWeb({
+    playwright,
+    root,
+    clock,
+    profiles,
+    environment,
+    capture,
+    control = false,
+    subset = false,
+}) {
     const dist = resolve(root, "web/dist");
     const pages = await readFile(resolve(root, "tests/e2e/WEB-PAGES.md"), "utf8");
     const routes = [...pages.matchAll(/^\| `(\/[^\x60]*)`/gm)].map((m) => m[1]);
     assert(routes.includes("/runtimes") && routes.includes("/login"));
+    // Compare the archived original and candidate under identical software
+    // rasterization. Preserve the historical default renderer independently.
+    if (subset && process.env.VERIQ_VISUAL_SOFTWARE === "1") {
+        environment.chromiumArgs = [
+            "--disable-gpu",
+            "--num-raster-threads=1",
+            "--disable-threaded-animation",
+            "--disable-threaded-scrolling",
+            "--disable-partial-raster",
+            "--force-color-profile=srgb",
+        ];
+    }
     const browser = await playwright.chromium.launch({
+        args: environment.chromiumArgs,
         executablePath: process.env.VERIQ_TEST_BROWSER || "/usr/bin/chromium",
     });
     environment.browser = browser.version();
@@ -195,7 +219,7 @@ export async function captureWeb({ playwright, root, clock, profiles, environmen
                 console.error("pageerror", state.route, error.message);
                 errors.push(state.route);
             });
-            for (const route of !control && profile === profiles[0] ? inventory : primary) {
+            for (const route of !subset && profile === profiles[0] ? inventory : primary) {
                 state.route = route;
                 const path = route.replace(/:\w+/, runtime.id);
                 await page.goto(origin + path, { waitUntil: "networkidle" });
@@ -210,7 +234,7 @@ export async function captureWeb({ playwright, root, clock, profiles, environmen
                 const name = route.slice(1).replace(/:\w+/, "missing").replaceAll("/", "-") || "root";
                 await capture(page, profile, name, `Navigate ${route}`);
                 if (profile !== profiles[0]) continue;
-                if (!control && route === "/runtimes") await deviceJourney(page, profile, capture, state);
+                if (!subset && route === "/runtimes") await deviceJourney(page, profile, capture, state);
                 if (route === "/login") {
                     await page.keyboard.press("Tab");
                     await page.keyboard.press("Enter");

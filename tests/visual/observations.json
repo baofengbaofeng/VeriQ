@@ -130,6 +130,14 @@
             }
         }
     },
+    "pairedWebControl": {
+        "revision": "a3ca7b8f6287564fa53ba6e21ce428d3231f43e8",
+        "scope": "Nine Web control states from a fresh production build and an archived 49dd5d4 production build. Fixed account, inbox, device and empty service accounts. UI05 remains open for other routes and native views.",
+        "software": "tests/visual/web-pair.sh compared the original to two candidate passes. All nine matched byte for byte including PNG, geometry, accessibility and focus. The original structure also matched the historical files.",
+        "defaultRenderer": "Six PNGs and all nine structures matched the historical baseline exactly. The language menu and the English and Chinese light device lists had 34, 8 and 11 differing pixels. Each RGBA value also occurred at its exact location in three original recaptures taken as a set. Maximum channel change was one. No threshold or mask applied. Strict comparison remains red.",
+        "review": "web/review/review.json",
+        "format": "Hashes are ordered by baseline, candidate and three original recaptures. Each pixel lists x, y, baseline RGBA, candidate RGBA and exact original recurrence. Amber marks recurrence and red marks new values."
+    },
     "desktop": {
         "scope": "Electron 45.3.1 source workbench in Xvfb. Tray creation and hide then menu restore exercised with KDE selected. Browser OAuth uses the local issuer and an isolated keyring.",
         "deviceAndEnroll": "Chromium renderer with a fixed offline state projection for controls hidden in source mode.",

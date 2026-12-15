@@ -13,9 +13,9 @@ import { captureDesktop } from "./desktop/scenarios/workbench.mjs";
 import { capturePanel } from "./desktop/scenarios/panel.mjs";
 
 const [target, directory, output] = process.argv.slice(2);
-if (!["web", "web-control", "desktop", "panel"].includes(target) || !directory || !output) {
+if (!["web", "web-reference", "web-control", "desktop", "panel"].includes(target) || !directory || !output) {
     throw Error(
-        "Usage: node tests/visual/capture.mjs web|web-control|desktop|panel <built source root> <new output directory>",
+        "Usage: node tests/visual/capture.mjs web|web-reference|web-control|desktop|panel <built source root> <new output directory>",
     );
 }
 const root = resolve(directory);
@@ -145,6 +145,21 @@ async function capture(page, profile, name, interaction) {
     console.log(key);
 }
 
-const run = { web: captureWeb, "web-control": captureWeb, desktop: captureDesktop, panel: capturePanel }[target];
-await run({ playwright, root, clock, profiles, environment, capture, control: target === "web-control" });
+const run = {
+    web: captureWeb,
+    "web-reference": captureWeb,
+    "web-control": captureWeb,
+    desktop: captureDesktop,
+    panel: capturePanel,
+}[target];
+await run({
+    playwright,
+    root,
+    clock,
+    profiles,
+    environment,
+    capture,
+    control: target === "web-control",
+    subset: target === "web-reference" || target === "web-control",
+});
 await writeFile(join(output, "inventory.json"), `${JSON.stringify({ environment, inventory }, null, 4)}\n`);
