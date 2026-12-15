@@ -203,6 +203,63 @@ for (const [name, properties] of Object.entries({
         additionalProperties: false,
         properties,
     });
+for (const base of [api + "admin/audit", ws + "audit"]) {
+    for (const options of [false, true]) {
+        const endpoint = base + (options ? "/options" : "");
+        path("get", endpoint);
+        const names = [
+            "page",
+            "size",
+            "q",
+            ...(base.startsWith(ws) ? [] : ["workspaceId"]),
+            ...(options
+                ? ["field"]
+                : [
+                      "sort",
+                      "source",
+                      "sources",
+                      "outcome",
+                      "outcomes",
+                      "actorId",
+                      "actorIds",
+                      "from",
+                      "to",
+                      "fromAt",
+                      "toAt",
+                      "period",
+                  ]),
+        ];
+        const auditParams = {
+            field: { type: "string", enum: ["actor", "workspace"] },
+            page: { type: "integer", minimum: 1, maximum: 10000000 },
+            size: { type: "integer", minimum: 1, maximum: 100 },
+            q: { type: "string", maxLength: 512 },
+            workspaceId: { type: "string", format: "uuid" },
+            actorId: { type: "string", format: "uuid" },
+            sort: { type: "string", enum: ["", "createdAt:asc", "createdAt:desc"] },
+            source: {
+                type: "string",
+                enum: ["domain", "anonymous", "cookie", "oauth", "device", "service", "mcp", "desktop", "cli", "ui"],
+            },
+            outcome: { type: "string", enum: ["success", "failure", "denied", "aborted"] },
+            period: { type: "string", enum: ["ALL", "24H", "7D", "30D", "12M"] },
+            from: { type: "string", format: "date" },
+            to: { type: "string", format: "date" },
+            fromAt: { type: "string", format: "date-time" },
+            toAt: { type: "string", format: "date-time" },
+        };
+        for (const name of ["actorId", "source", "outcome"])
+            auditParams[name + "s"] = { type: "array", items: auditParams[name], minItems: 1, maxItems: 100 };
+        for (const name of names)
+            paths[endpoint].get.parameters.push({
+                name,
+                in: "query",
+                required: name === "field",
+                schema: auditParams[name],
+                ...(auditParams[name].type === "array" ? { style: "form", explode: false } : {}),
+            });
+    }
+}
 const clientActions = {
     ui: [
         "viewAccount",

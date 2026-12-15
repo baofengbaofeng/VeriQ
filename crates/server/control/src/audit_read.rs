@@ -1,0 +1,380 @@
+//! All audit views, including suggestions and aggregates, read the same
+//! transaction and enforce the same scope before paging or filtering.
+use super::*;
+use chrono::{DateTime, Datelike, Days, Months, NaiveDate, TimeDelta, Timelike, Utc};
+use sqlx::{MySql, QueryBuilder};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+struct Filters {
+    page: Option<i64>,
+    size: Option<i64>,
+    q: String,
+    sort: String,
+    period: Option<String>,
+    field: Option<String>,
+    workspace_id: Option<Uuid>,
+    actor_id: Option<String>,
+    actor_ids: Option<String>,
+    source: Option<String>,
+    sources: Option<String>,
+    outcome: Option<String>,
+    outcomes: Option<String>,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    from_at: Option<DateTime<Utc>>,
+    to_at: Option<DateTime<Utc>>,
+}
+fn midnight(date: NaiveDate) -> NaiveDateTime {
+    date.and_time(chrono::NaiveTime::MIN)
+}
+fn window(f: &mut Filters, now: NaiveDateTime) -> Result<()> {
+    checked(
+        !(f.from.is_some() && f.from_at.is_some() || f.to.is_some() && f.to_at.is_some()),
+        INVALID,
+    )?;
+    if let Some(date) = f.from {
+        f.from_at = Some(midnight(date).and_utc());
+    }
+    if let Some(date) = f.to {
+        f.to_at = Some(midnight(date).and_utc());
+    }
+    let days = match f.period.as_deref() {
+        None | Some("ALL") => None,
+        Some("24H") => Some(1),
+        Some("7D") => Some(7),
+        Some("30D") => Some(30),
+        Some("12M") => Some(366),
+        _ => return Err(INVALID),
+    };
+    if let Some(days) = days {
+        let end = *f.to_at.get_or_insert(now.and_utc());
+        let start = if days == 366 {
+            end.checked_sub_months(Months::new(12))
+        } else {
+            end.checked_sub_days(Days::new(days))
+        };
+        let first = *f.from_at.get_or_insert(start.ok_or(INVALID)?);
+        checked(
+            end - first <= TimeDelta::days(if days == 1 { 1 } else { days as i64 + 1 }),
+            INVALID,
+        )?;
+    }
+    for bound in [f.from_at, f.to_at].into_iter().flatten() {
+        checked((1000..=9999).contains(&bound.year()), INVALID)?;
+    }
+    checked(
+        !matches!((f.from_at,f.to_at),(Some(a),Some(b)) if a>=b),
+        INVALID,
+    )
+}
+fn choices<'a>(
+    single: &'a Option<String>,
+    many: &'a Option<String>,
+    allowed: &[&str],
+) -> Result<Vec<&'a str>> {
+    checked(single.is_none() || many.is_none(), INVALID)?;
+    let Some(s) = single.as_ref().or(many.as_ref()) else {
+        return Ok(vec![]);
+    };
+    let values: Vec<_> = s.split(',').collect();
+    checked(
+        values.len() <= 100
+            && (single.is_none() || values.len() == 1)
+            && values.iter().all(|v| {
+                if allowed.is_empty() {
+                    Uuid::parse_str(v).is_ok()
+                } else {
+                    allowed.contains(v)
+                }
+            }),
+        INVALID,
+    )?;
+    Ok(values)
+}
+
+// Never return database keys, request fingerprints, delivery identifiers or
+// raw request context. Some system actions have no public account principal.
+const RECORDS:&str="WITH records AS (
+ SELECT o.public_id AS pid,o.workspace_id,o.source,o.action,o.occurred_at AS seen,
+ CASE SUBSTRING_INDEX(o.action,'.',2) WHEN 'ui.403' THEN 'denied' WHEN 'desktop.403' THEN 'denied'
+ WHEN 'ui.499' THEN 'aborted' WHEN 'desktop.499' THEN 'aborted'
+ WHEN 'ui.400' THEN 'failure' WHEN 'desktop.400' THEN 'failure' ELSE 'success' END AS outcome,
+ o.account_id,NULL AS device,NULL AS target FROM client_observations o WHERE o.deleted=0
+ UNION ALL
+ SELECT e.public_id,e.workspace_id,'domain',e.operation,e.created_at,
+ CASE WHEN e.operation IN ('FAILED','attempt.expired') THEN 'failure' ELSE 'success' END,
+ COALESCE(a.id,internal_actor.id),d.public_id,IF(IS_UUID(e.target),e.target,NULL)
+ FROM audit_events e LEFT JOIN accounts a ON a.public_id=e.actor
+ LEFT JOIN accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,NULL) AS UNSIGNED)
+ LEFT JOIN runtimes d ON d.workspace_id=e.workspace_id AND d.public_id=e.actor WHERE e.deleted=0
+), visible AS (
+ SELECT r.pid,r.source,r.action,r.seen,r.outcome,r.target,COALESCE(a.public_id,r.device) AS actor,
+ p.display_name AS actor_name,w.name AS workspace_name,w.public_id AS wid
+ FROM records r LEFT JOIN workspaces w ON w.id=r.workspace_id
+ LEFT JOIN accounts a ON a.id=r.account_id LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
+ WHERE TRUE";
+
+struct View<'a> {
+    f: &'a Filters,
+    security: bool,
+    scope: Option<String>,
+    actors: Vec<&'a str>,
+    sources: Vec<&'a str>,
+    outcomes: Vec<&'a str>,
+}
+impl View<'_> {
+    fn sql(&self, select: &str) -> QueryBuilder<'static, MySql> {
+        let mut q = QueryBuilder::new(RECORDS);
+        if !self.security {
+            q.push(" AND r.outcome='success'");
+        }
+        if let Some(w) = &self.scope {
+            q.push(" AND w.public_id=").push_bind(w.clone());
+        }
+        q.push("), filtered AS (SELECT * FROM visible WHERE TRUE");
+        for (key, items) in [
+            ("actor", &self.actors),
+            ("source", &self.sources),
+            ("outcome", &self.outcomes),
+        ] {
+            if !items.is_empty() {
+                q.push(" AND ").push(key).push(" IN (");
+                let mut list = q.separated(",");
+                for v in items {
+                    list.push_bind((*v).to_string());
+                }
+                q.push(")");
+            }
+        }
+        if let Some(t) = self.f.from_at {
+            q.push(" AND seen>=").push_bind(t.naive_utc());
+        }
+        if let Some(t) = self.f.to_at {
+            q.push(" AND seen<").push_bind(t.naive_utc());
+        }
+        if self.f.field.is_none() && !self.f.q.is_empty() {
+            q.push(" AND LOCATE(LOWER(")
+                .push_bind(self.f.q.clone())
+                .push("),LOWER(CONCAT_WS(' ',action,actor,target)))>0");
+        }
+        q.push(") ").push(select);
+        q
+    }
+}
+
+async fn series(
+    view: &View<'_>,
+    db: &mut Db,
+    unit: &str,
+    first: Option<NaiveDateTime>,
+    end: Option<NaiveDateTime>,
+) -> Result<Vec<Value>> {
+    let format = match unit {
+        "hour" => "%Y-%m-%d %H:00:00",
+        "month" => "%Y-%m-01 00:00:00",
+        _ => "%Y-%m-%d 00:00:00",
+    };
+    let mut q=view.sql(&format!("SELECT CAST(DATE_FORMAT(seen,'{format}') AS DATETIME) AS bucket,COUNT(*) AS n FROM filtered WHERE TRUE"));
+    if let Some(t) = first {
+        q.push(" AND seen>=").push_bind(t);
+    }
+    if let Some(t) = end {
+        q.push(" AND seen<").push_bind(t);
+    }
+    q.push(" GROUP BY bucket ORDER BY bucket");
+    let mut points: BTreeMap<NaiveDateTime, i64> = q
+        .build()
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|r| (r.get("bucket"), r.get("n")))
+        .collect();
+    if let (Some(t), Some(end)) = (first, end) {
+        let mut at = match unit {
+            "hour" => t.date().and_hms_opt(t.hour(), 0, 0).ok_or(INVALID)?,
+            "month" => midnight(t.date().with_day(1).ok_or(INVALID)?),
+            _ => midnight(t.date()),
+        };
+        while at < end {
+            points.entry(at).or_default();
+            at = match unit {
+                "hour" => at + TimeDelta::hours(1),
+                "month" => at + Months::new(1),
+                _ => at + Days::new(1),
+            };
+        }
+    }
+    Ok(points
+        .into_iter()
+        .map(|(at, count)| {
+            if unit == "daily" {
+                json!({"date":at.date(),"count":count})
+            } else {
+                json!({"at":timestamp(at),"count":count})
+            }
+        })
+        .collect())
+}
+
+pub(super) async fn read(
+    db: &mut Db,
+    r: &Request<'_>,
+    uid: i64,
+    wid: Option<&str>,
+    options: bool,
+) -> Result<Response> {
+    let mut f: Filters = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+    let mut security = true;
+    let scope = if let Some(id) = wid {
+        auth::access(db, uid, id).await?;
+        checked(f.workspace_id.is_none(), INVALID)?;
+        // No owner-specific security grant in the current workspace roles.
+        security = false;
+        Some(id.to_string())
+    } else {
+        checked(r.employee.is_none() && query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
+            .bind(uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
+        f.workspace_id.map(|u| u.to_string())
+    };
+    let (page, size) = (f.page.unwrap_or(1), f.size.unwrap_or(25));
+    checked(
+        (1..=10_000_000).contains(&page)
+            && (1..=100).contains(&size)
+            && f.q.len() <= 512
+            && options == f.field.is_some(),
+        INVALID,
+    )?;
+    let dir = match f.sort.as_str() {
+        "" | "createdAt:desc" => "DESC",
+        "createdAt:asc" => "ASC",
+        _ => return Err(INVALID),
+    };
+    let now: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
+        .fetch_one(&mut *db)
+        .await?;
+    window(&mut f, now)?;
+    let view = View {
+        f: &f,
+        security,
+        scope,
+        actors: choices(&f.actor_id, &f.actor_ids, &[])?,
+        sources: choices(
+            &f.source,
+            &f.sources,
+            &[
+                "domain",
+                "anonymous",
+                "cookie",
+                "oauth",
+                "device",
+                "service",
+                "mcp",
+                "desktop",
+                "cli",
+                "ui",
+            ],
+        )?,
+        outcomes: choices(
+            &f.outcome,
+            &f.outcomes,
+            &["success", "failure", "denied", "aborted"],
+        )?,
+    };
+    let mut items = Vec::new();
+    let offset = (page - 1) * size;
+    if let Some(field) = &f.field {
+        let (key, name) = match field.as_str() {
+            "actor" => ("actor", "actor_name"),
+            "workspace" => ("wid", "workspace_name"),
+            _ => return Err(INVALID),
+        };
+        let select = |columns: &str| {
+            let mut q = view.sql(&format!(
+                "SELECT {columns} FROM filtered WHERE {key} IS NOT NULL AND LOCATE(LOWER("
+            ));
+            q.push_bind(f.q.clone())
+                .push(format!("),LOWER(CONCAT_WS(' ',{key},{name})))>0"));
+            q
+        };
+        let total: i64 = select(&format!("COUNT(DISTINCT {key})"))
+            .build_query_scalar()
+            .fetch_one(&mut *db)
+            .await?;
+        let rows = select(&format!("{key} AS ident,MAX({name}) AS label"))
+            .push(format!(" GROUP BY {key} ORDER BY label,ident LIMIT "))
+            .push_bind(size)
+            .push(" OFFSET ")
+            .push_bind(offset)
+            .build()
+            .fetch_all(&mut *db)
+            .await?;
+        for row in rows {
+            items.push(json!({"id":row.get::<String,_>("ident"),"name":row.get::<Option<String>,_>("label")}));
+        }
+        return Ok(response(
+            json!({"items":items,"total":total,"page":page,"size":size,"totalPages":(total+size-1)/size}),
+        ));
+    }
+    let total: i64 = view
+        .sql("SELECT COUNT(*) FROM filtered")
+        .build_query_scalar()
+        .fetch_one(&mut *db)
+        .await?;
+    let rows = view
+        .sql(&format!(
+            "SELECT * FROM filtered ORDER BY seen {dir},pid {dir} LIMIT "
+        ))
+        .push_bind(size)
+        .push(" OFFSET ")
+        .push_bind(offset)
+        .build()
+        .fetch_all(&mut *db)
+        .await?;
+    for row in rows {
+        let optional = |key: &str| row.get::<Option<String>, _>(key);
+        items.push(json!({"id":row.get::<String,_>("pid"),"actorId":optional("actor"),"actorName":optional("actor_name"),"targetId":optional("target"),"action":row.get::<String,_>("action"),"createdAt":timestamp(row.get("seen")),"source":row.get::<String,_>("source"),"outcome":row.get::<String,_>("outcome"),"workspaceId":optional("wid"),"workspaceName":optional("workspace_name")}));
+    }
+    let start = f.from_at.map(|t| t.naive_utc());
+    let end = f.to_at.map(|t| t.naive_utc());
+    let exclusive = end
+        .map(|t| t.date() + Days::new((t.time() != chrono::NaiveTime::MIN) as u64))
+        .unwrap_or(now.date() + Days::new(1))
+        .min(now.date() + Days::new(1));
+    let first = start
+        .map(|t| t.date())
+        .unwrap_or(exclusive - Days::new(30))
+        .max(exclusive - Days::new(30));
+    let daily = if first >= exclusive {
+        vec![]
+    } else {
+        series(
+            &view,
+            db,
+            "daily",
+            Some(midnight(first)),
+            Some(midnight(exclusive)),
+        )
+        .await?
+    };
+    let mut data = json!({"items":items,"total":total,"page":page,"size":size,"totalPages":(total+size-1)/size,"daily":daily});
+    if let Some(period) = f.period.as_deref() {
+        let unit = match period {
+            "24H" => "hour",
+            "7D" | "30D" => "day",
+            _ => "month",
+        };
+        let fill = period != "ALL";
+        let points = series(
+            &view,
+            db,
+            unit,
+            start.filter(|_| fill),
+            end.filter(|_| fill),
+        )
+        .await?;
+        data["trend"] = json!({"unit":unit,"points":points});
+    }
+    Ok(response(data))
+}

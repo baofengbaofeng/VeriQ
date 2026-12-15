@@ -13,6 +13,14 @@
     "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49545368609",
     "nativeCIScope": "Windows Server 2025 and macOS 15 at 251ca35 passed Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. These jobs do not cover the full desktop journey."
   },
+  "auditViews": {
+    "query": "crates/server/control/src/audit_read.rs",
+    "test": "tests/integration/server/audit-read.mjs",
+    "browser": "tests/e2e/browser/journeys/rust-workspaces.mjs",
+    "desktopIngest": "tests/integration/server/oauth.mjs",
+    "observed": "Loopback Linux APIs. Validated desktop OAuth scope, browser queue acknowledgement, server and workspace audit list, scope before pagination, actor and workspace suggestions, multi-value filters, zero-fill and totals. Chromium loaded the admin table in English and saved zh/dark.",
+    "limits": "System administrators see all outcomes through the system route. Workspace queries return successes only pending an explicit owner security grant. The feed currently covers client observations and domain events."
+  },
   "accountSessions": {
     "server": "crates/server/control/src/account.rs",
     "test": "tests/integration/server/account.mjs",
@@ -350,7 +358,7 @@
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板、暂停恢复、草稿持久化与修订冲突、分阶段选项分页和重启恢复", "其他平台等价宿主、未接入的云端命令、完整调试和升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],
-    "R10": ["crates/server/delivery/src/tests.rs", "SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
+    "R10": ["crates/server/delivery/src/tests.rs", "网页与 OAuth 桌面审计收件、管理与工作区审计查询、SMTP 加密认证、Webhook 回环、CLI、MCP、SSE、固定提交 Git 和按工作区、目标、事件及时间过滤的结构化日志证据", "外部邮件供应商互操作和远程日志采集环境复核"],
     "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第九版重复迁移、字段漂移检测、四类 Linux 调试包签名、安装和卸载、运行保护、签名样本升级与降级拒绝", "异机恢复、S3 写回、正式签名、公证、跨真实版本升级和在途排空"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },

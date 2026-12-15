@@ -60,6 +60,8 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["events"] => "/api/v1/events",
         ["", "metrics"] => "/metrics",
         ["account", "profile"] => "/api/v1/account/profile",
+        ["admin", "audit"] => "/api/v1/admin/audit",
+        ["admin", "audit", "options"] => "/api/v1/admin/audit/options",
         ["audit", "ui-events"] => "/api/v1/audit/ui-events",
         ["audit", "desktop-events"] => "/api/v1/audit/desktop-events",
         ["account", "sessions"] => "/api/v1/account/sessions",
@@ -74,6 +76,8 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _] => "/api/v1/workspaces/{id}",
         ["reports", _] => "/api/v1/reports/{id}",
         ["workspaces", _, "members"] => "/api/v1/workspaces/{id}/members",
+        ["workspaces", _, "audit"] => "/api/v1/workspaces/{id}/audit",
+        ["workspaces", _, "audit", "options"] => "/api/v1/workspaces/{id}/audit/options",
         ["account", "sessions", _] => "/api/v1/account/sessions/{id}",
         ["workspaces", _, "devices"] => "/api/v1/workspaces/{id}/devices",
         ["workspaces", _, "assets", "check-dataset"] => {

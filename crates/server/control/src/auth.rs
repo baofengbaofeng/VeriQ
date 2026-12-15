@@ -206,6 +206,12 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     let uid = actor(&mut tx, r).await?;
     let token = r.bearer().or_else(|_| cookie(r))?;
     let res = match (r.method, p) {
+        ("GET", ["admin", "audit"] | ["admin", "audit", "options"]) => {
+            audit_read::read(&mut tx, r, uid, None, p.len() == 3).await?
+        }
+        ("GET", ["workspaces", wid, "audit"] | ["workspaces", wid, "audit", "options"]) => {
+            audit_read::read(&mut tx, r, uid, Some(wid), p.len() == 4).await?
+        }
         ("POST", ["audit", source @ ("ui-events" | "desktop-events")]) => {
             client_audit::ingest(&mut tx, r, uid, *source == "desktop-events").await?
         }

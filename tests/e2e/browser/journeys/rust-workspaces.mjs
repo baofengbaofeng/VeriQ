@@ -79,8 +79,16 @@ try {
     assert.equal(actual.key, key);
     assert.equal(actual.name, "Confirmed");
     assert.equal(actual.revision, 2);
+    const report = first.waitForResponse((r) => r.url().startsWith(baseURL + "/api/v1/admin/audit?"));
+    await first.goto("/admin/audit");
+    const loaded = await report;
+    assert.equal(loaded.status(), 200);
+    const records = await loaded.json();
+    assert.ok(records.total > 0);
+    await expect(first.locator(".vq-operation-audit-table tbody tr").first().locator("td").nth(1)).toBeVisible();
+    await expect(first.locator(".vq-audit-query-error")).toHaveCount(0);
     console.log(
-        "PASS built React current session, workspace creation, immutable key, two-tab rename and stale revision refusal",
+        "PASS built React current session, audit receipt and table, workspace creation, immutable key, two-tab rename and stale revision refusal",
     );
 } finally {
     await browser.close();

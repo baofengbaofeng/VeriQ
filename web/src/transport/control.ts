@@ -92,6 +92,7 @@ export function controlView(path: string, method: string, body: unknown) {
         route === "/account/preferences" ||
         route === "/account/password" ||
         route === "/audit/ui-events" ||
+        /^\/(?:admin|workspaces\/[^/]+)\/audit(?:\/options)?$/.test(route) ||
         /^\/account\/sessions(?:\/[^/]+)?$/.test(route) ||
         route === "/setup" ||
         route === "/auth/logout" ||

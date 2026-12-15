@@ -174,6 +174,16 @@ for (const path of [
 ]) {
     assert.ok(existsSync(join(root, path)), path);
 }
+for (const key of ["query", "test", "browser", "desktopIngest"])
+    assert.ok(existsSync(join(root, matrix.auditViews[key])));
+for (const base of ["admin", "workspaces/{wid}"]) {
+    for (const suffix of ["", "/options"]) {
+        const read = spec.paths["/api/v1/" + base + "/audit" + suffix].get;
+        const fields = read.parameters.filter((p) => p.in === "query").map((p) => p.name);
+        assert.equal(fields.includes("workspaceId"), base === "admin");
+        assert.ok(fields.includes(suffix ? "field" : "period"));
+    }
+}
 const sessions = matrix.accountSessions;
 for (const key of ["server", "test", "csrf", "browser"]) assert.ok(existsSync(join(root, sessions[key])));
 for (const [verb, path] of [

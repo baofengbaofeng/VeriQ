@@ -1,5 +1,6 @@
 //! Control-plane entry points. Each credential is resolved again on the connection doing the write.
 mod account;
+mod audit_read;
 mod auth;
 mod client_audit;
 mod device_access;
