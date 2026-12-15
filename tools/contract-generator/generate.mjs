@@ -91,6 +91,22 @@ function path(method, route, guard = "session", schema, status = "200") {
     };
 }
 for (const name of ["/live", "/ready", api + "setup"]) path("get", name, "public");
+path("get", api + "auth/oauth/config", "public");
+paths[api + "auth/oauth/config"].get.responses["200"].content = {
+    "application/json": {
+        schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["issuer", "scope", "audience", "clientId"],
+            properties: {
+                issuer: { type: "string", format: "uri" },
+                scope: { type: "string" },
+                audience: { type: "string" },
+                clientId: { type: "string" },
+            },
+        },
+    },
+};
 for (const name of ["login", "identity/accept-invite", "identity/reset-password", "desktop/exchange", "runtime/enroll"])
     path("post", api + name, "public");
 for (const name of ["me", "workspaces", "workspaces/{wid}", "events", "reports/{id}", "reports/{id}/artifacts/{hash}"])
@@ -222,7 +238,12 @@ for (const method of ["get", "put", "post"]) {
     };
 }
 const securitySchemes = {
-    bearer: { type: "http", scheme: "bearer" },
+    bearer: {
+        type: "http",
+        scheme: "bearer",
+        description:
+            "First-party session or an enabled employee resource JWT signed with RS256 or ES256. Employee tokens require iss, aud, sub, iat, exp, client_id, scope, auth_time, grant_id, workspace_id and operations. Each operation is an HTTP method, a space and the route with UUID parameters normalized to {id}, artifact digest to {value} and the action kept literal. The configured introspection service must confirm the same grant, subject, audience, client, expiry, authorization time, workspace and ordered operations on each request.",
+    },
     device: { type: "http", scheme: "bearer" },
     cookie: { type: "apiKey", in: "cookie", name: "veriq_session" },
     csrf: { type: "apiKey", in: "header", name: "x-csrf-token" },

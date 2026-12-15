@@ -12,6 +12,8 @@ export VERIQ_STORE=${VERIQ_STORE:-$(mktemp -d)}
 "$bin/veriq-admin" migrate
 setup=$("$bin/veriq-admin" init --email admin@example.test)
 workspace=$(node -p 'JSON.parse(process.argv[1]).workspaceId' "$setup")
+account=$(node -p 'JSON.parse(process.argv[1]).accountId' "$setup")
+node tests/integration/server/oauth.mjs "$account" "$bin/veriq-server" "$workspace"
 evidence_dir=$(mktemp -d)
 VERIQ_EVIDENCE_SOURCES=$(node tests/integration/assets/evidence.mjs "$evidence_dir" "$workspace")
 export VERIQ_EVIDENCE_SOURCES

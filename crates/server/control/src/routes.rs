@@ -2,6 +2,7 @@
 pub(super) fn route_label(parts: &[&str]) -> &'static str {
     match parts {
         ["setup"] => "/api/v1/setup",
+        ["auth", "oauth", "config"] => "/api/v1/auth/oauth/config",
         ["login"] => "/api/v1/login",
         ["identity", "accept-invite"] => "/api/v1/identity/accept-invite",
         ["identity", "reset-password"] => "/api/v1/identity/reset-password",

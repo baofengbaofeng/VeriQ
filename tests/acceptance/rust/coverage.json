@@ -247,6 +247,12 @@
     "published": 2,
     "notes": "Local verified TLS and STARTTLS with AUTH PLAIN and an ephemeral private CA. Refusal, untrusted CA, no mechanism after upgrade, 454, 535 and a missing final acknowledgement are distinguished. Local operator-approved Git mirror and structured JSONL export. Concurrent identical captures and replay returned the same receipt. Cross-workspace input, arbitrary paths, mutable refs, a changed request, stale revision and viewer access were rejected. No external messages sent."
   },
+  "employeeOAuth": {
+    "implementation": "crates/server/identity/src/oauth.rs",
+    "test": "tests/integration/server/oauth.mjs",
+    "contract": "contracts/openapi/v1/openapi.yaml",
+    "scope": "Loopback issuer with ephemeral RSA and P-256 signing keys, live introspection and migrated MySQL. Verified scope mismatch, unknown subjects, modified signatures, unavailable or oversized responses, authorization changes, rejected profile writes, cross-workspace requests, SSE closure, family logout and independent new grants. No external identity provider."
+  },
   "schemaUpgrade": {
     "version": 4,
     "drift": "tests/integration/distributed/schema.sh",
@@ -272,7 +278,7 @@
     "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询和会话失效", "外部 OAuth 身份提供方、组织管理和完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询、会话失效、员工 OAuth 签名、在线授权和撤销", "外部身份服务互操作、组织管理和完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "五种格式混合导入、两代 XMind、万条锚点边界、解压限制、超时恢复、源文件校验、修订与覆盖影响", "大批量交互和真实编辑器导出样本的界面验收"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、编译及不可变数据依赖", "完整编辑器、审批流和调试统计对照"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4 与 PostgreSQL 17.12 只读数据源、快照版本、工作区与凭据隔离", "Oracle 和 MongoDB 真库与离线驱动安装"],

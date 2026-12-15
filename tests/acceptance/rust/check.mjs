@@ -109,6 +109,11 @@ assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);
 assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
 assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
+const oauth = matrix.employeeOAuth;
+for (const path of [oauth.implementation, oauth.test, oauth.contract]) assert.ok(existsSync(join(root, path)));
+const spec = JSON.parse(readFileSync(join(root, oauth.contract), "utf8"));
+assert.deepEqual(spec.paths["/api/v1/auth/oauth/config"].get.security, []);
+assert.ok(spec.components.securitySchemes.bearer.description.includes("workspace_id"));
 const external = matrix.externalEvidence;
 assert.match(external.revision, /^[0-9a-f]{40}$/);
 for (const path of [

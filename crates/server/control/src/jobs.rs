@@ -175,14 +175,16 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     let app = r.app.clone();
     let headers = r.headers.clone();
     let wid = f.workspace_id.to_string();
+    checked(r.scope().is_none_or(|s| s == wid), FORBIDDEN)?;
     let mut tx = app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
     auth::access(&mut tx, uid, &wid).await?;
     tx.commit().await?;
     let stream = async_stream::stream! {
     loop{
-    let request=Request{app:&app,headers:&headers,rid:"stream",query:"",method:"GET",body:&[]};
+    let mut request=Request{employee:None,app:&app,headers:&headers,rid:"stream",query:"",method:"GET",body:&[]};
     let result:Result<Vec<MySqlRow>>=async{
+    request.verify_employee().await?;
     let mut tx=app.pool.begin().await?;
     let current=auth::actor(&mut tx,&request).await?;
     checked(uid==current,FORBIDDEN)?;

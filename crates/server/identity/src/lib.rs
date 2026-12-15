@@ -1,6 +1,7 @@
 //! Membership, invitation and non-interactive access checks for the authenticated control plane.
 //! All grant mutations run in the caller's audit transaction. Redemption owns its transaction.
 
+pub mod oauth;
 mod redemption;
 pub use redemption::redeem;
 

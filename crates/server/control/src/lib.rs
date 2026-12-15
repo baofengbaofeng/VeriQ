@@ -111,6 +111,7 @@ pub struct App {
     pool: MySqlPool,
     store: storage::Store,
     origin: String,
+    oauth: Option<Arc<veriq_identity::oauth::Verifier>>,
     hashers: Arc<tokio::sync::Semaphore>,
 }
 impl App {
@@ -142,6 +143,10 @@ impl App {
         Ok(Self {
             pool,
             store,
+            oauth: veriq_identity::oauth::Verifier::configured(
+                origin.starts_with("http://127.0.0.1:"),
+            )?
+            .map(Arc::new),
             origin,
             hashers: Arc::new(tokio::sync::Semaphore::new(4)),
         })
@@ -180,6 +185,7 @@ impl App {
     }
 }
 struct Request<'a> {
+    employee: Option<veriq_identity::oauth::Employee>,
     app: &'a App,
     rid: &'a str,
     headers: &'a HeaderMap,
@@ -188,7 +194,56 @@ struct Request<'a> {
     method: &'a str,
 }
 impl Request<'_> {
+    async fn verify_employee(&mut self) -> Result<()> {
+        checked(
+            self.headers.get_all("authorization").iter().count() <= 1,
+            UNAUTH,
+        )?;
+        if let Some(jwt) = header(self.headers, "authorization")
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .filter(|s| s.contains('.'))
+        {
+            self.employee = Some(self.app.oauth.as_ref().ok_or(UNAUTH)?.verify(jwt).await?);
+        }
+        Ok(())
+    }
+    fn scope(&self) -> Option<&str> {
+        self.employee.as_ref().map(|e| e.workspace())
+    }
+    fn check_operation(&self, parts: &[&str]) -> Result<()> {
+        let Some(employee) = &self.employee else {
+            return Ok(());
+        };
+        match parts {
+            ["workspaces", wid, ..] => checked(employee.workspace() == *wid, FORBIDDEN)?,
+            ["me" | "logout" | "workspaces" | "events"] | ["reports" | "account", ..] => {}
+            _ => return Err(FORBIDDEN),
+        }
+        let route = routes::route_label(parts);
+        checked(route != "unknown", FORBIDDEN)?;
+        // Asset, AI, identity and plan actions share one route per domain.
+        // Bind the actual action so read-only tickets cannot invoke a mutation.
+        let route = route.replace("{action}", parts.last().ok_or(FORBIDDEN)?);
+        checked(
+            employee.permits(&format!("{} {route}", self.method)),
+            FORBIDDEN,
+        )
+    }
+    async fn recheck(&self) -> Result<()> {
+        if let Some(employee) = &self.employee {
+            let jwt = header(self.headers, "authorization")
+                .and_then(|s| s.strip_prefix("Bearer "))
+                .ok_or(UNAUTH)?;
+            let verified = self.app.oauth.as_ref().ok_or(UNAUTH)?.verify(jwt).await?;
+            checked(employee.session_key() == verified.session_key(), UNAUTH)?;
+        }
+        Ok(())
+    }
     fn bearer(&self) -> Result<&str> {
+        if let Some(employee) = &self.employee {
+            return Ok(employee.session_key());
+        }
+
         header(self.headers, "authorization")
             .and_then(|v| v.strip_prefix("Bearer "))
             .filter(|v| v.len() == 64)
@@ -228,8 +283,8 @@ async fn http(
  let parts:Vec<_>=uri.path().trim_start_matches("/api/v1/").split('/').collect();
  let label=routes::route_label(&parts);
  tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label,method=method.as_str());
- let req=Request{app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
- let mut res=dispatch(&req,&parts).await.unwrap_or_else(|e| e.render(&rid));
+ let req=Request{employee:None,app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
+ let mut res=dispatch(req,&parts).await.unwrap_or_else(|e| e.render(&rid));
  let h=res.headers_mut();
  h.insert("x-request-id",rid.parse().unwrap());
  h.insert("x-cspanid",ctx.span_id().parse().unwrap());
@@ -242,7 +297,8 @@ async fn http(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
-async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
+async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
+    let r = &req;
     checked(
         r.body.len() <= 16 * 1024 * 1024 || r.method == "PUT",
         INVALID,
@@ -250,7 +306,19 @@ async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     if let Some(o) = header(r.headers, "origin") {
         checked(o == r.app.origin, FORBIDDEN)?;
     }
+    if !matches!(p, ["runtime" | "uploads", ..]) {
+        req.verify_employee().await?;
+        req.check_operation(p)?;
+    }
+    let r = &req;
     match (r.method, p) {
+        ("GET", ["auth", "oauth", "config"]) => Ok(response(
+            r.app
+                .oauth
+                .as_ref()
+                .ok_or(Fault(404, "OAUTH_NOT_CONFIGURED"))?
+                .public(),
+        )),
         ("GET", ["setup"]) => Ok(response(json!({"initialized":true}))),
         ("POST", ["identity", action @ ("accept-invite" | "reset-password")]) => {
             let _permit = r

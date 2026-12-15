@@ -3535,7 +3535,10 @@ name = "veriq-identity"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "rand 0.8.8",
+ "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",

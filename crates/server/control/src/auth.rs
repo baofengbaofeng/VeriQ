@@ -44,7 +44,7 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
     let inserted=query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM accounts WHERE deleted=0 AND id=? AND password_hash=?")
  .bind(digest(&token)).bind(web.then(||digest(&csrf))).bind(uid).bind(row.get::<String,_>("password_hash")).execute(&mut *tx).await?;
     checked(inserted.rows_affected() == 1, UNAUTH)?;
-    let mut data = me(&mut tx, uid, &token).await?;
+    let mut data = me(&mut tx, uid, &token, None).await?;
     tx.commit().await?;
     if !web {
         data["token"] = json!(token)
@@ -81,12 +81,21 @@ fn cookie<'a>(r: &'a Request<'_>) -> Result<&'a str> {
 pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     let bearer = r.headers.contains_key("authorization");
     let token = if bearer { r.bearer()? } else { cookie(r)? };
+    let bound = if let Some(employee) = &r.employee {
+        Some(employee.bind(db).await?)
+    } else {
+        None
+    };
     let lock = if r.method == "PATCH" {
         "FOR UPDATE"
     } else {
         "FOR SHARE"
     };
     let session=query(&format!("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 {lock}")).bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
+    checked(
+        bound.is_none_or(|uid| uid == session.get::<i64, _>("account_id")),
+        UNAUTH,
+    )?;
     let csrf: Option<Vec<u8>> = session.get("csrf_hash");
     checked(bearer == csrf.is_none(), FORBIDDEN)?;
     if !bearer && r.method != "GET" {
@@ -98,19 +107,25 @@ pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     }
     Ok(session.get("account_id"))
 }
-async fn workspaces(db: &mut Db, uid: i64, page: i64, size: i64) -> Result<Value> {
-    let rows=query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
-    let total:i64=query_scalar("SELECT COUNT(*) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0").bind(uid).fetch_one(db).await?;
+async fn workspaces(
+    db: &mut Db,
+    uid: i64,
+    page: i64,
+    size: i64,
+    scope: Option<&str>,
+) -> Result<Value> {
+    let rows=query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?) ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(scope).bind(scope).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let total:i64=query_scalar("SELECT COUNT(*) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)").bind(uid).bind(scope).bind(scope).fetch_one(db).await?;
     let items: Vec<_> = rows.iter().map(workspace).collect();
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
 fn workspace(row: &MySqlRow) -> Value {
     json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role")})
 }
-async fn me(db: &mut Db, uid: i64, token: &str) -> Result<Value> {
+async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
     Ok(
-        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100).await?["items"]}),
+        json!({"displayName":a.get::<Option<String>,_>("display_name").unwrap_or_else(||a.get("email")),"systemAdmin":a.get::<i64,_>("system_admin")==1,"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100,scope).await?["items"]}),
     )
 }
 pub(super) struct Access {
@@ -128,6 +143,20 @@ pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
         admin: role == "ADMIN",
         edit: matches!(role.as_str(), "ADMIN" | "EDITOR"),
     })
+}
+pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) -> Result<()> {
+    if let Some(wid) = r.scope() {
+        let allowed = query(
+            "SELECT a.id FROM attempts a JOIN workspaces w ON a.workspace_id=w.id
+           WHERE a.public_id=? AND w.public_id=? AND w.deleted=0 FOR SHARE",
+        )
+        .bind(attempt)
+        .bind(wid)
+        .fetch_optional(db)
+        .await?;
+        checked(allowed.is_some(), FORBIDDEN)?;
+    }
+    Ok(())
 }
 pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     let mut tx = r.app.pool.begin().await?;
@@ -203,9 +232,9 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             )?;
             query("INSERT INTO account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
                 .bind(uid).bind(name).bind(uid).bind(uid).bind(name).bind(uid).execute(&mut *tx).await?;
-            response(me(&mut tx, uid, token).await?)
+            response(me(&mut tx, uid, token, r.scope()).await?)
         }
-        ("GET", ["me"]) => response(me(&mut tx, uid, token).await?),
+        ("GET", ["me"]) => response(me(&mut tx, uid, token, r.scope()).await?),
         ("POST", ["logout"]) => {
             let _: Empty = parse(r.body)?;
             query("UPDATE sessions SET deleted=1 WHERE token_hash=?")
@@ -216,9 +245,12 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("GET", ["workspaces"]) => {
             let (page, size) = r.page()?;
-            response(workspaces(&mut tx, uid, page, size).await?)
+            response(workspaces(&mut tx, uid, page, size, r.scope()).await?)
         }
-        ("GET", ["reports", attempt]) => jobs::report(&mut tx, uid, attempt).await?,
+        ("GET", ["reports", attempt]) => {
+            report_scope(&mut tx, r, attempt).await?;
+            jobs::report(&mut tx, uid, attempt).await?
+        }
         ("GET", ["", "metrics"]) => maintenance::metrics(&mut tx, uid).await?,
         (_, ["workspaces", wid, rest @ ..]) => {
             let mut a = access(&mut tx, uid, wid).await?;
@@ -257,6 +289,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  checked(!write||a.edit,FORBIDDEN)?;
  tx.commit().await?;
  let input=veriq_assets::prepare(a.w,action,parse(r.body)?).await?;
+ r.recheck().await?;
  tx=r.app.pool.begin().await?;
  checked(actor(&mut tx,r).await?==uid,FORBIDDEN)?;
  let original=a.w;

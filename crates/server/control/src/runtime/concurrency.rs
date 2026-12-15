@@ -7,6 +7,7 @@ async fn presence(app: &App, db: &mut Db, token: &str) -> Result<Device> {
     resolve_device(
         db,
         &Request {
+            employee: None,
             app,
             rid: "test",
             headers: &headers,
@@ -26,6 +27,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
     let app = App {
+        oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
         origin: String::new(),

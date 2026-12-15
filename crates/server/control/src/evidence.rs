@@ -102,6 +102,7 @@ pub(super) async fn handle(
 
     let value = source.read(workspace, &selection).await?;
 
+    r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
     authorize(&auth::access(&mut tx, uid, wid).await?)?;
