@@ -197,7 +197,7 @@ pub(super) async fn options(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     Ok(envelope(items, p, n, count))
 }
 
-pub(super) async fn repair(db: &mut Db, a: &Access, id: &str) -> Result<Value> {
+pub(crate) async fn repair(db: &mut Db, a: &Access, id: &str) -> Result<Value> {
     let row=query("SELECT d.id,r.public_id AS run FROM defects d LEFT JOIN attempts t ON t.id=d.attempt_id
         LEFT JOIN jobs j ON j.id=t.job_id LEFT JOIN runs r ON r.id=j.run_id AND r.workspace_id=d.workspace_id
         WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0")

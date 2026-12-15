@@ -5,6 +5,7 @@ use source::Selection;
 pub(super) mod connections;
 pub(super) mod observations;
 mod source;
+pub(super) use source::context as repair_context;
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

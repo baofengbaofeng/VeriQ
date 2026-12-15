@@ -341,6 +341,8 @@ for (const path of [
     external.relay,
     external.fixture,
     external.source,
+    external.repair,
+    external.repairTest,
     external.migration,
     matrix.schemaUpgrade.drift,
     matrix.schemaUpgrade.inventory,

@@ -28,6 +28,7 @@ pub(super) struct Source {
     path: PathBuf,
     commit: Option<String>,
     events: Option<Vec<String>>,
+    repository: Option<repair::Repository>,
 }
 
 fn label(s: &str) -> bool {
@@ -74,6 +75,7 @@ pub(super) fn registered(workspace: Uuid, selection: &Selection) -> Result<Sourc
             )?;
             checked(
                 source.commit.is_none()
+                    && source.repository.is_none()
                     && source.events.as_ref().is_some_and(|v| {
                         !v.is_empty() && v.len() <= 100 && v.iter().all(|event| label(event))
                     }),
@@ -183,6 +185,12 @@ fn logs(
 }
 
 async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value> {
+    verify_commit(&batch(dir, commit).await?, commit, target)
+}
+mod repair;
+pub(crate) use repair::context;
+
+async fn batch(dir: &std::path::Path, object: &str) -> Result<Vec<u8>> {
     // Batch mode exposes the exact object type without peeling a tag or evaluating a ref.
     let mut child = tokio::process::Command::new("git")
         .env_clear()
@@ -204,7 +212,7 @@ async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value>
         .stdin
         .take()
         .ok_or(UNAVAILABLE)?
-        .write_all(format!("{commit}\n").as_bytes())
+        .write_all(format!("{object}\n").as_bytes())
         .await
         .map_err(|_| UNAVAILABLE)?;
     let mut bytes = Vec::new();
@@ -221,7 +229,7 @@ async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value>
         child.wait().await.map_err(|_| UNAVAILABLE)?.success(),
         UNAVAILABLE,
     )?;
-    verify_commit(&bytes, commit, target)
+    Ok(bytes)
 }
 
 fn verify_commit(bytes: &[u8], commit: &str, target: &str) -> Result<Value> {

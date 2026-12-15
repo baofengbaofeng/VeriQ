@@ -10,6 +10,9 @@ if (import.meta.main) {
     assert.match(workspaceId, /^[a-f0-9-]{36}$/);
     const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
     git("init", "-q");
+    const readme = "Checkout testing guide\n" + "计算".repeat(1100);
+    writeFileSync(join(dir, "README.md"), readme);
+    git("add", "README.md");
     git(
         "-c",
         "user.name=Fixture",
@@ -48,7 +51,30 @@ if (import.meta.main) {
     const log = { kind: "LOG", workspaceId, target: "checkout", path, events: ["order.failed"] };
     console.log(
         JSON.stringify({
-            release: { kind: "GIT", workspaceId, target: "payments", path: join(dir, ".git"), commit },
+            release: {
+                kind: "GIT",
+                workspaceId,
+                target: "payments",
+                path: join(dir, ".git"),
+                commit,
+                repository: {
+                    kind: "SOURCE",
+                    url: "https://code.example.invalid/checkout",
+                    readmeSha256: createHash("sha256").update(readme).digest("hex"),
+                },
+            },
+            handbook: {
+                kind: "GIT",
+                workspaceId,
+                target: "handbook",
+                path: join(dir, ".git"),
+                commit,
+                repository: {
+                    kind: "KNOWLEDGE",
+                    url: "https://docs.example.invalid/project",
+                    readmeSha256: "0".repeat(64),
+                },
+            },
             orders: log,
             foreign: { ...log, workspaceId: randomUUID() },
         }),

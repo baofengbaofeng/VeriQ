@@ -82,6 +82,7 @@ fi
 node tests/integration/server/stream.mjs
 node tests/integration/server/isolation.mjs
 node tests/integration/server/control.mjs
+node tests/integration/server/repair.mjs
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
 
 # F16. Hard-stop only this harness's first child after an acknowledged upload.

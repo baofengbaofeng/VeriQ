@@ -3,6 +3,7 @@ use super::*;
 use auth::Access;
 use veriq_assets::{Attachment, Attachments};
 mod query_views;
+pub(super) use query_views::repair;
 
 // Only the registration route accepts ten 10 MiB files. Bound concurrent
 // buffering separately from the connection pools, before reading the body.
@@ -237,7 +238,6 @@ pub(super) async fn handle(
             audit(db, a.w, &a.uid.to_string(), "defect.download", file, r.rid).await?;
             attachment_response(bytes).await
         }
-        ("GET", [id, "repair-context"]) => Ok(response(query_views::repair(db, a, id).await?)),
         _ => Err(MISSING),
     }
 }

@@ -408,6 +408,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return defects::create(r,&a,wid).await
  },
+ ("GET",["test-defects",id,"repair-context"])=>{
+    checked(r.query.is_empty(),INVALID)?;
+    tx.commit().await?;
+    return evidence::repair_context(r,&a,wid,id).await
+ },
  (_,["test-defects",tail @ ..])=>defects::handle(&mut tx,r,&a,tail).await?,
  (_,["manual-tests",tail @ ..])=>manual::handle(&mut tx,r,&a,tail).await?,
  (_,["requirement-documents",tail @ ..])=>documents::handle(&mut tx,r,&a,tail).await?,
