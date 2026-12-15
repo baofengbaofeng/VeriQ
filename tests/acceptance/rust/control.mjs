@@ -75,6 +75,16 @@ export function replayControl(bytes, { interrupted = false } = {}) {
             abort = {
                 round: i,
                 peakConfirmed: active?.tasks ?? null,
+                ...(!active
+                    ? {
+                          ramp: {
+                              claims: result.request.claim.successMs?.count ?? 0,
+                              activations: result.request.activate.successMs?.count ?? 0,
+                              heartbeatFailures: result.request.heartbeat.errors,
+                              claimP95: rounded(result.request.claim.successMs.p95),
+                          },
+                      }
+                    : {}),
                 elapsedMs: rounded(result.elapsedMs),
                 completedWindows: cycles.map((c) => rounded(c.elapsedMs)),
                 reconnectMs: reconnected ? rounded(reconnected.reconnectMs) : null,
@@ -155,7 +165,7 @@ export function replayControl(bytes, { interrupted = false } = {}) {
         sha256: createHash("sha256").update(bytes).digest("hex"),
         completed: completed * rows.length,
         artifactBytes: perRound * rows.length,
-        bytesPerCompletion: rounded(perRound / completed),
+        bytesPerCompletion: rows.length ? rounded(perRound / completed) : null,
         rows,
         ...(abort ? { abort } : {}),
     };
@@ -169,5 +179,11 @@ function recording(name, devices, interrupted = false) {
 }
 
 export function controlLoad() {
-    return [recording("20", 20), recording("200", 200), recording("1000", 1000, true), recording("1000-repeat", 1000)];
+    return [
+        recording("20", 20),
+        recording("200", 200),
+        recording("1000", 1000, true),
+        recording("1000-repeat", 1000),
+        recording("5000", 5000, true),
+    ];
 }

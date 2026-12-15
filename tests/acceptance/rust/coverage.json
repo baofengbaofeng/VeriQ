@@ -115,6 +115,18 @@
       "frozen": 0,
       "notes": "Independent database and the same 12 lanes. All cycles reached 2,000 active tasks and reconciled. Shared workspace locks reduced time on that table, but capacity and device locks remained expensive. Claim p95 exceeded 200 ms and the three-window schedule overran by 26–57 seconds. Builds, other test schemas and integration journeys overlapped. This is an overload observation. The batched reservation change at a499e11 and the later pre-send device refresh are not part of this measurement."
     },
+    "rampFailure": {
+      "sample": "tests/acceptance/rust/samples/control-5000.ndjson.gz",
+      "server": "a499e11789b2ce60c7694b2b5be1322622ab40e0",
+      "generator": "eb659d1738108f8a26fd0093fe6b6bcfd6bce002",
+      "devices": 5000,
+      "running": 6257,
+      "activated": 1331,
+      "pools": 3995,
+      "occupied": 30352,
+      "frozen": 0,
+      "notes": "100 workspaces. 12 foreground and up to 12 background lanes. Ramp stopped at HTTP 409 on a heartbeat. The attempt was still ACTIVATED with its original 60 s lease. MySQL expiry at 11:53:31.810559 UTC preceded the API log timestamp at 11:53:31.886 UTC (26.6 ms processing). Two leases had expired by the last attempt update. Held reservations remain in the isolated schema. No steady window, receipt, reconnect or throughput result."
+    },
     "firstFailure": "Before 7857a27, a seal request in the third medium cycle returned HTTP 503 while two assemblies overlapped. One 4096-byte upload was fully staged but unsealed. The isolated run stopped at 939 completed, one settling and 399 active or activated. No manual release. Repeated all cycles on a new database with bounded waiting.",
     "excluded": "No physical browser or process containment in this simulation. Further large runs, slow object storage and peak revocation are evaluated separately."
   },
@@ -286,8 +298,8 @@
     "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。三轮各 30 分钟的独立 Agent 单核平均占用分别为 0.750%、0.696%、0.689%，峰值 RSS 分别为 12.48、13.58、13.52 MiB。三轮均符合 Agent 目标。整机已记录，未启动的 UI、Node、浏览器和监管进程记为 null，空载监管进程待测。",
     "P02": "Linux 空队列强退三次后，首次恢复状态查询分别耗时 161.97、107.879、108.211 ms。查询可用后接单仍需等待服务端对账。",
     "P03": "同机四档各 1 冷 3 热、每轮 8 个真实浏览器任务，共 128 项全部完成。1、2、4 槽均达到请求并发，8 槽实际峰值 4，不放开 8 槽。共享负载观测，未作独占硬件认证。",
-    "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。千台探索档前三轮实际平均续租量为每秒 116.987、87.155、88.685 次，第四轮在结算中断。使用共享工作区锁复跑四轮均完成，热运行最差领取 p95 为 1,042.617 ms，未达到预期吞吐。五千台档、慢存储和集中撤权待验。",
-    "P05": "已保留三档原始请求、每千请求 API CPU 秒、各角色 RSS、MySQL 全局连接与锁等待及证据存储字节。小中两档共 1,944 份回执，最终容量均归零。千台档完整三轮共 6,900 份，第四轮中断状态另列。另一次千台复跑 9,200 份回执和 2,000 次上传全部核对，1,041 个容量池占用和冻结数归零。仍需同条件回归和五千台验证。",
+    "P04": "模拟 200 台设备、400 个活跃任务。三轮热运行中最慢一轮的领取 p95 为 171.027 ms，心跳 p99 为 153.018 ms，查询 p95 为 69.236 ms，集中重连最久 866.323 ms。另有 20 台设备档。真实浏览器请求 8 槽时只观察到 4 槽，最差轮次领取 p95 为 436.906 ms。千台探索档前三轮实际平均续租量为每秒 116.987、87.155、88.685 次，第四轮在结算中断。使用共享工作区锁复跑四轮均完成，热运行最差领取 p95 为 1,042.617 ms，未达到预期吞吐。五千台档升压时已激活 7,588 项，一次心跳过期返回 409，未进入稳定期。慢存储和集中撤权待验。",
+    "P05": "已保留四档原始请求、每千请求 API CPU 秒、各角色 RSS、MySQL 全局连接与锁等待及证据存储字节。小中两档共 1,944 份回执，最终容量均归零。千台档完整三轮共 6,900 份，第四轮中断状态另列。另一次千台复跑 9,200 份回执和 2,000 次上传全部核对，1,041 个容量池占用和冻结数归零。五千台档保存了中断前 88,110 条请求与进程样本，任务未结算，无法估算单次完成成本。仍需同条件回归。",
     "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
     "P07": "已演练 FILE、S3 固定版本至 FILE 恢复和 MySQL 检查点回放。UI05 和异机灾备仍待验。"
   }

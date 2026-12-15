@@ -59,7 +59,7 @@ const control = controlLoad();
 assert.deepEqual(control, load("linux-control.json"));
 assert.deepEqual(
     control.map((s) => s.completed),
-    [104, 1840, 6900, 9200],
+    [104, 1840, 6900, 9200, 0],
 );
 assert.deepEqual(control[2].abort.statusCounts, { 409: 9 });
 assert.equal(control[2].abort.peakConfirmed, 2000);
@@ -79,6 +79,20 @@ assert.equal(repeated.rows.length, 4);
 assert.ok(
     repeated.rows.every((r) => r.scheduledRenewalsPerSecond < r.targetRenewalsPerSecond && !r.latencyWithinTargets),
 );
+const ramp = matrix.controlLoad.rampFailure;
+const peak = control[4];
+assert.ok(existsSync(join(root, ramp.sample)));
+assert.equal(peak.devices, ramp.devices);
+assert.equal(peak.abort.round, 0);
+assert.equal(peak.abort.peakConfirmed, null);
+assert.equal(peak.bytesPerCompletion, null);
+assert.deepEqual(peak.abort.completedWindows, []);
+assert.deepEqual(peak.abort.statusCounts, { 409: 1 });
+assert.equal(peak.abort.ramp.heartbeatFailures, 1);
+assert.equal(peak.abort.ramp.claims, ramp.running + ramp.activated);
+assert.equal(peak.abort.ramp.activations, peak.abort.ramp.claims);
+assert.equal(ramp.occupied, 4 * peak.abort.ramp.activations);
+assert.equal(ramp.frozen, 0);
 const stopped = matrix.controlLoad.interrupted;
 assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);
