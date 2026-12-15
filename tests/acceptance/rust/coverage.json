@@ -265,15 +265,16 @@
     "rejectedViewerOperations": 2,
     "conflicts": 1,
     "observed": "Restored the pending fill from SQLite after a second restart. Rejected forged owner, stale revision and expired selector. Checked variable ordering and ambiguity.",
-    "unit": "26 Rust host tests and 49 TypeScript recording, annotation and paging tests. Includes import resumption, origin, user and workspace boundaries, stale concurrent writers, symlink refusal, schema version guard and temporary selection revision checks."
+    "unit": "27 Rust host tests and 49 TypeScript recording, annotation and paging tests. Includes import resumption, origin, user and workspace boundaries, stale concurrent writers, symlink refusal, schema version guard and temporary selection revision checks."
   },
   "localReports": {
+    "inventory": "crates/runtime/agent/src/inventory.rs",
     "wire": "crates/contracts/desktop/src/lib.rs",
     "read": "crates/runtime/agent/src/reports.rs",
     "pool": "crates/runtime/agent/src/journal.rs",
     "webview": "tests/integration/desktop/reports-probe.js",
     "native": "tests/integration/runtime/native-agent.test.mjs",
-    "scope": "Linux, real offline Chromium, Agent and Supervisor, private socket, Tauri WebView and a loopback identity fixture. Tested the local history, original publication id, offline gate denial on a passing attempt, masked timeline and trace inventory. Rejected a foreign workspace, mismatched attempt and oversized page. Tested legacy signed grants without a publication id separately. Two read-only SQLite connections are independent of the single journal writer.",
+    "scope": "Linux, real offline Chromium, Agent and Supervisor, private socket, Tauri WebView and a loopback identity fixture. Tested live workspace device authorization, the Agent Node version, browser installation and history count, local history, original publication id, offline gate denial on a passing attempt, masked timeline and trace inventory. Rejected a foreign workspace, mismatched attempt and oversized page. Tested legacy signed grants without a publication id separately. Two read-only SQLite connections are independent of the single journal writer.",
     "limits": "The host checks live employee membership. Offline execution and export work without it. Local history covers signed single-case packages. Earlier packages use the package id as the local immutable version, with null publicationId. Local events have sequence order and identify their fallback timestamp as attempt start. Raw evidence is not accessible from these reads."
   },
   "offlinePackages": {

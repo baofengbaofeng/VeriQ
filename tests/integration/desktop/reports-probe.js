@@ -8,6 +8,31 @@ window.addEventListener("load", async () => {
         const bridge = window.veriq;
         const state = await bridge.state();
         const workspaceId = state.workspace.id;
+        const health = await bridge.local({ operation: "doctor" });
+        check(
+            health.profilePrivate &&
+                health.session === "AUTHENTICATED" &&
+                health.desktop.host === "Tauri" &&
+                health.agent.pid > 0 &&
+                health.agent.nodeCompatible &&
+                health.agent.headlessBinary &&
+                health.agent.supervisorPresent &&
+                !JSON.stringify(health).includes(workspaceId),
+            "doctor",
+        );
+        const status = await bridge.local({ operation: "status" });
+        check(
+            status.historyCount === 1 &&
+                status.browser.available &&
+                status.browser.version === "r1254" &&
+                status.node.startsWith("24."),
+            "inventory",
+        );
+        const device = await bridge.local({ operation: "device" });
+        check(
+            device.id === status.device.id && device.status === "ONLINE" && device.workspaceId === workspaceId,
+            "device",
+        );
         const load = (operation, params = {}) => bridge.local({ operation, workspaceId, ...params });
         const history = await load("historyPage", { query: { size: 1, sort: "createdAt:desc", state: "FINISHED" } });
         const runId = history.items[0].id;

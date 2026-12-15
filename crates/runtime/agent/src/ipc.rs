@@ -383,7 +383,7 @@ impl Coordinator {
         let count = |state: &str| records.iter().filter(|r| r.phase == state).count();
         Ok(
             json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
-          "online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
+          "inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
           "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
           "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),
           "effective":effective,"quota":self.quota,"settings":self.settings,"slots":slots}),

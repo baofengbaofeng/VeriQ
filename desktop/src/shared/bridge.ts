@@ -23,7 +23,9 @@ export interface DesktopState {
     version: string;
     diagnostics?: {
         electron?: string;
-        uiNode: string;
+        uiNode?: string;
+        webView?: string;
+        host?: string;
         uiChromium?: string;
         platform: string;
         arch: string;

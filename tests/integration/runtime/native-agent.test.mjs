@@ -25,17 +25,21 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     const employee = randomUUID();
     const owner = host ? randomUUID() : "local";
     const server = createServer(async (req, res) => {
-        if (host && req.url === "/api/v1/me") {
+        if (host && req.url === `/api/v1/workspaces/${workspace}/devices/${device}`) {
             assert.equal(req.headers.authorization, "Bearer " + employee);
             return res
                 .writeHead(200, { "content-type": "application/json" })
-                .end(
-                    JSON.stringify({
-                        accountId: owner,
-                        email: "local@example.test",
-                        workspaces: [{ workspaceId: workspace, name: "local", role: "VIEWER" }],
-                    }),
-                );
+                .end(JSON.stringify({ runtimeId: device, name: "local", online: true, engineId }));
+        }
+        if (host && req.url === "/api/v1/me") {
+            assert.equal(req.headers.authorization, "Bearer " + employee);
+            return res.writeHead(200, { "content-type": "application/json" }).end(
+                JSON.stringify({
+                    accountId: owner,
+                    email: "local@example.test",
+                    workspaces: [{ workspaceId: workspace, name: "local", role: "VIEWER" }],
+                }),
+            );
         }
         if (host && req.headers.authorization === "Bearer " + employee) return res.writeHead(404).end();
 
@@ -164,6 +168,9 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         const line = stdout.split("\n").find((v) => v.startsWith("RENDERER "));
         assert.ok(line);
         assert.deepEqual(JSON.parse(line.slice(9)), [
+            "doctor",
+            "inventory",
+            "device",
             "history",
             "offline gate",
             "published version",
@@ -174,7 +181,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "denied",
         ]);
         console.log(
-            "PASS offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
     await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));

@@ -22,6 +22,7 @@ const SUPERVISOR: &str = "veriq-supervisor.exe";
 const SUPERVISOR: &str = "veriq-supervisor";
 mod admission;
 mod executor;
+mod inventory;
 mod ipc;
 mod journal;
 mod offline;
@@ -66,6 +67,7 @@ impl Runtime {
 type Execution = (watch::Sender<bool>, JoinHandle<Result<()>>);
 type Claim = JoinHandle<Result<Option<Assignment>>>;
 struct Coordinator {
+    inventory: serde_json::Value,
     rt: Runtime,
     user: String,
     workspace: Uuid,
@@ -468,8 +470,10 @@ pub async fn run() -> Result<()> {
         db,
         supervisor,
     };
+    let inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
     let now = Instant::now();
     let mut agent = Coordinator {
+        inventory,
         rt,
         user,
         binding,

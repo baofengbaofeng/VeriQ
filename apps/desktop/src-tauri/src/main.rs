@@ -179,12 +179,112 @@ fn account_view(me: &Value) -> Value {
         "createdAt":me["createdAt"],"disabled":false,"systemAdmin":false})
 }
 
+fn host_info() -> Value {
+    json!({"host":"Tauri","productVersion":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,
+        "arch":env::consts::ARCH,"webView":tauri::webview_version().unwrap_or_else(|_|"—".into())})
+}
+fn summary(snapshot: &Value) -> Value {
+    let info = &snapshot["inventory"];
+    let node = info["node"].as_str().unwrap_or("—");
+    let browser = info["headlessBinary"] == true && info["nodeCompatible"] == true;
+    let mut data = json!({"pid":info["pid"].as_u64().unwrap_or(0),"online":snapshot["online"]==true && snapshot["paused"]==false,
+        "browser":{"available":browser,"source":if browser{"Playwright"}else{""}},"node":node,"active":null,
+        "historyCount":info["historyCount"].as_u64().unwrap_or(0),"bundleCount":0,
+        "headedAvailable":info["headedBinary"]==true && info["display"]==true && info["nodeCompatible"]==true});
+    if browser && let Some(rev) = info["browserRevision"].as_u64() {
+        data["browser"]["version"] = json!(format!("r{rev}"));
+    }
+    if snapshot["reason"] == "disk" {
+        data["pausedReason"] = json!("RUNTIME_STORAGE_LOW");
+    }
+    data
+}
+
+// Keep the response independent of device tokens, local paths, job names and browser contents.
+fn health(snapshot: &Value) -> Value {
+    let mut result = json!({});
+    for key in [
+        "online",
+        "paused",
+        "available",
+        "quarantined",
+        "running",
+        "uploadBacklog",
+        "memoryMiB",
+        "cpuPercent",
+        "diskMiB",
+        "updatedAt",
+        "reason",
+        "readOnly",
+    ] {
+        if let Some(value) = snapshot.get(key) {
+            result[key] = value.clone();
+        }
+    }
+    for key in [
+        "pid",
+        "platform",
+        "arch",
+        "engineId",
+        "node",
+        "nodeCompatible",
+        "agentVersion",
+        "historyCount",
+        "headlessBinary",
+        "headedBinary",
+        "display",
+        "supervisorPresent",
+        "browserRevision",
+    ] {
+        if let Some(value) = snapshot["inventory"].get(key) {
+            result[key] = value.clone();
+        }
+    }
+    result
+}
+#[tauri::command]
+async fn doctor(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
+    check(&window)?;
+    let host = session.lock().await;
+    let mut answer = json!({"desktop":host_info(),"profilePrivate":connection::verify_profile(&host.profile).is_ok(),"customProxy":!host.proxy.is_empty()});
+    if host.token.is_none() {
+        answer["session"] = json!("SIGNED_OUT");
+        return Ok(answer);
+    }
+    let Ok(me) = host.identity().await else {
+        answer["session"] = json!("UNAVAILABLE");
+        return Ok(answer);
+    };
+    answer["session"] = json!("AUTHENTICATED");
+    if host.binding.device.is_empty() {
+        answer["agentIssue"] = json!("UNBOUND");
+        return Ok(answer);
+    }
+    if host.selected != host.binding.workspace
+        || me["accountId"] != host.binding.user
+        || member(&me, &host.selected).is_err()
+    {
+        return Err("AGENT_SCOPE_DENIED");
+    }
+    match ipc::send(
+        &host.agent_pool,
+        &host.profile,
+        &host.binding,
+        Command::Status,
+    )
+    .await
+    {
+        Ok(snapshot) => answer["agent"] = health(&snapshot),
+        Err(error) => answer["agentIssue"] = json!(error),
+    }
+    Ok(answer)
+}
+
 #[tauri::command]
 async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     check(&window)?;
     let host = session.lock().await;
-    let mut state =
-        json!({"version":env!("CARGO_PKG_VERSION"),"origin":host.origin,"tray":host.tray});
+    let mut state = json!({"version":env!("CARGO_PKG_VERSION"),"origin":host.origin,"tray":host.tray,"diagnostics":host_info()});
     if host.sources.is_empty() {
         state["proxy"] = json!(host.proxy);
     } else {
@@ -207,12 +307,10 @@ async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Va
                 )
                 .await
                 .ok();
-                state["agent"] = json!({
-                    "device":{"id":host.binding.device,"workspaceId":host.selected},
-                    "workspaceId":host.selected,"online":snapshot.as_ref().is_some_and(|s|s["online"]==true && s["paused"]==false),
-                    "browser":{"available":false,"source":""},"node":"—","active":null,
-                    "historyCount":0,"bundleCount":0,"headedAvailable":false,
-                });
+                state["agent"] = summary(snapshot.as_ref().unwrap_or(&Value::Null));
+                state["agent"]["device"] =
+                    json!({"id":host.binding.device,"workspaceId":host.selected});
+                state["agent"]["workspaceId"] = json!(host.selected);
                 if snapshot.is_none() {
                     state["agentIssue"] = json!("AGENT_OFFLINE");
                 }
@@ -527,6 +625,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            doctor,
             local_report,
             connection::configure,
             connection::directory,
@@ -569,6 +668,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn health_and_summary_exclude_private_agent_details() {
+        let snapshot = json!({"user":"private","device":"private","workspace":"private","nonce":"private",
+            "inventory":{"node":"24.0.0","nodeCompatible":true,"engineId":"fixture","historyCount":5,"browserRevision":1254,
+            "headlessBinary":true,"headedBinary":true,"display":false,"token":"private","path":"private"},
+            "slots":[{"name":"private"}],"paused":true,"online":true,"reason":"disk"});
+        let result = summary(&snapshot);
+        assert_eq!(result["historyCount"], 5);
+        assert_eq!(result["online"], false);
+        assert_eq!(result["browser"]["version"], "r1254");
+        assert_eq!(result["headedAvailable"], false);
+        assert_eq!(result["pausedReason"], "RUNTIME_STORAGE_LOW");
+        assert!(!result.to_string().contains("private"));
+        assert!(!health(&snapshot).to_string().contains("private"));
+    }
     #[test]
     fn origin_and_membership_must_be_verified() {
         assert!(origin("http://platform.example").is_err());

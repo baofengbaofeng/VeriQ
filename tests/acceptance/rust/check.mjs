@@ -541,7 +541,7 @@ assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
 const localReports = matrix.localReports;
-for (const key of ["wire", "read", "pool", "webview", "native"]) {
+for (const key of ["wire", "read", "pool", "webview", "native", "inventory"]) {
     assert.ok(existsSync(join(root, localReports[key])), key);
 }
 const offline = matrix.offlinePackages;

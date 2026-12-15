@@ -133,7 +133,7 @@ impl Settings {
         builder.build().map_err(|_| "HOST_UNAVAILABLE")
     }
 }
-fn verify_profile(root: &Path) -> Result<()> {
+pub(super) fn verify_profile(root: &Path) -> Result<()> {
     if !root.is_absolute() {
         return Err(PROFILE);
     }

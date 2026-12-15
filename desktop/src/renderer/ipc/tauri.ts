@@ -74,6 +74,15 @@ const api: Partial<DesktopBridge> = {
     streamClose: (id) => invoke<void>("cloud_close", { id }),
     local: async (request) => {
         const { operation } = request;
+        if (operation === "doctor") return invoke("doctor");
+        if (operation === "status" || operation === "device") {
+            const { agent } = await invoke<DesktopState>("desktop_state");
+            if (!agent) throw new Error("AGENT_OFFLINE");
+            if (operation === "status") return agent;
+            if (!agent.device) return denied();
+            const { id, workspaceId } = agent.device;
+            return window.veriq.cloud({ operation: "getRuntime", params: { workspaceId, runtimeId: id } });
+        }
         if (
             [
                 "historyPage",
