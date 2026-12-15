@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Linux, MySQL 8.4 distribution (including mysqld, clients and mysqlbinlog).
+# Run as a regular user. No external server or credentials are used.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../../.."
+: "${MYSQL_BASEDIR:?Provide a local MySQL 8.4 installation}"
+[[ $EUID -ne 0 ]] || { echo "Run as a regular user" >&2; exit 1; }
+export PATH="$MYSQL_BASEDIR/bin:$MYSQL_BASEDIR/sbin:$PATH"
+root=$(mktemp -d)
+finish() {
+    for node in source target; do
+        if [[ -S $root/$node.sock ]]; then
+            mysql --defaults-file="$root/$node.cnf" -e SHUTDOWN || return 1
+        fi
+    done
+    for i in {1..100}; do
+        if [[ ! -e $root/source.pid && ! -e $root/target.pid ]]; then
+            rm -rf -- "$root"
+            return
+        fi
+        sleep 0.1
+    done
+    echo "Check for lingering test servers in $root" >&2
+    return 1
+}
+trap finish EXIT
+for node in source target; do
+    args=(--no-defaults --basedir="$MYSQL_BASEDIR" --datadir="$root/$node" --socket="$root/$node.sock"
+          --pid-file="$root/$node.pid" --skip-networking --mysqlx=0 --secure-file-priv=NULL
+          --collation-server=utf8mb4_0900_as_cs --innodb-buffer-pool-size=32M --log-error="$root/$node.log")
+    printf '[client]\nuser=root\nprotocol=socket\nsocket=%s\n' "$root/$node.sock" > "$root/$node.cnf"
+    mysqld "${args[@]}" --initialize-insecure
+    mysqld "${args[@]}" --daemonize
+done
+source_db() { mysql --defaults-file="$root/source.cnf" "$@"; }
+target_db() { mysql --defaults-file="$root/target.cnf" "$@"; }
+for file in database/mysql/{migrations/0001_initial/up,assets,intelligence,identity,delivery,plans}.sql; do
+    if [[ -s $root/v1 ]]; then printf '\n' >> "$root/v1"; fi
+    cat "$file" >> "$root/v1"
+done
+v2=database/mysql/migrations/0002_device_access/up.sql
+source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
+source_db veriq_dr_test < "$root/v1"
+source_db veriq_dr_test < "$v2"
+source_db veriq_dr_test <<SQL
+INSERT INTO schema_versions(version,digest) VALUES
+ (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
+ (2,UNHEX('$(sha256sum < "$v2" | cut -d' ' -f1)'));
+INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
+SQL
+mkdir "$root/kit" "$root/store"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$root/sign.pem"
+openssl pkey -in "$root/sign.pem" -pubout -out "$root/verify.pem"
+recovery=deploy/recovery/veriq-recovery
+"$recovery" backup "$root/source.cnf" veriq_dr_test "$root/store" "$root/kit" "$root/sign.pem" "$root/full"
+source_db veriq_dr_test <<'SQL'
+UPDATE workspaces SET name='after backup' WHERE name='base';
+FLUSH BINARY LOGS;
+UPDATE workspaces SET name='after rotation' WHERE name='after backup';
+SQL
+"$recovery" checkpoint "$root/source.cnf" veriq_dr_test "$root/store" "$root/sign.pem" "$root/point"
+replay() {
+    "$recovery" replay "$root/target.cnf" veriq_restore_check "$root/verify.pem" "$root/full" "$1" "$root/recovered"
+}
+if replay "$root/full"; then exit 1; fi
+[[ $(target_db -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='veriq_restore_check'") = 0 ]]
+replay "$root/point"
+[[ $(target_db -N veriq_restore_check -e 'SELECT name FROM workspaces') = 'after rotation' ]]
+echo 'PASS signed recovery across log rotation and rejection of a mismatched checkpoint'

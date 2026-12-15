@@ -11,7 +11,9 @@ fail() { printf 'Recovery aborted: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat >&2 <<'HELP'
 veriq-recovery backup CLIENT_CNF DATABASE FILE_ROOT_OR_S3_URI ENGINE_KIT PRIVATE_PEM NEW_ARCHIVE
+veriq-recovery checkpoint CLIENT_CNF DATABASE FILE_ROOT_OR_S3_URI PRIVATE_PEM NEW_CHECKPOINT
 veriq-recovery verify PUBLIC_PEM ARCHIVE
+veriq-recovery replay CLIENT_CNF veriq_restore_NAME PUBLIC_PEM FULL_ARCHIVE CHECKPOINT NEW_FILE_ROOT
 veriq-recovery restore CLIENT_CNF veriq_restore_NAME PUBLIC_PEM ARCHIVE NEW_FILE_ROOT
 
 Use a private absolute MySQL client options file. Require a dedicated server with
@@ -19,8 +21,12 @@ binary logging and no writes during capture. Supply an approved self-contained
 engine kit without secrets. Config capture uses selected non-secret environment
 settings. Escrow database credentials and the asset key separately.
 For versioned S3 use s3://BUCKET with an authenticated AWS CLI. Restore targets
-a fresh socket-only instance and a new FILE root. No automatic admission or
-binlog replay. Preserve binlogs separately for point-in-time recovery review.
+a fresh socket-only instance and a new FILE root. No automatic admission.
+For replay, take a full backup and then a checkpoint on the same dedicated
+ROW source with writers stopped. Keep every binlog from the full backup.
+A checkpoint contains signed logs, object versions and the target inventory.
+Only row changes between captures are supported. Do not replay across schema
+changes, privilege changes or log resets. Discard any failed isolated restore.
 HELP
     exit 2
 }
@@ -135,12 +141,18 @@ sign_inventory() {
 backup() {
     client "$1" "$2"
     local store=$3 kit key destination=$6 stage root database_count
-    kit=$(realpath -e "$4")
+    local kind=full
     key=$(realpath -e "$5")
-    [[ -d $kit && -f $key && ! -e $destination && ! -L $destination ]] || fail "invalid backup paths"
-    [[ $key != "$kit/"* && $cnf != "$kit/"* && $(realpath -m "$destination") != "$kit/"* ]] ||
-        fail "separate key material and output from engine kit"
-    [[ -z $(find "$kit" ! -type d ! -type f -print -quit) ]] || fail "unsupported engine kit entry"
+    [[ -f $key && ! -e $destination && ! -L $destination ]] || fail "invalid backup paths"
+    if [[ ${7:-full} = checkpoint ]]; then
+        kind=checkpoint
+    else
+        kit=$(realpath -e "$4")
+        [[ -d $kit ]] || fail "missing engine kit"
+        [[ $key != "$kit/"* && $cnf != "$kit/"* && $(realpath -m "$destination") != "$kit/"* ]] ||
+            fail "separate key material and output from engine kit"
+        [[ -z $(find "$kit" ! -type d ! -type f -print -quit) ]] || fail "unsupported engine kit entry"
+    fi
     database_count=$(sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
         NOT IN ('mysql','sys','information_schema','performance_schema',DATABASE())")
     [[ $database_count = 0 ]] || fail "binary log capture requires a dedicated VeriQ instance"
@@ -148,17 +160,22 @@ backup() {
     stage=$(mktemp -d -- "$destination.partial.XXXXXXXX")
     root=$stage/archive
     mkdir -- "$root"
+    printf '%s\n' "$kind" > "$root/kind"
+    printf '%s\n' "$db" > "$root/database.name"
+    sql "SELECT @@global.binlog_format" > "$root/format"
     sql "SELECT @@server_uuid" > "$root/source.uuid"
     sql "SHOW BINARY LOG STATUS" > "$root/position.tsv"
     [[ -s $root/position.tsv ]] || fail "enable binary logging"
     check_links
     inventory > "$root/inventory.tsv"
-    mysqldump --defaults-file="$cnf" --single-transaction --quick --hex-blob --set-gtid-purged=OFF \
-        --no-tablespaces --skip-add-drop-table --skip-add-locks --skip-lock-tables \
-        --skip-dump-date --order-by-primary "$db" > "$root/database.sql"
+    if [[ $kind = full ]]; then
+        mysqldump --defaults-file="$cnf" --single-transaction --quick --hex-blob --set-gtid-purged=OFF \
+            --no-tablespaces --skip-add-drop-table --skip-add-locks --skip-lock-tables \
+            --skip-dump-date --order-by-primary "$db" > "$root/database.sql"
+        cp -R -- "$kit" "$root/engines"
+    fi
     artifacts > "$root/artifacts.tsv"
     capture_objects "$store" "$root"
-    cp -R -- "$kit" "$root/engines"
     printf 'MODE=%s\nORIGIN=%s\nS3_BUCKET=%s\n' "${VERIQ_MODE:-standalone}" "${VERIQ_ORIGIN:-}" \
         "${VERIQ_S3_BUCKET:-}" > "$root/settings.txt"
     capture_logs "$root"
@@ -187,17 +204,64 @@ verify() {
     )
 }
 
+# Accept only a continuous interval from the same signed database history.
+# All source and destination checks run before creating the target schema.
+prepare_replay() {
+    local full=$1 point=$2 first last rest file bytes suffix previous=-1
+    [[ $(cat "$full/kind") = full && $(cat "$point/kind") = checkpoint ]] || fail "wrong archive roles"
+    for file in source.uuid database.name format; do
+        cmp "$full/$file" "$point/$file" || fail "incompatible source"
+    done
+    original=$(cat "$full/database.name")
+    [[ $original =~ ^[a-zA-Z_][a-zA-Z0-9_]{0,63}$ && $(cat "$full/format") = ROW ]] || fail "ROW source required"
+    read -r first start_at rest < "$full/position.tsv"
+    read -r last stop_at rest < "$point/position.tsv"
+    [[ $first =~ ^[a-zA-Z0-9_.-]+\.[0-9]+$ && $last =~ ^[a-zA-Z0-9_.-]+\.[0-9]+$ &&
+        $start_at =~ ^[0-9]+$ && $stop_at =~ ^[0-9]+$ ]] || fail "invalid log position"
+    [[ $first != "$last" || $stop_at -gt $start_at ]] || fail "checkpoint must follow backup"
+    logs=()
+    while read -r file bytes rest; do
+        if [[ $previous = -1 && $file != "$first" ]]; then continue; fi
+        [[ $file =~ ^[a-zA-Z0-9_.-]+\.[0-9]+$ && ${file%.*} = "${first%.*}" ]] || fail "invalid log name"
+        suffix=$((10#${file##*.}))
+        (( previous < 0 || suffix == previous + 1 )) || fail "log gap"
+        previous=$suffix
+        [[ $(stat -c %s "$point/binlogs/$file") = "$bytes" ]] || fail "short log"
+        logs+=("$point/binlogs/$file")
+        if [[ $file = "$last" ]]; then break; fi
+    done < "$point/logs.tsv"
+    [[ ${#logs[@]} -gt 0 && $file = "$last" && $bytes = "$stop_at" ]] || fail "missing log boundary"
+    [[ $(stat -c %s "$full/binlogs/$first") = "$start_at" ]] || fail "short base log"
+    # Rotation clears LOG_EVENT_BINLOG_IN_USE_F in the format header. Compare
+    # the entire event history after that header's two flag bytes.
+    cmp -i 23 -n "$((start_at - 23))" "$full/binlogs/$first" "${logs[0]}" || fail "divergent logs"
+}
+
+
 restore() {
     client "$1" "$2"
-    local public=$3 root=$4 store=$5
+    local public=$3 root=$4 store=$5 full=$4 original start_at stop_at
+    local -a logs
     [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ! -e $store && ! -L $store ]] || fail "new isolated target required"
-    verify "$public" "$root"
+    verify "$public" "$full"
+    [[ -f $full/database.sql ]] || fail "full backup required"
+    if [[ $# = 6 ]]; then
+        root=$6
+        verify "$public" "$root"
+        prepare_replay "$full" "$root"
+    fi
     [[ $(instance "SELECT @@server_uuid") != "$(cat "$root/source.uuid")" ]] || fail "cannot restore on source"
     [[ $(instance "SELECT @@skip_networking") = 1 ]] || fail "restore requires a socket-only server"
     [[ $(instance "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
         NOT IN ('mysql','sys','information_schema','performance_schema')") = 0 ]] || fail "restore server is not empty"
     instance "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs"
-    mysql "${mysql_args[@]}" "$db" < "$root/database.sql"
+    mysql "${mysql_args[@]}" "$db" < "$full/database.sql"
+    if [[ $# = 6 ]]; then
+        mysqlbinlog --verify-binlog-checksum --skip-gtids --disable-log-bin \
+            --rewrite-db="$original->$db" --database="$db" \
+            --start-position="$start_at" --stop-position="$stop_at" "${logs[@]}" |
+            mysql "${mysql_args[@]}" "$db"
+    fi
     inventory | cmp - "$root/inventory.tsv"
     check_links
     artifacts | cmp - "$root/artifacts.tsv"
@@ -217,6 +281,8 @@ restore() {
 
 case "${1:-}" in
     backup) [[ $# = 7 ]] || usage; shift; backup "$@" ;;
+    checkpoint) [[ $# = 6 ]] || usage; backup "$2" "$3" "$4" - "$5" "$6" checkpoint ;;
+    replay) [[ $# = 7 ]] || usage; restore "$2" "$3" "$4" "$5" "$7" "$6" ;;
     restore) [[ $# = 6 ]] || usage; shift; restore "$@" ;;
     verify) [[ $# = 3 ]] || usage; shift; verify "$@" ;;
     *) usage ;;

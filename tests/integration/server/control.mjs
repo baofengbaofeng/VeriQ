@@ -129,8 +129,9 @@ const proof = {
     scope: "linux_subreaper",
     gate_closed: true,
     drained: true,
-    sequence: 2,
+    sequence: 3,
 };
+await act(a, "stop", { proof: { ...proof, sequence: 2 } }, 409);
 await act(b, "stop", { proof: { ...proof, attempt_id: randomUUID() } }, 409);
 await act(b, "stop", { proof: { ...proof, scope: "windows_job" } }, 409);
 await act(a, "stop", { proof: { ...proof, scope: "macos_controlled" } }, 409);
