@@ -4,14 +4,13 @@ import { pathToFileURL } from "node:url";
 import type { Browser } from "@playwright/test";
 import type { Event, Outcome } from "./protocol.ts";
 
-export const engine = "node24-playwright1.65.0-chromium1254-linux-x64";
+export const engine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
 const require = createRequire(import.meta.url);
 
 export async function execute(data: unknown, emit: (event: Event) => void) {
     if (
         !process.versions.node.startsWith("24.") ||
-        process.platform !== "linux" ||
-        process.arch !== "x64" ||
+        !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
         require("@playwright/test/package.json").version !== "1.65.0"
     ) {
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });

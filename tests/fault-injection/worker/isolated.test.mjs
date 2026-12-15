@@ -1,4 +1,4 @@
-// Linux. Build veriq-supervisor and install the pinned Playwright Chromium shell first.
+// Build veriq-supervisor and install the pinned Playwright Chromium shell first.
 // Trusted fixture code only. Use VERIQ_TRUSTED_TESTS=1 only on a dedicated test host
 // where the Chromium sandbox cannot run.
 import assert from "node:assert/strict";
@@ -13,7 +13,15 @@ import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 
 const root = mkdtempSync(join(tmpdir(), "veriq-fault-"));
-const binary = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq-supervisor");
+const scope = { linux: "linux_subreaper", darwin: "macos_controlled", win32: "windows_job" }[process.platform];
+const binary = resolve(
+    process.env.CARGO_TARGET_DIR ?? "target",
+    "debug",
+    process.platform === "win32" ? "veriq-supervisor.exe" : "veriq-supervisor",
+);
+function gone(pid) {
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+}
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -70,14 +78,25 @@ async function prepare(t, script, patch = {}) {
         assert.deepEqual(result, read(join(dir, "stopped.json")));
         assert.equal(result.type, "STOPPED");
         const { proof } = result;
+        gone(ready.worker_pid);
+        // The Mac provider deliberately withholds proof when authorization
+        // was delivered but no browser identity could be observed.
+        if (process.platform === "darwin" && result.started && !existsSync(join(dir, "controlled.json"))) {
+            assert.ok(["ENGINE_UNAVAILABLE", "AGENT_DISCONNECTED"].includes(result.reason));
+            assert.equal(proof, null);
+            return result;
+        }
         for (const key of ["supervisor_start", "worker_start", "supervisor_pid", "worker_pid", "boot_id"])
             assert.equal(proof[key], ready[key]);
         assert.equal(proof.attempt_id, attempt_id);
         assert.equal(proof.nonce, nonce);
         assert.equal(proof.fence, 7);
-        assert.equal(proof.scope, "linux_subreaper");
+        assert.equal(proof.scope, scope);
         assert.ok(proof.gate_closed && proof.drained);
-        assert.ok(!existsSync(`/proc/${proof.worker_pid}`));
+        if (process.platform === "darwin" && result.started) {
+            assert.ok(proof.browser_pid > 1 && proof.browser_start > 0);
+            gone(proof.browser_pid);
+        }
         for (const artifact of result.artifacts) {
             const bytes = readFileSync(join(dir, "evidence", artifact.name));
             assert.equal(artifact.size, bytes.length);
@@ -165,28 +184,32 @@ test("F01–F03 classify assertions, exceptions and sudden worker death", async 
     }
 });
 
-test("F06 F23 deadline kills unresponsive worker and adopted detached descendant", async (t) => {
-    const a = await prepare(
-        t,
-        `
+test(
+    "F06 F23 deadline kills unresponsive worker and adopted detached descendant",
+    { skip: process.platform === "darwin" && "Mac proof covers only the controlled worker and browser" },
+    async (t) => {
+        const a = await prepare(
+            t,
+            `
         import fs from "node:fs";
         import {spawn} from "node:child_process";
         export default async()=>{
-            const child=spawn("sleep",["60"],{detached:true,stdio:"ignore"});
+            const child=spawn(process.execPath,["-e","setTimeout(()=>{},60000)"],{detached:true,stdio:"ignore"});
             child.unref();
             fs.writeFileSync("pid",String(child.pid));
             while(true){}
         }
     `,
-    );
-    a.start();
-    await until(join(a.dir, "pid"));
-    const pid = read(join(a.dir, "pid"));
-    assert.ok(existsSync(`/proc/${pid}`));
-    a.send({ type: "RENEW", budget_ms: 300 });
-    assert.equal((await a.finish()).reason, "DEADLINE_EXCEEDED");
-    assert.ok(!existsSync(`/proc/${pid}`));
-});
+        );
+        a.start();
+        await until(join(a.dir, "pid"));
+        const pid = read(join(a.dir, "pid"));
+        process.kill(pid, 0);
+        a.send({ type: "RENEW", budget_ms: 300 });
+        assert.equal((await a.finish()).reason, "DEADLINE_EXCEEDED");
+        gone(pid);
+    },
+);
 
 test("F08 agent disconnect closes the gate and saves a recovery receipt", async (t) => {
     const a = await prepare(t, "export default async()=>new Promise(()=>{})");

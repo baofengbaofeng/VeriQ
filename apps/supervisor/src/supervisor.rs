@@ -7,16 +7,27 @@ use std::{
     env,
     fs::{self, File},
     io::{self, Read, Write},
-    os::unix::{fs::DirBuilderExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{self, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError},
     thread,
     time::Duration,
 };
-use veriq_platform_linux as platform;
+use veriq_platform_native as platform;
 
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+fn engine_id() -> String {
+    let os = match env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    };
+    let arch = match env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    format!("node24-playwright1.65.0-chromium1254-{os}-{arch}")
+}
 const MAX_GRANT: u64 = 60_000;
 
 fn publish(message: &Value) -> Result<()> {
@@ -29,8 +40,8 @@ fn persist(dir: &Path, name: &str, value: &Value) -> Result<()> {
     let mut file = File::create_new(&temp)?;
     writeln!(file, "{value}")?;
     file.sync_all()?;
-    fs::rename(temp, dir.join(name))?;
-    File::open(dir)?.sync_all()?;
+    platform::rename(&temp, &dir.join(name))?;
+    platform::sync_dir(dir)?;
     Ok(())
 }
 
@@ -42,7 +53,7 @@ fn capture(input: impl Read + Send + 'static, mut output: File) {
     });
 }
 
-fn spawn(dir: &Path) -> Result<(process::Child, UnixStream)> {
+fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Guard)> {
     let worker = env::var_os("VERIQ_WORKER")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -59,7 +70,19 @@ fn spawn(dir: &Path) -> Result<(process::Child, UnixStream)> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for key in ["PATH", "VERIQ_TRUSTED_TESTS", "PLAYWRIGHT_BROWSERS_PATH"] {
+    #[cfg(windows)]
+    command
+        .env("USERPROFILE", dir)
+        .env("TEMP", dir.join("tmp"))
+        .env("TMP", dir.join("tmp"))
+        .env("LOCALAPPDATA", dir)
+        .env("APPDATA", dir);
+    for key in [
+        "SystemRoot",
+        "PATH",
+        "VERIQ_TRUSTED_TESTS",
+        "PLAYWRIGHT_BROWSERS_PATH",
+    ] {
         if let Some(value) = env::var_os(key) {
             command.env(key, value);
         }
@@ -67,21 +90,23 @@ fn spawn(dir: &Path) -> Result<(process::Child, UnixStream)> {
     if env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_none()
         && let Some(home) = env::var_os("HOME")
     {
-        command.env(
-            "PLAYWRIGHT_BROWSERS_PATH",
-            Path::new(&home).join(".cache/ms-playwright"),
-        );
+        let cache = match env::consts::OS {
+            "macos" => Path::new(&home).join("Library/Caches/ms-playwright"),
+            "windows" => Path::new(&home).join("AppData/Local/ms-playwright"),
+            _ => Path::new(&home).join(".cache/ms-playwright"),
+        };
+        command.env("PLAYWRIGHT_BROWSERS_PATH", cache);
     }
     let out = File::create_new(dir.join("logs/stdout.log"))?;
     let err = File::create_new(dir.join("logs/stderr.log"))?;
-    let (mut child, channel) = platform::spawn(command)?;
+    let (mut child, channel, guard) = platform::spawn(command)?;
     if let Some(pipe) = child.stdout.take() {
         capture(pipe, out)
     }
     if let Some(pipe) = child.stderr.take() {
         capture(pipe, err)
     }
-    Ok((child, channel))
+    Ok((child, channel, guard))
 }
 
 fn identifier(value: &str) -> bool {
@@ -119,19 +144,18 @@ pub fn run() -> Result<()> {
         "invalid attempt directory or script"
     );
     // This exclusive mkdir is the persistent single-use gate, including after crashes.
-    let mut builder = fs::DirBuilder::new();
-    builder.mode(0o700);
-    builder.create(&dir)?;
-    File::open(dir.parent().context("invalid attempt root")?)?.sync_all()?;
+    platform::directory(&dir)?;
+    platform::sync_dir(dir.parent().context("invalid attempt root")?)?;
     for name in ["workspace", "tmp", "downloads", "evidence", "logs"] {
-        builder.create(dir.join(name))?;
+        platform::directory(&dir.join(name))?;
     }
     fs::write(dir.join("workspace/test.mjs"), script)?;
     let events = File::create_new(dir.join("events.jsonl"))?;
     let supervisor_start = platform::start_ticks(process::id())?;
-    let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
-    let (worker, mut channel) = spawn(&dir)?;
+    let boot_id = platform::boot_id()?;
+    let (mut worker, mut channel, guard) = spawn(&dir)?;
     let mut state = Attempt {
+        guard,
         dir: &dir,
         id: &attempt_id,
         binding: uuid::Uuid::new_v4().to_string(),
@@ -154,7 +178,10 @@ pub fn run() -> Result<()> {
         state.execute(&mut channel, commands, data)
     })();
     drop(channel);
-    let drained = platform::drain(Duration::from_secs(3)).is_ok();
+    let drained = state
+        .guard
+        .drain(&mut worker, state.started, Duration::from_secs(3))
+        .is_ok();
     let (mut outcome, reason) = match result {
         Ok(value) => value,
         Err(error) => {
@@ -168,7 +195,7 @@ pub fn run() -> Result<()> {
     let mut proof = Value::Null;
     if drained && !state.identity.is_null() {
         proof = state.identity.take();
-        proof["scope"] = json!("linux_subreaper");
+        proof["scope"] = json!(platform::SCOPE);
         proof["sequence"] = json!(state.seq + 1);
         proof["gate_closed"] = json!(true);
         proof["drained"] = json!(true);
@@ -182,6 +209,7 @@ pub fn run() -> Result<()> {
 }
 
 struct Attempt<'a> {
+    guard: platform::Guard,
     dir: &'a Path,
     id: &'a str,
     binding: String,
@@ -197,7 +225,7 @@ struct Attempt<'a> {
 impl Attempt<'_> {
     fn execute(
         &mut self,
-        channel: &mut UnixStream,
+        channel: &mut platform::Channel,
         commands: Receiver<Command>,
         data: Value,
     ) -> Result<(Outcome, &'static str)> {
@@ -279,7 +307,7 @@ impl Attempt<'_> {
             let event = self.record(frame)?;
             match event {
                 Event::Ready { pid, engine }
-                    if !ready && pid == self.worker && engine == ENGINE =>
+                    if !ready && pid == self.worker && engine == engine_id() =>
                 {
                     ready = true;
                     deadline = boot_ms()? + MAX_GRANT;
@@ -287,7 +315,16 @@ impl Attempt<'_> {
                     response["type"] = json!("READY");
                     publish(&response)?;
                 }
-                Event::StepStarted {} if self.started && !step => step = true,
+                Event::StepStarted {} if self.started && !step => {
+                    #[cfg(target_os = "macos")]
+                    {
+                        let (pid, start) = self.guard.observe_browser(self.worker)?;
+                        self.identity["browser_pid"] = json!(pid);
+                        self.identity["browser_start"] = json!(start);
+                        persist(self.dir, "controlled.json", &self.identity)?;
+                    }
+                    step = true;
+                }
                 Event::StepFinished { outcome } if step && self.observed.is_none() => {
                     self.observed = Some(outcome)
                 }

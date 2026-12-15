@@ -1,13 +1,20 @@
-import { Socket } from "node:net";
+import { createConnection, Socket } from "node:net";
 import { execute, engine } from "./execution.ts";
 import { frames, Session, type Event } from "./protocol.ts";
 
-const channel = new Socket({ fd: 3, readable: true, writable: true });
+// Independent named pipes avoid having a blocking Windows read prevent START.
+// Unix uses a full-duplex socket pair directly inherited through descriptor 3.
+const name = process.env.VERIQ_CHANNEL;
+delete process.env.VERIQ_CHANNEL;
+if ((process.platform === "win32") !== !!name) process.exit(1);
+const commands = name ? createConnection(`${name}-commands`) : new Socket({ fd: 3, readable: true, writable: true });
+const channel = name ? createConnection(`${name}-events`) : commands;
+channel.on("error", () => process.exit(1));
 const session = new Session();
 const emit = (event: Event) => session.send(channel, event);
 
 try {
-    for await (const frame of frames(channel)) {
+    for await (const frame of frames(commands)) {
         const command = session.accept(frame);
         switch (command.type) {
             case "HELLO":
