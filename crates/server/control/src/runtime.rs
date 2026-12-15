@@ -391,6 +391,7 @@ async fn lifecycle(
                                 | "STEP_FINISHED"
                                 | "LOG"
                                 | "ARTIFACT"
+                                | "ARTIFACT_MISSING"
                                 | "COMPLETED"
                                 | "CANCEL_ACK"
                                 | "ERROR"
@@ -399,6 +400,19 @@ async fn lifecycle(
                     && r.body.len() <= 1_049_600,
                 INVALID,
             )?;
+            if matches!(
+                event["type"].as_str(),
+                Some("ARTIFACT" | "ARTIFACT_MISSING")
+            ) {
+                checked(
+                    event.as_object().is_some_and(|o| o.len() == 3)
+                        && matches!(
+                            event["name"].as_str(),
+                            Some("screenshot.png" | "trace.zip" | "video.webm")
+                        ),
+                    INVALID,
+                )?;
+            }
             let hash = digest(event.to_string());
             let cursor: i64 = a.get("sequence_no");
             if seq <= cursor {
@@ -538,6 +552,15 @@ async fn lifecycle(
                 }
                 let count = a.get::<i64, _>("sequence_no");
                 verified &= parsed.event_count == count;
+                // A failed capture or an announced file rejected by the local size limit
+                // is an evidence gap even if every *uploaded* digest is correct.
+                let missing: Option<i64> = query_scalar(
+                    "SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT_MISSING' LIMIT 1",
+                ).bind(pk).fetch_optional(&mut *db).await?;
+                let announced: i64 = query_scalar(
+                    "SELECT COUNT(*) FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT'",
+                ).bind(pk).fetch_one(&mut *db).await?;
+                verified &= missing.is_none() && announced <= files.len() as i64;
                 let terminal: Option<Value> = query_scalar(
                     "SELECT payload FROM execution_events WHERE attempt_id=? AND sequence_no=?",
                 )

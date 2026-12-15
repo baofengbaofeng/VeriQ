@@ -10,7 +10,7 @@ export type Event =
     | { type: "READY"; pid: number; engine: string }
     | { type: "STEP_STARTED" | "CANCEL_ACK" }
     | { type: "STEP_FINISHED" | "COMPLETED"; outcome: Outcome }
-    | { type: "ARTIFACT"; name: "screenshot.png" | "trace.zip" }
+    | { type: "ARTIFACT" | "ARTIFACT_MISSING"; name: "screenshot.png" | "trace.zip" | "video.webm" }
     | { type: "ERROR"; code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR" };
 
 export async function* frames(input: AsyncIterable<Buffer>): AsyncGenerator<unknown> {

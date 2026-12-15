@@ -122,7 +122,11 @@ export async function browserCrash({ api, root, agent, profile, device, poll }) 
                 assert.equal(local.reason, "BROWSER_CRASH");
                 assert.ok(report.events.some((e) => e.type === "ERROR" && e.code === "BROWSER_CRASH"));
             } else {
-                assert.deepEqual(local.artifacts.map((a) => a.name).sort(), ["screenshot.png", "trace.zip"]);
+                assert.deepEqual(local.artifacts.map((a) => a.name).sort(), [
+                    "screenshot.png",
+                    "trace.zip",
+                    "video.webm",
+                ]);
                 for (const artifact of local.artifacts) {
                     const bytes = await api(path + "/artifacts/" + artifact.sha256);
                     assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);

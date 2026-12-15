@@ -126,7 +126,13 @@ const tokenFile = join(directory, "token");
 const profile = join(directory, "agent");
 await writeFile(tokenFile, device.token, { mode: 0o600 });
 // Keep the operator password and other service credentials out of the runtime.
-const childEnv = { VERIQ_SERVER: origin.origin, VERIQ_PROFILE: profile, VERIQ_TOKEN_FILE: tokenFile, VERIQ_LIMIT: "2" };
+const childEnv = {
+    VERIQ_SERVER: origin.origin,
+    VERIQ_PROFILE: profile,
+    VERIQ_TOKEN_FILE: tokenFile,
+    VERIQ_LIMIT: "2",
+    VERIQ_RECORD_VIDEO: "1",
+};
 for (const k of [
     "PATH",
     "HOME",
@@ -195,7 +201,7 @@ try {
         if (row.outcome === "CANCELLED") continue;
         assert.equal(report.events.find((e) => e.type === "STEP_FINISHED")?.outcome, row.outcome);
         assert.equal(report.events.at(-1).type, "COMPLETED");
-        assert.deepEqual(local.artifacts.map((a) => a.name).sort(), ["screenshot.png", "trace.zip"]);
+        assert.deepEqual(local.artifacts.map((a) => a.name).sort(), ["screenshot.png", "trace.zip", "video.webm"]);
         assert.deepEqual(
             report.manifest.artifacts,
             local.artifacts.map((a) => a.sha256),
@@ -217,7 +223,10 @@ try {
                 );
             }
             assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);
-            assert.equal(bytes.subarray(0, 4).toString("hex"), artifact.name === "trace.zip" ? "504b0304" : "89504e47");
+            assert.equal(
+                bytes.subarray(0, 4).toString("hex"),
+                { "trace.zip": "504b0304", "screenshot.png": "89504e47", "video.webm": "1a45dfa3" }[artifact.name],
+            );
         }
     }
     assert.equal(ids.size, 3);

@@ -76,6 +76,7 @@ pub enum Event {
     StepStarted {},
     StepFinished { outcome: Outcome },
     Artifact { name: String },
+    ArtifactMissing { name: String },
     Completed { outcome: Outcome },
     Error { code: ErrorCode },
     CancelAck {},

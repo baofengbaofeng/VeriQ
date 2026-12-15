@@ -81,6 +81,7 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
         "SystemRoot",
         "PATH",
         "VERIQ_TRUSTED_TESTS",
+        "VERIQ_RECORD_VIDEO",
         "PLAYWRIGHT_BROWSERS_PATH",
     ] {
         if let Some(value) = env::var_os(key) {
@@ -349,9 +350,19 @@ impl Attempt<'_> {
                 Event::StepFinished { outcome } if step && self.observed.is_none() => {
                     self.observed = Some(outcome)
                 }
+                Event::ArtifactMissing { name }
+                    if self.observed.is_some()
+                        && matches!(
+                            name.as_str(),
+                            "screenshot.png" | "trace.zip" | "video.webm"
+                        )
+                        && !self.artifacts.contains(&name) => {}
                 Event::Artifact { name }
                     if self.observed.is_some()
-                        && matches!(name.as_str(), "screenshot.png" | "trace.zip")
+                        && matches!(
+                            name.as_str(),
+                            "screenshot.png" | "trace.zip" | "video.webm"
+                        )
                         && !self.artifacts.contains(&name) =>
                 {
                     self.artifacts.push(name)

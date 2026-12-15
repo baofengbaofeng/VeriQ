@@ -158,6 +158,25 @@ test("F04 Chromium A crashes while B keeps executing and delivers verified evide
     );
 });
 
+test("opt-in video is finalized before the attempt is sealed", async (t) => {
+    const run = await prepare(
+        t,
+        `export default async function({page}) {
+            await page.setContent("<h1>Video evidence</h1>");
+            await page.waitForTimeout(500);
+        }`,
+        { VERIQ_RECORD_VIDEO: "1" },
+    );
+    run.start();
+    const result = await run.finish();
+    assert.equal(result.outcome, "PASSED");
+    const video = result.artifacts.find((artifact) => artifact.name === "video.webm");
+    assert.ok(video && video.size > 100);
+    const bytes = readFileSync(join(run.dir, "evidence", video.name));
+    assert.equal(bytes.subarray(0, 4).toString("hex"), "1a45dfa3");
+    assert.ok(bytes.includes("webm"));
+});
+
 test("START gate, cancellation before activation and missing engine", async (t) => {
     const script = `import fs from "node:fs"; fs.writeFileSync("forbidden",""); export default async()=>{};`;
     const a = await prepare(t, script);

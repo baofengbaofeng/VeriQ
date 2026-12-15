@@ -112,6 +112,9 @@ await act(b, "heartbeat");
 await act(b, "events", { sequence: 1, event: { seq: 1, type: "STEP_FINISHED", outcome: "FAILED" } });
 await act(a, "events", { sequence: 1, event: { seq: 1, type: "STEP_FINISHED", outcome: "FAILED" } });
 await act(b, "events", { sequence: 1, event: { seq: 1, type: "COMPLETED" } }, 409);
+const missing = { seq: 2, type: "ARTIFACT_MISSING", name: "video.webm" };
+await act(a, "events", { sequence: 2, event: { ...missing, name: "../other" } }, 422);
+await act(b, "events", { sequence: 2, event: missing });
 await act(a, "stop", { proof: {} }, 422);
 const proof = {
     device_id: runtimeId,
@@ -131,7 +134,7 @@ const proof = {
 await act(b, "stop", { proof: { ...proof, attempt_id: randomUUID() } }, 409);
 await act(b, "stop", { proof: { ...proof, scope: "windows_job" } }, 409);
 await act(a, "stop", { proof: { ...proof, scope: "macos_controlled" } }, 409);
-const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 1 } };
+const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 2 } };
 await act(a, "complete", done, 409);
 const stopped = await act(b, "stop", { proof });
 assert.equal(stopped.capacity, "RELEASED");
@@ -140,7 +143,9 @@ const finalized = await act(a, "complete", done);
 assert(finalized.receipt);
 assert.equal((await act(b, "complete", done)).receipt, finalized.receipt);
 await act(b, "complete", { ...done, outcome: "PASSED" }, 409);
-assert.equal((await call(a, "reports/" + attemptId, token)).outcome, "FAILED");
+const failedReport = await call(a, "reports/" + attemptId, token);
+assert.equal(failedReport.outcome, "FAILED");
+assert.equal(failedReport.evidence, "INCOMPLETE");
 await call(a, "reports/" + attemptId, device.token, undefined, 401);
 console.log("PASS two-node authorization, publication, claim, fencing, stop and receipt tests");
 // Real byte integrity across nodes, wrong digest rejected before metadata becomes visible.

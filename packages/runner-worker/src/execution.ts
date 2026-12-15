@@ -35,22 +35,28 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
     }
-    const context = await browser.newContext();
-    await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
-    const page = await context.newPage();
     let crashed = false;
     const crash = () => {
         if (crashed) return;
         crashed = true;
         emit({ type: "ERROR", code: "BROWSER_CRASH" });
     };
-    page.once("crash", crash);
     browser.once("disconnected", crash);
     emit({ type: "STEP_STARTED" });
+    // Register the single browser child before video capture starts a second (ffmpeg) child.
     // On macOS the supervisor needs a live child of this worker to register
     // NOTE_EXIT. Even top-level module code must wait for its acknowledgement.
     if (process.platform === "darwin") await observed;
     if (crashed) return;
+    // Only the operator of the Agent can opt in. Never read capture policy from case data.
+    const record = process.env.VERIQ_RECORD_VIDEO === "1";
+    const context = await browser.newContext(
+        record ? { recordVideo: { dir: resolve("tmp/video"), size: { width: 800, height: 450 } } } : {},
+    );
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
+    const page = await context.newPage();
+    const video = record ? page.video() : null;
+    page.once("crash", crash);
     let outcome: Outcome = "PASSED";
     try {
         const test = await import(pathToFileURL(resolve("workspace/test.mjs")).href);
@@ -65,13 +71,24 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     if (!page.isClosed()) {
         await page.screenshot({ path: resolve("evidence/screenshot.png"), timeout: 3000 }).then(
             () => emit({ type: "ARTIFACT", name: "screenshot.png" }),
-            () => undefined,
+            () => emit({ type: "ARTIFACT_MISSING", name: "screenshot.png" }),
         );
-    }
+    } else emit({ type: "ARTIFACT_MISSING", name: "screenshot.png" });
     await context.tracing.stop({ path: resolve("evidence/trace.zip") }).then(
         () => emit({ type: "ARTIFACT", name: "trace.zip" }),
-        () => undefined,
+        () => emit({ type: "ARTIFACT_MISSING", name: "trace.zip" }),
     );
+    if (video) {
+        // Closing the context flushes the encoder before the Supervisor hashes the file.
+        await context
+            .close()
+            .then(async () => {
+                await video.saveAs(resolve("evidence/video.webm"));
+                emit({ type: "ARTIFACT", name: "video.webm" });
+            })
+            .catch(() => emit({ type: "ARTIFACT_MISSING", name: "video.webm" }));
+        await video.delete().catch(() => undefined);
+    } else if (record) emit({ type: "ARTIFACT_MISSING", name: "video.webm" });
     browser.removeListener("disconnected", crash);
     await browser.close();
     if (crashed) return;

@@ -47,6 +47,7 @@ pub async fn execute(
         "USERPROFILE",
         "LOCALAPPDATA",
         "VERIQ_TRUSTED_TESTS",
+        "VERIQ_RECORD_VIDEO",
         "VERIQ_WORKER",
         "PLAYWRIGHT_BROWSERS_PATH",
     ] {
@@ -222,7 +223,7 @@ async fn upload(rt: &Runtime, a: &Assignment, terminal: &Value, cursor: i64) -> 
     {
         let name = artifact["name"].as_str().context("missing artifact name")?;
         ensure!(
-            matches!(name, "screenshot.png" | "trace.zip"),
+            matches!(name, "screenshot.png" | "trace.zip" | "video.webm"),
             "invalid artifact"
         );
         let bytes = read(&dir.join("evidence").join(name), 32 * 1024 * 1024).await?;
