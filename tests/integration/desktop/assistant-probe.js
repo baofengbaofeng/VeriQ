@@ -36,6 +36,21 @@ window.addEventListener("load", async () => {
         });
         check(resources.total === 3 && resources.items.length === 1, "resource page");
         const target = resources.items[0].id;
+        const source = {
+            operation: "getPublishedCompiledSource",
+            params: { ...params, resourceId: target, versionId: target },
+        };
+        const directory = await bridge.cloud(source);
+        check(directory.files[0].path === "source/目录 A.js", "source directory");
+        const sample = await bridge.cloud({ ...source, query: { path: directory.files[0].path } });
+        check(sample instanceof Uint8Array && new TextDecoder().decode(sample) === "中文 🧪\r\n", "source bytes");
+        await denied(() => bridge.cloud({ ...source, query: { path: "wrong.js" } }), "INVALID_RESPONSE");
+        const run = { ...params, runId: target };
+        check((await bridge.cloud({ operation: "getCIReport", params: run })).data.gatePassed, "CI report");
+        check(
+            new TextDecoder().decode(await bridge.cloud({ operation: "getCIJUnit", params: run })) === "<testsuite/>",
+            "JUnit",
+        );
         const defect = {
             operation: "downloadDefectAttachment",
             params: { ...params, defectId: target, attachmentId: target },

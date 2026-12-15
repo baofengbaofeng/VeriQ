@@ -100,6 +100,7 @@ pub async fn cloud_request(
     check(&window)?;
     let _permit = REQUESTS.try_acquire().map_err(|_| "HOST_BUSY")?;
     let _bulk = command.bulk_slot()?;
+    let text_type = command.text_type();
     let (epoch, target, retiring) = {
         let host = session.lock().await;
         (
@@ -130,7 +131,19 @@ pub async fn cloud_request(
         return Ok(json!({}));
     }
     let limit = if status.is_success() {
-        8 * 1024 * 1024
+        if let Some(expected) = text_type {
+            let mime = reply
+                .headers()
+                .get("content-type")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|v| v.split(';').next());
+            if mime != Some(expected) {
+                return Err("INVALID_RESPONSE".into());
+            }
+            16 * 1024 * 1024
+        } else {
+            8 * 1024 * 1024
+        }
     } else {
         8192
     };
@@ -146,6 +159,11 @@ pub async fn cloud_request(
     }
     if !status.is_success() {
         return Err(http_error(status.as_u16(), &bytes));
+    }
+    if text_type.is_some() {
+        return String::from_utf8(bytes)
+            .map(Value::String)
+            .map_err(|_| "INVALID_RESPONSE".into());
     }
     serde_json::from_slice(&bytes).map_err(|_| "INVALID_RESPONSE".into())
 }

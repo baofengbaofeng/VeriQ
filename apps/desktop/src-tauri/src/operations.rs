@@ -47,6 +47,8 @@ const ALLOWED: &[&str] = &[
     "getAgentTurn",
     "getAttemptArtifacts",
     "getAttemptHistory",
+    "getCIJUnit",
+    "getCIReport",
     "getDefectRepairContext",
     "getDraft",
     "getExecutionPlan",
@@ -56,6 +58,7 @@ const ALLOWED: &[&str] = &[
     "getManualExecution",
     "getNotification",
     "getProvider",
+    "getPublishedCompiledSource",
     "getQualityDashboard",
     "getReportDisplay",
     "getRequirementDocument",
@@ -343,6 +346,13 @@ impl std::io::Write for Body {
 static LARGE_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 impl Operation {
+    pub(super) fn text_type(&self) -> Option<&'static str> {
+        match self.operation.as_str() {
+            "getPublishedCompiledSource" if self.query.contains_key("path") => Some("text/plain"),
+            "getCIJUnit" => Some("application/xml"),
+            _ => None,
+        }
+    }
     pub(super) fn ends_session(&self) -> bool {
         matches!(
             self.operation.as_str(),
@@ -386,7 +396,13 @@ impl Operation {
     fn validate(&mut self, stream: bool) -> Result<Validated> {
         let rules = RULES.as_ref().ok_or("HOST_SCHEMA_UNAVAILABLE")?;
         let rule = rules.catalog.get(&self.operation).ok_or(DENIED)?;
-        if rule.kind != if stream { "stream" } else { "json" } {
+        let kind = match (stream, self.operation.as_str()) {
+            (true, _) => "stream",
+            (false, "getPublishedCompiledSource") => "source",
+            (false, "getCIJUnit") => "binary",
+            _ => "json",
+        };
+        if rule.kind != kind {
             return Err(DENIED);
         }
         if rule.ids.len() != self.params.len()
@@ -394,6 +410,19 @@ impl Operation {
             || rule.idempotency != self.idempotency_key.is_some()
         {
             return Err(INVALID);
+        }
+        if self.operation == "getPublishedCompiledSource"
+            && let Some(path) = self.query.get("path")
+        {
+            let path = path.as_str().ok_or(INVALID)?;
+            if path.is_empty()
+                || path.len() > 512
+                || path.starts_with('/')
+                || path.contains('\\')
+                || path.split('/').any(|part| matches!(part, "." | ".." | ""))
+            {
+                return Err(INVALID);
+            }
         }
         let mut path = rule.path.replace("/runtimes", "/devices");
         for key in &rule.ids {
@@ -578,7 +607,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 146);
+        assert_eq!(rules.catalog.len(), 149);
         for (name, rule) in &rules.catalog {
             let path = rule.path.replace("/runtimes", "/devices");
             assert!(path.starts_with("/api/v1/"));
@@ -593,7 +622,36 @@ mod tests {
                         && item.get(rule.method.to_lowercase()).is_some()),
                 "{name}"
             );
-            assert!(matches!(rule.kind.as_str(), "json" | "stream"));
+            match name.as_str() {
+                "getPublishedCompiledSource" => assert_eq!(rule.kind, "source"),
+                "getCIJUnit" => assert_eq!(rule.kind, "binary"),
+                _ => assert!(matches!(rule.kind.as_str(), "json" | "stream")),
+            }
+        }
+    }
+    #[test]
+    fn compiled_files_and_junit_are_scoped_and_never_open_streams() {
+        let t = target();
+        let mut source = json!({"operation":"getPublishedCompiledSource","params":{"workspaceId":t.selected,"resourceId":key(),"versionId":key()}});
+        assert!(build(&t, source.clone(), false).is_ok());
+        for path in ["", "../secret", "a//b", "/outside", "c\\elsewhere"] {
+            source["query"] = json!({"path":path});
+            assert!(build(&t, source.clone(), false).is_err());
+        }
+        source["query"] = json!({"path":"source/用例 #1.js"});
+        let req = build(&t, source.clone(), false).unwrap();
+        assert_eq!(
+            req.url().query_pairs().next().unwrap().1,
+            "source/用例 #1.js"
+        );
+        assert!(build(&t, source, true).is_err());
+        for name in ["getCIJUnit", "getCIReport"] {
+            let mut cmd =
+                json!({"operation":name,"params":{"workspaceId":t.selected,"runId":key()}});
+            assert!(build(&t, cmd.clone(), false).is_ok());
+            assert!(build(&t, cmd.clone(), true).is_err());
+            cmd["params"]["workspaceId"] = json!(key());
+            assert!(build(&t, cmd, false).is_err());
         }
     }
     #[test]

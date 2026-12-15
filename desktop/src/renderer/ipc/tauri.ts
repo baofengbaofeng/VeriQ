@@ -21,6 +21,14 @@ const api: Partial<DesktopBridge> = {
     workspaces: (query) => invoke("workspaces", { query: query ?? {} }),
     cloud: async (command) => {
         switch (command.operation) {
+            case "getCIJUnit":
+            case "getPublishedCompiledSource": {
+                const value = await invoke<unknown>("cloud_request", { command });
+                if (command.operation === "getPublishedCompiledSource" && command.query?.path === undefined)
+                    return value;
+                if (typeof value !== "string") throw new Error("INVALID_SOURCE_BYTES");
+                return new TextEncoder().encode(value);
+            }
             case "approveEnrollment":
                 return invoke("approve_device", {
                     approval: { ...command.data, enrollmentId: command.params.enrollmentId },

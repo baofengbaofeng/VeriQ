@@ -9,6 +9,11 @@ let passwordAttempts = 0;
 let revocations = 0;
 export const expected = [
     "resource page",
+    "source directory",
+    "source bytes",
+    "INVALID_RESPONSE",
+    "CI report",
+    "JUnit",
     "ARTIFACT_DOWNLOAD_DENIED",
     "ARTIFACT_CHANGED",
     "saved",
@@ -55,6 +60,17 @@ export async function assistant(req, res, workspaceId) {
         return reply({});
     }
     const workspace = `/api/v1/workspaces/${workspaceId}`;
+    if (req.method === "GET" && url.pathname === `${workspace}/resources/${id}/versions/${id}/compiled-source`) {
+        const path = url.searchParams.get("path");
+        if (path === null) return reply({ files: [{ path: "source/目录 A.js" }] });
+        if (path === "wrong.js") return reply({ invalid: true });
+        assert.equal(path, "source/目录 A.js");
+        return res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("中文 🧪\r\n");
+    }
+    if (req.method === "GET" && url.pathname === `${workspace}/runs/${id}/ci-report`)
+        return reply({ data: { gatePassed: true } });
+    if (req.method === "GET" && url.pathname === `${workspace}/runs/${id}/junit`)
+        return res.writeHead(200, { "content-type": "application/xml; charset=utf-8" }).end("<testsuite/>");
     if (
         url.pathname === `${workspace}/requirement-documents/${id}/original` ||
         url.pathname === `${workspace}/test-defects/${id}/attachments/${id}`
