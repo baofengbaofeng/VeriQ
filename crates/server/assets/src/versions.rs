@@ -510,3 +510,45 @@ fn decrypt(workspace: i64, row: &sqlx::mysql::MySqlRow) -> Result<Value> {
     );
     serde_json::from_slice(&plaintext).map_err(|_| VAULT_ERROR)
 }
+
+/// A sealed password cannot be replayed across connection or workspace boundaries.
+pub fn seal_connection(workspace: i64, id: &str, password: &str) -> Result<Vec<u8>> {
+    if password.is_empty() || password.len() > 16384 || password.contains('\0') {
+        return Err(INVALID);
+    }
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let aad = format!("veriq:evidence:{workspace}:{id}");
+    let mut sealed = nonce.to_vec();
+    sealed.extend(
+        vault()?
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: password.as_bytes(),
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| VAULT_ERROR)?,
+    );
+    Ok(sealed)
+}
+pub(crate) fn connection_secret(
+    workspace: i64,
+    id: &str,
+    sealed: &[u8],
+) -> Result<Zeroizing<String>> {
+    let (nonce, msg) = sealed.split_at_checked(12).ok_or(VAULT_ERROR)?;
+    let aad = format!("veriq:evidence:{workspace}:{id}");
+    let bytes = vault()?
+        .decrypt(
+            nonce.into(),
+            Payload {
+                msg,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| VAULT_ERROR)?;
+    Ok(Zeroizing::new(
+        String::from_utf8(bytes).map_err(|_| VAULT_ERROR)?,
+    ))
+}

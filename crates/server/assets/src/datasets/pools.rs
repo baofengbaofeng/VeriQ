@@ -1,6 +1,7 @@
 //! Only operator-registered, read-only sources reach this registry. A checkout
 //! retains its slot during the read. Never hold the registry lock over I/O.
 use super::*;
+pub(crate) mod evidence;
 use std::sync::{Arc, Mutex};
 use tokio::{
     sync::{OnceCell, Semaphore},

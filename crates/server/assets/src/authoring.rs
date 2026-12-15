@@ -9,7 +9,7 @@ static SCHEMA: LazyLock<Option<jsonschema::Validator>> =
     LazyLock::new(|| schema("ResourceDocumentV1"));
 static ADAPTER: LazyLock<Option<jsonschema::Validator>> =
     LazyLock::new(|| schema("AuthAdapterConfigV1"));
-fn schema(name: &str) -> Option<jsonschema::Validator> {
+pub(crate) fn schema(name: &str) -> Option<jsonschema::Validator> {
     let mut schema: Value = serde_json::from_str(include_str!(
         "../../../../packages/contracts/schemas/platform-v1.schema.json"
     ))

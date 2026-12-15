@@ -2,6 +2,8 @@
 //! selected defect after external I/O. Receipt, attachment and audit commit together.
 use super::*;
 use source::Selection;
+pub(super) mod connections;
+pub(super) mod observations;
 mod source;
 
 #[derive(Deserialize, serde::Serialize)]

@@ -221,6 +221,7 @@ pub(super) async fn cleanup(pool: &MySqlPool) -> Result<()> {
         return Ok(());
     }
     let mut tx = pool.begin().await?;
+    evidence::observations::expire(&mut tx).await?;
     query("DELETE FROM http_preview_samples WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32").execute(&mut *tx).await?;
     let expired:Vec<i64>=query_scalar("SELECT id FROM editor_queries WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 8 FOR UPDATE SKIP LOCKED")
         .fetch_all(&mut *tx).await?;

@@ -235,6 +235,22 @@ assert.deepEqual(
     assert.deepEqual(Object.keys(replies[1].properties.sample.items.properties), ["fields"]);
     assert.equal(replies[1].properties.sample.items.additionalProperties, false);
 }
+{
+    for (const key of ["connections", "observations", "drivers", "browser", "integration"])
+        assert.ok(existsSync(join(root, matrix.databaseObservations[key])));
+    const base = "/api/v1/workspaces/{wid}/";
+    const endpoint = base + "quality/evidence-connections";
+    const create = spec.paths[endpoint].post.requestBody.content["application/json"].schema;
+    assert.equal(create.properties.secret.writeOnly, true);
+    assert.ok(create.required.includes("secret"));
+    assert.equal(create.properties.kind.const, "DATABASE");
+    assert.ok(
+        spec.paths[endpoint + "/{id}"].put.requestBody.content["application/json"].schema.required.includes("revision"),
+    );
+    const verify = spec.paths[base + "runs/{id}/database-evidence/verify-v2"].post;
+    assert.match(verify.requestBody.content["application/json"].schema.$ref, /DatabaseEvidenceVerifyV2$/);
+    assert.match(verify.responses[200].content["application/json"].schema.$ref, /DatabaseEvidenceSnapshot$/);
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -409,6 +425,7 @@ for (const path of [
     schema.manualSourcesMigration,
     schema.defectDetailsMigration,
     schema.editorQueriesMigration,
+    schema.httpPreviewMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -425,8 +442,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 26);
-assert.equal(schema.columns, 1025);
+assert.equal(schema.version, 27);
+assert.equal(schema.columns, 1057);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -450,6 +467,7 @@ for (const migration of [
     schema.manualSourcesMigration,
     schema.defectDetailsMigration,
     schema.editorQueriesMigration,
+    schema.httpPreviewMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

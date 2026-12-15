@@ -176,6 +176,7 @@ pub(super) struct Access {
     pub workspace: bool,
     pub audit: bool,
     pub security_audit: bool,
+    pub database_view: bool,
     pub database_query: bool,
     pub download: bool,
 
@@ -201,6 +202,7 @@ pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
         edit: has("edit"),
         audit: has("read_audit"),
         security_audit: has("read_security_audit"),
+        database_view: has("view_database_evidence"),
         database_query: has("query_database_evidence"),
         download: has("download"),
     })
@@ -385,6 +387,19 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     checked(a.edit&&r.scope().is_none(),FORBIDDEN)?;
     tx.commit().await?;
     return resources::copies::copy(r,&a,wid).await
+ },
+ (_,["quality","evidence-connections",tail @ ..])=>{
+    tx.commit().await?;
+    return evidence::connections::handle(r,&a,wid,tail).await
+ },
+ ("GET",["runs",run,"database-evidence"])=>{
+    checked(a.database_view,FORBIDDEN)?;
+    evidence::observations::list(&mut tx,&a,wid,run,r.query).await?
+ },
+ ("POST",["runs",run,"database-evidence","verify-v2"])=>{
+    checked(a.database_view&&a.database_query,FORBIDDEN)?;
+    tx.commit().await?;
+    return evidence::observations::verify(r,&a,wid,run).await
  },
  ("GET",["quality","dashboard"])=>dashboard::read(&mut tx,a.w,r.query).await?,
  ("POST",["test-defects"])=>{

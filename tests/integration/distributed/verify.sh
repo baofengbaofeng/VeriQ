@@ -58,6 +58,7 @@ node tests/integration/assets/http-preview.mjs "$bin/veriq-server"
 node tests/integration/server/dataset-copies.mjs
 node tests/integration/server/tables.mjs
 if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then
+    MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" node tests/integration/assets/database-evidence.mjs "$bin/veriq-server"
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-plan.sh
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-expiry.sh
 fi

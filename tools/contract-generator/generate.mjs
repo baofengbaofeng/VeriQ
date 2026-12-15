@@ -1736,6 +1736,48 @@ for (const op of [
     }).description =
         "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
 
+    const evidenceRef = (name) => ({
+        $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + name,
+    });
+    const evidenceJson = (name) => ({ "application/json": { schema: evidenceRef(name) } });
+    const connections = "quality/evidence-connections";
+    read(connections, {
+        ...table("kind|createdAt|enabled"),
+        kind: { type: "string", enum: ["DATABASE", "GIT", "SSH", "LOCAL", "ELK"] },
+        group: { type: "string", const: "LOG" },
+    }).responses[200].content = evidenceJson("EvidenceConnectionPageDTO");
+    for (const [method, suffix, code] of [
+        ["post", "", 201],
+        ["put", "/{id}", 200],
+    ]) {
+        const request = closed(
+            {
+                name: { type: "string", minLength: 1, maxLength: 200 },
+                enabled: flag,
+                kind: { const: "DATABASE" },
+                settings: evidenceRef("EvidenceConnectionDatabaseSettings"),
+                secret: { type: "string", minLength: 1, maxLength: 4096, writeOnly: true },
+                ...(suffix && { revision: { type: "integer", minimum: 1 } }),
+            },
+            ["name", "enabled", "kind", "settings", suffix ? "revision" : "secret"],
+        );
+        path(method, ws + connections + suffix, "session", request, code);
+        const operation = paths[ws + connections + suffix][method];
+        operation.responses[code].content = evidenceJson("EvidenceConnectionDTO");
+        operation.description =
+            "Requires workspace management and a registered read-only target. Existing credentials can only be retained for the same destination and principal.";
+    }
+    const probeConnection = ws + connections + "/{id}/check";
+    path("post", probeConnection, "session", closed({}));
+    paths[probeConnection].post.responses[200].content = evidenceJson("EvidenceConnectionCheckDTO");
+    const evidenceRoute = "runs/{id}/database-evidence";
+    read(evidenceRoute, { includeObservedAt: flag, attemptId: uuid, caseExecutionId: uuid }).responses[200].content =
+        evidenceJson("DatabaseEvidencePage");
+    const verifyDatabase = ws + evidenceRoute + "/verify-v2";
+    path("post", verifyDatabase, "session", evidenceRef("DatabaseEvidenceVerifyV2"));
+    paths[verifyDatabase].post.responses[200].content = evidenceJson("DatabaseEvidenceSnapshot");
+    paths[verifyDatabase].post.description =
+        "Correlate the frozen execution with the approved equality lookup. Requires both database evidence grants. Reuse requestId for retries. A revision change invalidates earlier observations.";
     const httpPreview = ws + "resources/{id}/http-preview";
     const probe = closed({
         at: { type: "string", format: "date-time" },

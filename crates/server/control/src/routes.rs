@@ -130,6 +130,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/test-defects/execution-options"
         }
         ["workspaces", _, "quality", "dashboard"] => "/api/v1/workspaces/{id}/quality/dashboard",
+        ["workspaces", _, "quality", "evidence-connections"] => {
+            "/api/v1/workspaces/{id}/quality/evidence-connections"
+        }
         ["workspaces", _, "resources", "dataset-copies"] => {
             "/api/v1/workspaces/{id}/resources/dataset-copies"
         }
@@ -252,6 +255,23 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "test-defects", _] => "/api/v1/workspaces/{id}/test-defects/{id}",
         ["workspaces", _, "test-defects", _, "repair-context"] => {
             "/api/v1/workspaces/{id}/test-defects/{id}/repair-context"
+        }
+        ["workspaces", _, "quality", "evidence-connections", _] => {
+            "/api/v1/workspaces/{id}/quality/evidence-connections/{id}"
+        }
+        [
+            "workspaces",
+            _,
+            "quality",
+            "evidence-connections",
+            _,
+            "check",
+        ] => "/api/v1/workspaces/{id}/quality/evidence-connections/{id}/check",
+        ["workspaces", _, "runs", _, "database-evidence"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/database-evidence"
+        }
+        ["workspaces", _, "runs", _, "database-evidence", "verify-v2"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/database-evidence/verify-v2"
         }
         ["workspaces", _, "resources", _, "http-preview"] => {
             "/api/v1/workspaces/{id}/resources/{id}/http-preview"

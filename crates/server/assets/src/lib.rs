@@ -17,7 +17,8 @@ mod quality;
 pub use quality::create_assignment;
 mod requirements;
 mod versions;
-pub use versions::resolve;
+pub use datasets::pools::evidence::Policy as DatabasePolicy;
+pub use versions::{resolve, seal_connection};
 
 /// Aggregate registry size and in-flight reads. Never expose source labels.
 pub fn source_pool_occupancy() -> (usize, usize) {

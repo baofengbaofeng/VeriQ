@@ -79,6 +79,7 @@ const SOURCE_ERROR: AssetError = AssetError {
     status: 502,
 };
 const LIMIT: AssetError = bad("DATASET_LIMIT");
+static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 
 pub fn public_field(name: &str) -> Result<()> {
     readable(name, 100)?;
@@ -319,7 +320,6 @@ async fn capture(
     alias: &str,
     expected: Option<&str>,
 ) -> Result<(String, Vec<Value>, String)> {
-    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
     readable(alias, 100)?;
     if let Some(digest) = expected
         && (digest.len() != 64
