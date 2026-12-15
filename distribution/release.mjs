@@ -276,6 +276,47 @@ function javascript(packages, stage, components) {
     );
     assert.equal(compiled.diagnostics.length, 0, JSON.stringify(compiled.diagnostics));
     assert(compiled.script?.length, "no emitted compiler output");
+    // Exercise TypeScript module resolution in the relocated engine without
+    // a workspace symlink or a development loader. Fail on a changed digest.
+    const snapshot = {
+        schemaVersion: "1.0",
+        workspaceId: "00000000-0000-4000-8000-000000000001",
+        engineVersion: "0.1.0",
+        entryCaseVersionIds: [],
+        assets: [
+            {
+                kind: "ELEMENT_CATALOG",
+                document: {
+                    schemaVersion: "1.0",
+                    elements: [{ key: "name", locator: { by: "veriqId", value: "name" } }],
+                },
+                resourceId: "00000000-0000-4000-8000-000000000002",
+                versionId: "00000000-0000-4000-8000-000000000003",
+                sha256: "9152d1146cfdc2160fe55da0068e3f58bcd3853fb8a6d45420535d66589d17ea",
+            },
+        ],
+        sourceHash: "ad3b7d87b0ab08d368745aad3ad55afe9cc1269526949785abc5805d09764afc",
+        validationTarget: {
+            resourceId: "00000000-0000-4000-8000-000000000002",
+            versionId: "00000000-0000-4000-8000-000000000003",
+            revision: 1,
+        },
+    };
+    const compileSnapshot = () =>
+        JSON.parse(
+            run(node, ["engines/packages/compiler/src/editor.mjs"], {
+                input: JSON.stringify(snapshot),
+                cwd: stage,
+                env: {},
+                timeout: 90000,
+            }),
+        );
+    const first = compileSnapshot();
+    assert.deepEqual(first.diagnostics, []);
+    const bundle = JSON.parse(first.bundle);
+    assert.equal(bundle.sourceHash, snapshot.sourceHash);
+    assert.ok(bundle.files["source/context.js"]);
+    assert.equal(compileSnapshot().bundle, first.bundle, "non-reproducible editor compilation");
 }
 
 function browsers(stage, components, headed) {

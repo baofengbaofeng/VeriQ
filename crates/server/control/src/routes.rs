@@ -159,6 +159,25 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "resources", _, "draft"] => {
             "/api/v1/workspaces/{id}/resources/{id}/draft"
         }
+        ["workspaces", _, "resources", _, "versions"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/versions"
+        }
+        ["workspaces", _, "resources", _, "dependents"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/dependents"
+        }
+        ["workspaces", _, "resources", _, "validation-preview"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/validation-preview"
+        }
+        ["workspaces", _, "resources", _, "validate"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/validate"
+        }
+        ["workspaces", _, "resources", _, "publish"] => {
+            "/api/v1/workspaces/{id}/resources/{id}/publish"
+        }
+        ["workspaces", _, "jobs", _] => "/api/v1/workspaces/{id}/jobs/{id}",
+        ["workspaces", _, "jobs", _, "validation-receipt"] => {
+            "/api/v1/workspaces/{id}/jobs/{id}/validation-receipt"
+        }
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
@@ -189,6 +208,28 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ] => "/api/v1/workspaces/{id}/service-accounts/{id}/tokens/{id}/revoke",
         ["workspaces", _, "requirement-documents", _, "case-links", _] => {
             "/api/v1/workspaces/{id}/requirement-documents/{id}/case-links/{linkId}"
+        }
+        [
+            "workspaces",
+            _,
+            "resources",
+            _,
+            "versions",
+            _,
+            "compiled-source",
+        ] => "/api/v1/workspaces/{id}/resources/{id}/versions/{versionId}/compiled-source",
+        [
+            "workspaces",
+            _,
+            "resources",
+            _,
+            "versions",
+            _,
+            "compiled-source",
+            "files",
+        ] => "/api/v1/workspaces/{id}/resources/{id}/versions/{versionId}/compiled-source/files",
+        ["workspaces", _, "resources", _, "versions", _] => {
+            "/api/v1/workspaces/{id}/resources/{id}/versions/{versionId}"
         }
         _ => "unknown",
     }

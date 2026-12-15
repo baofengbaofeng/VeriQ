@@ -1,9 +1,13 @@
 //! Workspace authoring headers, immutable draft revisions and editor reads.
 use super::*;
 use auth::Access;
+pub(crate) mod compiler;
 mod directory;
+pub(crate) mod publication;
+mod snapshot;
+pub(crate) mod sources;
 
-const KINDS: [&str; 8] = [
+pub(super) const KINDS: [&str; 8] = [
     "CASE",
     "ELEMENT_CATALOG",
     "ASSERTION",
@@ -159,7 +163,7 @@ async fn create(
 }
 
 async fn locked(db: &mut Db, a: &Access, rid: &str) -> Result<MySqlRow> {
-    let row=query("SELECT id,kind,archived,resource_key FROM authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+    let row=query("SELECT id,kind,archived,resource_key,name FROM authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(rid).fetch_one(db).await?;
     may_edit(a, row.try_get("kind")?)?;
     Ok(row)
@@ -218,6 +222,7 @@ pub(super) async fn save(
         (pk, (*rid).to_string(), true)
     };
     if write {
+        snapshot::dependencies(&mut tx, a.w, pk, &content, true).await?;
         query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(revision.checked_add(1).ok_or(INVALID)?).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *tx).await?;
         audit(
@@ -256,7 +261,18 @@ pub(super) async fn handle(
     match (r.method, tail) {
         ("GET", []) => directory::list(db, r, a, wid).await,
         ("GET", [rid]) if r.query.is_empty() => directory::detail(db, a, wid, rid).await,
+        ("GET", [rid, "dependents"]) => directory::dependents(db, r, a, wid, rid).await,
         ("GET", [rid, "draft"]) if r.query.is_empty() => draft(db, a, rid).await,
+        ("GET", [rid, "versions"]) => publication::history(db, r, a, wid, rid, None).await,
+        ("GET", [rid, "versions", vid]) if r.query.is_empty() => {
+            publication::history(db, r, a, wid, rid, Some(vid)).await
+        }
+        ("GET", [rid, "validation-preview"]) if r.query.is_empty() => {
+            publication::preview(db, a, wid, rid).await
+        }
+        ("POST", [rid, "validate"]) if r.query.is_empty() => {
+            publication::enqueue(db, r, a, wid, rid).await
+        }
         ("PATCH", [rid]) => {
             let Update { name, archived } = parse(r.body)?;
             checked(valid_name(&name) && r.query.is_empty(), INVALID)?;

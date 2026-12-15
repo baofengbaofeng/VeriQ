@@ -356,6 +356,16 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  },
  (_,["requirement-documents",tail @ ..])=>documents::handle(&mut tx,r,&a,tail).await?,
  ("GET",["resource-version-options",tail @ ..])=>documents::options(&mut tx,r,&a,tail).await?,
+ ("GET",["jobs",cid]) if r.query.is_empty()=> resources::publication::status(&mut tx,&a,wid,cid,false).await?,
+ ("GET",["jobs",cid,"validation-receipt"]) if r.query.is_empty()=> resources::publication::status(&mut tx,&a,wid,cid,true).await?,
+ ("GET",["resources",rid,"versions",vid,"compiled-source",tail @ ..]) if matches!(tail,[]|["files"])=>{
+    tx.commit().await?;
+    return resources::sources::get(r,&a,wid,rid,vid,!tail.is_empty()).await
+ },
+ ("POST",["resources",rid,"publish"]) if r.query.is_empty()=>{
+    tx.commit().await?;
+    return resources::publication::publish(r,&a,wid,rid).await
+ },
  (_, ["resources",tail @ ..])=>{
     if matches!((r.method,tail),("POST",[])|("PUT",[_,"draft"])){
         checked(a.edit || a.environment,FORBIDDEN)?;

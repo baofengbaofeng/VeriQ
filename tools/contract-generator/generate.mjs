@@ -1030,6 +1030,88 @@ path("patch", api + "account/preferences", "session", {
     };
     paths[draft].get.responses[200].content = output;
     paths[draft].put.responses[200].content = output;
+    const history = item + "/versions",
+        preview = item + "/validation-preview",
+        validation = item + "/validate",
+        publish = item + "/publish",
+        job = ws + "jobs/{id}",
+        receipt = job + "/validation-receipt";
+    const uuid = { type: "string", format: "uuid" },
+        hash = { type: "string", pattern: "^[a-f0-9]{64}$" },
+        timestamp = { type: "string", format: "date-time" };
+    const compiled = history + "/{versionId}/compiled-source";
+    path("get", compiled);
+    path("get", compiled + "/files");
+    paths[compiled].get.parameters.push({
+        name: "path",
+        in: "query",
+        required: false,
+        schema: { type: "string", minLength: 1, maxLength: 512 },
+    });
+    for (const [name, schema] of Object.entries({
+        page: { ...revision, maximum: 1000000 },
+        size: { ...revision, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        sort: { enum: ["sizeBytes:asc", "sizeBytes:desc"] },
+        exactPath: { type: "string", minLength: 1, maxLength: 512 },
+    })) {
+        paths[compiled + "/files"].get.parameters.push({ name, in: "query", required: false, schema });
+    }
+    const file = object({ path: { type: "string" }, sizeBytes: { type: "integer", minimum: 0 }, sha256: hash });
+    paths[compiled].get.responses[200].content = {
+        "application/json": { schema: object({ descriptorSha256: hash, files: { type: "array", items: file } }) },
+        "text/plain": { schema: { type: "string" } },
+    };
+    path("get", history);
+    path("get", history + "/{versionId}");
+    path("get", item + "/dependents");
+    path("get", preview);
+    path("post", validation, "session", object({ revision, sourceHash: hash }), "202");
+    path("post", publish, "session", object({ revision, validationReceiptId: uuid }), "201");
+    path("get", job);
+    path("get", receipt);
+    paths[history].get.parameters.push(...paths[route].get.parameters.filter((p) => ["page", "size"].includes(p.name)));
+    paths[item + "/dependents"].get.parameters.push(...paths[route].get.parameters.filter((p) => p.in === "query"));
+    paths[ws + "resource-version-options"].get.parameters.find((p) => p.name === "kind").schema = kind;
+    const version = object({
+        id: uuid,
+        resourceId: uuid,
+        workspaceId: uuid,
+        versionNo: revision,
+        schemaVersion: { const: "1.0" },
+        sha256: hash,
+        content,
+        publishedAt: timestamp,
+    });
+    const payload = (schema) => ({ "application/json": { schema } });
+    paths[history + "/{versionId}"].get.responses[200].content = payload(version);
+    paths[publish].post.responses[201].content = payload(version);
+    const engineVersion = { const: "0.1.0" };
+    paths[preview].get.responses[200].content = payload(
+        object({
+            revision,
+            resourceId: uuid,
+            candidateVersionId: uuid,
+            documentHash: hash,
+            sourceHash: hash,
+            engineVersion,
+        }),
+    );
+    paths[receipt].get.responses[200].content = payload(
+        object({
+            id: uuid,
+            workspaceId: uuid,
+            resourceId: uuid,
+            revision,
+            sourceHash: hash,
+            engineVersion,
+            compiledBundleSha256: hash,
+            validatedAt: timestamp,
+            jobId: uuid,
+            serverCompilationId: uuid,
+            compilerTrust: { const: "MANAGED" },
+        }),
+    );
 }
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);

@@ -58,6 +58,43 @@ try {
         await expect(page.getByRole("row", { name: new RegExp(key) })).toHaveCount(count);
     }
     console.log("PASS real React resource creation, persisted draft detail, reload and directory search");
+    const catalogKey = "catalog_" + randomUUID();
+    await page.goto("/resources/element-catalogs");
+    await button(page, /^(?:新建元素目录|New element catalog)$/).click();
+    await form.getByLabel(/^(?:标识|Key)$/, { exact: true }).fill(catalogKey);
+    await form.getByLabel(/^(?:名称|Name)$/, { exact: true }).fill(catalogKey);
+    const catalogCreated = page.waitForResponse(
+        (r) => r.url().endsWith("/resources") && r.request().method() === "POST",
+    );
+    await submit.click();
+    const catalog = await (await catalogCreated).json();
+    const ok = button(page, /^(?:确定|OK)$/);
+    await ok.click();
+    await expect(page.getByRole("heading", { name: catalogKey, exact: true, level: 1 })).toBeVisible({
+        timeout: 12000,
+    });
+    const receipt = page.waitForResponse((r) => r.url().endsWith("/validation-receipt"), { timeout: 60000 });
+    await button(page, /^(?:编译校验|Compile and validate)$/).click();
+    const proof = await (await receipt).json();
+    assert.equal(proof.resourceId, catalog.id);
+    assert.equal(proof.compilerTrust, "MANAGED");
+    await expect(page.getByRole("dialog").filter({ hasText: /编译校验通过|Compilation validated/ })).toBeVisible();
+    await ok.click();
+    const publication = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
+    await button(page, /^(?:发布版本|Publish version)$/).click();
+    const published = await publication;
+    assert.equal(published.status(), 201);
+    assert.equal(published.request().postDataJSON().validationReceiptId, proof.id);
+    const version = await published.json();
+    assert.equal(version.versionNo, 1);
+    await expect(page.getByRole("dialog").filter({ hasText: /发布成功|Version published/ })).toBeVisible();
+    await ok.click();
+    const reload = page.waitForResponse((r) => r.url().endsWith("/resources/" + catalog.id));
+    await page.reload();
+    const latest = await (await reload).json();
+    assert.equal(latest.latestVersionId, version.id);
+    assert.equal(latest.status, "PUBLISHED");
+    console.log("PASS original React element catalog validation, managed receipt, publish and reload");
 } finally {
     await browser.close();
 }

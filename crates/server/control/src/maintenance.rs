@@ -46,7 +46,9 @@ const REQUIREMENT_DOCUMENTS: &str =
     include_str!("../../../../database/mysql/migrations/0016_requirement_documents/up.sql");
 const RESOURCE_DRAFTS: &str =
     include_str!("../../../../database/mysql/migrations/0017_resource_drafts/up.sql");
-const MIGRATIONS: [(i64, &str); 17] = [
+const RESOURCE_VERSIONS: &str =
+    include_str!("../../../../database/mysql/migrations/0018_resource_versions/up.sql");
+const MIGRATIONS: [(i64, &str); 18] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -64,6 +66,7 @@ const MIGRATIONS: [(i64, &str); 17] = [
     (15, DEVICE_CREDENTIALS),
     (16, REQUIREMENT_DOCUMENTS),
     (17, RESOURCE_DRAFTS),
+    (18, RESOURCE_VERSIONS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -160,36 +163,47 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "14dafa69998d87d1a2322937dc393c19c005487d08b389b778816c2b5b3a512e",
+            == "f9a2a0d295c92f953c61df425eb427b59e02606ae97ca368538f85c6887380cc",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
     Ok(())
 }
-async fn compile(source: &str) -> anyhow::Result<Value> {
-    let script = std::env::var("VERIQ_COMPILER")
-        .unwrap_or_else(|_| "packages/compiler/src/control.mjs".into());
+async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
+    use tokio::io::AsyncReadExt;
+    let mut script = PathBuf::from(
+        std::env::var("VERIQ_COMPILER")
+            .unwrap_or_else(|_| "packages/compiler/src/control.mjs".into()),
+    );
+    if editor {
+        script.set_file_name("editor.mjs");
+    }
+    let max = if editor { 16 * 1024 * 1024 } else { 1048576 };
     let mut child = Command::new(std::env::var_os("VERIQ_NODE").unwrap_or_else(|| "node".into()))
-        .args(["--max-old-space-size=384", &script])
+        .arg("--max-old-space-size=384")
+        .arg(script)
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?;
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(source.as_bytes())
-        .await?;
-    let out = tokio::time::timeout(Duration::from_secs(90), child.wait_with_output()).await??;
-    ensure!(
-        out.status.success() && out.stdout.len() <= 1048576,
-        "Compiler output rejected"
-    );
-    let v: Value = serde_json::from_slice(&out.stdout)?;
-    Ok(v)
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap().take(max + 1);
+    tokio::time::timeout(Duration::from_secs(90), async move {
+        let mut out = Vec::new();
+        let send = async move {
+            stdin.write_all(source.as_bytes()).await?;
+            stdin.shutdown().await
+        };
+        tokio::try_join!(send, stdout.read_to_end(&mut out))?;
+        ensure!(
+            out.len() <= max as usize && child.wait().await?.success(),
+            "Compiler output rejected"
+        );
+        Ok(serde_json::from_slice(&out)?)
+    })
+    .await?
 }
 pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let mut tx = app.pool.begin().await?;
@@ -205,7 +219,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     if active >= 2 {
         return Ok(false);
     }
-    let Some(row)=query("SELECT c.* FROM compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM compilations x WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
+    let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM draft_validations v WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor FROM compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM compilations x WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
     let pk: i64 = row.get("id");
     let next = row.get::<i64, _>("fence") + 1;
     let w: i64 = row.get("workspace_id");
@@ -213,9 +227,13 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     query("UPDATE compilations SET state='COMPILING',deadline=UTC_TIMESTAMP(6)+INTERVAL 120 SECOND,fence=? WHERE id=?").bind(next).bind(pk).execute(&mut *tx).await?;
     tx.commit().await?;
     let source: String = row.get("source");
-    let output = compile(&source)
+    let editor: bool = row.try_get("editor")?;
+    let output = compile(&source, editor)
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
+    if editor {
+        return resources::compiler::finish(app, &row, next, output).await;
+    }
     let mut tx = app.pool.begin().await?;
     let allowed=query("SELECT m.id FROM effective_memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let current=query("SELECT * FROM compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;

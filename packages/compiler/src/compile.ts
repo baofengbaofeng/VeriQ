@@ -211,7 +211,7 @@ function casePhases(plan: CompiledCase): { steps: CompiledStep[]; phase?: CaseSt
 /**
  * Uses the TypeScript printer to handle identifier and string escaping; the DSL is emitted only as lazy JSON data.
  */
-function registration(plan: CompiledCase): Uint8Array {
+export function registration(plan: CompiledCase): Uint8Array {
     const f = ts.factory;
     const json = (v: unknown): ts.Expression =>
         f.createCallExpression(f.createPropertyAccessExpression(f.createIdentifier("JSON"), "parse"), undefined, [

@@ -187,3 +187,128 @@ for (const [kind, model] of Object.entries(documentSamples)) {
 }
 assert.equal((await call(b, root + "?size=100", token)).total, 8);
 console.log("PASS all eight editor document families and invalid table field type rejected");
+
+const base = "workspaces/" + ws;
+const catalogContent = {
+    kind: "ELEMENT_CATALOG",
+    document: { schemaVersion: "1.0", ...documentSamples.ELEMENT_CATALOG },
+};
+const catalog = await call(
+    a,
+    root,
+    token,
+    { kind: "ELEMENT_CATALOG", name: "First catalog", key: "elements_" + randomUUID(), content: catalogContent },
+    201,
+);
+const catalogPath = root + "/" + catalog.id;
+const versions = async (path) => call(a, path + "/versions?page=1&size=10", token);
+assert.equal((await versions(catalogPath)).total, 0);
+const preview = async (path) => call(b, path + "/validation-preview", token);
+const validate = async (path, success = true) => {
+    const p = await preview(path);
+    const input = { revision: p.revision, sourceHash: p.sourceHash };
+    await call(a, path + "/validate", token, { ...input, sourceHash: "0".repeat(64) }, 409);
+    await call(b, path + "/validate", viewer, input, 403);
+    let job = await call(a, path + "/validate", token, input, 202);
+    assert.equal(job.kind, "VALIDATE");
+    const jobPath = base + "/jobs/" + job.id;
+    await call(b, jobPath.replace(ws, other), token, undefined, 404);
+    for (let i = 0; i < 450 && job.state !== "FINISHED"; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        job = await call(i % 2 ? a : b, jobPath, token);
+    }
+    assert.equal(job.state, "FINISHED");
+    if (!success) {
+        assert.equal(job.outcome, "FAILED");
+        assert.ok(job.diagnostics.length);
+        await call(b, jobPath + "/validation-receipt", token, undefined, 404);
+        return;
+    }
+    assert.equal(job.outcome, "PASSED", JSON.stringify(job));
+    const receipt = await call(b, jobPath + "/validation-receipt", token);
+    assert.equal(receipt.sourceHash, p.sourceHash);
+    assert.equal(receipt.serverCompilationId, job.id);
+    assert.match(receipt.compiledBundleSha256, /^[0-9a-f]{64}$/);
+    assert.equal(receipt.compilerTrust, "MANAGED");
+    return { revision: p.revision, validationReceiptId: receipt.id };
+};
+const publish = async (path, proof) => {
+    await call(a, path + "/publish", viewer, proof, 403);
+    const [first, second] = await Promise.all([a, b].map((host) => call(host, path + "/publish", token, proof, 201)));
+    assert.deepEqual(second, first);
+    assert.deepEqual((await versions(path)).items[0], first);
+    assert.deepEqual(await call(b, path + "/versions/" + first.id, token), first);
+    assert.equal((await call(b, path, token)).latestVersionId, first.id);
+    return first;
+};
+await call(b, detail + "/validation-preview", token, undefined, 422);
+const catalogProof = await validate(catalogPath);
+await call(b, detail + "/publish", token, { ...catalogProof, revision: 2 }, 409);
+const firstVersion = await publish(catalogPath, catalogProof);
+assert.equal(firstVersion.versionNo, 1);
+assert.deepEqual(firstVersion.content, catalogContent);
+const options = await call(b, base + "/resource-version-options?kind=ELEMENT_CATALOG", token);
+assert.equal(options.total, 1);
+assert.equal(options.items[0].id, firstVersion.id);
+assert.deepEqual(await call(a, base + "/resource-version-options/" + firstVersion.id, token), options.items[0]);
+const proposed = { kind, document: { ...modified.document, catalogVersionId: firstVersion.id } };
+for (const v of [randomUUID(), resource.id]) {
+    await update(
+        b,
+        draft,
+        "PUT",
+        { revision: 2, content: { kind, document: { ...proposed.document, catalogVersionId: v } } },
+        422,
+    );
+}
+await update(b, draft, "PUT", { revision: 2, content: proposed }, 200);
+const proof = await validate(detail);
+await update(
+    a,
+    draft,
+    "PUT",
+    { revision: 3, content: { kind, document: { ...proposed.document, title: "New title" } } },
+    200,
+);
+await call(b, detail + "/publish", token, proof, 409);
+assert.equal((await versions(detail)).total, 0);
+const firstCase = await publish(detail, await validate(detail));
+assert.equal(firstCase.versionNo, 1);
+const generated = detail + "/versions/" + firstCase.id + "/compiled-source";
+const manifest = await call(b, generated, token);
+assert.ok(manifest.files.length >= 2);
+const page = await call(a, generated + "/files?size=1&sort=sizeBytes:desc", token);
+assert.equal(page.descriptorSha256, manifest.descriptorSha256);
+assert.equal(page.items.length, 1);
+assert.equal(page.total, manifest.files.length);
+for (const file of manifest.files) {
+    const path = "?path=" + encodeURIComponent(file.path);
+    const bytes = await fetch(a + "/api/v1/" + generated + path, { headers: { authorization: "Bearer " + token } });
+    assert.equal(bytes.status, 200);
+    const raw = Buffer.from(await bytes.arrayBuffer());
+    assert.equal(raw.byteLength, file.sizeBytes);
+    assert.equal(createHash("sha256").update(raw).digest("hex"), file.sha256);
+}
+await call(b, generated + "?path=..%2Fsettings", token, undefined, 404);
+await call(a, generated.replace(ws, other), token, undefined, 404);
+await call(b, generated + "/files?sort=path:asc", token, undefined, 422);
+console.log("PASS paginated compiled sources, digest-verified readback, exact member and workspace isolation");
+assert.equal((await call(a, catalogPath + "/dependents", token)).items[0].id, resource.id);
+assert.equal((await call(a, catalogPath, token)).catalogSummary.referenceCount, 1);
+assert.equal((await call(a, detail, token)).caseSummary.hasUnpublishedChanges, false);
+await update(
+    a,
+    draft,
+    "PUT",
+    {
+        revision: 4,
+        content: { kind, document: { ...proposed.document, steps: [{ id: "x", action: "click", target: "unknown" }] } },
+    },
+    200,
+);
+await validate(detail, false);
+assert.equal((await versions(detail)).total, 1);
+assert.deepEqual(await call(b, detail + "/versions/" + firstCase.id, token), firstCase);
+console.log(
+    "PASS managed editor compiler, snapshot dependencies, proof scoping, stale publish denial, immutable history and failed validation",
+);

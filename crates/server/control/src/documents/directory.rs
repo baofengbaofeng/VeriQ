@@ -191,20 +191,34 @@ pub(crate) async fn options(
         ),
         _ => return Err(INVALID),
     };
-    // Only approved, non-retired compilations can be cited.
-    checked(f.kind.as_deref().is_none_or(|v| v == "CASE"), INVALID)?;
-    let rows=query("WITH matches AS (SELECT id,public_id,title,revision,digest,resource_key,created_at FROM publications
-        WHERE workspace_id=? AND deleted=0 AND (? IS NULL OR public_id=?) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
-        selected AS (SELECT * FROM matches ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?)
-        SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.created_at DESC,x.id DESC")
-        .bind(a.w).bind(&target).bind(&target).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(db).await?;
+    checked(
+        f.kind
+            .as_deref()
+            .is_none_or(|v| resources::KINDS.contains(&v)),
+        INVALID,
+    )?;
+    let column = if detail { "public_id" } else { "resource_id" };
+    let rows=query(&format!("WITH available AS (
+        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM publications
+        WHERE workspace_id=? AND deleted=0
+        UNION ALL
+        SELECT v.public_id,r.public_id,r.name,v.version_no,d.document_hash,r.resource_key,v.created_at,r.kind
+        FROM resource_versions v JOIN authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
+        JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+        JOIN authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
+        WHERE v.workspace_id=? AND v.deleted=0 AND r.deleted=0 AND (?=0 OR r.archived=0)),
+        matches AS (SELECT * FROM available WHERE (? IS NULL OR {column}=?) AND (? IS NULL OR kind=?)
+        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
+        selected AS (SELECT * FROM matches ORDER BY created_at DESC,public_id DESC LIMIT ? OFFSET ?)
+        SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.created_at DESC,x.public_id DESC"))
+        .bind(a.w).bind(a.w).bind(f.exclude_archived.unwrap_or(false)).bind(&target).bind(&target).bind(&f.kind).bind(&f.kind).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
         let Some(id) = row.try_get::<Option<String>, _>("public_id")? else {
             continue;
         };
-        items.push(json!({"id":id,"resourceId":id,"kind":"CASE","resourceName":row.try_get::<String,_>("title")?,
+        items.push(json!({"id":id,"resourceId":row.try_get::<String,_>("resource_id")?,"kind":row.try_get::<String,_>("kind")?,"resourceName":row.try_get::<String,_>("title")?,
             "resourceKey":row.try_get::<Option<String>,_>("resource_key")?.unwrap_or_else(||id.clone()),"versionNo":row.try_get::<i64,_>("revision")?,"sha256":hex::encode(row.try_get::<Vec<u8>,_>("digest")?)}));
     }
     if detail {

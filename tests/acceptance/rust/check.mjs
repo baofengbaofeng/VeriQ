@@ -292,6 +292,7 @@ for (const path of [
     schema.serviceAccountsMigration,
     schema.deviceCredentialsMigration,
     schema.requirementDocumentsMigration,
+    schema.resourceDraftsMigration,
     schema.migration,
     schema.rotationTest,
     schema.organization,
@@ -307,8 +308,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 17);
-assert.equal(schema.columns, 856);
+assert.equal(schema.version, 18);
+assert.equal(schema.columns, 891);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -324,6 +325,7 @@ for (const migration of [
     schema.serviceAccountsMigration,
     schema.deviceCredentialsMigration,
     schema.requirementDocumentsMigration,
+    schema.resourceDraftsMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));
@@ -416,6 +418,25 @@ for (const input of [
 const draftSchema = JSON.parse(readFileSync(join(root, drafts.schema), "utf8")).$defs;
 assert.ok(draftSchema.ResourceDocumentV1);
 assert.deepEqual(draftSchema.Key, createDraft.requestBody.content["application/json"].schema.properties.key);
+const editorResource = resourcePath + "/{id}";
+for (const [action, status, required] of [
+    ["validate", 202, ["revision", "sourceHash"]],
+    ["publish", 201, ["revision", "validationReceiptId"]],
+]) {
+    const op = spec.paths[editorResource + "/" + action].post;
+    assert.ok(op.responses[status]);
+    const request = op.requestBody.content["application/json"].schema;
+    assert.equal(request.additionalProperties, false);
+    assert.deepEqual(request.required, required);
+}
+assert.equal(
+    spec.paths["/api/v1/workspaces/{wid}/jobs/{id}/validation-receipt"].get.responses[200].content["application/json"]
+        .schema.properties.compilerTrust.const,
+    "MANAGED",
+);
+assert.ok(
+    spec.paths[editorResource + "/versions/{versionId}/compiled-source"].get.responses[200].content["text/plain"],
+);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -427,6 +448,10 @@ for (const path of [
     drafts.console,
     drafts.api,
     drafts.validator,
+    drafts.compiler,
+    drafts.publisher,
+    drafts.snapshot,
+    drafts.sources,
     matrix.schemaUpgrade.script,
 ]) {
     assert.ok(existsSync(join(root, path)), path);
