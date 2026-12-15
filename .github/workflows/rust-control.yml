@@ -48,6 +48,8 @@ jobs:
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           pnpm --filter @veriq/desktop exec node --import tsx --test tests/recording-transport.test.ts tests/recording-draft.test.ts tests/recording-draft-schema.test.ts
+          pnpm --filter @veriq/runner-worker check
+          pnpm --filter @veriq/runner-worker test
           node tests/acceptance/rust/check.mjs
           node --test distribution/lifecycle.test.mjs distribution/licenses/verify.test.mjs
       - run: |

@@ -31,7 +31,7 @@ fn valid_hash(hash: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 fn declarations(files: Vec<Declaration>) -> Result<BTreeMap<String, i64>> {
-    checked(files.len() <= 3, INVALID)?;
+    checked(files.len() <= 4, INVALID)?;
     let mut plan = BTreeMap::new();
     for file in files {
         checked(

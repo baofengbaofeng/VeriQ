@@ -48,6 +48,7 @@ pub async fn execute(
         "LOCALAPPDATA",
         "VERIQ_TRUSTED_TESTS",
         "VERIQ_RECORD_VIDEO",
+        "VERIQ_RECORD_DOWNLOADS",
         "VERIQ_WORKER",
         "PLAYWRIGHT_BROWSERS_PATH",
     ] {

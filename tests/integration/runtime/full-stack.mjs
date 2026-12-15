@@ -75,7 +75,9 @@ const dataset = await asset("save-version", {
 });
 const fixture = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(`<button onclick="document.querySelector('p').textContent='ready'">Submit</button><p>pending</p>`);
+    res.end(
+        `<button onclick="document.querySelector('p').textContent='ready'">Submit</button><p>pending</p><a download="checkout.txt" href="data:text/plain,order-42">Save</a>`,
+    );
 });
 fixture.listen(0, "127.0.0.1");
 await once(fixture, "listening");
@@ -94,6 +96,9 @@ try {
             /}\s*$/,
             `
     if(data.cancel) await page.waitForTimeout(90000);
+    const ready=page.waitForEvent("download");
+    await page.locator("a").click();
+    await ready;
     await expect(page.locator("p")).toHaveText(data.expected,{ timeout: 1000 });
 }`,
         );
@@ -133,6 +138,7 @@ const childEnv = {
     VERIQ_TOKEN_FILE: tokenFile,
     VERIQ_LIMIT: "2",
     VERIQ_RECORD_VIDEO: "1",
+    VERIQ_RECORD_DOWNLOADS: "1",
 };
 for (const k of [
     "PATH",
@@ -202,7 +208,12 @@ try {
         if (row.outcome === "CANCELLED") continue;
         assert.equal(report.events.find((e) => e.type === "STEP_FINISHED")?.outcome, row.outcome);
         assert.equal(report.events.at(-1).type, "COMPLETED");
-        assert.deepEqual(local.artifacts.map((a) => a.name).sort(), ["screenshot.png", "trace.zip", "video.webm"]);
+        assert.deepEqual(local.artifacts.map((a) => a.name).sort(), [
+            "downloads.tar",
+            "screenshot.png",
+            "trace.zip",
+            "video.webm",
+        ]);
         assert.deepEqual(
             report.manifest.artifacts,
             local.artifacts.map((a) => a.sha256),
@@ -213,6 +224,11 @@ try {
             const bytes = await api(route);
             privateBytes(bytes);
             assert.equal(bytes.length, artifact.size);
+            assert.ok(report.artifacts.some((f) => f.sha256 === artifact.sha256 && f.size === bytes.length));
+            if (artifact.name === "downloads.tar") {
+                assert.equal(bytes.subarray(512, 520).toString(), "order-42");
+                assert.equal(bytes.includes("checkout.txt"), false);
+            }
             if (env.VERIQ_REPORT_PROBE && row.outcome === "FAILED" && artifact.name === "trace.zip") {
                 await writeFile(
                     env.VERIQ_REPORT_PROBE,
@@ -226,7 +242,12 @@ try {
             assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);
             assert.equal(
                 bytes.subarray(0, 4).toString("hex"),
-                { "trace.zip": "504b0304", "screenshot.png": "89504e47", "video.webm": "1a45dfa3" }[artifact.name],
+                {
+                    "downloads.tar": "646f776e",
+                    "trace.zip": "504b0304",
+                    "screenshot.png": "89504e47",
+                    "video.webm": "1a45dfa3",
+                }[artifact.name],
             );
         }
     }

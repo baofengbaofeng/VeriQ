@@ -486,7 +486,7 @@ async fn lifecycle(
                     event.as_object().is_some_and(|o| o.len() == 3)
                         && matches!(
                             event["name"].as_str(),
-                            Some("screenshot.png" | "trace.zip" | "video.webm")
+                            Some("screenshot.png" | "trace.zip" | "video.webm" | "downloads.tar")
                         ),
                     INVALID,
                 )?;

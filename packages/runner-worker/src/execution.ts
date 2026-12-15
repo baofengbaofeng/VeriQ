@@ -1,3 +1,4 @@
+import { Downloads } from "./downloads.ts";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -55,6 +56,8 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     );
     await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
     const page = await context.newPage();
+    const downloads = process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
+    if (downloads) page.on("download", downloads.observe);
     const video = record ? page.video() : null;
     page.once("crash", crash);
     let outcome: Outcome = "PASSED";
@@ -67,6 +70,11 @@ export async function execute(data: unknown, emit: (event: Event) => void, obser
     }
     if (crashed) return;
     emit({ type: "STEP_FINISHED", outcome });
+    if (downloads) {
+        page.off("download", downloads.observe);
+        const type = await downloads.archive();
+        if (type) emit({ type, name: "downloads.tar" });
+    }
     // Preserve the observed outcome even when evidence collection fails.
     if (!page.isClosed()) {
         await page.screenshot({ path: resolve("evidence/screenshot.png"), timeout: 3000 }).then(

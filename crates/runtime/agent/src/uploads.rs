@@ -20,12 +20,12 @@ pub(super) struct File {
 }
 pub(super) fn plan(terminal: &Value) -> Result<Vec<File>> {
     let files: Vec<File> = serde_json::from_value(terminal["artifacts"].clone())?;
-    ensure!(files.len() <= 3, "too many files");
+    ensure!(files.len() <= 4, "too many files");
     for (i, f) in files.iter().enumerate() {
         ensure!(
             matches!(
                 f.name.as_str(),
-                "screenshot.png" | "trace.zip" | "video.webm"
+                "screenshot.png" | "trace.zip" | "video.webm" | "downloads.tar"
             ) && (1..=MAX_BYTES).contains(&f.size)
                 && f.sha256.len() == 64
                 && f.sha256

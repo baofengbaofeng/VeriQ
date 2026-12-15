@@ -158,6 +158,40 @@ test("F04 Chromium A crashes while B keeps executing and delivers verified evide
     );
 });
 
+test("download evidence uses only generated names and requires operator opt-in", async (t) => {
+    const script = `export default async function({page}) {
+        await page.setContent('<a download="private-employee-name.txt" href="data:text/plain,veriq-content">File</a>');
+        for (let i=0;i<2;i++) {
+            const ready=page.waitForEvent("download");
+            await page.locator("a").click();
+            await ready;
+        }
+    }`;
+    for (const enabled of ["0", "1"]) {
+        const run = await prepare(t, script, { VERIQ_RECORD_DOWNLOADS: enabled });
+        run.start();
+        const result = await run.finish();
+        assert.equal(result.outcome, "PASSED");
+        const file = result.artifacts.find((item) => item.name === "downloads.tar");
+        if (enabled === "0") {
+            assert.equal(file, undefined);
+            continue;
+        }
+        assert.ok(file);
+        const bytes = readFileSync(join(run.dir, "evidence", file.name));
+        assert.equal(bytes.includes("private-employee-name"), false);
+        assert.equal(bytes.length, 3072);
+        for (let index = 0; index < 2; index++) {
+            assert.equal(
+                bytes.subarray(index * 1024, index * 1024 + 14).toString(),
+                "download-" + (index + 1) + ".bin",
+            );
+            assert.equal(bytes.subarray(index * 1024 + 512, index * 1024 + 525).toString(), "veriq-content");
+        }
+        assert.equal(createHash("sha256").update(bytes).digest("hex"), file.sha256);
+    }
+});
+
 test("opt-in video is finalized before the attempt is sealed", async (t) => {
     const run = await prepare(
         t,
