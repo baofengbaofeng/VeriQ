@@ -22,5 +22,9 @@
     "pkg:npm/react-compiler-runtime@1.0.0": {
         "directory": "react-compiler-runtime",
         "source": "https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE"
+    },
+    "pkg:npm/react-remove-scroll-bar@2.3.8": {
+        "directory": "react-remove-scroll-bar",
+        "source": "https://github.com/theKashey/react-remove-scroll-bar/blob/40feef13e0eb9df430e0e425c5664de93dc2750b/LICENSE (npm 2.3.9). The only differences between the integrity-checked 2.3.8 and 2.3.9 tarballs were the package version and the added LICENSE. The locked dependency remains 2.3.8."
     }
 }
