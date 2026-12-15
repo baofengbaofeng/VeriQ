@@ -341,3 +341,65 @@ pub(crate) fn prepare_import(input: Value) -> Result<Value> {
     }
     Ok(json!({"request":request,"anchors":extraction.locations}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn timeout_applies_across_file_boundaries() {
+        let mut extraction = Extraction {
+            started: Instant::now(),
+            remaining: 16 * MIB,
+            text_bytes: 0,
+            locations: BTreeMap::new(),
+            file: "first.txt".into(),
+        };
+        extraction.cite("line:1".into(), "first").unwrap();
+        extraction.started -= Duration::from_secs(5);
+        let next = File {
+            name: "second.md".into(),
+            data_base64: STANDARD.encode("second"),
+        };
+        assert_eq!(extraction.extract(&next), Err(LIMIT));
+        assert_eq!(extraction.locations.len(), 1);
+    }
+
+    /// Keep this runtime's blocking thread occupied without changing the production deadline.
+    /// Timed-out jobs must hold their permits until the blocking task actually exits.
+    #[test]
+    fn queued_parsers_time_out_and_recover_without_leaking_permits() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_time()
+            .build()
+            .unwrap();
+        let (release, wait) = mpsc::channel();
+        let blocker = runtime.spawn_blocking(move || wait.recv_timeout(Duration::from_secs(15)));
+        runtime.block_on(async {
+            let parse = || {
+                prepare(
+                    1,
+                    "import-requirement",
+                    json!({
+                        "key":"queue","title":"queue","expectedRevision":0,
+                        "files":[{"name":"spec.md","dataBase64":STANDARD.encode("ready")}]
+                    }),
+                )
+            };
+            let (a, b) = tokio::join!(parse(), parse());
+            assert_eq!(a, Err(LIMIT));
+            assert_eq!(b, Err(LIMIT));
+            let busy = parse().await.unwrap_err();
+            assert_eq!((busy.status, busy.code), (429, "IMPORT_BUSY"));
+            release.send(()).unwrap();
+            blocker.await.unwrap().unwrap();
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+            let (a, b) = tokio::join!(parse(), parse());
+            for result in [a, b] {
+                assert_eq!(result.unwrap()["anchors"]["spec.md#line:1"], "ready");
+            }
+        });
+    }
+}

@@ -1,6 +1,7 @@
 // Exercise the production HTTP entry point against an isolated bootstrapped test workspace.
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
+import { checkDocuments } from "./documents.mjs";
 
 const { VERIQ_A, VERIQ_ADMIN_PASSWORD } = process.env;
 assert(VERIQ_A && VERIQ_ADMIN_PASSWORD);
@@ -43,6 +44,8 @@ try {
     assert.deepEqual(await asset("get-source", { id: first.sources[0].id, parentId: first.id }), file);
     assert.deepEqual((await asset("get-trace", { id: first.id })).items, []);
     console.log("PASS authenticated asset validation, import atomicity, isolation and stale revision checks");
+
+    await checkDocuments(asset);
 
     const adminPath = "workspaces/" + workspace + "/identity/";
     const admin = (action, body, expected) => post(adminPath + action, session.token, body, expected);
