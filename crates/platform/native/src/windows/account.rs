@@ -267,3 +267,103 @@ pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
         all.saturating_sub(ticks(idle)),
     ))
 }
+
+/// Read counters for descendants of the verified Supervisor only.
+pub fn sample_tree(root: u32, start: u64) -> io::Result<(u64, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    if start_ticks(root)? != start {
+        return Err(io::Error::other("supervisor changed"));
+    }
+    let mut children = std::collections::HashMap::<u32, Vec<u32>>::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![(root, start)];
+    let (mut cpu, mut rss) = (0u64, 0u64);
+    // SAFETY: each snapshot and process handle is scoped. The process creation
+    // time excludes PID reuse before counters are included.
+    unsafe {
+        let snapshot = owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0))?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        check(Process32FirstW(snapshot.as_raw_handle(), &mut entry))?;
+        loop {
+            children
+                .entry(entry.th32ParentProcessID)
+                .or_default()
+                .push(entry.th32ProcessID);
+            if Process32NextW(snapshot.as_raw_handle(), &mut entry) == 0 {
+                break;
+            }
+        }
+        let ticks = |v: FILETIME| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+        while let Some((pid, since)) = stack.pop() {
+            if !seen.insert(pid) || seen.len() > 4096 {
+                continue;
+            }
+            let Ok(process) = owned(OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                0,
+                pid,
+            )) else {
+                continue;
+            };
+            let (mut created, mut exit, mut kernel, mut user) = (
+                FILETIME::default(),
+                FILETIME::default(),
+                FILETIME::default(),
+                FILETIME::default(),
+            );
+            if GetProcessTimes(
+                process.as_raw_handle(),
+                &mut created,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            ) == 0
+                || ticks(created) < since
+            {
+                continue;
+            }
+            cpu = cpu
+                .saturating_add(ticks(user))
+                .saturating_add(ticks(kernel));
+            let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            let mut memory = PROCESS_MEMORY_COUNTERS {
+                cb: size,
+                ..Default::default()
+            };
+            if K32GetProcessMemoryInfo(process.as_raw_handle(), &mut memory, size) != 0 {
+                rss = rss.saturating_add(memory.WorkingSetSize as u64);
+            }
+            for child in children.remove(&pid).unwrap_or_default() {
+                stack.push((child, ticks(created)));
+            }
+        }
+    }
+    if start_ticks(root)? != start {
+        return Err(io::Error::other("supervisor changed"));
+    }
+    Ok((cpu / 100_000, rss))
+}
+
+// An elevated account may have Administrators as its default file owner.
+// Always request the exact per-user SID rather than the default owner.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    let name = wide(path)?;
+    // SAFETY: the descriptor and NUL-terminated file name outlive CreateFileW.
+    protected("", |attrs| unsafe {
+        owned(CreateFileW(
+            name.as_ptr(),
+            GENERIC_WRITE,
+            0,
+            attrs,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        ))
+        .map(File::from)
+    })
+}

@@ -260,7 +260,9 @@ pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
                 std::ptr::addr_of_mut!(vm).cast(),
                 &mut mem_count,
             ) != 0
-            || mem_count != libc::HOST_VM_INFO64_COUNT
+            // Older kernels return only the fields of their supported revision.
+            // free_count and inactive_count are in the first four natural_t values.
+            || !(4..=libc::HOST_VM_INFO64_COUNT).contains(&mem_count)
         {
             return Err(io::Error::other("host resources unavailable"));
         }
@@ -274,4 +276,65 @@ pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
             ticks - u64::from(cpu.cpu_ticks[libc::CPU_STATE_IDLE as usize]),
         ))
     }
+}
+
+/// Best effort counters for the local slot panel. Never a stop proof.
+#[allow(deprecated)]
+pub fn sample_tree(root: u32, start: u64) -> io::Result<(u64, u64)> {
+    if start_ticks(root)? != start {
+        return Err(io::Error::other("supervisor changed"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![(root, None)];
+    let (mut ticks, mut rss) = (0u128, 0u64);
+    let mut scale = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: typed output buffer is live through the call.
+    if unsafe { libc::mach_timebase_info(&mut scale) } != 0 || scale.denom == 0 {
+        return Err(io::Error::other("timebase unavailable"));
+    }
+    while let Some((pid, parent)) = stack.pop() {
+        if !seen.insert(pid) || seen.len() > 4096 {
+            continue;
+        }
+        let Ok(info) = identity(pid) else { continue };
+        if parent.is_some_and(|p| p != info.pbi_ppid) {
+            continue;
+        }
+        let mut children = [0i32; 512];
+        let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
+        let size = size_of::<libc::proc_taskinfo>() as i32;
+        // SAFETY: only inspect a full task structure and initialized PID entries.
+        unsafe {
+            if libc::proc_pidinfo(
+                pid as i32,
+                libc::PROC_PIDTASKINFO,
+                0,
+                task.as_mut_ptr().cast(),
+                size,
+            ) != size
+            {
+                continue;
+            }
+            let stat = task.assume_init();
+            ticks += u128::from(stat.pti_total_user) + u128::from(stat.pti_total_system);
+            rss = rss.saturating_add(stat.pti_resident_size);
+            let n = libc::proc_listchildpids(
+                pid as i32,
+                children.as_mut_ptr().cast(),
+                size_of_val(&children) as i32,
+            );
+            for &child in children.iter().take(n.max(0) as usize) {
+                if child > 0 {
+                    stack.push((child as u32, Some(pid)));
+                }
+            }
+        }
+    }
+    if start_ticks(root)? != start {
+        return Err(io::Error::other("supervisor changed"));
+    }
+    Ok((
+        (ticks * u128::from(scale.numer) / u128::from(scale.denom) / 10_000_000) as u64,
+        rss,
+    ))
 }

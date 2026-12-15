@@ -1,7 +1,9 @@
 //! Best-effort live subtree accounting for slot cards. Never used as stop evidence.
 use crate::journal::Record;
 use serde_json::Value;
-use std::{collections::HashMap, fs, time::Instant};
+#[cfg(target_os = "linux")]
+use std::fs;
+use std::{collections::HashMap, time::Instant};
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]
@@ -12,6 +14,7 @@ pub struct Sample {
     pub memory: u64,
 }
 
+#[cfg(target_os = "linux")]
 struct Process {
     parent: u64,
     start: u64,
@@ -19,6 +22,7 @@ struct Process {
     pages: u64,
 }
 
+#[cfg(target_os = "linux")]
 fn process(stat: &str) -> Option<Process> {
     let fields: Vec<_> = stat.rsplit_once(") ")?.1.split_whitespace().collect();
     let value = |n: usize| fields.get(n)?.parse::<u64>().ok();
@@ -45,6 +49,7 @@ pub fn roots(records: &[Record]) -> Vec<(Uuid, u64, u64)> {
         .collect()
 }
 
+#[cfg(target_os = "linux")]
 pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
     let mut out = HashMap::new();
     if roots.is_empty() {
@@ -97,4 +102,29 @@ pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMa
         );
     }
     out
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn read(roots: Vec<(Uuid, u64, u64)>, prev: HashMap<Uuid, Sample>) -> HashMap<Uuid, Sample> {
+    roots
+        .into_iter()
+        .filter_map(|(id, pid, start)| {
+            let (ticks, rss) =
+                veriq_platform_native::sample_tree(pid.try_into().ok()?, start).ok()?;
+            let at = Instant::now();
+            let cpu = prev.get(&id).map(|last| {
+                (ticks.saturating_sub(last.ticks) as f64 / at.duration_since(last.at).as_secs_f64())
+                    .round() as u64
+            });
+            Some((
+                id,
+                Sample {
+                    at,
+                    ticks,
+                    cpu,
+                    memory: rss >> 20,
+                },
+            ))
+        })
+        .collect()
 }

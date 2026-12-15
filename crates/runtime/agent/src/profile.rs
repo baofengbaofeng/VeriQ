@@ -40,7 +40,8 @@ pub fn token() -> Result<String> {
 
 #[cfg(windows)]
 pub fn secret(path: &Path) -> Result<String> {
-    veriq_platform_native::private_path(path, false)?;
+    veriq_platform_native::private_path(path, false)
+        .context("credential file requires ownership and a private DACL")?;
     ensure!(path.metadata()?.len() <= 4096, "credential too long");
     let value = fs::read_to_string(path)?.trim().to_owned();
     ensure!(
@@ -77,9 +78,13 @@ pub fn secret(path: &Path) -> Result<String> {
 pub fn persist(path: &Path, content: &str) -> Result<()> {
     let parent = path.parent().context("missing parent")?;
     let temp = parent.join(Uuid::new_v4().to_string());
+    #[cfg(unix)]
     let mut opts = OpenOptions::new();
     #[cfg(unix)]
     opts.mode(0o600);
+    #[cfg(windows)]
+    let mut file = veriq_platform_native::create_private_file(&temp)?;
+    #[cfg(unix)]
     let mut file = opts.write(true).create_new(true).open(&temp)?;
     file.write_all(content.as_bytes())?;
     file.sync_all()?;

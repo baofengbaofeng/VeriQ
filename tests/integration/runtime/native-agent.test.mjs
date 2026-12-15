@@ -98,6 +98,11 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     );
     assert.equal(result.proof.drained, true);
     await writeFile(env.VERIQ_TOKEN_FILE, token, { mode: 0o600 });
+    if (process.platform === "win32") {
+        // Elevated runners may otherwise make Administrators the owner.
+        const identity = (await exec("whoami.exe")).stdout.trim();
+        await exec("icacls.exe", [env.VERIQ_TOKEN_FILE, "/setowner", identity]);
+    }
     child = spawn(agent, [], { env, stdio: ["ignore", "ignore", "inherit"] });
     const invoke = async (op, vars = env) =>
         JSON.parse((await exec(binary("veriq"), ["local", op], { env: vars, timeout: 10000 })).stdout);
