@@ -126,11 +126,32 @@ assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);
 assert.equal(stopped.heldReservations, 4 * stopped.heldAttempts);
 assert.equal(stopped.closedAtShutdown + stopped.heldAttempts + stopped.settling, 9200);
+const sources = matrix.dataSources;
+for (const key of [
+    "implementation",
+    "sharedAssertions",
+    "https",
+    "postgres",
+    "mongo",
+    "oracle",
+    "offlineInstaller",
+    "canonicalJson",
+])
+    assert.ok(existsSync(join(root, sources[key])));
+assert.match(sources.installerSha256, /^[0-9a-f]{64}$/);
+assert.ok(readFileSync(join(root, sources.offlineInstaller), "utf8").includes(sources.installerSha256));
 const oauth = matrix.employeeOAuth;
 for (const path of [oauth.implementation, oauth.test, oauth.contract]) assert.ok(existsSync(join(root, path)));
 const spec = JSON.parse(readFileSync(join(root, oauth.contract), "utf8"));
 assert.deepEqual(spec.paths["/api/v1/auth/oauth/config"].get.security, []);
 assert.ok(spec.components.securitySchemes.bearer.description.includes("workspace_id"));
+for (const op of ["check-dataset", "preview-dataset", "import-dataset"]) {
+    const operation = spec.paths["/api/v1/workspaces/{wid}/assets/" + op].post;
+    const body = operation.requestBody.content["application/json"].schema;
+    assert.equal(body.additionalProperties, false);
+    assert.ok(body.required.includes("source") && !Object.hasOwn(body.properties, "url"));
+    if (op === "preview-dataset") assert.ok(body.required.includes("expectedSha256"));
+}
 const external = matrix.externalEvidence;
 assert.match(external.revision, /^[0-9a-f]{40}$/);
 for (const path of [
