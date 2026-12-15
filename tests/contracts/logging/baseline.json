@@ -1,0 +1,29 @@
+{
+    "server": [
+        "[NOTICE] _com_request_in||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||request_id=req||event=request.started||uri=health.live||method=GET",
+        "[ERROR] _com_http_failure||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||request_id=req||cspanid=cccccccccccccccc||event=probe.failed||uri=runtime.resource||proc_time=0.25||errno=503||errmsg=***",
+        "[NOTICE] _com_request_out||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||request_id=req||event=request.finished||uri=health.live||errno=200||proc_time=0.25",
+        "[NOTICE] _undef||event=background.started",
+        "[WARNING] _undef||source=httpcore.wire||_msg=dependency diagnostic"
+    ],
+    "runtime": [
+        "[NOTICE] _undef||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||source=agent||event=agent.started||deviceCode=***",
+        "[NOTICE] _com_http_success||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||uri=runtime.resource||method=GET||proc_time=0.25",
+        "[ERROR] _com_http_failure||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||uri=runtime.resource||method=GET||proc_time=0.25||errno=429||errmsg=Control endpoint returned an error status",
+        "[ERROR] _com_http_failure||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||uri=runtime.resource||method=GET||proc_time=0.25||errno=REQUEST_ABORTED||errmsg=Control request failed before response"
+    ],
+    "web": [
+        "[WARNING] _undef||source=web||event=console.warn||argument_count=1||_msg=see [url]",
+        "[ERROR] _undef||source=web||event=web.unhandled_rejection||errmsg=Unhandled promise rejection",
+        "[NOTICE] _com_http_success||source=web||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||response_spanid=dddddddddddddddd||operation=web.api.json||proc_time=0.25||status=204",
+        "[ERROR] _com_http_failure||source=web||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||response_spanid=dddddddddddddddd||operation=web.api.json||proc_time=0.25||errno=429||errmsg=HTTP request failed",
+        "[ERROR] _com_http_failure||source=web||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||operation=web.api.json||proc_time=0.25||errno=ABORTED||errmsg=Request aborted"
+    ],
+    "desktop.renderer": [
+        "[WARNING] _undef||source=desktop.renderer||event=console.warn||argument_count=1||_msg=see [url]",
+        "[ERROR] _undef||source=desktop.renderer||event=web.unhandled_rejection||errmsg=Unhandled promise rejection",
+        "[NOTICE] _com_http_success||source=desktop.renderer||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||response_spanid=dddddddddddddddd||operation=web.api.json||proc_time=0.25||status=204",
+        "[ERROR] _com_http_failure||source=desktop.renderer||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||response_spanid=dddddddddddddddd||operation=web.api.json||proc_time=0.25||errno=429||errmsg=HTTP request failed",
+        "[ERROR] _com_http_failure||source=desktop.renderer||traceid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa||spanid=bbbbbbbbbbbbbbbb||cspanid=cccccccccccccccc||operation=web.api.json||proc_time=0.25||errno=ABORTED||errmsg=Request aborted"
+    ]
+}
