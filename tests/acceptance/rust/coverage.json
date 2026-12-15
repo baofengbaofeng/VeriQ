@@ -110,7 +110,7 @@
     "slotsFlag": "VERIQ_TEST_DEVICE_SLOTS=2",
     "browser": ["CANCELLED", "PASSED", "FAILED", "PASSED", "ERROR", "PASSED", "PASSED"],
     "controlFixtures": ["FAILED", "ERROR", "CANCELLED", "ERROR", "INCOMPLETE"],
-    "capturePolicy": "VERIQ_RECORD_VIDEO=1 on the isolated Agent. Video is off by default.",
+    "capturePolicy": "VERIQ_RECORD_VIDEO=1 on the isolated Agent. Video is off by default. A 64 MiB per-video archive ceiling reserves 128 MiB disk and 256 MiB RAM per slot on top of the base budget. Downloads reserve 66 MiB disk and 64 MiB RAM. These are conservative starting estimates, not high-percentile measurements or filesystem quotas.",
     "storedArtifacts": 16,
     "receipts": 11,
     "externalShutdownReviews": 1,
@@ -532,11 +532,14 @@
     "cli": "tests/integration/server/cli.mjs",
     "download": "packages/runner-worker/src/downloads.ts",
     "limits": "packages/runner-worker/tests/downloads.test.ts",
+    "video": "packages/runner-worker/src/video.ts",
+    "videoTest": "packages/runner-worker/tests/video.test.ts",
+    "captureBudget": "crates/runtime/agent/src/admission.rs",
     "retention": "crates/server/control/src/retention.rs",
     "interruption": "tests/integration/distributed/retention.sh",
     "visibility": "tests/integration/distributed/retention.mjs",
     "events": [100, 2, 2],
-    "notes": "A 104-event report kept a single receipt and ordered events across two API processes and the Rust CLI. Synthetic and actual browser downloads were tested. Operator opt-in VERIQ_RECORD_DOWNLOADS=1, at most eight generated filenames, 32 MiB content per archive. This does not bound temporary browser files. FILE retirement checked the receipt, age, original defect and retest references. A disposable trigger stopped the result transaction after removing bytes. Both RETIRING and RETIRED hid the bytes from the other API while preserving the report, outcome and receipt. Identical replay retained two audit transitions. Versioned S3 deletion, legal holds and automatic scheduling were not tested."
+    "notes": "A 104-event report kept a single receipt and ordered events across two API processes and the Rust CLI. Synthetic and actual browser downloads were tested. Operator opt-in VERIQ_RECORD_DOWNLOADS=1, at most eight generated filenames, 32 MiB content per archive. This does not bound temporary browser files. FILE and versioned loopback RustFS S3 retirement checked the receipt, age, original defect and retest references. A disposable trigger stopped the result transaction after removing bytes. Both RETIRING and RETIRED hid the bytes from the other API while preserving the report, outcome and receipt. Identical replay retained two audit transitions. A replay created two delete markers per object before the fix. After the fix four objects retained one prior version and one delete marker each after sequential retries. Historical version expiry belongs to the bucket lifecycle policy. Legal holds and automatic server retirement were not tested."
   },
   "dataSources": {
     "implementation": "crates/server/assets/src/datasets.rs",
@@ -632,7 +635,7 @@
     "R03": ["tests/integration/runtime/full-stack.mjs", "八类原编辑器草稿、元素目录和用例版本、结构化用例的 Chromium 认证和点击、独立夹具登录及清理故障、套件静态数据行与角色展开、成员版本报告、编译回执、跨节点并发发布、失败隔离、并发修订、归档与恢复、真实录制、元素标注、选项和表格采集、断言、版本冻结、编辑者提交与管理员审批、两实例并发重放、撤权、未发布草稿按设备与数据行试跑、过期凭证拒绝、取消、调试与正式执行的统计和缺陷隔离", "完整编辑器和可视审批"],
     "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4、PostgreSQL 17.12、MongoDB 8.0.12、私有证书 HTTPS、凭据加密轮换、认证适配器、身份白名单、环境发布时复查撤权、受信设备激活后按身份和版本下发凭据、预检与分页、快照摘要、HTTP 按断言阶段读取、响应摘要与回放限制、HTTP 请求签名模拟、脱敏样本分页、跨页树校验、样本参数约束与凭据撤权、跨工作区按发布版本复制、双侧权限与来源撤权、七类编辑临时表、静态草稿跨块分页、条件筛选与编辑、树结构和导入预检、跨节点修订冲突与配额、分数据源连接池、MySQL 报告证据关联、租户过滤与脱敏、查询中途注销、接管及换密、跨区拒绝、Oracle 客户端离线安装及 Oracle Free 真库", "受限证据、全功能离线发行包复验"],
     "R05": ["tests/integration/server/control.mjs", "个人设备、登记授权随签发人权限修订失效、CLI 私有文件登记、部署设备单次兑换与撤权、候选凭据并发确认和旧凭据失效、指定成员共享、最低隔离要求与执行等级留痕、运行中撤权、凭据许可、竞争领取、重试、降额、过期隔离、结构化用例顺序计划和撤权暂停、原控制台矩阵预览和手动触发、指定设备、重叠策略、跨实例去重、取消和只读失败重试、限定计划和操作的 CI 令牌及撤销后停止调度", "多主机大规模资源竞争和能力探测"],
-    "R06": ["tests/integration/runtime/full-stack.mjs", "业务结果与清理结果独立留痕、受保护步骤状态和耗时、原控制台运行搜索、重试历史、失败步骤定位、脱敏时间线、跨节点报告订阅撤权、104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、FILE 证据退役与中断恢复、证据缺失与断言失败独立记录、人工任务分派、无关联任务、冻结需求修订、执行权限、受阻步骤、复测来源、缺陷登记和状态流转、附件去重下载、保留关闭和重开前的复测记录、原界面质量看板、五档时段、排除调试与不稳定运行单独计数、释放槽位后按 1 MiB 续传并校验", "修复上下文的仓库授权和报告门禁策略、S3 退役和保留策略复验、视频预算、慢链路及大文件并发"],
+    "R06": ["tests/integration/runtime/full-stack.mjs", "业务结果与清理结果独立留痕、受保护步骤状态和耗时、原控制台运行搜索、重试历史、失败步骤定位、脱敏时间线、跨节点报告订阅撤权、104 事件跨实例与 CLI 续读、步骤、截图、Trace、按设备启用 WebM 和下载归档、视频归档上限和准入预算、FILE 和版本化 S3 证据退役与中断恢复、证据缺失与断言失败独立记录、人工任务分派、无关联任务、冻结需求修订、执行权限、受阻步骤、复测来源、缺陷登记和状态流转、附件去重下载、保留关闭和重开前的复测记录、原界面质量看板、五档时段、排除调试与不稳定运行单独计数、释放槽位后按 1 MiB 续传并校验", "修复上下文的仓库授权和报告门禁策略、历史版本保留策略、视频占用分位值、慢链路及大文件并发"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、WebKit 单次登记确认、重启后凭据恢复、排空备份和解绑撤权、连接设置与换站注销、会话级录制连接池、主页、并发面板、暂停恢复、停止回执与已绑定设备重启、升级签名核验和排空备份、草稿持久化与修订冲突、分阶段选项分页和重启恢复、143 项云端操作的路径与方法核对、真实 WebView 资源分页与设备映射、成员修订、云报告事件、草稿编译等待与限定试跑、签名包本地报告与事件脱敏、设备诊断、原始证据保存、隔离截图预览与只读 Trace 回放、私有会话工作区校验和流式取消", "其他平台等价宿主、未接入的云端命令、完整调试和升级交互验收"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 双 API 停机后无头执行、签名校验与重放、重启补交、按包去重与撤权拒绝，原件断点补传、双节点校验下载与恢复，Linux 凭据轮换回执丢失、落盘后强退与重启确认，Windows Credential Manager 和 macOS Keychain 已接入读写", "系统密钥库轮换实测、异机断网复验"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "工作区供应商管理、密钥轮换、预算预留、上下文预览、用例生成、人工审核存草稿、助手模型选择、运行跟踪、私有会话、原界面确认单份草稿、精确短语绑定和双节点批量草稿原子确认、模型连接复用、HTTP 模型中断、跨 API 按回合和游标恢复、预算结算、模型回答写入与过期扫描锁冲突修复后连续十次复验、MCP 审批与失权重放、模型模拟服务完整回答确认入库、精确用例版本编译、跨实例回执复用及中断回合拒绝", "外部模型互操作、完整工具权限及前端交互"],

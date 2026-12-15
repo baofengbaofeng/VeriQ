@@ -1,5 +1,6 @@
 import type { DatasetChannel } from "./datasets.ts";
 import { Downloads } from "./downloads.ts";
+import { archiveVideo } from "./video.ts";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -127,7 +128,7 @@ export async function execute(
         await context
             .close()
             .then(async () => {
-                await video.saveAs(resolve("evidence/video.webm"));
+                await archiveVideo(await video.path());
                 emit({ type: "ARTIFACT", name: "video.webm" });
             })
             .catch(() => emit({ type: "ARTIFACT_MISSING", name: "video.webm" }));

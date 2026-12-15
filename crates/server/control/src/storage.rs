@@ -162,10 +162,25 @@ impl Store {
                 Err(_) => Err(BUSY),
             },
             #[cfg(feature = "s3")]
-            Self::Bucket(s3) => match bounded(s3.delete(&key.into())).await? {
-                Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-                Err(_) => Err(BUSY),
-            },
+            Self::Bucket(s3) => {
+                // A DELETE without a version id creates another marker even
+                // when a previous retirement already hid the current object.
+                // Keep historical versions under the bucket lifecycle policy.
+                let path = key.into();
+                match bounded(s3.head(&path)).await? {
+                    Err(object_store::Error::NotFound { .. }) => return Ok(()),
+                    Ok(_) => (),
+                    Err(_) => return Err(BUSY),
+                }
+                match bounded(s3.delete(&path)).await? {
+                    Ok(()) | Err(object_store::Error::NotFound { .. }) => (),
+                    Err(_) => return Err(BUSY),
+                }
+                match bounded(s3.head(&path)).await? {
+                    Err(object_store::Error::NotFound { .. }) => Ok(()),
+                    _ => Err(BUSY),
+                }
+            }
         }
     }
     pub(super) async fn get(&self, key: &str) -> Result<Vec<u8>> {

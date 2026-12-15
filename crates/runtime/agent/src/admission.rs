@@ -35,8 +35,27 @@ impl Settings {
 }
 
 // A conservative initial budget per headless Chromium instance, in MiB.
-const RAM: u64 = 2048;
-const DISK: u64 = 512;
+// Capture policies belong to the device. Reserve the encoder and both
+// copies of a finalized video before claiming a slot, including offline jobs.
+#[derive(Default, Clone, Copy)]
+struct Capture {
+    video: bool,
+    downloads: bool,
+}
+impl Capture {
+    fn configured() -> Self {
+        Self {
+            video: std::env::var("VERIQ_RECORD_VIDEO").as_deref() == Ok("1"),
+            downloads: std::env::var("VERIQ_RECORD_DOWNLOADS").as_deref() == Ok("1"),
+        }
+    }
+    fn ram(self) -> u64 {
+        2048 + u64::from(self.video) * 256 + u64::from(self.downloads) * 64
+    }
+    fn disk(self) -> u64 {
+        512 + u64::from(self.video) * 128 + u64::from(self.downloads) * 66
+    }
+}
 #[derive(Default, Clone, Copy)]
 pub struct Metrics {
     pub cpu: u64,
@@ -44,6 +63,7 @@ pub struct Metrics {
     pub total: u64,
     pub memory: u64,
     pub disk: u64,
+    capture: Capture,
     ticks: u64,
     busy: u64,
 }
@@ -57,6 +77,7 @@ impl Metrics {
             (busy.saturating_sub(previous.busy) * 100 / (ticks - previous.ticks)).min(100)
         };
         Ok(Self {
+            capture: Capture::configured(),
             cpu,
             ticks,
             busy,
@@ -112,6 +133,7 @@ impl Metrics {
         };
         let disk = rustix::fs::statvfs(root)?;
         Ok(Self {
+            capture: Capture::configured(),
             cpu,
             ticks,
             busy,
@@ -157,7 +179,7 @@ impl Pressure {
         let stable = sustained(
             &mut self.stable,
             now,
-            percent < 70 && m.cpu < 85 && m.disk >= settings.disk + DISK,
+            percent < 70 && m.cpu < 85 && m.disk >= settings.disk + m.capture.disk(),
             60,
         );
         if hot || m.disk < settings.disk {
@@ -181,9 +203,10 @@ impl Pressure {
         uploads: u32,
     ) -> (u32, &'static str) {
         // Compare committed and measured usage. Subtracting both would count resident jobs twice.
-        let memory = (m.total.saturating_sub(s.memory) / RAM)
-            .min(u64::from(occupied) + m.total.saturating_sub(m.memory + s.memory) / RAM);
-        let disk = m.disk.saturating_sub(s.disk) / DISK;
+        let memory = (m.total.saturating_sub(s.memory) / m.capture.ram()).min(
+            u64::from(occupied) + m.total.saturating_sub(m.memory + s.memory) / m.capture.ram(),
+        );
+        let disk = m.disk.saturating_sub(s.disk) / m.capture.disk();
         [
             (s.limit, "limit"),
             (quota, "quota"),
@@ -209,6 +232,37 @@ impl Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admission_reserves_capture_memory_and_disk_before_claim() {
+        let settings = Settings {
+            revision: 1,
+            limit: 4,
+            dynamic: false,
+            memory: 512,
+            disk: 512,
+            transfers: 2,
+        };
+        let pressure = Pressure::default();
+        let mut m = Metrics {
+            cores: 4,
+            total: 8192,
+            disk: 1536,
+            ..Default::default()
+        };
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0), (2, "disk"));
+        m.capture.video = true;
+        assert_eq!(pressure.effective(&settings, 4, m, 0, 0), (1, "disk"));
+        m.disk = 512 + 640;
+        assert_eq!(Pressure::offline_denial(&settings, m), None);
+        m.capture.downloads = true;
+        assert_eq!(Pressure::offline_denial(&settings, m), Some("disk"));
+        m.disk = 8192;
+        m.memory = m.total - settings.memory - 2368;
+        assert_eq!(Pressure::offline_denial(&settings, m), None);
+        m.memory += 1;
+        assert_eq!(Pressure::offline_denial(&settings, m), Some("memory"));
+    }
+
     #[test]
     fn offline_reports_the_budget_that_blocks_start() {
         let settings = Settings {

@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
-# After the browser journey, on a disposable local FILE test schema only.
+# After the browser journey, on a disposable local FILE schema or a matching versioned loopback S3 bucket.
 set -euo pipefail
 umask 077
 schema=${VERIQ_DATABASE_URL##*/}
 [[ $schema =~ ^veriq_(retention_[0-9]+|ci)_test$ && $VERIQ_DATABASE_URL == mysql://*@127.0.0.1:*/* ]]
-[[ -z ${VERIQ_S3_BUCKET:-} && -d ${VERIQ_STORE:?} && -f ${MYSQL_DEFAULTS:?} ]]
+[[ -f ${MYSQL_DEFAULTS:?} ]]
+if [[ -n ${VERIQ_S3_BUCKET:-} ]]; then
+    [[ $schema =~ ^veriq_retention_[0-9]+_test$ && $VERIQ_S3_BUCKET == "${schema//_/-}" ]]
+    [[ ${AWS_ENDPOINT:?} =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]]
+    bucket(){ aws --endpoint-url "$AWS_ENDPOINT" s3api "$@" --bucket "$VERIQ_S3_BUCKET" --output text; }
+    [[ $(bucket get-bucket-versioning --query Status) == Enabled ]]
+    versions(){
+        bucket list-object-versions --prefix "$1" --query '[length(Versions || `[]`),length(DeleteMarkers || `[]`)]'
+    }
+else
+    [[ -d ${VERIQ_STORE:?} ]]
+fi
 port=${VERIQ_DATABASE_URL##*@127.0.0.1:}
 port=${port%%/*}
 [[ $port =~ ^[0-9]{1,5}$ ]]
@@ -38,7 +49,14 @@ retire "$target" "$receipt" | grep -q ELIGIBLE
 [[ $(state) = ACKNOWLEDGED ]]
 keys=$(db "SELECT f.object_key FROM artifacts f JOIN attempts a ON a.id=f.attempt_id WHERE a.public_id='$target' AND f.deleted=0")
 [[ -n $keys ]]
-for key in $keys; do [[ $key =~ ^[0-9]+/$target/[a-f0-9]{64}$ && -s $VERIQ_STORE/$key ]]; done
+for key in $keys; do
+    [[ $key =~ ^[0-9]+/$target/[a-f0-9]{64}$ ]]
+    if [[ -n ${VERIQ_S3_BUCKET:-} ]]; then
+        [[ $(versions "$key") == $'1\t0' ]]
+    else
+        [[ -s $VERIQ_STORE/$key ]]
+    fi
+done
 # Crash-equivalent failure between deleting bytes and committing the result.
 db "DELIMITER //
 CREATE TRIGGER interrupt_retirement BEFORE UPDATE ON attempts FOR EACH ROW BEGIN
@@ -50,11 +68,24 @@ deny "$target" "$receipt" --apply
 check_report RETIRING
 db 'DROP TRIGGER interrupt_retirement'
 trap - EXIT
-for key in $keys; do [[ ! -e $VERIQ_STORE/$key ]]; done
+removed(){
+    for key in $keys; do
+        if [[ -n ${VERIQ_S3_BUCKET:-} ]]; then
+            # Keep historical versions under bucket lifecycle control. A retry
+            # must neither erase them nor stack more delete markers.
+            [[ $(versions "$key") == $'1\t1' ]]
+            [[ $(bucket list-objects-v2 --prefix "$key" --no-paginate --query KeyCount) == 0 ]]
+        else
+            [[ ! -e $VERIQ_STORE/$key ]]
+        fi
+    done
+}
+removed
 retire "$target" "$receipt" --apply | grep -q RETIRED
 retire "$target" "$receipt" --apply | grep -q RETIRED
 [[ $(state) = RETIRED ]]
 check_report RETIRED
+removed
 [[ $(db "SELECT COUNT(*) FROM audit_events WHERE target='$target' AND operation IN ('evidence.retiring','evidence.retired')") = 2 ]]
 [[ $(db "SELECT COUNT(*) FROM attempts WHERE public_id IN ('$cited','$retest') AND evidence='ACKNOWLEDGED'") = 2 ]]
 [[ $(db "SELECT COUNT(*) FROM artifacts f JOIN attempts a ON a.id=f.attempt_id WHERE a.public_id='$target' AND f.deleted=0") = 0 ]]
