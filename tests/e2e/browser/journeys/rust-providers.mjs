@@ -20,6 +20,7 @@ export async function checkProviders(baseURL, workspace, workspaceName, name, se
         await page.goto("/workspaces?tab=ai-providers");
         const picker = page.locator('input[role="combobox"][data-workspace-id]').first();
         await expect(picker).toBeVisible({ timeout: 15000 });
+        await expect(picker).toHaveAttribute("data-workspace-id", /^[a-f0-9-]{36}$/);
         if ((await picker.getAttribute("data-workspace-id")) !== workspace) {
             await picker.fill(workspaceName);
             await page.locator('[role="option"][data-workspace-id="' + workspace + '"]').click();
@@ -34,6 +35,8 @@ export async function checkProviders(baseURL, workspace, workspaceName, name, se
         await page.locator(".vq-ai-test-connection").click();
         await expect(page.getByText(/Connection test succeeded|连接测试成功/).first()).toBeVisible();
         console.log("PASS original React workspace provider directory, write-only key and HTTPS test");
+        const { checkGeneration } = await import("./rust-generation.mjs");
+        await checkGeneration(page, workspace, secret);
     } finally {
         await browser.close();
     }

@@ -1,4 +1,4 @@
-mod timeline;
+pub(super) mod timeline;
 pub(super) use timeline::attempt;
 use timeline::{artifacts, display};
 // Workspace report views. Filter and page the public projection before loading

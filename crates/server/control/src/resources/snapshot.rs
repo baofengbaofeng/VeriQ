@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub(super) const VERSION: &str = "0.1.0";
 const UNSET: &str = "00000000-0000-4000-8000-000000000000";
 type Edges = BTreeMap<String, &'static str>;
-fn references(content: &Value, editing: bool) -> Result<Edges> {
+pub(crate) fn references(content: &Value, editing: bool) -> Result<Edges> {
     let mut refs = Edges::new();
     let mut add = |v: &Value, k: &'static str| -> Result<()> {
         if v.is_null() {

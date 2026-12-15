@@ -459,6 +459,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return providers::handle(r,&a,wid,head,tail).await
  },
+ (_,["agent",tail @ ..])=>{
+    tx.commit().await?;
+    return providers::assistant::handle(r,&a,wid,tail).await
+ },
  ("POST",["ai",action])=>{
  let value=parse(r.body)?;
  tx.commit().await?;

@@ -7,7 +7,6 @@
  */
 
 import { agentFormRequestHeader } from "./agent-form-origin";
-import { conversationRequest } from "./conversations";
 import { controlInput, controlRoute, controlView } from "./control";
 import { tracedFetch } from "./traced-fetch";
 export { inheritAgentFormSignal, scopeAgentFormSignal } from "./agent-form-origin";
@@ -190,10 +189,9 @@ export async function request<T>(
         : undefined;
     if (sessionEnd) pendingSessionEnd = sessionEnd;
     try {
-        const conversation = conversationRequest(path, method, data);
-        const route = conversation?.route ?? controlRoute(path, method);
-        const verb = conversation ? "POST" : method;
-        const input = conversation?.data ?? controlInput(path, method, data);
+        const route = controlRoute(path, method);
+        const verb = method;
+        const input = controlInput(path, method, data);
         const csrf = currentCsrf();
         const response = await tracedFetch("web.api.json", route, {
             method: verb,
@@ -228,7 +226,7 @@ export async function request<T>(
         if (!response.ok) throw new ApiError(body.code, body.message, response.status, body.requestId);
         if (ownsSession(owner, active) && typeof body.data?.csrfToken === "string") csrfToken = body.data.csrfToken;
         if (changesCookie && path !== "/auth/login" && ownsSession(owner, active)) sessionOwner += 1;
-        return (conversation ? conversation.project(body) : controlView(path, method, body)) as T;
+        return controlView(path, method, body) as T;
     } finally {
         if (sessionEnd && pendingSessionEnd === sessionEnd) {
             pendingSessionEnd = undefined;

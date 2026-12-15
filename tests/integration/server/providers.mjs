@@ -1,3 +1,4 @@
+import { answer, workspaceGeneration } from "./workspace-generation.mjs";
 // Both APIs share only the MySQL ledger. A private CA and a randomized key keep this fixture local.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -57,7 +58,9 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
         res.end();
         return;
     }
-    const text = JSON.stringify({ basis: secrets[0], suggestions: [] });
+    const text = body.messages[0].content.startsWith("Answer the user's question")
+        ? "Include an empty cart."
+        : answer(body, secrets[0]);
     res.setHeader("content-type", "application/json");
     res.end(
         JSON.stringify(
@@ -174,6 +177,29 @@ try {
                 const { checkProviders } = await import("../../e2e/browser/journeys/rust-providers.mjs");
                 await checkProviders(a, workspaceId, workspaceName, config.name, secrets[0]);
             }
+            await workspaceGeneration({
+                a,
+                b,
+                session,
+                providerId: provider.id,
+                workspaceId,
+                pause,
+                resume,
+                seen: () => wait.seen.promise,
+                calls: () => calls,
+            });
+            const { privateAssistant } = await import("./assistant.mjs");
+            await privateAssistant({
+                a,
+                b,
+                session,
+                workspaceId,
+                providerId: provider.id,
+                pause,
+                resume,
+                seen: () => wait.seen.promise,
+                calls: () => calls,
+            });
             const anthropic = { ...config, adapter: "ANTHROPIC" };
             await call(b, path, anthropic, 422, "PUT");
             await call(b, path, { ...anthropic, apiKey: secrets[1] }, 200, "PUT");

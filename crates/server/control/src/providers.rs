@@ -2,7 +2,11 @@
 use super::*;
 use auth::Access;
 use collection::{envelope, order, pagination, selection};
+pub(super) mod assistant;
 mod calls;
+mod context;
+mod history;
+mod review;
 mod transport;
 
 const KEY: Fault = Fault(422, "AI_KEY_REQUIRED");
@@ -78,7 +82,10 @@ impl Budget {
     }
 }
 async fn budget(db: &mut Db, w: i64, p: i64) -> Result<Budget> {
-    let row=query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m') month_key,CAST(COALESCE(SUM(cost_micros),0) AS SIGNED) used_amount,CAST(COALESCE(SUM(IF(cost_micros IS NULL,reserved_micros,0)),0) AS SIGNED) held_amount FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')")
+    let row=query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m') month_key,CAST(COALESCE(SUM(cost_micros),0) AS SIGNED) used_amount,CAST(COALESCE(SUM(IF(cost_micros IS NULL,reserved_micros,0)),0) AS SIGNED) held_amount FROM (
+ SELECT cost_micros,reserved_micros FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
+ UNION ALL SELECT cost_micros,reserved_micros FROM assistant_turns WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
+ ) ledger").bind(w).bind(p)
  .bind(w).bind(p).fetch_one(db).await?;
     Ok(Budget {
         month: row.try_get("month_key")?,
@@ -201,6 +208,7 @@ async fn write(
         checked(budget(db, w, p).await?.available(&cfg)? >= 0, HELD)?;
         if changed {
             calls::expire(db, w, p).await?;
+            checked(query("SELECT id FROM assistant_turns WHERE workspace_id=? AND provider_id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6) LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
             checked(query("SELECT id FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND state='RUNNING' LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
         }
         query("UPDATE workspace_providers SET revision=revision+1,enabled=?,settings=?,sealed_key=COALESCE(?,sealed_key),updated_by=? WHERE workspace_id=? AND id=?").bind(req.enabled).bind(cfg).bind(sealed).bind(u).bind(w).bind(p).execute(&mut *db).await?;
@@ -237,10 +245,17 @@ pub(super) async fn handle(
     checked(r.method == "GET" || r.query.is_empty(), INVALID)?;
     checked(r.body.len() <= 131072, INVALID)?;
     if let ("POST", "providers", [pid, "connection-tests"]) = (r.method, head, tail) {
-        return calls::test(r, a, wid, pid).await;
+        return calls::execute(r, a, wid, Some(pid), false).await;
+    }
+    if let ("POST", "context" | "generations", []) = (r.method, head, tail) {
+        return calls::execute(r, a, wid, None, head == "context").await;
+    }
+    if let ("POST", "generations", [gid, action @ ("review" | "cancel")]) = (r.method, head, tail) {
+        return review::change(r, a, wid, gid, action).await;
     }
     let mut tx = r.app.pool.begin().await?;
     let response = match (r.method, head, tail) {
+        ("GET", "generations", _) => response(history::read(&mut tx, r, a, wid, tail).await?),
         ("GET", "providers", [] | [_]) => {
             checked(tail.is_empty() || r.query.is_empty(), INVALID)?;
             let uid = auth::actor(&mut tx, r).await?;

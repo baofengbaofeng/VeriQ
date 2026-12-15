@@ -75,7 +75,7 @@ impl Pools {
             | ["runtime", "offline"]
             | ["runtime", "attempts", _, "datasets"] => &self.transfer,
             ["runtime", ..] => &self.runtime,
-            ["workspaces", _, "ai", ..] => &self.ai,
+            ["workspaces", _, "ai" | "agent", ..] => &self.ai,
             _ => &self.api,
         }
     }

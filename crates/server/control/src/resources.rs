@@ -7,7 +7,7 @@ mod directory;
 pub(crate) mod execution;
 pub(crate) mod http_preview;
 pub(crate) mod publication;
-mod snapshot;
+pub(super) mod snapshot;
 pub(crate) mod sources;
 
 pub(super) const KINDS: [&str; 8] = [
@@ -70,7 +70,7 @@ struct Header {
     name: String,
     request: Option<String>,
 }
-struct Submission {
+pub(super) struct Submission {
     header: Option<Header>,
     revision: i64,
     kind: String,
@@ -188,61 +188,13 @@ pub(super) async fn save(
     tail: &[&str],
 ) -> Result<Response> {
     let fresh = tail.is_empty();
-    let Submission {
-        header,
-        kind,
-        content,
-        revision,
-        hash,
-    } = validate(r, prior, fresh).await?;
+    let submission = validate(r, prior, fresh).await?;
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
     let a = auth::access(&mut tx, uid, wid).await?;
     checked(a.w == prior.w && prior.uid == uid, FORBIDDEN)?;
-    may_edit(&a, &kind)?;
-    let (pk, rid, write) = if let Some(header) = header {
-        checked(
-            kind != "CASE" || content["document"]["caseKey"] == header.key,
-            INVALID,
-        )?;
-        create(&mut tx, &a, header, &kind, &hash).await?
-    } else {
-        let rid = tail.first().ok_or(INVALID)?;
-        let row = locked(&mut tx, &a, rid).await?;
-        let pk: i64 = row.try_get("id")?;
-        checked(!row.try_get::<bool, _>("archived")?, CONFLICT)?;
-        checked(
-            row.try_get::<String, _>("kind")? == kind
-                && (kind != "CASE"
-                    || content["document"]["caseKey"]
-                        == row.try_get::<String, _>("resource_key")?),
-            INVALID,
-        )?;
-        let current:i64=query_scalar("SELECT revision FROM authoring_drafts WHERE workspace_id=? AND resource_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
-            .bind(a.w).bind(pk).fetch_one(&mut *tx).await?;
-        checked(current == revision, Fault(409, "REVISION_CONFLICT"))?;
-        (pk, (*rid).to_string(), true)
-    };
-    if write {
-        environment_identity::pins(&mut tx, a.w, wid, &content, true).await?;
-        snapshot::dependencies(&mut tx, a.w, pk, &content, true).await?;
-        query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
-            .bind(a.w).bind(pk).bind(revision.checked_add(1).ok_or(INVALID)?).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *tx).await?;
-        audit(
-            &mut tx,
-            a.w,
-            &uid.to_string(),
-            if fresh {
-                "resource.create"
-            } else {
-                "resource.save"
-            },
-            &rid,
-            r.rid,
-        )
-        .await?;
-    }
+    let rid = apply(&mut tx, &a, wid, r.rid, tail.first().copied(), submission).await?;
     let mut result = if fresh {
         directory::detail(&mut tx, &a, wid, &rid).await?
     } else {
@@ -253,6 +205,101 @@ pub(super) async fn save(
         *result.status_mut() = StatusCode::CREATED;
     }
     Ok(result)
+}
+
+// Used by editor saves and explicit reviews. No external I/O in this transaction.
+pub(super) async fn apply(
+    db: &mut Db,
+    a: &Access,
+    wid: &str,
+    request_id: &str,
+    target: Option<&str>,
+    submission: Submission,
+) -> Result<String> {
+    let Submission {
+        header,
+        kind,
+        content,
+        revision,
+        hash,
+    } = submission;
+    let fresh = header.is_some();
+    let uid = a.uid;
+    may_edit(a, &kind)?;
+    let (pk, rid, write) = if let Some(header) = header {
+        checked(
+            kind != "CASE" || content["document"]["caseKey"] == header.key,
+            INVALID,
+        )?;
+        create(db, a, header, &kind, &hash).await?
+    } else {
+        let rid = target.ok_or(INVALID)?;
+        let row = locked(db, a, rid).await?;
+        let pk: i64 = row.try_get("id")?;
+        checked(!row.try_get::<bool, _>("archived")?, CONFLICT)?;
+        checked(
+            row.try_get::<String, _>("kind")? == kind
+                && (kind != "CASE"
+                    || content["document"]["caseKey"]
+                        == row.try_get::<String, _>("resource_key")?),
+            INVALID,
+        )?;
+        let current:i64=query_scalar("SELECT revision FROM authoring_drafts WHERE workspace_id=? AND resource_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
+            .bind(a.w).bind(pk).fetch_one(&mut *db).await?;
+        checked(current == revision, Fault(409, "REVISION_CONFLICT"))?;
+        (pk, rid.to_string(), true)
+    };
+    if write {
+        environment_identity::pins(db, a.w, wid, &content, true).await?;
+        snapshot::dependencies(db, a.w, pk, &content, true).await?;
+        query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+            .bind(a.w).bind(pk).bind(revision.checked_add(1).ok_or(INVALID)?).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *db).await?;
+        audit(
+            db,
+            a.w,
+            &uid.to_string(),
+            if fresh {
+                "resource.create"
+            } else {
+                "resource.save"
+            },
+            &rid,
+            request_id,
+        )
+        .await?;
+    }
+
+    Ok(rid)
+}
+pub(super) async fn generated(
+    content: Value,
+    new: Option<(String, String)>,
+    revision: i64,
+) -> Result<Submission> {
+    let mut content = content;
+    let header = if let Some((key, name)) = new {
+        checked(
+            valid_key(&key) && valid_name(&name) && name.chars().count() <= 160,
+            INVALID,
+        )?;
+        checked(content["document"].is_object(), INVALID)?;
+        content["document"]["caseKey"] = json!(key);
+        Some(Header {
+            key,
+            name,
+            request: None,
+        })
+    } else {
+        None
+    };
+    let (content, hash) = veriq_assets::validate_draft("CASE".into(), content).await?;
+    Ok(Submission {
+        kind: "CASE".into(),
+        header,
+        revision,
+        content,
+        hash,
+    })
 }
 
 pub(super) async fn handle(

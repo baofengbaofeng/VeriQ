@@ -1836,6 +1836,75 @@ for (const op of [
     paths[connectionTest].post.responses[200].content = aiJson("GenerationDTO");
     paths[connectionTest].post.description =
         "Requires manage_workspace. Repeat with the same requestId to recover the existing receipt. Ambiguous delivery retains a reservation and is never automatically retried.";
+    const generations = "ai/generations";
+    const statesAi = ["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "REVIEWED", "REJECTED"];
+    const periods = ["ALL", "24H", "7D", "30D", "12M"];
+    const filtersAi = {
+        purpose: ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST", "REQUIREMENT_PARSE"],
+        status: { enum: statesAi },
+        statuses: statesAi,
+        actorId: uuid,
+        caller: { type: "string", maxLength: 254 },
+        fromAt: { type: "string", format: "date-time" },
+        toAt: { type: "string", format: "date-time" },
+        costMin: { type: "string", maxLength: 20 },
+        costMax: { type: "string", maxLength: 20 },
+        period: { enum: periods },
+        q: { type: "string", maxLength: 512 },
+    };
+    read(generations, {
+        ...table("createdAt|purpose|status|cost|inputTokens|outputTokens"),
+        ...filtersAi,
+    }).responses[200].content = aiJson("GenerationDTOPageEnvelope/properties/data");
+    read(generations + "/usage", filtersAi).responses[200].content = aiJson("GenerationUsageEnvelope/properties/data");
+    read(generations + "/{id}").responses[200].content = aiJson("GenerationDTO");
+    path("post", ws + "ai/context", "session", aiRef("GenerationRequest"));
+    paths[ws + "ai/context"].post.responses[200].content = aiJson("AiContextDTO");
+    path(
+        "post",
+        ws + generations,
+        "session",
+        { allOf: [aiRef("GenerationRequest"), { type: "object", required: ["contextHash"] }] },
+        "201",
+    );
+    paths[ws + generations].post.responses[201].content = aiJson("GenerationDTO");
+    paths[ws + generations].post.description =
+        "Use the hash from the reviewed preview. Only the requester may accept or reject a generation. An approved case is saved as a draft.";
+    for (const action of ["review", "cancel"]) {
+        const route = ws + generations + "/{id}/" + action;
+        path("post", route, "session", action === "review" ? aiRef("GenerationReview") : undefined);
+        paths[route].post.responses[200].content = aiJson("GenerationDTO");
+    }
+    const agentSessions = "agent/sessions";
+    const sessionDetail = agentSessions + "/{id}";
+    const agentTurns = sessionDetail + "/turns";
+    const followups = sessionDetail + "/tasks";
+    const find = { ...paging, q: { type: "string", maxLength: 512 } };
+    read("agent/settings").responses[200].content = aiJson("AgentSettingsDTO");
+    read(agentSessions, { ...find, archived: flag }).responses[200].content = aiJson(
+        "AgentSessionDTOPageEnvelope/properties/data",
+    );
+    read(sessionDetail).responses[200].content = aiJson("AgentSessionDTO");
+    read(agentTurns, find).responses[200].content = aiJson("AgentTurnDTOPageEnvelope/properties/data");
+    read(agentTurns + "/{turnId}").responses[200].content = aiJson("AgentTurnDTO");
+    read(followups, { ...find, runId: uuid }).responses[200].content = aiJson("AgentTaskCollection");
+    for (const [method, route, input, output, code = 200] of [
+        ["put", "agent/settings", "AgentSettingsWrite", "AgentSettingsDTO"],
+        ["post", agentSessions, "AgentSessionCreate", "AgentSessionDTO", 201],
+        ["patch", sessionDetail, "AgentSessionRename", "AgentSessionDTO"],
+        ["delete", sessionDetail, null, "Empty"],
+        ["post", agentTurns, "AgentTurnSubmit", "AgentTurnDTO"],
+        ["post", followups, "AgentTaskCreate", "AgentTask"],
+        ["post", followups + "/{taskId}/stop", null, "AgentTask"],
+    ]) {
+        path(method, ws + route, "session", input ? aiRef(input) : undefined, String(code));
+        paths[ws + route][method].responses[code].content = aiJson(output);
+    }
+    const agentStream = ws + agentTurns + "/stream";
+    path("post", agentStream, "session", aiRef("AgentTurnSubmit"));
+    paths[agentStream].post.responses[200].content = { "text/event-stream": { schema: { type: "string" } } };
+    paths[agentStream].post.description =
+        "Private SSE. Start identifies the committed turn. Only settled visible text is emitted as delta events. Resume through the turn detail or replay with the same requestId. A replay never invokes the model again.";
     const httpPreview = ws + "resources/{id}/http-preview";
     const probe = closed({
         at: { type: "string", format: "date-time" },

@@ -8,7 +8,7 @@ struct Cursor {
     after: Option<i64>,
 }
 
-async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result<Value> {
+pub(crate) async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result<Value> {
     let cursor: Cursor = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     let after = cursor.after.unwrap_or(0);
     checked(after >= 0, INVALID)?;

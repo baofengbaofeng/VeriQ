@@ -70,7 +70,8 @@ const DATASET_READS: &str =
     include_str!("../../../../database/mysql/migrations/0028_dataset_reads/up.sql");
 const WORKSPACE_PROVIDERS: &str =
     include_str!("../../../../database/mysql/migrations/0029_workspace_providers/up.sql");
-const MIGRATIONS: [(i64, &str); 29] = [
+const ASSISTANT: &str = include_str!("../../../../database/mysql/migrations/0030_assistant/up.sql");
+const MIGRATIONS: [(i64, &str); 30] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -100,6 +101,7 @@ const MIGRATIONS: [(i64, &str); 29] = [
     (27, DATABASE_OBSERVATIONS),
     (28, DATASET_READS),
     (29, WORKSPACE_PROVIDERS),
+    (30, ASSISTANT),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -196,7 +198,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "bbd15967b454cdb1f2eab648369172fb165671e17e730a719d0a33d9455082d0",
+            == "a58b7b6630f72721fec2260884e296081ed96c08a0dd11f18e2ee76743034685",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -418,7 +420,36 @@ async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Optio
     Ok(drifted.then_some((occupied, held)))
 }
 
+// Settlement holds the primary row before changing the timeout index.
+// Never lock a range of the timeout index first, even for an empty range.
+async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
+    for (table, assignment) in [
+        (
+            "workspace_generations",
+            "result=JSON_OBJECT('errorCode','AI_GENERATION_EXPIRED')",
+        ),
+        ("assistant_turns", "error_code='AI_GENERATION_EXPIRED'"),
+    ] {
+        let due = "state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)";
+        let ids: Vec<i64> = query_scalar(&format!(
+            "SELECT id FROM {table} WHERE {due} ORDER BY deadline LIMIT 32"
+        ))
+        .fetch_all(pool)
+        .await?;
+        for key in ids {
+            query(&format!("UPDATE {table} FORCE INDEX (PRIMARY) SET state='FAILED',{assignment} WHERE id=? AND {due}")).bind(key).execute(pool).await?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
+    if expire_model_calls(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="agent.expiry_failed");
+    }
+    if providers::assistant::tasks::poll(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="agent.poll_failed");
+    }
     if tables::cleanup(&app.pool).await.is_err() {
         tracing::warn!(target:"veriq",event="editor.cleanup_failed");
     }
