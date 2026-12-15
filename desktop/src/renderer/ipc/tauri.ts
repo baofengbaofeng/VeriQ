@@ -72,7 +72,21 @@ const api: Partial<DesktopBridge> = {
         return part.bytes ? { done: false, bytes: Uint8Array.from(part.bytes) } : { done: part.done };
     },
     streamClose: (id) => invoke<void>("cloud_close", { id }),
-    local: async ({ operation }) => {
+    local: async (request) => {
+        const { operation } = request;
+        if (
+            [
+                "historyPage",
+                "runPage",
+                "casesPage",
+                "reportHeader",
+                "reportDisplay",
+                "reportEvents",
+                "artifactPage",
+                "auditPage",
+            ].includes(operation)
+        )
+            return invoke("local_report", { request });
         if (operation !== "onlineStart" && operation !== "onlineStop") return denied();
         const { user, workspace, agent } = await invoke<DesktopState>("desktop_state");
         if (!user || !workspace || !agent?.device) return denied();

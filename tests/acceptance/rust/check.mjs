@@ -540,6 +540,10 @@ assert.deepEqual(editor.actors, ["EDITOR", "VIEWER", "ADMIN"]);
 assert.equal(editor.orderedWrites, 3);
 assert.equal(editor.rejectedViewerOperations, 2);
 assert.equal(editor.conflicts, 1);
+const localReports = matrix.localReports;
+for (const key of ["wire", "read", "pool", "webview", "native"]) {
+    assert.ok(existsSync(join(root, localReports[key])), key);
+}
 const offline = matrix.offlinePackages;
 for (const file of [offline.server, offline.agent, offline.test]) assert.ok(existsSync(join(root, file)), file);
 const packages = spec.paths["/api/v1/workspaces/{wid}/offline-packages"].post;

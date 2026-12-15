@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+veriq-desktop-contract = { path="../../contracts/desktop" }
 anyhow.workspace = true
 chrono.workspace = true
 reqwest.workspace = true

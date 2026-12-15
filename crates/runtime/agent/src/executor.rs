@@ -210,7 +210,7 @@ pub(super) async fn open(path: &Path) -> Result<tokio::fs::File> {
     Ok(file)
 }
 
-async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(crate) async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = open(path).await?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).await?;

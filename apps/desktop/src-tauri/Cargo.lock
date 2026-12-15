@@ -4385,8 +4385,18 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "veriq-desktop-contract",
  "veriq-platform-native",
  "veriq-telemetry",
+]
+
+[[package]]
+name = "veriq-desktop-contract"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "uuid",
 ]
 
 [[package]]

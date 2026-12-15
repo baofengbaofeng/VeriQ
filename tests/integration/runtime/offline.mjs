@@ -144,6 +144,7 @@ try {
     await assert.rejects(cli(...args));
     const signed = JSON.parse(await readFile(file));
     const payload = JSON.parse(signed.payload);
+    assert.equal(payload.publicationId,record.publicationId);
     assert.equal(payload.packageId, receipt.packageId);
     assert.equal(payload.user, session.accountId);
     const input = { requestId, runtimeId: device.runtimeId, publicationId: record.publicationId, validSeconds: 3600 };
@@ -163,6 +164,8 @@ try {
         journal.prepare("SELECT report,receipt FROM offline_queue WHERE package=?").get(payload.packageId);
     assert.equal(row().receipt, null);
     const exported = JSON.parse(row().report);
+    const metadata = journal.prepare("SELECT assignment FROM attempt_journal WHERE attempt=?").get(exported.attemptId);
+    assert.equal(JSON.parse(metadata.assignment).publicationId, record.publicationId);
     assert.equal(exported.outcome, "PASSED");
     assert.equal(exported.manifest.packageSha256, createHash("sha256").update(signed.payload).digest("hex"));
     assert.deepEqual(

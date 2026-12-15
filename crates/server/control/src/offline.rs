@@ -122,7 +122,7 @@ pub(super) async fn handle(
     let expires = issued + chrono::Duration::seconds(input.valid_seconds);
     let package = id();
     let payload = veriq_crypto::canonical_json(json!({
-        "v":1,"packageId":package,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,
+        "v":1,"packageId":package,"publicationId":input.publication_id,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,
         "user":device.get::<String,_>("actor"),"issuedAt":timestamp(issued),"expiresAt":timestamp(expires),
         "engineId":engine,"title":publication.get::<String,_>("title"),"sha256":hex::encode(&hash),
         "script":script,"data":{},"timeoutMs":timeout

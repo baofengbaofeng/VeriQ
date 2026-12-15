@@ -11,6 +11,7 @@ license = "AGPL-3.0-only"
 tauri-build = "2"
 
 [dependencies]
+veriq-desktop-contract = { path="../../../crates/contracts/desktop" }
 jsonschema = { version = "=0.66.1", default-features = false }
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }

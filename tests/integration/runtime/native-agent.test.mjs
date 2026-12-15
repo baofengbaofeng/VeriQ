@@ -21,7 +21,24 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     const device = randomUUID(),
         workspace = randomUUID(),
         token = randomUUID();
+    const host = process.env.VERIQ_REPORT_HOST_TEST;
+    const employee = randomUUID();
+    const owner = host ? randomUUID() : "local";
     const server = createServer(async (req, res) => {
+        if (host && req.url === "/api/v1/me") {
+            assert.equal(req.headers.authorization, "Bearer " + employee);
+            return res
+                .writeHead(200, { "content-type": "application/json" })
+                .end(
+                    JSON.stringify({
+                        accountId: owner,
+                        email: "local@example.test",
+                        workspaces: [{ workspaceId: workspace, name: "local", role: "VIEWER" }],
+                    }),
+                );
+        }
+        if (host && req.headers.authorization === "Bearer " + employee) return res.writeHead(404).end();
+
         assert.equal(req.headers.authorization, "Bearer " + token);
         const chunks = [];
         for await (const c of req) chunks.push(c);
@@ -45,7 +62,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         VERIQ_TOKEN_FILE: join(root, "token"),
         VERIQ_DEVICE: device,
         VERIQ_WORKSPACE: workspace,
-        VERIQ_USER: "local",
+        VERIQ_USER: owner,
         VERIQ_OFFLINE_PUBLIC_KEY: join(dir, "key"),
     };
     delete env.VERIQ_OFFLINE_PACKAGE;
@@ -70,7 +87,8 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         packageId: randomUUID(),
         runtimeId: device,
         workspaceId: workspace,
-        user: "local",
+        user: owner,
+        publicationId: randomUUID(),
         engineId,
         server: origin,
         issuedAt: new Date().toISOString(),
@@ -117,6 +135,48 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     }
     assert.equal(status?.device, device);
     assert.equal(status.online, true);
+    if (host) {
+        const file = join(dir, "employee");
+        await writeFile(file, employee, { mode: 0o600 });
+        const { stdout, stderr } = await exec(
+            host,
+            ["--ignored", "--exact", "log_probe::native_console", "--nocapture"],
+            {
+                timeout: 45000,
+                env: {
+                    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("VERIQ_"))),
+                    HOME: dir,
+                    XDG_DATA_HOME: join(dir, "data"),
+                    XDG_CACHE_HOME: join(dir, "cache"),
+                    XDG_CONFIG_HOME: join(dir, "config"),
+                    VERIQ_ORIGIN: origin,
+                    VERIQ_LOG_PROBE: "1",
+                    VERIQ_REPORT_HOST_TEST: "1",
+                    VERIQ_EMPLOYEE_TOKEN_FILE: file,
+                    VERIQ_DEVICE: device,
+                    VERIQ_WORKSPACE: workspace,
+                    VERIQ_USER: owner,
+                    VERIQ_PROFILE: root,
+                },
+            },
+        );
+        for (const secret of [employee, token, script]) assert.ok(!stdout.includes(secret) && !stderr.includes(secret));
+        const line = stdout.split("\n").find((v) => v.startsWith("RENDERER "));
+        assert.ok(line);
+        assert.deepEqual(JSON.parse(line.slice(9)), [
+            "history",
+            "offline gate",
+            "published version",
+            "timeline",
+            "artifacts",
+            "denied",
+            "denied",
+            "denied",
+        ]);
+        console.log(
+            "PASS offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+        );
+    }
     await assert.rejects(invoke("pause", { ...env, VERIQ_WORKSPACE: randomUUID() }));
     assert.equal((await invoke("pause")).paused, true);
     assert.equal((await invoke("resume")).paused, false);

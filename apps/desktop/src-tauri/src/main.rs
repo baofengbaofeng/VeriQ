@@ -352,6 +352,35 @@ async fn select_workspace(
 }
 
 #[tauri::command]
+async fn local_report(
+    window: WebviewWindow,
+    session: Session<'_>,
+    request: veriq_desktop_contract::Read,
+) -> Result<Value> {
+    check(&window)?;
+    let host = session.lock().await;
+    if !request.valid(&host.selected)
+        || host.selected != host.binding.workspace
+        || Uuid::parse_str(&host.binding.device).is_err()
+    {
+        return Err("AGENT_SCOPE_DENIED");
+    }
+    let me = host.identity().await?;
+    if me["accountId"] != host.binding.user {
+        return Err("AGENT_SCOPE_DENIED");
+    }
+    member(&me, &host.selected)?;
+    ipc::send(
+        &host.agent_pool,
+        &host.profile,
+        &host.binding,
+        Command::Report {
+            request: Box::new(request),
+        },
+    )
+    .await
+}
+#[tauri::command]
 async fn agent(
     window: WebviewWindow,
     session: Session<'_>,
@@ -360,7 +389,10 @@ async fn agent(
 ) -> Result<Value> {
     check(&window)?;
     let host = session.lock().await;
-    if host.binding != scope || host.selected != scope.workspace {
+    if matches!(command, Command::Report { .. })
+        || host.binding != scope
+        || host.selected != scope.workspace
+    {
         return Err("AGENT_SCOPE_DENIED");
     }
     let me = host.identity().await?;
@@ -495,6 +527,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            local_report,
             connection::configure,
             connection::directory,
             console::preferences,

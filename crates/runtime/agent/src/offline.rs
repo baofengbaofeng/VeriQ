@@ -26,6 +26,7 @@ struct Envelope {
 struct Package {
     v: u8,
     package_id: Uuid,
+    publication_id: Option<Uuid>,
     runtime_id: Uuid,
     workspace_id: Uuid,
     server: String,
@@ -134,9 +135,11 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     let remain = (p.expires_at - Utc::now()).num_milliseconds();
     ensure!(remain > 5000, "insufficient authorization");
     let deadline = boot_ms() + remain as u64 - 5000;
+    let mut metadata = serde_json::to_value(&a)?;
+    metadata["publicationId"] = json!(p.publication_id);
     let mut tx = rt.db.0.begin().await?;
     sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,?,?,'PREPARING',?)")
-        .bind(id.to_string()).bind(serde_json::to_string(&a)?).bind(Utc::now().to_rfc3339()).execute(&mut *tx).await?;
+        .bind(id.to_string()).bind(metadata.to_string()).bind(Utc::now().to_rfc3339()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES(?,?,?)")
         .bind(p.package_id.to_string())
         .bind(id.to_string())

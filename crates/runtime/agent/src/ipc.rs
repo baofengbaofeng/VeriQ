@@ -32,6 +32,9 @@ struct Request {
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Operation {
     Status {},
+    Report {
+        request: Box<veriq_desktop_contract::Read>,
+    },
     Pause {},
     Resume {},
     Cancel {
@@ -45,6 +48,46 @@ enum Operation {
     },
 }
 pub struct Call(Request, oneshot::Sender<Result<Value>>);
+
+static READERS: Semaphore = Semaphore::const_new(2);
+
+impl Call {
+    // Report queries are bounded independently from lease and command processing.
+    fn route(
+        self,
+        db: &crate::Journal,
+        root: &Path,
+        user: &str,
+        workspace: Uuid,
+        device: Uuid,
+    ) -> Option<Self> {
+        let Call(req, reply) = self;
+        let Operation::Report { request } = req.op else {
+            return Some(Call(req, reply));
+        };
+        if req.user != user
+            || req.workspace != workspace.to_string()
+            || req.device != device.to_string()
+            || !request.valid(&req.workspace)
+        {
+            let _ = reply.send(Err(anyhow::anyhow!("invalid report scope")));
+            return None;
+        }
+        let Ok(permit) = READERS.try_acquire() else {
+            let _ = reply.send(Err(anyhow::anyhow!("report busy")));
+            return None;
+        };
+        let pool = db.1.clone();
+        let root = root.to_owned();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let data=crate::reports::read(&pool,&root,*request,device).await.map(|report|
+                json!({"user":req.user,"workspace":workspace,"device":device,"report":report}));
+            let _ = reply.send(data);
+        });
+        None
+    }
+}
 
 // One-shot commands keep their original EOF framing. Only status polling can
 // retain a connection. Reserve the other twelve permits for short exchanges.
@@ -222,7 +265,7 @@ pub async fn register(
         tokio::select! {
             result=&mut registration=>return Ok((result?,commands)),
             command=commands.recv()=>{
-                let Call(req,reply)=command.context("IPC unavailable")?;
+                let Some(Call(req,reply))=command.context("IPC unavailable")?.route(db,root,user,workspace,device) else {continue};
                 let allowed=matches!(req.op,Operation::Status{}) && req.user==user &&
                     req.workspace==workspace.to_string() && req.device==device.to_string();
                 let _=reply.send(if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) });
@@ -232,7 +275,16 @@ pub async fn register(
 }
 
 impl Coordinator {
-    pub async fn dispatch(&mut self, Call(req, reply): Call) {
+    pub async fn dispatch(&mut self, call: Call) {
+        let Some(Call(req, reply)) = call.route(
+            &self.rt.db,
+            &self.rt.root,
+            &self.user,
+            self.workspace,
+            self.rt.device,
+        ) else {
+            return;
+        };
         let _ = reply.send(self.apply(req).await);
     }
     async fn apply(&mut self, request: Request) -> Result<Value> {

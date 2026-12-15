@@ -3773,6 +3773,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "veriq-desktop-contract"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "veriq-identity"
 version = "0.1.0"
 dependencies = [
@@ -3875,6 +3884,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "veriq-desktop-contract",
  "veriq-platform-native",
  "veriq-telemetry",
 ]

@@ -11,7 +11,7 @@ use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct Journal(pub SqlitePool);
+pub struct Journal(pub SqlitePool, pub(crate) SqlitePool);
 
 #[derive(sqlx::FromRow)]
 pub struct Record {
@@ -89,7 +89,19 @@ impl Journal {
             .await?;
         ensure!(checks == ["ok"], "runtime journal integrity failure");
         tx.commit().await?;
-        Ok(Self(db))
+        // Report scans never wait on, or take the single journal writer connection.
+        let readers = SqlitePoolOptions::new()
+            .max_connections(2)
+            .idle_timeout(Duration::from_secs(60))
+            .acquire_timeout(Duration::from_secs(1))
+            .connect_lazy_with(
+                SqliteConnectOptions::new()
+                    .filename(root.join("database/runtime.db"))
+                    .read_only(true)
+                    .pragma("query_only", "ON")
+                    .busy_timeout(Duration::from_millis(500)),
+            );
+        Ok(Self(db, readers))
     }
     pub async fn policy(&self, binding: &str, limit: u32) -> Result<(Settings, bool)> {
         let row: Option<(String, String, bool)> = sqlx::query_as(
@@ -216,6 +228,34 @@ mod tests {
     use super::*;
     use crate::profile;
     use serde_json::json;
+    #[tokio::test]
+    async fn two_read_only_report_sessions_leave_the_journal_writer_available() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let db = Journal::open(&root).await?;
+        let mut left = db.1.acquire().await?;
+        let mut right = db.1.acquire().await?;
+        assert!(db.1.try_acquire().is_none());
+        for connection in [&mut left, &mut right] {
+            assert!(
+                sqlx::query("DELETE FROM desired_state")
+                    .execute(&mut **connection)
+                    .await
+                    .is_err()
+            );
+        }
+        db.policy(r#"["server","workspace","device","owner"]"#, 1)
+            .await?;
+        drop(right);
+        drop(left);
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM desired_state")
+            .fetch_one(&db.1)
+            .await?;
+        assert_eq!(count, 1);
+        assert_eq!(db.1.size(), 2);
+        Ok(())
+    }
     #[tokio::test]
     async fn restart_replays_only_the_reserved_request_and_registration_is_atomic() -> Result<()> {
         let temp = tempfile::tempdir()?;

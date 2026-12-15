@@ -26,6 +26,7 @@ mod ipc;
 mod journal;
 mod offline;
 mod profile;
+mod reports;
 mod transport;
 mod uploads;
 mod usage;

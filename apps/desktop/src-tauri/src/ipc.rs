@@ -35,6 +35,9 @@ pub enum Cancellable {
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Command {
     Status,
+    Report {
+        request: Box<veriq_desktop_contract::Read>,
+    },
     Pause,
     Resume,
     Cancel {
@@ -215,6 +218,21 @@ async fn exchange(
         result => result?,
     };
     let keep = status && reply["keepAlive"] == true;
+    if payload["op"] == "report" {
+        if reply["v"] != 1 || reply["id"] != id || reply["ok"] != true {
+            return Err("AGENT_REJECTED");
+        }
+        let mut body = reply;
+        let data = &mut body["data"];
+        if data["user"] != scope.user
+            || data["workspace"] != scope.workspace
+            || data["device"] != scope.device
+            || !data["report"].is_object()
+        {
+            return Err("AGENT_SCOPE_DENIED");
+        }
+        return Ok(data["report"].take());
+    }
     let data = verify(reply, id, scope)?;
     if keep {
         *pool.0.lock().map_err(|_| "AGENT_OFFLINE")? = Some(Idle {
@@ -248,6 +266,11 @@ fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
 }
 
 pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> Result<Value> {
+    if let Command::Report { request } = &command
+        && !request.valid(&scope.workspace)
+    {
+        return Err("AGENT_SCOPE_DENIED");
+    }
     if !command.valid() {
         return Err("AGENT_INVALID");
     }

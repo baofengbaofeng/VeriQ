@@ -80,6 +80,61 @@ async function retainedStatus(profile) {
     }
 }
 
+async function localReports(call, runId, attemptId) {
+    const report = (operation, fields = {}) =>
+        call("report", { request: { operation, workspaceId: scope.workspace, ...fields } });
+    const directory = await report("historyPage", {
+        query: { state: "FINISHED", size: 1, q: runId.slice(2, 9), sort: "state:asc,createdAt:desc" },
+    });
+    assert.equal(directory.ok, true);
+    const history = directory.data.report;
+    assert.equal(history.total, 1);
+    assert.equal(history.items[0].id, runId);
+    assert.equal((await report("historyPage", { query: { page: 2, size: 1 } })).data.report.items.length, 0);
+    assert.equal((await report("runPage", { query: { sources: "CONNECTED_LOCAL" } })).data.report.total, 0);
+    const runs = (
+        await report("runPage", { query: { sources: "OFFLINE_IMPORT", outcomes: "PASSED", sort: "outcome:desc" } })
+    ).data.report;
+    assert.equal(runs.items[0].gateNow, false);
+    const header = (await report("reportHeader", { runId })).data.report;
+    assert.equal(header.run.source, "OFFLINE_IMPORT");
+    assert.equal(header.finishedCaseCount, 1);
+    assert.equal(header.gateAtExecution.passed, false);
+    const row = (await report("casesPage", { runId, query: { status: "PASSED", caseExecutionId: attemptId } })).data
+        .report.items[0];
+    assert.equal(row.attempts[0].id, attemptId);
+    assert.equal(row.provenance.publicationId, null);
+    assert.equal(row.attempts[0].gateNow.passed, false);
+    const fields = { runId, attemptId };
+    const events = (await report("reportEvents", { ...fields, afterSequence: 0 })).data.report;
+    assert.ok(
+        events.items.length > 0 &&
+            events.items.every((v, i) => v.sequence === i + 1 && !v.valuesAvailable && v.payload.withheld),
+    );
+    assert.equal(
+        (await report("reportEvents", { ...fields, afterSequence: events.nextSequence })).data.report.items.length,
+        0,
+    );
+    const artifacts = (await report("artifactPage", { ...fields, query: { sort: "sizeBytes:desc" } })).data.report;
+    assert.ok(artifacts.items.every((v) => v.sensitivity === "CREDENTIAL_RESTRICTED" && !("name" in v)));
+    assert.equal((await report("reportDisplay", fields)).data.report.metadataStatus, "ABSENT");
+    assert.doesNotMatch(
+        JSON.stringify([history, runs, header, row, events, artifacts]),
+        /profile|leaseToken|nonce|script"|\bpid\b/,
+    );
+    for (const [op, bad] of [
+        ["historyPage", { query: { size: 101 } }],
+        ["runPage", { query: { sort: "attempt:asc" } }],
+        ["reportHeader", { runId: randomUUID() }],
+        ["reportHeader", { runId, workspaceId: randomUUID() }],
+        ["artifactPage", { runId, attemptId: randomUUID() }],
+        ["reportEvents", { ...fields, afterSequence: 100000 }],
+        ["reportDisplay", { ...fields, attemptId: randomUUID() }],
+    ]) {
+        assert.equal((await report(op, bad)).ok, false, op);
+    }
+}
+
 test(
     "single-use offline grant, parallel slots, crash recovery and exact receipt replay",
     { timeout: 180000 },
@@ -333,6 +388,7 @@ test(
         const call = (op, fields) => ipc(profile, op, fields);
         assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
         await retainedStatus(profile);
+        await localReports(call, pkg.packageId, offlineId);
         const settings = { ...(await call("status")).data.settings, limit: 2, memoryMiB: 128 };
         assert.equal((await call("configure", { settings })).ok, true);
         assert.equal((await call("configure", { settings })).ok, false);
