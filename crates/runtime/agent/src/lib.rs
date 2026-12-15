@@ -60,6 +60,8 @@ struct Coordinator {
     retry: HashMap<Uuid, Instant>,
     in_flight: Option<(String, Claim)>,
     next_claim: Instant,
+    idle_backoff: u64,
+    journal_empty: bool,
     presence: Option<JoinHandle<Result<Presence>>>,
     next_presence: Instant,
     last_seen: Instant,
@@ -154,9 +156,13 @@ impl Coordinator {
             }
             Ok(None) => {
                 self.rt.db.register(&request, None).await?;
-                self.next_claim = Instant::now() + Duration::from_secs(1) + jitter;
+                // One coordinator backs off for the device. Pending claims retain
+                // their UUID, retry policy and deadline on ambiguous responses.
+                self.next_claim = Instant::now() + Duration::from_secs(self.idle_backoff) + jitter;
+                self.idle_backoff = (self.idle_backoff * 2).min(4);
             }
             Ok(Some(a)) => {
+                self.idle_backoff = 1;
                 let id = a.attempt_id;
                 ensure!(
                     !a.lease_token.is_empty() && a.fencing_token.parse::<u64>()? > 0,
@@ -233,10 +239,24 @@ impl Coordinator {
     }
     async fn tick(&mut self) -> Result<()> {
         self.refresh().await?;
+        // Only this coordinator can reserve a slot. After a confirmed empty
+        // journal, there is no change to poll during backoff. IPC and presence
+        // stay live, and the first tick after restart always reads SQLite.
+        if self.journal_empty
+            && self.in_flight.is_none()
+            && self.next_claim > Instant::now()
+            && self.sampled.elapsed() < Duration::from_secs(1)
+        {
+            return Ok(());
+        }
         self.poll_claim().await?;
         self.supervise().await?;
         let records = self.rt.db.active().await?;
         let pending = self.rt.db.pending().await?;
+        self.journal_empty = records.is_empty()
+            && pending.is_none()
+            && self.executing.is_empty()
+            && self.settling.is_empty();
         if self.sampled.elapsed() >= Duration::from_secs(1) {
             let root = self.rt.root.clone();
             let prev = self.metrics;
@@ -379,6 +399,8 @@ pub async fn run() -> Result<()> {
         retry: HashMap::new(),
         in_flight: None,
         next_claim: now,
+        idle_backoff: 1,
+        journal_empty: false,
         presence: None,
         next_presence: now + Duration::from_secs(5),
         last_seen: now,

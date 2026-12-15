@@ -264,6 +264,10 @@ try {
     console.log(
         "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated retest and dashboard history",
     );
+    if (env.VERIQ_TEST_DEVICE_SLOTS === "2") {
+        const { browserCrash } = await import("./browser-crash.mjs");
+        await browserCrash({ api, root, agent, profile, device, poll });
+    }
 } finally {
     fixture.close();
     agent.kill("SIGTERM");
