@@ -762,7 +762,7 @@ assert.ok(upload.downloadRehashed);
 assert.equal(upload.confirmedFiles, matrix.journey.storedArtifacts);
 assert.match(kits.revision, /^[0-9a-f]{40}$/);
 const recovery = matrix.recovery;
-for (const path of [recovery.script, recovery.tool]) assert.ok(existsSync(join(root, path)));
+for (const path of [recovery.script, recovery.tool, recovery.pool]) assert.ok(existsSync(join(root, path)));
 assert.ok(recovery.wrongPairRejectedBeforeCreate);
 assert.ok(recovery.binlogFiles >= 2 && recovery.rowChanges >= 2);
 assert.ok(recovery.verifiedBytes > 0 && recovery.verifiedObjects > 0);

@@ -25,6 +25,10 @@ mod pools;
 mod preferences;
 mod protocol;
 mod providers;
+#[cfg(feature = "s3")]
+mod recovery;
+#[cfg(feature = "s3")]
+pub use recovery::transfer_objects;
 mod reports;
 mod resources;
 mod retention;

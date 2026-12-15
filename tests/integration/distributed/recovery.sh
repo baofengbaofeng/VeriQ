@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Linux, MySQL 8.4 distribution (including mysqld, clients and mysqlbinlog).
-# Run as a regular user. No external server or credentials are used.
+# Run as a regular user. The default FILE test uses no external resources.
+# Optional S3 variation requires a disposable loopback versioned bucket,
+# VERIQ_TEST_RECOVERY_BUCKET, AWS credentials and the s3-enabled server.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../../.."
@@ -167,13 +169,32 @@ FLUSH BINARY LOGS;
 UPDATE workspaces SET name='after rotation' WHERE name='after backup';
 SQL
 "$recovery" checkpoint "$root/source.cnf" veriq_dr_test "$root/store" "$root/sign.pem" "$root/point"
+destination="$root/recovered"
+if [[ -n ${VERIQ_TEST_RECOVERY_BUCKET:-} ]]; then
+    [[ $AWS_ENDPOINT =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]]
+    destination="s3://$VERIQ_TEST_RECOVERY_BUCKET"
+fi
 replay() {
-    "$recovery" replay "$root/target.cnf" veriq_restore_check "$root/verify.pem" "$root/full" "$1" "$root/recovered"
+    "$recovery" replay "$root/target.cnf" veriq_restore_check "$root/verify.pem" "$root/full" "$1" "$destination"
 }
 if replay "$root/full"; then exit 1; fi
 [[ $(target_db -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='veriq_restore_check'") = 0 ]]
 replay "$root/point"
-cmp "$root/store/$offline_key" "$root/recovered/$offline_key"
+if [[ $destination = s3://* ]]; then
+    "$recovery" backup "$root/target.cnf" veriq_restore_check "$destination" "$root/kit" "$root/sign.pem" "$root/recaptured"
+    "$recovery" verify "$root/verify.pem" "$root/recaptured"
+    cmp "$root/store/$offline_key" "$root/recaptured/objects/$offline_key"
+    grep -Fq "$offline_key" "$root/recaptured/versions.tsv"
+    # A concurrent create after the empty-bucket preflight must not overwrite existing bytes.
+    if VERIQ_S3_BUCKET=$VERIQ_TEST_RECOVERY_BUCKET "${VERIQ_RECOVERY_SERVER:-veriq-server}" \
+        recovery-objects restore "$root/point" > "$root/duplicate" 2>&1; then exit 1; fi
+    original=$(cut -f2 "$root/recaptured/versions.tsv")
+    [[ -n $original && $(aws --endpoint-url "$AWS_ENDPOINT" s3api head-object --bucket "$VERIQ_TEST_RECOVERY_BUCKET" \
+        --key "$offline_key" --query VersionId --output text) = "$original" ]]
+    echo 'PASS versioned S3 restore, pooled recapture and create-only conflict'
+else
+    cmp "$root/store/$offline_key" "$root/recovered/$offline_key"
+fi
 [[ $(target_db -N veriq_restore_check -e 'SELECT object_key FROM offline_uploads') = "$offline_key" ]]
 [[ $(target_db -N veriq_restore_check -e 'SELECT name FROM workspaces') = 'after rotation' ]]
 echo 'PASS signed recovery across log rotation and rejection of a mismatched checkpoint'

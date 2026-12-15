@@ -13,15 +13,19 @@ usage() {
 veriq-recovery backup CLIENT_CNF DATABASE FILE_ROOT_OR_S3_URI ENGINE_KIT PRIVATE_PEM NEW_ARCHIVE
 veriq-recovery checkpoint CLIENT_CNF DATABASE FILE_ROOT_OR_S3_URI PRIVATE_PEM NEW_CHECKPOINT
 veriq-recovery verify PUBLIC_PEM ARCHIVE
-veriq-recovery replay CLIENT_CNF veriq_restore_NAME PUBLIC_PEM FULL_ARCHIVE CHECKPOINT NEW_FILE_ROOT
-veriq-recovery restore CLIENT_CNF veriq_restore_NAME PUBLIC_PEM ARCHIVE NEW_FILE_ROOT
+veriq-recovery replay CLIENT_CNF veriq_restore_NAME PUBLIC_PEM FULL_ARCHIVE CHECKPOINT NEW_FILE_ROOT_OR_S3_URI
+veriq-recovery restore CLIENT_CNF veriq_restore_NAME PUBLIC_PEM ARCHIVE NEW_FILE_ROOT_OR_S3_URI
 
 Use a private absolute MySQL client options file. Require a dedicated server with
 binary logging and no writes during capture. Supply an approved self-contained
 engine kit without secrets. Config capture uses selected non-secret environment
 settings. Escrow database credentials and the asset key separately.
-For versioned S3 use s3://BUCKET with an authenticated AWS CLI. Restore targets
-a fresh socket-only instance and a new FILE root. No automatic admission.
+Restore to a fresh socket-only instance and a new FILE root or dedicated,
+empty versioned s3://BUCKET. No automatic admission. For S3 provide AWS_ENDPOINT,
+region and credentials to both AWS CLI and veriq-server (s3 feature, on PATH
+or set VERIQ_RECOVERY_SERVER). Stop other writers. The target must allow
+conditional creates. Save stdout for the new object version receipts.
+If a transfer fails keep the database and bucket isolated. Retry with fresh targets.
 For replay, take a full backup and then a checkpoint on the same dedicated
 ROW source with writers stopped. Keep every binlog from the full backup.
 A checkpoint contains signed logs, object versions and the target inventory.
@@ -88,31 +92,49 @@ verify_object() {
     [[ ${actual%% *} = "$digest" ]] || fail "object digest mismatch"
 }
 
-capture_objects() {
-    local store=$1 root=$2 key size digest to version from
-    mkdir "$root/objects"
-    : > "$root/versions.tsv"
-    if [[ $store != s3://* ]]; then
-        [[ -d $store ]] || fail "FILE root unavailable"
-        store=$(realpath -e "$store")
+s3_check() {
+    local bucket=${1#s3://} state count
+    [[ $bucket =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ && $bucket != *..* ]] || fail "invalid bucket"
+    [[ ${AWS_ENDPOINT:-} =~ ^https://[^/@?#[:space:]]+/?$ || ${AWS_ENDPOINT:-} =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] ||
+        fail "explicit HTTPS or loopback S3 endpoint required"
+    local -a s3=(aws --endpoint-url "$AWS_ENDPOINT" --cli-connect-timeout 5 --cli-read-timeout 15 s3api)
+    state=$("${s3[@]}" get-bucket-versioning --bucket "$bucket" --query Status --output text)
+    [[ $state = Enabled ]] || fail "S3 versioning required"
+    if [[ $2 = restore ]]; then
+        count=$("${s3[@]}" list-object-versions --no-paginate --bucket "$bucket" --max-keys 1 \
+            --query 'length(Versions || DeleteMarkers || `[]`)' --output text)
+        [[ $count = 0 ]] || fail "target bucket contains object history"
+        count=$("${s3[@]}" list-multipart-uploads --no-paginate --bucket "$bucket" --max-uploads 1 \
+            --query 'length(Uploads || `[]`)' --output text)
+        [[ $count = 0 ]] || fail "target bucket has unfinished uploads"
     fi
+}
+
+s3_transfer() {
+    VERIQ_S3_BUCKET=${1#s3://} "${VERIQ_RECOVERY_SERVER:-veriq-server}" recovery-objects "$2" "$3"
+}
+
+capture_objects() {
+    local store=$1 root=$2 key size digest to from
+    mkdir "$root/objects"
+    if [[ $store = s3://* ]]; then
+        s3_check "$store" capture
+        s3_transfer "$store" capture "$root" > "$root/versions.tsv"
+        return
+    fi
+    : > "$root/versions.tsv"
+    [[ -d $store ]] || fail "FILE root unavailable"
+    store=$(realpath -e "$store")
     while IFS=$'\t' read -r key size digest; do
         [[ $key =~ ^[0-9]+/[a-f0-9-]{36}/[a-f0-9]{64}$ && ${key##*/} = "$digest" ]] ||
             fail "unexpected object key"
         to="$root/objects/$key"
         mkdir -p -- "$(dirname "$to")"
-        if [[ $store = s3://* ]]; then
-            version=$(aws s3api head-object --bucket "${store#s3://}" --key "$key" --query VersionId --output text)
-            [[ -n $version && $version != None && $version != null ]] || fail "S3 versioning required"
-            aws s3api get-object --bucket "${store#s3://}" --key "$key" --version-id "$version" "$to" >/dev/null
-        else
-            from=$(realpath -e "$store/$key")
-            [[ $from = "$store/$key" ]] || fail "linked object"
-            cp -- "$from" "$to"
-            version=$digest
-        fi
+        from=$(realpath -e "$store/$key")
+        [[ $from = "$store/$key" ]] || fail "linked object"
+        cp -- "$from" "$to"
         verify_object "$to" "$size" "$digest"
-        printf '%s\t%s\n' "$key" "$version" >> "$root/versions.tsv"
+        printf '%s\t%s\n' "$key" "$digest" >> "$root/versions.tsv"
     done < "$root/artifacts.tsv"
 }
 
@@ -244,7 +266,7 @@ restore() {
     client "$1" "$2"
     local public=$3 root=$4 store=$5 full=$4 original start_at stop_at
     local -a logs
-    [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ! -e $store && ! -L $store ]] || fail "new isolated target required"
+    [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ( $store = s3://* || ( ! -e $store && ! -L $store ) ) ]] || fail "new isolated target required"
     verify "$public" "$full"
     [[ -f $full/database.sql ]] || fail "full backup required"
     if [[ $# = 6 ]]; then
@@ -256,6 +278,7 @@ restore() {
     [[ $(instance "SELECT @@skip_networking") = 1 ]] || fail "restore requires a socket-only server"
     [[ $(instance "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
         NOT IN ('mysql','sys','information_schema','performance_schema')") = 0 ]] || fail "restore server is not empty"
+    if [[ $store = s3://* ]]; then s3_check "$store" restore; fi
     instance "CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs"
     mysql "${mysql_args[@]}" "$db" < "$full/database.sql"
     if [[ $# = 6 ]]; then
@@ -267,11 +290,16 @@ restore() {
     inventory | cmp - "$root/inventory.tsv"
     check_links
     artifacts | cmp - "$root/artifacts.tsv"
-    mkdir -- "$store"
-    cp -R -- "$root/objects/." "$store/"
-    while IFS=$'\t' read -r key size digest; do
-        verify_object "$store/$key" "$size" "$digest"
-    done < "$root/artifacts.tsv"
+    if [[ $store = s3://* ]]; then
+        s3_check "$store" restore
+        s3_transfer "$store" restore "$root"
+    else
+        mkdir -- "$store"
+        cp -R -- "$root/objects/." "$store/"
+        while IFS=$'\t' read -r key size digest; do
+            verify_object "$store/$key" "$size" "$digest"
+        done < "$root/artifacts.tsv"
+    fi
     mysql "${mysql_args[@]}" "$db" < "$script_dir/isolate.sql"
     [[ $(sql "SELECT COUNT(*) FROM capacity_pools p WHERE p.occupied<>(
         SELECT COUNT(*) FROM capacity_reservations r WHERE r.pool_id=p.id AND r.state='QUARANTINED')") = 0 ]] ||
