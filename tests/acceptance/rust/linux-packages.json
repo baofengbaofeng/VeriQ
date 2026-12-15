@@ -6,9 +6,9 @@
   "products": {
     "server": {
       "file": "veriq-server-0.1.0-linux-x64.tar.gz",
-      "bytes": 137363113,
-      "sha256": "b64071f7d193ce9d2ecea29f1e3335367a48a5d61eb168115cc4a12e3943efac",
-      "files": 2197,
+      "bytes": 137536036,
+      "sha256": "d80fc6097d00a790911603b4a6e8a74acb86d277221c58865b5cca2b0579b417",
+      "files": 2198,
       "roles": [
         "veriq-server",
         "veriq-admin",

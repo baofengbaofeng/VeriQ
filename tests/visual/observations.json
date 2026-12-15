@@ -20,7 +20,7 @@
             }
         ]
     },
-    "webControl": {
+    "webControlBeforeProfileFix": {
         "revision": "9e69824b4f536ae767adec971b9ed008fff78581",
         "scope": "Nine Web states from the Server package web bundle with fixed control-plane responses. Other routes and the live API are outside this comparison.",
         "capture": "node tests/visual/capture.mjs web-control . <new-directory>",
@@ -72,6 +72,61 @@
                 "pngMatches": false,
                 "structureMatches": false,
                 "differentPixels": 31862
+            }
+        }
+    },
+    "webControl": {
+        "revision": "c68c427738db310e5d17d0a7025ca448595d54ae",
+        "scope": "Nine Web states from the Server package web bundle with fixed control-plane responses. Other routes and the live API are outside this comparison.",
+        "capture": "node tests/visual/capture.mjs web-control . <new-directory>",
+        "compare": "node tests/visual/compare.mjs web-control <new-directory>",
+        "result": "BLOCKED",
+        "observations": "After restoring profile, permissions, device origin and last-seen fields, all nine UI structures matched the immutable baseline. Remaining pixel differences are unmasked. Other routes and native hosts remain unverified.",
+        "states": {
+            "login-en-light-1280-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "language-menu-en-light-1280-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-en-light-1280-1x": {
+                "pngMatches": false,
+                "structureMatches": true,
+                "differentPixels": 37
+            },
+            "login-zh-dark-1440-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-zh-dark-1440-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "login-zh-light-1024-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-zh-light-1024-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "login-en-dark-1280-2x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-en-dark-1280-2x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
             }
         }
     },

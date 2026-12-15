@@ -1,25 +1,26 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "28c9f6ea5af284dc2f0a64fe417bf1a8f463a5eb",
+  "revision": "c68c427738db310e5d17d0a7025ca448595d54ae",
   "release": "BLOCKED",
+  "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],
   "environment": {
     "local": "Debian Linux x86_64, 4 vCPU, 16 GiB cgroup, MySQL 8.4.13, FILE and RustFS S3 on loopback",
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
-    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49499775452",
-    "nativeCIScope": "Supervisor tests at 1b53524 on Windows Server 2025 and macOS 15. The macOS provider covers controlled processes only."
+    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49504792762",
+    "nativeCIScope": "Supervisor tests at 49ef9ea on Windows Server 2025 and macOS 15. The macOS provider covers controlled processes only."
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
-    "packagedRepeat": "Same results using the verified Server and Runtime archives, including the bundled Node, compiler and Chromium.",
+    "packagedRepeat": "At 9e69824 the Server and Runtime archives completed the previous 11-attempt scenario. The new Server package was also checked for schema, API, MCP and Web startup.",
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
     "crashScript": "tests/integration/runtime/browser-crash.mjs",
     "slotsFlag": "VERIQ_TEST_DEVICE_SLOTS=2",
     "browser": ["CANCELLED", "PASSED", "FAILED", "PASSED", "ERROR", "PASSED", "PASSED"],
-    "controlFixtures": ["FAILED", "ERROR", "ERROR", "INCOMPLETE"],
-    "receipts": 10,
+    "controlFixtures": ["FAILED", "ERROR", "CANCELLED", "ERROR", "INCOMPLETE"],
+    "receipts": 11,
     "externalShutdownReviews": 1,
     "pools": 5,
     "occupiedAfterSettlement": 0,
@@ -29,17 +30,17 @@
     "dependencyOutage": "tests/integration/distributed/outage.mjs"
   },
   "requirements": {
-    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色和会话失效", "外部 OAuth 身份提供方、组织管理和完整权限矩阵"],
+    "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询和会话失效", "外部 OAuth 身份提供方、组织管理和完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "导入、修订、锚点和覆盖", "各格式大文件与解析超时的端到端回归"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、编译及不可变数据依赖", "完整编辑器、审批流和调试统计对照"],
     "R04": ["crates/server/assets/src", "MySQL 只读数据源、版本和凭据隔离", "PostgreSQL、Oracle、MongoDB 真库与离线驱动安装"],
-    "R05": ["tests/integration/server/control.mjs", "竞争领取、重试、降额和过期隔离", "多主机大规模资源竞争和能力探测"],
+    "R05": ["tests/integration/server/control.mjs", "个人设备、指定成员共享、运行中撤权、凭据许可、竞争领取、重试、降额和过期隔离", "多主机大规模资源竞争和能力探测"],
     "R06": ["tests/integration/runtime/full-stack.mjs", "步骤、截图、Trace、手工验证、缺陷复测及历史看板", "视频、完整报告视图及大体积证据分块恢复"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板与暂停恢复", "其他平台等价宿主、未接入的云端命令、编辑持久化与升级"],
     "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头运行、签名校验、断线重放", "跨平台密钥库和真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、模型流、审批和预算的回环验证", "外部模型、完整工具权限与真实流式中断验证"],
     "R10": ["crates/server/delivery/src/tests.rs", "SMTP、Webhook 回环、CLI、MCP 与 SSE 实现", "真实邮件认证、Git 和受限日志源"],
-    "R11": ["deploy/recovery/veriq-recovery", "FILE 备份及恢复演练，四类 Linux 调试包签名和校验", "S3 版本恢复、binlog 回放、生产签名、公证、安装升级卸载"],
+    "R11": ["deploy/recovery/veriq-recovery", "第一版 FILE 备份恢复、升级至第二版并重复迁移、四类 Linux 调试包签名和校验", "S3 版本恢复、binlog 回放、生产签名、公证、安装升级卸载"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [
@@ -55,7 +56,7 @@
     ["F28", "F29", "F30", "tests/integration/server/control.mjs", "已验证旧取消、双任务降额和面板竞态，原生前端重连待验"]
   ],
   "milestones": {
-    "M0": "原版复拍两处像素差异。新协议固定数据复核 9 个状态，4 个登录页通过，语言菜单像素和 4 个设备页的结构及像素不一致。完整权限矩阵待复核。",
+    "M0": "原版复拍两处像素差异。新协议固定数据复核 9 个状态，修复后 9 个结构一致，1 张图仍有像素差异。完整权限矩阵待复核。",
     "M1": "Linux 构建、数据库、日志与协议测试已运行。完整契约覆盖和所有安装环境待验。",
     "M2": "主旅程在 Linux 上通过。各阶段中断恢复仍需逐一验证。",
     "M3": "Agent 仅支持 Linux x86_64。尚无 Windows 11 和 macOS 全栈结果。",
@@ -69,7 +70,7 @@
     "P03": "Linux 1 和 2 槽各一轮冷启动、三轮稳定期，每轮 3 项。构建并行占用资源，仅供观察。4 和 8 槽待验。",
     "P04": "短测有超出延时目标的轮次。缺少四个规模及重连、集中完成负载。",
     "P05": "采集部分资源样本，缺少同条件对照和中型档稳定负载。",
-    "P06": "95 秒短测重新核验 30 份回执和证据。七个窗口的内存中位数连续上升，需排查。未完成 168 小时验证。",
+    "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
     "P07": "已演练 FILE 恢复。UI05、对象版本和异机灾备仍待验。"
   }
 }

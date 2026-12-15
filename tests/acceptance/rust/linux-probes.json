@@ -353,5 +353,56 @@
         "max": 11.78515625
       }
     }
+  },
+  "optimizedSoak": {
+    "revision": "49ef9ea135bdddfb64d9dfc9c04408c59220d016",
+    "mode": "Linux x86_64 release Agent, debug Supervisor and API, FILE, MySQL 8, trusted loopback fixtures only",
+    "soak": {
+      "at": "2026-12-15T09:14:47.633Z",
+      "event": "soak",
+      "elapsedMs": 232021.436232,
+      "windows": 23,
+      "fullDuration": false
+    },
+    "completed": 94,
+    "checked": 94,
+    "allBatchesUsedBothSlots": true,
+    "peakAgentMiB": 14.1484375,
+    "agentWindowMediansMiB": [
+      12.793,
+      13.129,
+      13.316,
+      13.352,
+      13.465,
+      13.535,
+      13.559,
+      13.691,
+      13.809,
+      13.848,
+      13.91,
+      13.934,
+      13.949,
+      13.953,
+      13.957,
+      13.977,
+      13.988,
+      14.023,
+      14.043,
+      14.078,
+      14.086,
+      14.102,
+      14.109
+    ],
+    "rssReviewRequired": true,
+    "sampleRanges": {
+      "Threads": [
+        11,
+        13
+      ],
+      "fdCount": [
+        18,
+        24
+      ]
+    }
   }
 }
