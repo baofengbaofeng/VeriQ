@@ -26,8 +26,8 @@
     },
     "desktop": {
       "file": "veriq-desktop-0.1.0-linux-x64.tar.gz",
-      "bytes": 437850390,
-      "sha256": "df02a82ac452e51617c4b4f0694ebcac6f79c97aa0c1886a6a4995e9754edb8c",
+      "bytes": 437849912,
+      "sha256": "5bc30f68357e62fa4e28ee4eb0c0f5565d86899ec0bfc0f0a99a162586fa7bbf",
       "files": 2607,
       "roles": [
         "veriq-desktop",
@@ -44,8 +44,8 @@
     },
     "runtime": {
       "file": "veriq-runtime-0.1.0-linux-x64.tar.gz",
-      "bytes": 208962145,
-      "sha256": "dabe6c9428136e1fdbc35e9cc846d6103b76a694c6c91546e3cada09c7267a28",
+      "bytes": 208963118,
+      "sha256": "d21c09684d21cb7c0fe1cfef0c36b14c3f7afb8eaeffee53da3d0f2baacf3bbe",
       "files": 1736,
       "roles": [
         "veriq-agent",

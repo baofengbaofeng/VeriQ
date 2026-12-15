@@ -325,5 +325,33 @@
       20.203
     ],
     "reviewGrowth": true
+  },
+  "idleOptimized": {
+    "profile": "release",
+    "scope": "Short samples only. Other probes predate idle backoff.",
+    "before": {
+      "elapsedMs": 60597,
+      "peakActive": 0,
+      "agentOneCorePercent": 1.3862,
+      "agentRssMiB": {
+        "count": 61,
+        "p50": 12.00390625,
+        "p95": 12.05078125,
+        "p99": 12.05078125,
+        "max": 12.05078125
+      }
+    },
+    "after": {
+      "elapsedMs": 60766,
+      "peakActive": 0,
+      "agentOneCorePercent": 0.4772,
+      "agentRssMiB": {
+        "count": 61,
+        "p50": 11.765625,
+        "p95": 11.78125,
+        "p99": 11.78515625,
+        "max": 11.78515625
+      }
+    }
   }
 }

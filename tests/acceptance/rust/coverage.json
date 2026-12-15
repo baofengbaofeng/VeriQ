@@ -1,6 +1,6 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "aec42266b3fedf790a28e40a5466cf4cc9c87342",
+  "revision": "28c9f6ea5af284dc2f0a64fe417bf1a8f463a5eb",
   "release": "BLOCKED",
   "environment": {
     "local": "Debian Linux x86_64, 4 vCPU, 16 GiB cgroup, MySQL 8.4.13, FILE and RustFS S3 on loopback",
@@ -14,9 +14,11 @@
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
-    "browser": ["CANCELLED", "PASSED", "FAILED", "PASSED"],
+    "crashScript": "tests/integration/runtime/browser-crash.mjs",
+    "slotsFlag": "VERIQ_TEST_DEVICE_SLOTS=2",
+    "browser": ["CANCELLED", "PASSED", "FAILED", "PASSED", "ERROR", "PASSED", "PASSED"],
     "controlFixtures": ["FAILED", "ERROR", "ERROR", "INCOMPLETE"],
-    "receipts": 7,
+    "receipts": 10,
     "externalShutdownReviews": 1,
     "pools": 5,
     "occupiedAfterSettlement": 0,
@@ -41,7 +43,7 @@
   },
   "faultGroups": [
     ["F01", "F02", "F03", "tests/fault-injection/worker/isolated.test.mjs", "已验证断言、异常和 Worker 退出，完整 Agent 跨平台连续领取待验"],
-    ["F04", "F05", "F06", "tests/fault-injection/worker/isolated.test.mjs", "已验证 A 崩溃时 B 完成，内存硬限制和 macOS 脱离进程回收待验"],
+    ["F04", "F05", "F06", "tests/integration/runtime/browser-crash.mjs", "Linux 实测 A 崩溃时 B 存活并通过，C 被领取并通过，三份回执和证据已复核，内存硬限制和 macOS 脱离进程回收待验"],
     ["F07", "F08", "F09", "tests/integration/runtime/agent.test.mjs", "已验证 Agent 强退与恢复，监管器被杀和关闭 UI 的全链路待验"],
     ["F10", "F11", "F12", "tests/integration/server/control.mjs", "已验证领取重放，断电和真实网络分区待验"],
     ["F13", "F14", "F15", "tests/integration/runtime/agent.test.mjs", "已验证完成回执重放，写满磁盘和文件锁故障待验"],
@@ -61,7 +63,7 @@
     "M6": "全量故障、性能、UI05、LOG04、签名公证及安装升级验收未通过。按附录 B 保留原知识库和 README。"
   },
   "performance": {
-    "P01": "调试包 60 秒采样约占单核 3.14%，超出目标。尚无三轮各 30 分钟的记录。",
+    "P01": "Linux 调试包初测占单核 3.14%。优化构建在调整空领取退避前后各采样 60 秒，单核占用从 1.39% 降至 0.48%，调整后峰值 RSS 11.79 MiB。尚无三轮各 30 分钟的记录。",
     "P02": "Linux 空队列三次强退后均在 10 秒内恢复只读状态查询。接单需另等服务端确认。",
     "P03": "Linux 1 和 2 槽各一轮冷启动、三轮稳定期，每轮 3 项。构建并行占用资源，仅供观察。4 和 8 槽待验。",
     "P04": "短测有超出延时目标的轮次。缺少四个规模及重连、集中完成负载。",

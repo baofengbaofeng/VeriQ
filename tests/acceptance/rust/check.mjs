@@ -28,6 +28,9 @@ assert.equal(
     journey.receipts + journey.externalShutdownReviews,
     journey.browser.length + journey.controlFixtures.length,
 );
+assert.equal(journey.slotsFlag, "VERIQ_TEST_DEVICE_SLOTS=2");
+assert.ok(existsSync(join(root, journey.crashScript)));
+assert.deepEqual(journey.browser.slice(-3), ["ERROR", "PASSED", "PASSED"]);
 assert.equal(journey.occupiedAfterSettlement, 0);
 assert.equal(journey.frozenAfterSettlement, 0);
 assert.ok(journey.survivingApiVerifiedTrace);
@@ -50,6 +53,12 @@ for (const [slots, runs] of Object.entries(probe.slots)) {
 }
 assert.ok(existsSync(join(root, journey.inboxCursorReplay)));
 assert.ok(existsSync(join(root, journey.dependencyOutage)));
+for (const sample of [probe.idleOptimized.before, probe.idleOptimized.after]) {
+    assert.equal(sample.peakActive, 0);
+    assert.ok(sample.elapsedMs >= 60000);
+    assert.ok(sample.agentOneCorePercent >= 0 && sample.agentRssMiB.count >= 60);
+    assert.ok(sample.agentRssMiB.max >= sample.agentRssMiB.p99);
+}
 assert.equal(probe.shortSoak.completed, probe.shortSoak.verifiedReceipts);
 assert.equal(probe.shortSoak.fullDuration, probe.shortSoak.elapsedMs >= 168 * 3600000);
 assert.equal(probe.statusQueryAfterRestartMs.after.length, 3);
