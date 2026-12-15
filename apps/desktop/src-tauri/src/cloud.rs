@@ -100,9 +100,13 @@ pub async fn cloud_request(
     check(&window)?;
     let _permit = REQUESTS.try_acquire().map_err(|_| "HOST_BUSY")?;
     let _bulk = command.bulk_slot()?;
-    let (epoch, target) = {
+    let (epoch, target, retiring) = {
         let host = session.lock().await;
-        (host.streams.epoch, Target::from(&*host))
+        (
+            host.streams.epoch,
+            Target::from(&*host),
+            command.ends_session().then(|| host.token.clone()).flatten(),
+        )
     };
     let builder = tokio::task::spawn_blocking(move || command.request(&target, false))
         .await
@@ -112,6 +116,19 @@ pub async fn cloud_request(
     }
     let mut reply = send(builder).await?;
     let status = reply.status();
+    // Revocation is effective when the service commits it. Even if reading
+    // the body fails, close the old session, including in-flight streams.
+    // Workspace changes keep the same token. A new login must survive.
+    if status.is_success()
+        && let Some(token) = retiring
+    {
+        let mut host = session.lock().await;
+        if host.token.as_ref() != Some(&token) {
+            return Err("WORKSPACE_DENIED".into());
+        }
+        host.forget_session();
+        return Ok(json!({}));
+    }
     let limit = if status.is_success() {
         8 * 1024 * 1024
     } else {

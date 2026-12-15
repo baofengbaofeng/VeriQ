@@ -12,6 +12,22 @@ window.addEventListener("load", async () => {
     try {
         const bridge = window.veriq;
         const { workspace } = await bridge.state();
+        const afterLogout = async (label) => {
+            check(!(await bridge.state()).user, label);
+            await denied(() => bridge.cloud({ operation: "listAccountSessions" }), "SIGNED_OUT");
+        };
+        if (workspace.name === "password") {
+            const rotate = () =>
+                bridge.cloud({
+                    operation: "changePassword",
+                    data: { currentPassword: "probe-current-only", newPassword: "probe-new-only" },
+                });
+            await denied(rotate, "HOST_HTTP_403 FORBIDDEN");
+            check((await bridge.state()).user, "still signed in");
+            await rotate();
+            await afterLogout("password retired");
+            return;
+        }
         const params = { workspaceId: workspace.id };
         const resources = await bridge.cloud({
             operation: "listResources",
@@ -69,11 +85,15 @@ window.addEventListener("load", async () => {
         await denied(() => bridge.streamPull(id), "STREAM_TRANSPORT_UNAVAILABLE");
         check((await bridge.streamOpen(command, id)) === id, "reuse");
         const waiting = denied(() => bridge.streamPull(id), "STREAM_TRANSPORT_UNAVAILABLE");
-        await bridge.streamClose(id);
+        await bridge.cloud({ operation: "revokeAccountSession", params: { sessionId: target } });
+        check((await bridge.state()).user, "other session");
+        await bridge.cloud({ operation: "revokeAccountSessions", data: {} });
         await waiting;
+        await afterLogout("all retired");
         await bridge.streamClose(id);
     } catch (error) {
         lines.push("FAILED", String(error).slice(0, 80));
+    } finally {
+        await window.__TAURI_INTERNALS__.invoke("collect_diagnostics", { lines });
     }
-    await window.__TAURI_INTERNALS__.invoke("collect_diagnostics", { lines });
 });

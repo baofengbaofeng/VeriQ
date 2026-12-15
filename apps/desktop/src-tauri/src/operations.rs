@@ -15,6 +15,7 @@ const ALLOWED: &[&str] = &[
     "assignManualExecution",
     "cancelGeneration",
     "cancelRun",
+    "changePassword",
     "checkEvidenceConnection",
     "closeTableQuery",
     "completeManualExecution",
@@ -123,6 +124,8 @@ const ALLOWED: &[&str] = &[
     "renameWorkspace",
     "replaceTableQuery",
     "reviewGeneration",
+    "revokeAccountSession",
+    "revokeAccountSessions",
     "revokeAuthAdapter",
     "revokeCredential",
     "revokeInvitation",
@@ -340,6 +343,13 @@ impl std::io::Write for Body {
 static LARGE_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 impl Operation {
+    pub(super) fn ends_session(&self) -> bool {
+        matches!(
+            self.operation.as_str(),
+            "changePassword" | "revokeAccountSessions"
+        )
+    }
+
     fn limit(&self) -> usize {
         match self.operation.as_str() {
             "replaceTableQuery" | "createTableQuery" | "previewTableImport" => {
@@ -559,7 +569,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 143);
+        assert_eq!(rules.catalog.len(), 146);
         for (name, rule) in &rules.catalog {
             let path = rule.path.replace("/runtimes", "/devices");
             assert!(path.starts_with("/api/v1/"));
@@ -631,6 +641,33 @@ mod tests {
         assert!(req.url().path().ends_with("/draft-trials"));
         command["data"]["publicationId"] = json!(key());
         assert!(build(&t, command, false).is_err());
+    }
+    #[test]
+    fn account_changes_are_bound_to_the_current_session() {
+        let t = target();
+        let id = key();
+        let removal = json!({"operation":"revokeAccountSession","params":{"sessionId":id}});
+        let req = build(&t, removal, false).unwrap();
+        assert_eq!(req.method(), Method::DELETE);
+        assert_eq!(req.url().path(), format!("/api/v1/account/sessions/{id}"));
+        assert!(req.body().is_none());
+        let change = json!({"operation":"changePassword","data":{"currentPassword":"test-current-only","newPassword":"test-replacement-only"}});
+        assert_eq!(
+            build(&t, change, false).unwrap().url().path(),
+            "/api/v1/account/password"
+        );
+        let revoke = json!({"operation":"revokeAccountSessions","data":{}});
+        assert_eq!(
+            build(&t, revoke, false).unwrap().url().path(),
+            "/api/v1/account/sessions/revoke"
+        );
+        for invalid in [
+            json!({"operation":"changePassword","data":{"newPassword":"test-replacement-only"}}),
+            json!({"operation":"revokeAccountSessions","data":{"accountId":id}}),
+            json!({"operation":"revokeAccountSession","params":{"sessionId":"../password"}}),
+        ] {
+            assert!(build(&t, invalid, false).is_err());
+        }
     }
     #[test]
     fn mutations_require_versions_and_permitted_idempotency_headers() {

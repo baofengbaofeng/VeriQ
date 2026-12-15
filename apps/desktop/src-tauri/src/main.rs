@@ -103,6 +103,18 @@ fn employee_token() -> Option<String> {
 }
 
 impl Host {
+    fn forget_session(&mut self) {
+        if let Some((_, stop)) = self.login.take() {
+            let _ = stop.send(());
+        }
+        self.token = None;
+        self.challenge = None;
+        self.streams.clear();
+        self.agent_pool.clear();
+        self.editing = Default::default();
+        self.recorder = None;
+    }
+
     fn new(tray: bool) -> Result<Self> {
         let binding = Scope {
             user: env::var("VERIQ_USER").unwrap_or_default(),
@@ -382,16 +394,8 @@ async fn login_cancel(window: WebviewWindow, session: Session<'_>) -> Result<()>
 async fn logout(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     check(&window)?;
     let mut host = session.lock().await;
-    if let Some((_, stop)) = host.login.take() {
-        let _ = stop.send(());
-    }
     let result = host.request("logout").await;
-    host.token = None;
-    host.challenge = None;
-    host.streams.clear();
-    host.agent_pool.clear();
-    host.editing = Default::default();
-    host.recorder = None;
+    host.forget_session();
     result.map(|_| ())
 }
 
