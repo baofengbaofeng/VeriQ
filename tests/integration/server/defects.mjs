@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export async function checkDefects({ call, root, a, b, token, actor, failed, child, unrelated, paused }) {
     const path = root + "test-defects",
@@ -47,6 +47,10 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
     const attachment = entry + "/attachments/" + defect.attachments[0].id;
     const response = await fetch(b + "/api/v1/" + attachment, { headers: { authorization: "Bearer " + token } });
     assert.equal(response.status, 200);
+    assert.equal(
+        response.headers.get("content-digest"),
+        `sha-256=:${createHash("sha256").update(bytes).digest("base64")}:`,
+    );
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
     await call(b, entry + "/attachments/" + randomUUID(), token, undefined, 404);

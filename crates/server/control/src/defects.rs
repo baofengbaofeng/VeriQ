@@ -235,16 +235,7 @@ pub(super) async fn handle(
             )
             .await?;
             audit(db, a.w, &a.uid.to_string(), "defect.download", file, r.rid).await?;
-            Ok((
-                [
-                    ("content-type", "application/octet-stream"),
-                    ("content-disposition", "attachment"),
-                    ("cache-control", "private, no-store"),
-                    ("x-content-type-options", "nosniff"),
-                ],
-                bytes,
-            )
-                .into_response())
+            attachment_response(bytes).await
         }
         ("GET", [id, "repair-context"]) => Ok(response(query_views::repair(db, a, id).await?)),
         _ => Err(MISSING),

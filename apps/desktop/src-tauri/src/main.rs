@@ -658,6 +658,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             connection::directory,
             console::preferences,
             artifact::artifact,
+            artifact::download::save_download,
             update::prepare_update,
             cloud::cloud_request,
             cloud::cloud_open,

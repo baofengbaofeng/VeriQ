@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { assistant, expected, verifyStreams } from "./assistant.mjs";
+import { assistant, expected, rights, verifyStreams } from "./assistant.mjs";
 
 const binary = process.argv[2];
 assert.ok(binary && process.env.DISPLAY);
@@ -43,6 +43,7 @@ const server = createServer((req, res) => {
             workspaces: [
                 {
                     workspaceId,
+                    ...(role === "ASSISTANT" && { permissions: rights() }),
                     role: cloud() ? "EDITOR" : role,
                     name: role === "CHANGE" ? next : role === "PASSWORD" ? "password" : "test",
                 },
@@ -107,6 +108,7 @@ try {
         const result = out.split("\n").find((line) => line.startsWith("RENDERER "));
         assert.ok(result, "Missing renderer assertion results");
         assert.deepEqual(JSON.parse(result.slice(9)), cases[role]);
+        if (role === "ASSISTANT") assert.equal(await readFile(join(profile, "attachment"), "utf8"), "source fixture");
     }
     assert.equal(revoked, 1);
     assert.equal(forwarded, 0);

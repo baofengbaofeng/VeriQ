@@ -1,5 +1,6 @@
 //! Only the host handles raw evidence. Resolve a typed identifier against the
 //! current report, verify bytes, then publish only to a native user choice.
+pub mod download;
 use super::{Host, Result, Session, check, ipc, operations::uuid};
 use serde::Deserialize;
 use serde_json::Value;
@@ -129,7 +130,12 @@ impl Input {
         if entry.id != self.artifact_id
             || entry.attempt_id != self.attempt_id
             || entry.state != "AVAILABLE"
-            || entry.size_bytes > MAX
+            || entry.size_bytes
+                > if matches!(self.action, Action::Save) {
+                    128 * 1024 * 1024
+                } else {
+                    MAX
+                }
         {
             return Err(DENIED);
         }
@@ -256,7 +262,9 @@ fn stage(path: &Path, bytes: &[u8]) -> Result<tempfile::NamedTempFile> {
 
 async fn choose(window: &WebviewWindow, file: String) -> Option<PathBuf> {
     #[cfg(all(test, target_os = "linux", feature = "log-probe"))]
-    if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1") {
+    if std::env::var("VERIQ_REPORT_HOST_TEST").as_deref() == Ok("1")
+        || std::env::var("VERIQ_ASSISTANT_PROBE").as_deref() == Ok("1")
+    {
         return Some(PathBuf::from(std::env::var_os("VERIQ_PROFILE")?).join(file));
     }
     rfd::AsyncFileDialog::new()

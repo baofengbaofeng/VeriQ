@@ -215,16 +215,7 @@ async fn original(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result
         r.rid,
     )
     .await?;
-    Ok((
-        [
-            ("content-type", "application/octet-stream"),
-            ("content-disposition", "attachment"),
-            ("cache-control", "private, no-store"),
-            ("x-content-type-options", "nosniff"),
-        ],
-        bytes,
-    )
-        .into_response())
+    attachment_response(bytes).await
 }
 
 pub(super) async fn handle(

@@ -36,6 +36,21 @@ window.addEventListener("load", async () => {
         });
         check(resources.total === 3 && resources.items.length === 1, "resource page");
         const target = resources.items[0].id;
+        const defect = {
+            operation: "downloadDefectAttachment",
+            params: { ...params, defectId: target, attachmentId: target },
+        };
+        const wrong = { ...defect, params: { ...defect.params, workspaceId: crypto.randomUUID() } };
+        await denied(() => bridge.saveDownload(wrong), "ARTIFACT_DOWNLOAD_DENIED");
+        await denied(() => bridge.saveDownload(defect), "ARTIFACT_CHANGED");
+        const saved = await bridge.saveDownload({
+            operation: "downloadRequirementOriginal",
+            params: { ...params, documentId: target },
+            query: { attachmentId: target },
+        });
+        check(saved == null, "saved");
+        await denied(() => bridge.saveDownload(defect), "ARTIFACT_PATH_INVALID");
+        await denied(() => bridge.saveDownload(defect), "ARTIFACT_DOWNLOAD_DENIED");
         const device = await bridge.cloud({ operation: "getRuntime", params: { ...params, runtimeId: target } });
         check(device.id === target && device.status === "ONLINE" && device.workspaceId === workspace.id, "device");
         const remove = { operation: "removeMember", params: { ...params, userId: target } };

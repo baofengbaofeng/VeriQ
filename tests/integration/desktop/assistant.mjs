@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const id = randomUUID();
+let downloads = 0;
+export const rights = () => (downloads < 4 ? ["download"] : []);
 let streams = 0;
 let passwordAttempts = 0;
 let revocations = 0;
 export const expected = [
     "resource page",
+    "ARTIFACT_DOWNLOAD_DENIED",
+    "ARTIFACT_CHANGED",
+    "saved",
+    "ARTIFACT_PATH_INVALID",
+    "ARTIFACT_DOWNLOAD_DENIED",
     "device",
     "INVALID_QUERY",
     "HOST_OPERATION_UNAVAILABLE",
@@ -48,6 +55,25 @@ export async function assistant(req, res, workspaceId) {
         return reply({});
     }
     const workspace = `/api/v1/workspaces/${workspaceId}`;
+    if (
+        url.pathname === `${workspace}/requirement-documents/${id}/original` ||
+        url.pathname === `${workspace}/test-defects/${id}/attachments/${id}`
+    ) {
+        assert.equal(req.method, "GET");
+        downloads++;
+        if (downloads === 2) {
+            assert.equal(url.pathname, `${workspace}/requirement-documents/${id}/original`);
+            assert.equal(url.searchParams.get("attachmentId"), id);
+        } else assert.equal(url.pathname, `${workspace}/test-defects/${id}/attachments/${id}`);
+        const bytes = Buffer.from(downloads === 2 ? "source fixture" : "defect fixture");
+        return res
+            .writeHead(200, {
+                "content-type": "application/octet-stream",
+                "content-disposition": "attachment",
+                "content-digest": `sha-256=:${createHash("sha256").update(bytes).digest("base64")}:`,
+            })
+            .end(downloads === 1 ? "changed" : bytes);
+    }
     if (req.method === "GET" && url.pathname === `${workspace}/resources` && url.searchParams.get("q") === "A & 中") {
         assert.equal(url.searchParams.get("size"), "2");
         assert.equal(url.searchParams.get("page"), "2");
@@ -96,6 +122,10 @@ export async function assistant(req, res, workspaceId) {
 }
 
 export function verifyStreams() {
+    assert.equal(downloads, 4);
+    console.log(
+        "PASS native attachment save, wrong scope, altered response, no overwrite and revocation during transfer",
+    );
     assert.equal(streams, 2);
     assert.equal(passwordAttempts, 2);
     assert.equal(revocations, 2);

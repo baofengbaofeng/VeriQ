@@ -109,6 +109,26 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
 fn response(v: Value) -> Response {
     Json(v).into_response()
 }
+async fn attachment_response(bytes: Vec<u8>) -> Result<Response> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (bytes, checksum) = tokio::task::spawn_blocking(move || {
+        let checksum = format!("sha-256=:{}:", STANDARD.encode(digest(&bytes)));
+        (bytes, checksum)
+    })
+    .await
+    .map_err(|_| BUSY)?;
+    Ok((
+        [
+            ("content-type", "application/octet-stream"),
+            ("content-disposition", "attachment"),
+            ("cache-control", "private, no-store"),
+            ("x-content-type-options", "nosniff"),
+            ("content-digest", checksum.as_str()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
 fn header<'a>(h: &'a HeaderMap, key: &str) -> Option<&'a str> {
     h.get(key)?.to_str().ok()
 }

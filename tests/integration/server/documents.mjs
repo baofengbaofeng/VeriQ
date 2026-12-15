@@ -75,6 +75,7 @@ await call(a, path.replace(ws, other), token, undefined, 404);
 const original = path + "/original?attachmentId=" + doc.originals[0].attachmentId;
 const blob = await fetch(b + "/api/v1/" + original, { headers: { authorization: "Bearer " + token } });
 assert.equal(blob.status, 200);
+assert.equal(blob.headers.get("content-digest"), `sha-256=:${createHash("sha256").update(content).digest("base64")}:`);
 assert.equal(await blob.text(), content);
 await call(a, original.replace(ws, other), token, undefined, 404);
 const patch = (host, body) =>

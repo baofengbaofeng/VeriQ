@@ -10,6 +10,7 @@ function denied(): never {
 
 const api: Partial<DesktopBridge> = {
     artifact: (input) => invoke("artifact", { input }),
+    saveDownload: (command) => invoke("save_download", { command }),
     configure: (origin, proxy) => invoke("configure", { origin, proxy }),
     directory: () => invoke("directory"),
     installUpdate: () => invoke("prepare_update"),
