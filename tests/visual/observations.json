@@ -27,6 +27,7 @@
     },
     "panel": {
         "scope": "Staged Tauri frontend with original Web desktop library and simulated commands in Chromium. Nine overlapping states matched on repeat. Four additional captures exercise stale data, draining, scrolling and cancellation after slot reuse.",
-        "pending": "Read-only policy, final coupled build, native IPC and real task outcomes."
+        "coupled": "All 13 states matched in the coupled Tauri frontend using Chromium and simulated commands. The English and Chinese settings checks also verified that changing to read-only access disables saving and intake changes, hides cancellation, and preserves visible slots.",
+        "pending": "Native WebView and IPC, server permission enforcement and real task outcomes."
     }
 }

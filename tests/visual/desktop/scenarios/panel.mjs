@@ -83,6 +83,7 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
                     return {
                         ...scope,
                         online: true,
+                        readOnly: window.viewer === true,
                         paused: false,
                         updatedAt: window.stale ? new Date(Date.now() - 15000).toISOString() : stamp(),
                         running: Math.min(2, count),
@@ -184,6 +185,20 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
                     await button(/^(Concurrency & resources|并发与资源)$/).click();
                     await dialog.getByRole("spinbutton").first().waitFor();
                     await capture(page, profile, "settings", "Open resource settings from live panel");
+                    const save = button(/^(Save|保存)$/);
+                    assert(await save.isEnabled());
+                    await page.evaluate(() => {
+                        window.viewer = true;
+                    });
+                    await dialog.locator("fieldset.agent-options:disabled").waitFor();
+                    assert(await save.isDisabled());
+                    await button(/^(Back to slots|返回槽位)$/).click();
+                    assert(await button(/^(Pause intake|暂停接单)$/).isDisabled());
+                    assert.equal(await dialog.locator(".agent-slot").count(), 4);
+                    assert.equal(await button(/^(Cancel task|取消任务)$/).count(), 0);
+                    await page.evaluate(() => {
+                        window.viewer = false;
+                    });
                 }
                 await page.keyboard.press("Escape");
                 await dialog.waitFor({ state: "hidden" });
