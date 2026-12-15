@@ -12,7 +12,7 @@ try {
             browser = await start(msg.origin);
             await browser.navigate(msg.path);
         } else if (msg.op === "navigate") await browser.navigate(msg.path);
-        else if (msg.op === "mode") browser.mode(msg.mode);
+        else if (msg.op === "mode") reply = browser.mode(msg.mode);
         else if (msg.op === "poll") reply = { events: browser.poll() };
         else if (msg.op === "close") {
             reply = { source: browser.source() };

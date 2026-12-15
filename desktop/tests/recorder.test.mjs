@@ -24,7 +24,7 @@ test("separate Chromium masks all fills and generates a replayable draft", async
         await assert.rejects(recorder.navigate("/?token=do-not-record"));
         await assert.rejects(recorder.navigate("/redirect"));
         await recorder.navigate("/");
-        recorder.mode("record");
+        assert.deepEqual(recorder.mode("record"), { path: "/" });
         await recorder.page.locator("input").fill("original-private");
         await recorder.page.locator("button").click();
         await recorder.page.waitForFunction(() => document.querySelector("button").textContent === "original-private");

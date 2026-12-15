@@ -138,6 +138,8 @@ export async function start(origin, headless = false, trustedFixture = false) {
             mode(next) {
                 if (!["paused", "annotate", "record"].includes(next)) throw Error("MODE_DENIED");
                 mode = next;
+                const location = steps.findLast((item) => item.action === "goto");
+                return location ? { path: new URL(location.url).pathname } : {};
             },
             source() {
                 let key = 0;
