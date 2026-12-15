@@ -293,12 +293,56 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
         .map_err(|_| anyhow::anyhow!("audit failed"))?;
     }
     tx.commit().await?;
-    let affected=query("UPDATE capacity_pools p SET frozen=1 WHERE frozen=0 AND occupied<>(SELECT COUNT(*) FROM capacity_reservations r WHERE r.pool_id=p.id AND r.state IN ('HELD','QUARANTINED'))").execute(&app.pool).await?;
-    if affected.rows_affected() > 0 {
-        tracing::error!(target:"veriq",event="capacity.drift",pools=affected.rows_affected())
+    for pool_id in drift_candidates(&app.pool).await? {
+        if let Some((occupied, held)) = freeze_if_drifted(&app.pool, pool_id).await? {
+            tracing::error!(target:"veriq",event="capacity.drift",pool_id,occupied,held);
+        }
     }
     Ok(planned || !expired.is_empty())
 }
+
+// A correlated UPDATE can mix current (locking) pool reads with an older reservation
+// snapshot under READ COMMITTED. Use one consistent non-locking view for discovery.
+async fn drift_candidates(pool: &MySqlPool) -> sqlx::Result<Vec<i64>> {
+    query_scalar(
+        "SELECT p.id FROM capacity_pools p WHERE p.frozen=0 AND p.deleted=0
+        AND p.occupied<>(SELECT COUNT(*) FROM capacity_reservations r
+          WHERE r.pool_id=p.id AND r.state IN ('HELD','QUARANTINED'))
+        ORDER BY p.id LIMIT 128",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+// Grants and releases take this same pool lock before changing the reservation count.
+// Never freeze on discovery alone. A busy row is reconsidered on a subsequent sweep.
+async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Option<(i32, i64)>> {
+    let mut tx = pool.begin().await?;
+    let occupied:Option<i32> = query_scalar(
+        "SELECT occupied FROM capacity_pools WHERE id=? AND frozen=0 AND deleted=0 FOR UPDATE SKIP LOCKED")
+        .bind(pool_id).fetch_optional(&mut *tx).await?;
+    let Some(occupied) = occupied else {
+        tx.commit().await?;
+        return Ok(None);
+    };
+    let held: i64 = query_scalar(
+        "SELECT COUNT(*) FROM capacity_reservations
+        WHERE pool_id=? AND state IN ('HELD','QUARANTINED')",
+    )
+    .bind(pool_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let drifted = i64::from(occupied) != held;
+    if drifted {
+        query("UPDATE capacity_pools SET frozen=1 WHERE id=?")
+            .bind(pool_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(drifted.then_some((occupied, held)))
+}
+
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
     if uploads::cleanup(app).await.is_err() {
         tracing::warn!(target:"veriq",event="upload.cleanup_failed");
@@ -354,4 +398,66 @@ pub(super) async fn metrics(db: &mut Db, uid: i64) -> Result<Response> {
         output.push_str(&format!("veriq_{name} {value}\n"));
     }
     Ok(output.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+    async fn capacity_rechecks_stale_observations_and_freezes_only_confirmed_drift() {
+        let url = std::env::var("VERIQ_TEST_DATABASE_URL").unwrap();
+        assert!(url.ends_with("_test"));
+        let pool = MySqlPool::connect(&url).await.unwrap();
+        let key = format!("test:{}", id());
+        let pk = query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES(?,2,1)")
+            .bind(&key)
+            .execute(&pool)
+            .await
+            .unwrap()
+            .last_insert_id() as i64;
+        assert!(drift_candidates(&pool).await.unwrap().contains(&pk));
+
+        // Another transaction resolves the suspected difference between observation and action.
+        let mut change = pool.begin().await.unwrap();
+        query("UPDATE capacity_pools SET occupied=0 WHERE id=?")
+            .bind(pk)
+            .execute(&mut *change)
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), freeze_if_drifted(&pool, pk))
+                .await
+                .unwrap()
+                .unwrap(),
+            None
+        );
+        change.commit().await.unwrap();
+        assert_eq!(freeze_if_drifted(&pool, pk).await.unwrap(), None);
+        assert!(!drift_candidates(&pool).await.unwrap().contains(&pk));
+
+        query("UPDATE capacity_pools SET occupied=1 WHERE id=?")
+            .bind(pk)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (a, b) = tokio::join!(freeze_if_drifted(&pool, pk), freeze_if_drifted(&pool, pk));
+        let mut results = [a.unwrap(), b.unwrap()];
+        results.sort();
+        assert_eq!(results, [None, Some((1, 0))]);
+        let state: (i32, i8) =
+            sqlx::query_as("SELECT occupied,frozen FROM capacity_pools WHERE id=?")
+                .bind(pk)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(state, (1, 1));
+        query("DELETE FROM capacity_pools WHERE id=? AND pool_key=?")
+            .bind(pk)
+            .bind(key)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
 }
