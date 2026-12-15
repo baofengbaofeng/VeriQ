@@ -12,6 +12,16 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: local-ci-only
+          MYSQL_DATABASE: veriq_install_ci_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=30
     env:
       CARGO_PROFILE_RELEASE_DEBUG: 0
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -29,7 +39,7 @@ jobs:
       - name: Install native build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf xvfb xauth dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf xvfb xauth dbus-x11 x11-utils
       - name: Build and verify all four products with a disposable key
         run: |
           umask 077
@@ -43,6 +53,11 @@ jobs:
             node distribution/release.mjs verify --archive "$archive" --key "$RUNNER_TEMP/packages/test.pub"
           done
           sha256sum "$RUNNER_TEMP"/packages/*.tar.gz
+      - name: Exercise offline installation, startup and removal of the signed products
+        env:
+          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_install_ci_test
+        run: |
+          xvfb-run -a dbus-run-session -- distribution/smoke-linux.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/packages/test.pub"
       - uses: actions/upload-artifact@v4
         if: inputs.retain
         with:

@@ -3,7 +3,16 @@
 set -euo pipefail
 umask 077
 : "${VERIQ_DATABASE_URL:?set runtime connection}" "${VERIQ_STORE:?set private artifact directory}"
-root=$(realpath "${VERIQ_ROOT:-/opt/veriq/current}")
+entry=${VERIQ_ROOT:-/opt/veriq/current}
+root=$(realpath -e "$entry")
+if [[ $root == */releases/server-* ]]; then
+    # Hold a shared lock for the entire role group and check the link again
+    # after acquiring it. A concurrent switch must not launch a retired build.
+    installation=$(dirname "$(dirname "$root")")
+    exec 8<"$installation"
+    flock -sn 8
+    [[ $root == "$(realpath -e "$installation/current")" ]]
+fi
 export VERIQ_WEB="$root/web"
 if [[ ${1:-} == --init ]]; then
     : "${VERIQ_MAINTENANCE_URL:?set maintenance connection}" "${VERIQ_ADMIN_EMAIL:?}" "${VERIQ_ADMIN_PASSWORD:?}"

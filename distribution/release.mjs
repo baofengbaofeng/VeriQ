@@ -1,6 +1,7 @@
 // Linux candidate packages. A build consumes already compiled native binaries,
 // the frozen source checkout, its installed pnpm graph and explicit signing key.
 // The signing key is never stored in an archive or passed to a subprocess.
+import { manage } from "./lifecycle.mjs";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
@@ -13,7 +14,19 @@ const root = resolve(import.meta.dirname, "..");
 const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
 const supplementalNotices = JSON.parse(fs.readFileSync(join(root, "distribution/licenses/supplements.json")));
 const target = "x86_64-unknown-linux-gnu";
-const optionNames = ["product", "out", "key", "archive", "bin", "desktop", "supervisor", "browsers", "web", "verified"];
+const optionNames = [
+    "root",
+    "product",
+    "out",
+    "key",
+    "archive",
+    "bin",
+    "desktop",
+    "supervisor",
+    "browsers",
+    "web",
+    "verified",
+];
 const {
     positionals: [command],
     values: opts,
@@ -30,6 +43,13 @@ if (opts.help) {
   node distribution/release.mjs build --product PRODUCT --key PRIVATE.pem --out DIRECTORY
       [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR] [--verified NEW_DIRECTORY]
   node distribution/release.mjs verify --archive ARCHIVE.tar.gz --key PUBLIC.pem [--out NEW_DIRECTORY]
+
+  node distribution/release.mjs install|upgrade --root ABSOLUTE_DIR --product PRODUCT --archive ARCHIVE.tar.gz --key PUBLIC.pem
+  node distribution/release.mjs uninstall --root ABSOLUTE_DIR --product PRODUCT
+
+Use a private directory per product. Stop services and drain jobs before upgrading.
+Keep state, credentials, logs and backups outside releases/. Uninstall only removes
+unmodified product trees. Run database maintenance separately before starting a new Server.
 
 PRODUCT is cli, runtime, server or desktop. Build reads frozen Cargo and pnpm
 inputs and defaults to target/release for Rust executables. Non-CLI products
@@ -301,6 +321,11 @@ function stageProduct(product, stage) {
     const components = new Map();
     const desktopCrate = "apps/desktop/src-tauri";
     const bin = resolve(opts.bin ?? "target/release");
+    // A verified installation can manage later signed candidates without the source checkout.
+    // The incoming release still needs its own trusted version inventory for upgrades.
+    for (const name of ["release.mjs", "lifecycle.mjs", "products.json", "licenses/supplements.json"]) {
+        copy(join(root, "distribution", name), join(stage, "distribution", name));
+    }
     copy(join(root, "LICENSE"), join(stage, "LICENSE"));
     copy(join(root, "Cargo.lock"), join(stage, "locks/Cargo.lock"));
     copy(join(root, "rust-toolchain.toml"), join(stage, "locks/rust-toolchain.toml"));
@@ -339,7 +364,9 @@ function stageProduct(product, stage) {
         tree(web, join(stage, "web"));
         tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
         tree(join(root, "deploy/recovery"), join(stage, "deploy/recovery"));
-        copy(join(root, "deploy/standalone/start.sh"), join(stage, "deploy/standalone/start.sh"), 0o755);
+        for (const name of ["start.sh", "install.sh"]) {
+            copy(join(root, "deploy/standalone", name), join(stage, "deploy/standalone", name), 0o755);
+        }
     }
     if (product === "desktop") {
         tree(join(root, "desktop/recorder"), join(stage, "engines/packages/desktop/recorder"));
@@ -374,13 +401,13 @@ function checksum(path) {
     return Buffer.from(`${digest(path)}  ${basename(path)}\n`);
 }
 
-function checkArchive(path, key, work) {
+function checkArchive(path, key, work, destination) {
     assert.equal(key.asymmetricKeyType, "ed25519");
     const expected = fs.readFileSync(`${path}.sha256`);
     assert(verify(null, expected, key, fs.readFileSync(`${path}.sig`)), "invalid signature");
     // Verify and extract the same private snapshot. Neither the source archive
     // nor the key is consulted again after authentication succeeds.
-    if (command === "verify") {
+    if (command !== "build") {
         const snapshot = join(work, basename(path));
         copy(path, snapshot);
         path = snapshot;
@@ -422,6 +449,7 @@ function checkArchive(path, key, work) {
         fs.renameSync(stage, destination);
     }
     console.log(`Verified ${basename(path)} with ${manifest.files.length} files`);
+    return manifest;
 }
 
 function build(work) {
@@ -453,20 +481,33 @@ function build(work) {
     const bytes = checksum(path);
     fs.writeFileSync(`${path}.sha256`, bytes);
     fs.writeFileSync(`${path}.sig`, sign(null, bytes, key));
-    checkArchive(path, createPublicKey(key), work);
+    checkArchive(path, createPublicKey(key), work, opts.verified);
     directory(opts.out);
     for (const suffix of [".sha256", ".sig", ""])
         assert(!fs.existsSync(join(opts.out, basename(path) + suffix)), "output already exists");
     for (const suffix of [".sha256", ".sig", ""]) copy(path + suffix, join(opts.out, basename(path) + suffix));
 }
 
+if (["install", "upgrade", "uninstall"].includes(command)) {
+    manage({
+        command,
+        opts,
+        productMap,
+        target,
+        digest,
+        collect,
+        verify: (stage, path) =>
+            checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), stage, path),
+    });
+    process.exit(0);
+}
 const destination = command === "verify" ? opts.out : opts.verified;
 const parent = destination ? dirname(resolve(destination)) : tmpdir();
 const work = fs.mkdtempSync(join(parent, "veriq-release-"));
 try {
     if (command === "build" && opts.out && opts.key) build(work);
     else if (command === "verify" && opts.archive && opts.key) {
-        checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), work);
+        checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), work, destination);
     } else
         throw Error(
             "Use build --product PRODUCT --out DIR --key PRIVATE.pem or verify --archive FILE --key PUBLIC.pem",
