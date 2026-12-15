@@ -167,6 +167,21 @@ for (const op of ["check-dataset", "preview-dataset", "import-dataset"]) {
     assert.ok(body.required.includes("source") && !Object.hasOwn(body.properties, "url"));
     if (op === "preview-dataset") assert.ok(body.required.includes("expectedSha256"));
 }
+for (const key of ["api", "domain", "integration", "browser"]) assert.ok(existsSync(join(root, matrix.manual[key])));
+{
+    const base = "/api/v1/workspaces/{wid}/manual-tests";
+    for (const [suffix, method, required] of [
+        ["", "post", ["requestId", "title", "steps"]],
+        ["/{id}/steps/{number}", "put", ["revision", "outcome", "observation"]],
+        ["/{id}/complete", "post", ["revision"]],
+    ]) {
+        const op = spec.paths[base + suffix][method];
+        const body = op.requestBody.content["application/json"].schema;
+        assert.equal(body.additionalProperties, false);
+        assert.deepEqual(body.required, required);
+        assert.deepEqual(op.security, [{ bearer: [] }, { cookie: [], csrf: [] }]);
+    }
+}
 const reports = matrix.reports;
 for (const key of [
     "console",
@@ -337,6 +352,7 @@ for (const path of [
     schema.resourceVersionsMigration,
     schema.fixtureBindingsMigration,
     schema.consolePlansMigration,
+    schema.executionTokensMigration,
     schema.executionBindingsMigration,
     schema.migration,
     schema.rotationTest,
@@ -353,8 +369,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 22);
-assert.equal(schema.columns, 965);
+assert.equal(schema.version, 23);
+assert.equal(schema.columns, 977);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -374,6 +390,7 @@ for (const migration of [
     schema.resourceVersionsMigration,
     schema.fixtureBindingsMigration,
     schema.consolePlansMigration,
+    schema.executionTokensMigration,
     schema.executionBindingsMigration,
     schema.migration,
 ]) {

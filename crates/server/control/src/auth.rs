@@ -363,6 +363,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return documents::import(r,wid,&a).await
  },
+ (_,["manual-tests",tail @ ..])=>manual::handle(&mut tx,r,&a,tail).await?,
  (_,["requirement-documents",tail @ ..])=>documents::handle(&mut tx,r,&a,tail).await?,
  ("GET",["resource-version-options",tail @ ..])=>documents::options(&mut tx,r,&a,tail).await?,
  ("GET",["jobs",cid]) if r.query.is_empty()=> resources::publication::status(&mut tx,&a,wid,cid,false).await?,
@@ -429,6 +430,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  let allowed=|grant:&Access|match *action{
     "get-source"|"get-attachment"=>grant.download,
     "rotate-credential"=>grant.environment && grant.edit,
+    "record-step"|"complete-manual"=>grant.execute,
     _=>!write||grant.edit,
  };
  checked(allowed(&a),FORBIDDEN)?;

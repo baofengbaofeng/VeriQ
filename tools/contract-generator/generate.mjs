@@ -1585,6 +1585,71 @@ for (const op of [
     read("attempts/{id}/artifacts/{artifactId}").responses[200].content = {
         "application/octet-stream": { schema: { type: "string", format: "binary" } },
     };
+    const manual = "manual-tests";
+    const outcomes = ["PASSED", "FAILED", "BLOCKED"];
+    const statuses = ["PENDING", "IN_PROGRESS", ...outcomes];
+    const calendarDate = { type: "string", format: "date", description: "Inclusive UTC date." };
+    read(manual, {
+        ...table("state|createdAt"),
+        state: { type: "string", enum: statuses },
+        states: statuses,
+        assigneeId: uuid,
+        assigneeIds: {
+            type: "string",
+            pattern: "^[0-9a-fA-F-]{36}(,[0-9a-fA-F-]{36}){0,99}$",
+            description: "Comma-separated unique employee UUIDs.",
+        },
+        from: calendarDate,
+        to: calendarDate,
+    }).description = "Filter before pagination. Use either the singular or plural form of each filter.";
+    read(manual + "/{id}");
+    const revision = { type: "integer", minimum: 1 };
+    const closed = (properties, required = Object.keys(properties)) => ({
+        type: "object",
+        properties,
+        required,
+        additionalProperties: false,
+    });
+    const instruction = { ...source, maxLength: 4096 };
+    path(
+        "post",
+        ws + manual,
+        "session",
+        closed(
+            {
+                requestId: uuid,
+                assigneeId: uuid,
+                documentId: uuid,
+                caseVersionId: uuid,
+                retestOfId: uuid,
+                title: { ...source, maxLength: 200 },
+                steps: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 200,
+                    items: closed({ instruction, expected: instruction }),
+                },
+            },
+            ["requestId", "title", "steps"],
+        ),
+    );
+    const stepPath = ws + manual + "/{id}/steps/{number}";
+    path("put", stepPath, "session", {
+        ...closed({
+            revision,
+            outcome: { type: "string", enum: outcomes },
+            observation: { type: "string", maxLength: 8000 },
+        }),
+        if: { properties: { outcome: { const: "PASSED" } } },
+        then: { properties: { observation: { anyOf: [{ const: "" }, { pattern: "\\S" }] } } },
+        else: { properties: { observation: { pattern: "\\S" } } },
+    });
+    paths[stepPath].put.parameters.find((p) => p.name === "number").schema = {
+        type: "integer",
+        minimum: 1,
+        maximum: 200,
+    };
+    path("post", ws + manual + "/{id}/complete", "session", closed({ revision }));
     const stream = ws + "runs/{id}/events/stream";
     path("post", stream, "session", {
         type: "object",

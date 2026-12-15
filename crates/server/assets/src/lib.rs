@@ -7,6 +7,7 @@ pub use authoring::{editor_hash, validate_adapter, validate_draft};
 mod datasets;
 mod import;
 mod quality;
+pub use quality::create_assignment;
 mod requirements;
 mod versions;
 pub use versions::resolve;

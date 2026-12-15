@@ -124,6 +124,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
         ["workspaces", _, "execution-plans"] => "/api/v1/workspaces/{id}/execution-plans",
         ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
+        ["workspaces", _, "manual-tests"] => "/api/v1/workspaces/{id}/manual-tests",
         ["runtime", "attempts", _, "activate"] => "/api/v1/runtime/attempts/{id}/activate",
         ["runtime", "attempts", _, "heartbeat"] => "/api/v1/runtime/attempts/{id}/heartbeat",
         ["runtime", "attempts", _, "events"] => "/api/v1/runtime/attempts/{id}/events",
@@ -232,6 +233,10 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "attempts", _, "artifacts"] => {
             "/api/v1/workspaces/{id}/attempts/{id}/artifacts"
         }
+        ["workspaces", _, "manual-tests", _] => "/api/v1/workspaces/{id}/manual-tests/{id}",
+        ["workspaces", _, "manual-tests", _, "complete"] => {
+            "/api/v1/workspaces/{id}/manual-tests/{id}/complete"
+        }
         ["workspaces", _, "runs", _, "events", "stream"] => {
             "/api/v1/workspaces/{id}/runs/{id}/events/stream"
         }
@@ -278,6 +283,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         }
         ["workspaces", _, "attempts", _, "artifacts", _] => {
             "/api/v1/workspaces/{id}/attempts/{id}/artifacts/{artifactId}"
+        }
+        ["workspaces", _, "manual-tests", _, "steps", _] => {
+            "/api/v1/workspaces/{id}/manual-tests/{id}/steps/{number}"
         }
         _ => "unknown",
     }

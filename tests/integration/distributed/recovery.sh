@@ -60,6 +60,7 @@ v19=database/mysql/migrations/0019_execution_bindings/up.sql
 v20=database/mysql/migrations/0020_fixture_bindings/up.sql
 v21=database/mysql/migrations/0021_console_plans/up.sql
 v22=database/mysql/migrations/0022_execution_tokens/up.sql
+v23=database/mysql/migrations/0023_manual_sources/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
@@ -83,6 +84,7 @@ source_db veriq_dr_test < "$v19"
 source_db veriq_dr_test < "$v20"
 source_db veriq_dr_test < "$v21"
 source_db veriq_dr_test < "$v22"
+source_db veriq_dr_test < "$v23"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
@@ -106,7 +108,8 @@ INSERT INTO schema_versions(version,digest) VALUES
  (19,UNHEX('$(sha256sum < "$v19" | cut -d' ' -f1)')),
  (20,UNHEX('$(sha256sum < "$v20" | cut -d' ' -f1)')),
  (21,UNHEX('$(sha256sum < "$v21" | cut -d' ' -f1)')),
- (22,UNHEX('$(sha256sum < "$v22" | cut -d' ' -f1)'));
+ (22,UNHEX('$(sha256sum < "$v22" | cut -d' ' -f1)')),
+ (23,UNHEX('$(sha256sum < "$v23" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
 SQL
 mkdir "$root/kit" "$root/store"

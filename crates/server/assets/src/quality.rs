@@ -15,7 +15,7 @@ struct Step {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Assignment {
-    publication_id: Uuid,
+    publication_id: Option<Uuid>,
     assignee_id: Uuid,
     title: String,
     steps: Vec<Step>,
@@ -67,7 +67,7 @@ pub(super) struct Dashboard {
 struct Execution {
     manual: Option<i64>,
     attempt: Option<i64>,
-    publication: i64,
+    publication: Option<i64>,
     outcome: String,
 }
 
@@ -78,20 +78,54 @@ impl Execution {
 }
 
 fn terminal(count: usize, observations: &Value) -> Result<&'static str> {
-    let mut outcome = "PASSED";
+    // A blocker can prevent later steps from being attempted. Keep those
+    // steps unrecorded, and never mask an already observed failure.
+    let (mut failed, mut blocked, mut missing) = (false, false, false);
     for i in 0..count {
         match observations[i.to_string()]["outcome"].as_str() {
-            Some("FAILED") => outcome = "FAILED",
-            Some("BLOCKED") if outcome != "FAILED" => outcome = "BLOCKED",
-            Some("PASSED" | "BLOCKED") => {}
-            _ => return Err(conflict("INCOMPLETE_MANUAL_TEST")),
+            Some("FAILED") => failed = true,
+            Some("BLOCKED") => blocked = true,
+            Some("PASSED") => {}
+            None => missing = true,
+            _ => return Err(INVALID),
         }
     }
-    Ok(outcome)
+    if missing && !blocked {
+        return Err(conflict("INCOMPLETE_MANUAL_TEST"));
+    }
+    Ok(if failed {
+        "FAILED"
+    } else if blocked {
+        "BLOCKED"
+    } else {
+        "PASSED"
+    })
+}
+
+/// Create a basic assignment after the caller has authorized and locked its optional source links.
+pub async fn create_assignment(
+    tx: &mut MySqlConnection,
+    workspace: i64,
+    actor: i64,
+    input: Value,
+) -> Result<Value> {
+    Context {
+        tx,
+        workspace,
+        actor,
+    }
+    .create_assignment(parse(input)?)
+    .await
 }
 
 impl Context<'_> {
     pub(super) async fn assign(&mut self, request: Assignment) -> Result<Value> {
+        if request.publication_id.is_none() {
+            return Err(INVALID);
+        }
+        self.create_assignment(request).await
+    }
+    async fn create_assignment(&mut self, request: Assignment) -> Result<Value> {
         readable(&request.title, 200)?;
         if !(1..=200).contains(&request.steps.len()) {
             return Err(INVALID);
@@ -100,11 +134,14 @@ impl Context<'_> {
             readable(&step.instruction, 4096)?;
             readable(&step.expected, 4096)?;
         }
-        let publication = self.publication(request.publication_id).await?;
+        let publication = match request.publication_id {
+            Some(id) => Some(self.publication(id).await?),
+            None => None,
+        };
         let assignee: i64 = sqlx::query_scalar(
             "SELECT a.id FROM accounts a
             JOIN effective_memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
-            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) FOR SHARE",
+            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) FOR SHARE",
         )
         .bind(self.workspace)
         .bind(request.assignee_id.to_string())
@@ -146,7 +183,13 @@ impl Context<'_> {
     }
 
     pub(super) async fn record(&mut self, request: Record) -> Result<Value> {
-        readable(&request.observation, 4096)?;
+        if request.observation.is_empty() {
+            if request.outcome != Outcome::Passed {
+                return Err(INVALID);
+            }
+        } else {
+            readable(&request.observation, 8000)?;
+        }
         let (internal, count, mut observations) = self
             .assignment(request.id, request.expected_revision)
             .await?;
@@ -186,7 +229,7 @@ impl Context<'_> {
         Ok(sqlx::query_scalar("SELECT JSON_OBJECT('id',m.public_id,'title',m.title,'revision',m.revision,
             'steps',m.steps,'observations',m.observations,'assigneeId',a.public_id,'outcome',m.outcome,
             'publicationId',p.public_id) FROM manual_tests m JOIN accounts a ON a.id=m.assignee_id
-            JOIN publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
+            LEFT JOIN publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
             .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?)
     }
 
@@ -234,7 +277,7 @@ impl Context<'_> {
                 AND a.evidence NOT IN ('RETIRING','RETIRED') AND a.outcome IN ('PASSED','ERROR','FAILED') FOR SHARE",id),
             _=>return Err(INVALID),
         };
-        let (internal, publication, outcome): (i64, i64, String) = sqlx::query_as(query)
+        let (internal, publication, outcome): (i64, Option<i64>, String) = sqlx::query_as(query)
             .bind(self.workspace)
             .bind(id.to_string())
             .fetch_one(&mut *self.tx)
@@ -318,8 +361,19 @@ impl Context<'_> {
                 .is_some_and(|v| id > v),
             _ => false,
         };
-        if !same_channel || row.try_get::<i64, _>("publication")? != execution.publication {
+        if !same_channel || row.try_get::<Option<i64>, _>("publication")? != execution.publication {
             return Err(conflict("RETEST_MISMATCH"));
+        }
+        if let Some(retest) = execution.manual {
+            // An unlinked or unrelated passing assignment must not close a defect.
+            let original: i64 = row.try_get("manual_id")?;
+            let valid:i64=sqlx::query_scalar("SELECT IF(EXISTS(SELECT 1 FROM manual_sources WHERE workspace_id=? AND manual_id=?),
+                EXISTS(SELECT 1 FROM manual_sources WHERE workspace_id=? AND manual_id=? AND parent_id=?),1)")
+                .bind(self.workspace).bind(original).bind(self.workspace).bind(retest).bind(original)
+                .fetch_one(&mut *self.tx).await?;
+            if valid != 1 {
+                return Err(conflict("RETEST_MISMATCH"));
+            }
         }
         let internal: i64 = row.try_get("id")?;
         let state = if execution.outcome == "PASSED" {
