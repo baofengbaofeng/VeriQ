@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Only run on a fresh, disposable MySQL 8.4 test database.
+set -euo pipefail
+umask 077
+[[ ${VERIQ_DATABASE_URL##*/} =~ ^veriq_[a-z0-9_]*test$ ]] || { echo 'Dedicated veriq_*test database required' >&2; exit 2; }
+bin="${CARGO_TARGET_DIR:-target}/debug"
+export VERIQ_NODE=$(command -v node)
+export VERIQ_A=http://127.0.0.1:${TEST_PORT_A:-13000} VERIQ_B=http://127.0.0.1:${TEST_PORT_B:-13001} VERIQ_ORIGIN=http://127.0.0.1:${TEST_PORT_A:-13000}
+export VERIQ_STORE=${VERIQ_STORE:-$(mktemp -d)}
+: "${VERIQ_ADMIN_PASSWORD:?}"
+"$bin/veriq-admin" migrate
+"$bin/veriq-admin" migrate
+"$bin/veriq-admin" init --email admin@example.test
+"$bin/veriq-admin" doctor
+pids=()
+stop_services() {
+    for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+    wait || true
+}
+trap stop_services EXIT
+trap 'exit 1' INT TERM
+for url in "$VERIQ_A" "$VERIQ_B"; do
+    "$bin/veriq-server" --listen "${url#http://}" &
+    pids+=("$!")
+    curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$url/ready"
+done
+for role in scheduler worker compiler; do
+    "$bin/veriq-$role" &
+    pids+=("$!")
+done
+node tests/integration/assets/http.mjs
+node tests/integration/server/session.mjs
+node tests/integration/runtime/full-stack.mjs
+node tests/integration/server/control.mjs
+for pid in "${pids[@]}"; do kill -0 "$pid"; done

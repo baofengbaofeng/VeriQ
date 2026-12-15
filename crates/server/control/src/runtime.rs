@@ -1,0 +1,660 @@
+use super::protocol::Claim;
+use super::*;
+use subtle::ConstantTimeEq;
+pub(super) struct Device {
+    pub pk: i64,
+    pub w: i64,
+    pub did: String,
+    epoch: i64,
+    quota: i32,
+}
+pub(super) async fn device(db: &mut Db, r: &Request<'_>) -> Result<Device> {
+    resolve_device(db, r, false).await
+}
+async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<Device> {
+    let row=query("SELECT d.id,d.workspace_id,d.public_id,d.epoch,d.quota,d.owner_hash,d.last_seen,UTC_TIMESTAMP(6) AS clock FROM runtimes d JOIN workspaces w ON d.workspace_id=w.id WHERE d.token_hash=? AND d.deleted=0 AND d.enrolled=1 AND w.deleted=0 FOR UPDATE").bind(digest(r.bearer()?)).fetch_optional(&mut *db).await?.ok_or(UNAUTH)?;
+    let instance = Uuid::parse_str(header(r.headers, "x-veriq-instance").ok_or(UNAUTH)?)
+        .map_err(|_| INVALID)?;
+    let owner = digest(instance.as_bytes());
+    let current = row.get::<Option<Vec<u8>>, _>("owner_hash");
+    let recent = row
+        .get::<Option<NaiveDateTime>, _>("last_seen")
+        .is_some_and(|t| row.get::<NaiveDateTime, _>("clock") - t < chrono::Duration::seconds(15));
+    if presence {
+        checked(
+            !recent || current.as_ref() == Some(&owner),
+            Fault(409, "DEVICE_BUSY"),
+        )?;
+        query("UPDATE runtimes SET owner_hash=?,last_seen=UTC_TIMESTAMP(6) WHERE id=?")
+            .bind(owner)
+            .bind(row.get::<i64, _>("id"))
+            .execute(db)
+            .await?;
+    } else {
+        checked(
+            current.as_ref() == Some(&owner) && recent,
+            Fault(409, "SESSION_LOST"),
+        )?;
+    }
+
+    Ok(Device {
+        pk: row.get("id"),
+        w: row.get("workspace_id"),
+        did: row.get("public_id"),
+        epoch: row.get("epoch"),
+        quota: row.get("quota"),
+    })
+}
+pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
+    if let ("PUT", ["attempts", aid, "artifacts", hash]) = (r.method, p) {
+        return storage::upload(r, aid, hash).await;
+    }
+    checked(r.method == "POST", MISSING)?;
+    let mut tx = r.app.pool.begin().await?;
+    if p == ["enroll"] {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct Grant {
+            enrollment_token: String,
+        }
+        let input: Grant = parse(r.body)?;
+        let token = secret();
+        let grant=query("SELECT id,public_id,workspace_id FROM runtimes WHERE token_hash=? AND enrolled=0 AND deleted=0 AND created_at>UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE FOR UPDATE").bind(digest(input.enrollment_token)).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+        query("UPDATE runtimes SET token_hash=?,enrolled=1 WHERE id=?")
+            .bind(digest(&token))
+            .bind(grant.get::<i64, _>("id"))
+            .execute(&mut *tx)
+            .await?;
+        let did: String = grant.get("public_id");
+        audit(
+            &mut tx,
+            grant.get("workspace_id"),
+            &did,
+            "device.enroll",
+            &did,
+            r.rid,
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(response(json!({"token":token,"runtimeId":did})));
+    }
+    let d = resolve_device(&mut tx, r, p == ["presence"]).await?;
+    let result = match p {
+        ["presence"] => {
+            let _: Empty = parse(r.body)?;
+            let wid: String = query_scalar("SELECT public_id FROM workspaces WHERE id=?")
+                .bind(d.w)
+                .fetch_one(&mut *tx)
+                .await?;
+            response(
+                json!({"runtimeId":d.did,"workspaceId":wid,"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":ENGINE}),
+            )
+        }
+        ["claims"] => claim(&mut tx, r, &d).await?,
+        ["attempts", aid, op] => lifecycle(&mut tx, r, &d, aid, op).await?,
+        ["offline"] => offline(&mut tx, r, &d).await?,
+        _ => return Err(MISSING),
+    };
+    tx.commit().await?;
+    Ok(result)
+}
+async fn reserve(db: &mut Db, d: &Device, resource: Option<String>) -> Result<Option<Vec<i64>>> {
+    let mut keys = vec![
+        ("0:browser".to_owned(), 4),
+        (format!("1:{}", d.w), 2),
+        (format!("2:{}", d.did), d.quota),
+        (format!("3:{}:default", d.w), 2),
+    ];
+    if let Some(key) = resource {
+        keys.push((format!("4:{key}"), 1))
+    }
+    let mut pools = Vec::new();
+    for (key, ceiling) in keys {
+        query("INSERT INTO capacity_pools(pool_key,ceiling) VALUES(?,?) ON DUPLICATE KEY UPDATE id=id").bind(&key).bind(ceiling).execute(&mut *db).await?;
+        let row = query(
+            "SELECT id,occupied,ceiling,frozen FROM capacity_pools WHERE pool_key=? FOR UPDATE",
+        )
+        .bind(key)
+        .fetch_one(&mut *db)
+        .await?;
+        if row.get::<i32, _>("occupied") >= row.get::<i32, _>("ceiling")
+            || row.get::<i8, _>("frozen") != 0
+        {
+            return Ok(None);
+        }
+        pools.push(row.get("id"));
+    }
+    Ok(Some(pools))
+}
+async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
+    let c: Claim = parse(r.body)?;
+    let request = c.request_id.to_string();
+    checked(
+        c.runtime_id.to_string() == d.did && c.session_epoch == d.epoch.to_string(),
+        FORBIDDEN,
+    )?;
+    checked((1..=8).contains(&c.available_slots), INVALID)?;
+    let hash = digest(parse::<Value>(r.body)?.to_string());
+    let token = secret();
+    if let Some(receipt)=query("SELECT attempt_id,digest FROM claim_receipts WHERE runtime_id=? AND request_key=? FOR UPDATE").bind(d.pk).bind(&request).fetch_optional(&mut *db).await?{
+ checked(receipt.get::<Vec<u8>,_>("digest")==hash,CONFLICT)?;
+ let Some(pk)=receipt.get::<Option<i64>,_>("attempt_id") else{return Ok(StatusCode::NO_CONTENT.into_response())};
+ let update=query("UPDATE attempts SET lease_hash=? WHERE id=? AND phase='CLAIMED' AND capacity='HELD' AND cancel=0 AND epoch=? AND expires_at>UTC_TIMESTAMP(6)+INTERVAL 5 SECOND").bind(digest(&token)).bind(pk).bind(d.epoch).execute(&mut *db).await?;
+ checked(update.rows_affected()==1,Fault(409,"RECONCILE_REQUIRED"))?;
+ return assignment(db,pk,token).await
+ }
+    let cap = c.capabilities;
+    checked(
+        cap.engine_id == ENGINE
+            && cap.os == "linux"
+            && cap.arch == "x86_64"
+            && cap.headless
+            && matches!(cap.isolation.as_str(), "L1" | "L2"),
+        Fault(422, "INCOMPATIBLE_ENGINE"),
+    )?;
+    let jobs=query("SELECT j.id,j.fence,p.resource_key FROM jobs j JOIN publications p ON j.publication_id=p.id WHERE j.workspace_id=? AND j.state='QUEUED' AND p.engine=? AND NOT EXISTS (
+ SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
+ SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
+ WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
+ ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(ENGINE).fetch_all(&mut *db).await?;
+    let mut granted = None;
+    for j in jobs {
+        let Some(pools) = reserve(db, d, j.get("resource_key")).await? else {
+            continue;
+        };
+        let job: i64 = j.get("id");
+        let fence = j.get::<i64, _>("fence") + 1;
+        query("UPDATE jobs SET state='CLAIMED',fence=? WHERE id=?")
+            .bind(fence)
+            .bind(job)
+            .execute(&mut *db)
+            .await?;
+        let aid = id();
+        let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING')").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).execute(&mut *db).await?.last_insert_id() as i64;
+        for pool in pools {
+            query("UPDATE capacity_pools SET occupied=occupied+1 WHERE id=?")
+                .bind(pool)
+                .execute(&mut *db)
+                .await?;
+            query("INSERT INTO capacity_reservations(workspace_id,attempt_id,pool_id,state) VALUES(?,?,?,'HELD')").bind(d.w).bind(pk).bind(pool).execute(&mut *db).await?;
+        }
+        audit(db, d.w, &d.did, "attempt.claim", &aid, &request).await?;
+        granted = Some(pk);
+        break;
+    }
+    query("INSERT INTO claim_receipts(workspace_id,runtime_id,request_key,digest,attempt_id) VALUES(?,?,?,?,?)").bind(d.w).bind(d.pk).bind(request).bind(hash).bind(granted).execute(&mut *db).await?;
+    match granted {
+        Some(pk) => assignment(db, pk, token).await,
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
+    let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,p.script,p.digest,p.title,p.timeout_ms FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN publications p ON p.id=j.publication_id WHERE a.id=?").bind(pk).fetch_one(db).await?;
+    Ok(response(
+        json!({"jobId":v.get::<String,_>("job_uuid"),"attemptId":v.get::<String,_>("public_id"),"leaseToken":token,"fencingToken":v.get::<i64,_>("fence").to_string(),"nonce":v.get::<String,_>("nonce"),"serverTime":timestamp(v.get("server_time")),"expiresAt":timestamp(v.get("expires_at")),"title":v.get::<String,_>("title"),"script":v.get::<String,_>("script"),"sha256":hex::encode(v.get::<Vec<u8>,_>("digest")),"data":v.get::<Value,_>("payload"),"timeoutMs":v.get::<i32,_>("timeout_ms"),"requiresActivation":true}),
+    ))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proof {
+    device_id: String,
+    attempt_id: String,
+    fence: i64,
+    nonce: String,
+    supervisor_pid: u32,
+    worker_pid: u32,
+    supervisor_start: u64,
+    worker_start: u64,
+    boot_id: Uuid,
+    scope: String,
+    gate_closed: bool,
+    drained: bool,
+    sequence: u64,
+}
+impl Proof {
+    fn validate(&self, d: &Device, aid: &str) -> Result<()> {
+        checked(
+            self.device_id == d.did
+                && self.attempt_id == aid
+                && self.scope == "linux_subreaper"
+                && self.gate_closed
+                && self.drained
+                && self.sequence > 0
+                && self.worker_pid > 0
+                && self.supervisor_pid > 0
+                && self.supervisor_pid != self.worker_pid
+                && self.supervisor_start > 0
+                && self.worker_start >= self.supervisor_start
+                && !self.boot_id.is_nil(),
+            CONFLICT,
+        )
+    }
+}
+pub(super) async fn attempt(
+    db: &mut Db,
+    d: &Device,
+    aid: &str,
+    fence: &str,
+    token: Option<&str>,
+) -> Result<MySqlRow> {
+    let row=query("SELECT a.*,j.fence AS current_fence,UTC_TIMESTAMP(6) AS server_time FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.runtime_id=? AND a.public_id=? AND a.workspace_id=? FOR UPDATE").bind(d.pk).bind(aid).bind(d.w).fetch_one(db).await?;
+    checked(
+        row.get::<i64, _>("epoch") == d.epoch
+            && row.get::<i64, _>("fence").to_string() == fence
+            && (row.get::<i64, _>("current_fence").to_string() == fence
+                || row.get::<String, _>("phase") == "CLOSED"),
+        CONFLICT,
+    )?;
+    if let Some(key) = token {
+        checked(
+            bool::from(row.get::<Vec<u8>, _>("lease_hash").ct_eq(&digest(key))),
+            CONFLICT,
+        )?
+    }
+    Ok(row)
+}
+pub(super) fn active(a: &MySqlRow) -> bool {
+    a.get::<NaiveDateTime, _>("expires_at") > a.get::<NaiveDateTime, _>("server_time")
+        && a.get::<String, _>("capacity") == "HELD"
+}
+async fn release(db: &mut Db, pk: i64) -> Result<()> {
+    let pools:Vec<i64>=query_scalar("SELECT c.pool_id FROM capacity_reservations c JOIN capacity_pools p ON p.id=c.pool_id WHERE c.attempt_id=? AND c.state IN ('HELD','QUARANTINED') ORDER BY p.pool_key").bind(pk).fetch_all(&mut *db).await?;
+    checked(pools.len() >= 4, CONFLICT)?;
+    for pool in pools {
+        let change =
+            query("UPDATE capacity_pools SET occupied=occupied-1 WHERE id=? AND occupied>0")
+                .bind(pool)
+                .execute(&mut *db)
+                .await?;
+        checked(change.rows_affected() == 1, CONFLICT)?;
+    }
+    query("UPDATE capacity_reservations SET state='RELEASED' WHERE attempt_id=?")
+        .bind(pk)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+fn valid_outcome(outcome: &str) -> bool {
+    matches!(
+        outcome,
+        "PASSED" | "FAILED" | "ERROR" | "CANCELLED" | "INCOMPLETE"
+    )
+}
+async fn lifecycle(
+    db: &mut Db,
+    r: &Request<'_>,
+    d: &Device,
+    aid: &str,
+    op: &str,
+) -> Result<Response> {
+    let mut body: serde_json::Map<String, Value> = parse(r.body)?;
+    let key = body.remove("leaseToken");
+    let token = key.as_ref().and_then(Value::as_str);
+    checked(op == "reconcile" || token.is_some(), INVALID)?;
+    checked(
+        body.remove("sessionEpoch") == Some(json!(d.epoch.to_string())),
+        CONFLICT,
+    )?;
+    let fence = body.remove("fencingToken").ok_or(INVALID)?;
+    let a = attempt(db, d, aid, fence.as_str().ok_or(INVALID)?, token).await?;
+    let phase: String = a.get("phase");
+    let pk: i64 = a.get("id");
+    let job: i64 = a.get("job_id");
+    let executing = active(&a) && matches!(phase.as_str(), "ACTIVATED" | "RUNNING");
+    let cancelled = a.get::<i8, _>("cancel") != 0;
+    let mut changed = false;
+    match op {
+        "activate" => {
+            changed = true;
+            checked(body.is_empty(), INVALID)?;
+            checked(phase == "CLAIMED" && active(&a) && !cancelled, CONFLICT)?;
+            query(
+                "UPDATE attempts SET phase='ACTIVATED' WHERE id=? AND expires_at>UTC_TIMESTAMP(6)",
+            )
+            .bind(pk)
+            .execute(&mut *db)
+            .await?
+            .rows_affected()
+            .eq(&1)
+            .then_some(())
+            .ok_or(CONFLICT)?;
+        }
+        "credentials" => {
+            checked(executing && !cancelled, FORBIDDEN)?;
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Credential {
+                version: Uuid,
+                identity: String,
+            }
+            let c: Credential = serde_json::from_value(Value::Object(body)).map_err(|_| INVALID)?;
+            let secret = veriq_assets::resolve(db, d.w, pk, c.version, &c.identity).await?;
+            audit(
+                db,
+                d.w,
+                &d.did,
+                "credential.resolve",
+                &c.version.to_string(),
+                r.rid,
+            )
+            .await?;
+            return Ok(response(secret));
+        }
+        "heartbeat" => {
+            checked(body.is_empty(), INVALID)?;
+            checked(executing, CONFLICT)?;
+            if !cancelled {
+                let n=query("UPDATE attempts SET phase='RUNNING',expires_at=UTC_TIMESTAMP(6)+INTERVAL 60 SECOND WHERE id=? AND expires_at>UTC_TIMESTAMP(6)").bind(pk).execute(&mut *db).await?;
+                checked(n.rows_affected() == 1, CONFLICT)?;
+            }
+        }
+        "events" => {
+            checked(executing, CONFLICT)?;
+            let seq = body
+                .remove("sequence")
+                .and_then(|v| v.as_i64())
+                .ok_or(INVALID)?;
+            let event = body.remove("event").ok_or(INVALID)?;
+            checked(
+                seq > 0
+                    && body.is_empty()
+                    && event["seq"] == seq
+                    && matches!(
+                        event["type"].as_str(),
+                        Some(
+                            "READY"
+                                | "STEP_STARTED"
+                                | "STEP_FINISHED"
+                                | "LOG"
+                                | "ARTIFACT"
+                                | "COMPLETED"
+                                | "CANCEL_ACK"
+                                | "ERROR"
+                        )
+                    )
+                    && r.body.len() <= 1_049_600,
+                INVALID,
+            )?;
+            let hash = digest(event.to_string());
+            let cursor: i64 = a.get("sequence_no");
+            if seq <= cursor {
+                let old: Vec<u8> = query_scalar(
+                    "SELECT digest FROM execution_events WHERE attempt_id=? AND sequence_no=?",
+                )
+                .bind(pk)
+                .bind(seq)
+                .fetch_one(&mut *db)
+                .await?;
+                checked(hash == old, CONFLICT)?;
+            } else {
+                checked(seq == cursor + 1, CONFLICT)?;
+                query("INSERT INTO execution_events(workspace_id,attempt_id,sequence_no,payload,digest) VALUES(?,?,?,?,?)").bind(d.w).bind(pk).bind(seq).bind(event).bind(hash).execute(&mut *db).await?;
+                query("UPDATE attempts SET sequence_no=? WHERE id=?")
+                    .bind(seq)
+                    .bind(pk)
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
+        "reconcile" if body.is_empty() => {}
+        "stop" | "reconcile" => {
+            let proof = body.remove("proof").ok_or(INVALID)?;
+            checked(body.is_empty(), INVALID)?;
+            let parsed: Proof = serde_json::from_value(proof.clone()).map_err(|_| INVALID)?;
+            parsed.validate(d, aid)?;
+            checked(
+                parsed.nonce == a.get::<String, _>("nonce")
+                    && parsed.fence == a.get::<i64, _>("fence"),
+                CONFLICT,
+            )?;
+            let expected = a.get::<i64, _>("sequence_no") as u64 + 1;
+            checked(
+                parsed.sequence == expected || (op == "reconcile" && parsed.sequence >= expected),
+                CONFLICT,
+            )?;
+            let hash = digest(proof.to_string());
+            let old: Option<Vec<u8>> =
+                query_scalar("SELECT digest FROM stop_receipts WHERE attempt_id=?")
+                    .bind(pk)
+                    .fetch_optional(&mut *db)
+                    .await?;
+            if let Some(previous) = old {
+                checked(previous == hash, CONFLICT)?;
+                if phase == "SETTLING"
+                    && op == "reconcile"
+                    && a.get::<NaiveDateTime, _>("expires_at")
+                        <= a.get::<NaiveDateTime, _>("server_time")
+                {
+                    changed = true;
+                    query("UPDATE attempts SET phase='CLOSED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                        .bind(job)
+                        .execute(&mut *db)
+                        .await?;
+                }
+            } else {
+                checked(executing || op == "reconcile", CONFLICT)?;
+                changed = true;
+                query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,proof,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(proof).bind(hash).execute(&mut *db).await?;
+                release(db, pk).await?;
+                if op == "reconcile" {
+                    query("UPDATE attempts SET phase='CLOSED',outcome=COALESCE(outcome,'INCOMPLETE'),capacity='RELEASED',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                        .bind(job)
+                        .execute(&mut *db)
+                        .await?;
+                } else {
+                    query("UPDATE attempts SET phase='SETTLING',capacity='RELEASED' WHERE id=?")
+                        .bind(pk)
+                        .execute(&mut *db)
+                        .await?;
+                    query("UPDATE jobs SET state='SETTLING' WHERE id=?")
+                        .bind(job)
+                        .execute(&mut *db)
+                        .await?;
+                }
+            }
+        }
+        "complete" => {
+            let hash = digest(Value::Object(body.clone()).to_string());
+            let manifest = body.remove("manifest").ok_or(INVALID)?;
+            let value = body.remove("outcome").ok_or(INVALID)?;
+            let outcome = value.as_str().ok_or(INVALID)?;
+            checked(
+                body.is_empty() && valid_outcome(outcome) && manifest.is_object(),
+                INVALID,
+            )?;
+            if phase == "CLOSED" {
+                let old: Vec<u8> =
+                    query_scalar("SELECT digest FROM completion_receipts WHERE attempt_id=?")
+                        .bind(pk)
+                        .fetch_optional(&mut *db)
+                        .await?
+                        .ok_or(CONFLICT)?;
+                checked(old == hash, CONFLICT)?;
+            } else {
+                checked(
+                    phase == "SETTLING"
+                        && a.get::<NaiveDateTime, _>("expires_at")
+                            > a.get::<NaiveDateTime, _>("server_time"),
+                    CONFLICT,
+                )?;
+                changed = true;
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields, rename_all = "camelCase")]
+                struct Manifest {
+                    artifacts: Vec<String>,
+                    event_count: i64,
+                    reason: Option<String>,
+                }
+                let parsed: Manifest =
+                    serde_json::from_value(manifest.clone()).map_err(|_| INVALID)?;
+                checked(
+                    parsed.reason.is_none_or(|s| s.len() <= 1024) && parsed.event_count >= 0,
+                    INVALID,
+                )?;
+                let files = &parsed.artifacts;
+                let mut unique = std::collections::HashSet::new();
+                checked(files.len() <= 256, INVALID)?;
+                let mut verified = true;
+                for file in files {
+                    let expected = hex::decode(file).map_err(|_| INVALID)?;
+                    checked(
+                        expected.len() == 32 && unique.insert(expected.clone()),
+                        INVALID,
+                    )?;
+                    let found: Option<i64> = query_scalar(
+                        "SELECT id FROM artifacts WHERE attempt_id=? AND digest=? AND deleted=0",
+                    )
+                    .bind(pk)
+                    .bind(expected)
+                    .fetch_optional(&mut *db)
+                    .await?;
+                    verified &= found.is_some();
+                }
+                let count = a.get::<i64, _>("sequence_no");
+                verified &= parsed.event_count == count;
+                let terminal: Option<Value> = query_scalar(
+                    "SELECT payload FROM execution_events WHERE attempt_id=? AND sequence_no=?",
+                )
+                .bind(pk)
+                .bind(count)
+                .fetch_optional(&mut *db)
+                .await?;
+                let failed=query("SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type' IN ('STEP_FINISHED','COMPLETED') AND payload->>'$.outcome'='FAILED' LIMIT 1").bind(pk).fetch_optional(&mut *db).await?.is_some();
+                let success =
+                    terminal.is_some_and(|t| t["type"] == "COMPLETED" && t["outcome"] == "PASSED");
+                let outcome = if failed {
+                    "FAILED"
+                } else if outcome == "PASSED" && (!verified || !success || cancelled) {
+                    "INCOMPLETE"
+                } else {
+                    outcome
+                };
+                query("INSERT INTO completion_receipts(public_id,workspace_id,attempt_id,manifest,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(manifest).bind(hash).execute(&mut *db).await?;
+                query("UPDATE attempts SET phase='CLOSED',outcome=?,evidence=? WHERE id=?")
+                    .bind(outcome)
+                    .bind(if verified {
+                        "ACKNOWLEDGED"
+                    } else {
+                        "INCOMPLETE"
+                    })
+                    .bind(pk)
+                    .execute(&mut *db)
+                    .await?;
+                query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                    .bind(job)
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
+        _ => return Err(MISSING),
+    }
+    if changed {
+        audit(db, d.w, &d.did, op, aid, r.rid).await?
+    }
+    let row=query("SELECT a.phase,a.capacity,a.cancel,a.expires_at,UTC_TIMESTAMP(6) AS now_utc,c.public_id AS receipt FROM attempts a LEFT JOIN completion_receipts c ON c.attempt_id=a.id WHERE a.id=?").bind(pk).fetch_one(db).await?;
+    Ok(response(
+        json!({"phase":row.get::<String,_>("phase"),"capacity":row.get::<String,_>("capacity"),"cancel":row.get::<i8,_>("cancel")!=0,"expiresAt":timestamp(row.get("expires_at")),"serverTime":timestamp(row.get("now_utc")),"receipt":row.get::<Option<String>,_>("receipt")}),
+    ))
+}
+async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Offline {
+        package_id: Uuid,
+        attempt_id: Uuid,
+        manifest: Value,
+        outcome: String,
+        proof: Value,
+    }
+    let data: Offline = parse(r.body)?;
+    checked(
+        valid_outcome(&data.outcome) && data.manifest.is_object(),
+        INVALID,
+    )?;
+    let proof: Proof = serde_json::from_value(data.proof.clone()).map_err(|_| INVALID)?;
+    let aid = data.attempt_id.to_string();
+    proof.validate(d, &aid)?;
+    let hash = digest(parse::<Value>(r.body)?.to_string());
+    if let Some(old) =
+        query("SELECT public_id,digest FROM offline_reports WHERE runtime_id=? AND attempt_key=?")
+            .bind(d.pk)
+            .bind(&aid)
+            .fetch_optional(&mut *db)
+            .await?
+    {
+        checked(old.get::<Vec<u8>, _>("digest") == hash, CONFLICT)?;
+        return Ok(response(
+            json!({"receipt":old.get::<String,_>("public_id")}),
+        ));
+    }
+    let receipt = id();
+    query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?;
+    audit(db, d.w, &d.did, "offline.report", &aid, r.rid).await?;
+    Ok(response(json!({"receipt":receipt})))
+}
+
+/// An independently authenticated administrator can submit evidence after device revocation.
+/// Only quarantined, expired attempts are eligible. This path can never authorize execution.
+pub(super) async fn verify_shutdown(
+    db: &mut Db,
+    r: &Request<'_>,
+    access: &auth::Access,
+    aid: &str,
+) -> Result<Response> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Verification {
+        runtime_id: Uuid,
+        fencing_token: String,
+        evidence_id: Uuid,
+        evidence_sha256: String,
+        reason: String,
+        confirmed_stopped: bool,
+    }
+    checked(access.admin, FORBIDDEN)?;
+    let input: Verification = parse(r.body)?;
+    checked(
+        input.confirmed_stopped
+            && input.reason.trim().len() >= 10
+            && input.reason.len() <= 512
+            && !input.evidence_id.is_nil()
+            && hex::decode(&input.evidence_sha256)
+                .is_ok_and(|b| b.len() == 32 && b.iter().any(|&n| n != 0)),
+        INVALID,
+    )?;
+    let w = access.w;
+    let runtime: i64 =
+        query_scalar("SELECT id FROM runtimes WHERE workspace_id=? AND public_id=? FOR UPDATE")
+            .bind(w)
+            .bind(input.runtime_id.to_string())
+            .fetch_one(&mut *db)
+            .await?;
+    let row=query("SELECT a.id,a.job_id,a.fence FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.workspace_id=? AND a.public_id=? AND a.runtime_id=? AND a.capacity='QUARANTINED' AND a.expires_at<=UTC_TIMESTAMP(6) AND a.fence=j.fence FOR UPDATE").bind(w).bind(aid).bind(runtime).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+    checked(
+        input.fencing_token == row.get::<i64, _>("fence").to_string(),
+        CONFLICT,
+    )?;
+    let pk: i64 = row.get("id");
+    let receipt = id();
+    let proof = json!({"scope":"external_verification","runtimeId":input.runtime_id,"attemptId":aid,"fencingToken":input.fencing_token,"evidenceId":input.evidence_id,"evidenceSha256":input.evidence_sha256,"reason":input.reason,"requestId":r.rid});
+    query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(proof.to_string())).bind(proof).bind(access.uid).execute(&mut *db).await?;
+    release(db, pk).await?;
+    query("UPDATE attempts SET phase='CLOSED',capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
+    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+        .bind(row.get::<i64, _>("job_id"))
+        .execute(&mut *db)
+        .await?;
+    audit(
+        db,
+        w,
+        &access.uid.to_string(),
+        "shutdown.verified",
+        aid,
+        r.rid,
+    )
+    .await?;
+    Ok(response(json!({"receipt":receipt,"capacity":"RELEASED"})))
+}

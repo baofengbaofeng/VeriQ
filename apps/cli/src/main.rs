@@ -1,0 +1,224 @@
+//! Browser-independent client. No credentials on the command line or stdout.
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, Subcommand};
+use serde_json::{Value, json};
+use std::{env, path::PathBuf, time::Duration};
+use uuid::Uuid;
+#[derive(Parser)]
+#[command(version, about = "VeriQ workspace and local device control")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Use VERIQ_EMPLOYEE_TOKEN_FILE or a scoped CI credential.
+    Me,
+    Devices {
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+    },
+    Publish {
+        title: String,
+        source: PathBuf,
+    },
+    Compilation {
+        id: Uuid,
+    },
+    Run {
+        publication: Uuid,
+        matrix: PathBuf,
+        #[arg(long)]
+        request_id: Uuid,
+    },
+    Poll {
+        run: Uuid,
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+    },
+    Report {
+        attempt: Uuid,
+    },
+    Cancel {
+        attempt: Uuid,
+        fence: u64,
+    },
+    Retry {
+        attempt: Uuid,
+        fence: u64,
+    },
+    /// Agent IPC scoped by VERIQ_PROFILE, VERIQ_USER, VERIQ_DEVICE, VERIQ_WORKSPACE.
+    Local {
+        #[command(subcommand)]
+        command: Local,
+    },
+}
+#[derive(Subcommand)]
+enum Local {
+    Status,
+    Pause,
+    Resume,
+    Cancel {
+        attempt: Uuid,
+        slot: u32,
+        generation: u64,
+        state: String,
+    },
+    Configure {
+        settings: PathBuf,
+    },
+}
+fn workspace() -> Result<Uuid> {
+    Ok(env::var("VERIQ_WORKSPACE")?.parse()?)
+}
+fn input(path: PathBuf) -> Result<Value> {
+    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+}
+#[cfg(unix)]
+async fn local(op: Local) -> Result<Value> {
+    use std::os::unix::fs::MetadataExt;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::UnixStream,
+    };
+    let dir = PathBuf::from(env::var("VERIQ_PROFILE")?);
+    let uid = rustix::process::geteuid().as_raw();
+    let m = dir.symlink_metadata()?;
+    ensure!(
+        m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0,
+        "Insecure profile"
+    );
+    let mut socket = UnixStream::connect(dir.join("agent.sock")).await?;
+    ensure!(socket.peer_cred()?.uid() == uid, "Invalid peer");
+    let mut data = match op {
+        Local::Status => json!({"op":"status"}),
+        Local::Pause => json!({"op":"pause"}),
+        Local::Resume => json!({"op":"resume"}),
+        Local::Configure { settings } => json!({"op":"configure","settings":input(settings)?}),
+        Local::Cancel {
+            attempt,
+            slot,
+            generation,
+            state,
+        } => {
+            json!({"op":"cancel","attempt":attempt,"slot":slot,"generation":generation,"state":state})
+        }
+    };
+    let id = Uuid::new_v4();
+    data["nonce"] = json!(std::fs::read_to_string(dir.join("nonce"))?.trim());
+    data["id"] = json!(id);
+    data["v"] = json!(1);
+    data["user"] = json!(env::var("VERIQ_USER").unwrap_or_else(|_| "local".into()));
+    data["workspace"] = json!(workspace()?);
+    data["device"] = json!(env::var("VERIQ_DEVICE")?);
+    let wire = format!("{data}\n");
+    ensure!(wire.len() <= 65536, "Oversize IPC frame");
+    socket.write_all(wire.as_bytes()).await?;
+    let mut reply = String::new();
+    BufReader::new(socket)
+        .take(65536)
+        .read_line(&mut reply)
+        .await?;
+    let out: Value = serde_json::from_str(&reply)?;
+    ensure!(
+        out["v"] == 1 && out["id"] == json!(id) && out["ok"] == true,
+        "Agent rejected command"
+    );
+    Ok(out["data"].clone())
+}
+#[cfg(not(unix))]
+async fn local(_: Local) -> Result<Value> {
+    anyhow::bail!("Named-pipe adapter unavailable")
+}
+async fn execute(op: Command) -> Result<Value> {
+    let (route, data) = match op {
+        Command::Local { command } => {
+            return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
+        }
+        Command::Me => ("me".into(), None),
+        Command::Report { attempt } => (format!("reports/{attempt}"), None),
+        Command::Devices { page } => (
+            format!("workspaces/{}/devices?page={page}", workspace()?),
+            None,
+        ),
+        Command::Publish { title, source } => (
+            format!("workspaces/{}/publications", workspace()?),
+            Some(json!({"title":title,"source":std::fs::read_to_string(source)?})),
+        ),
+        Command::Compilation { id } => (
+            format!("workspaces/{}/compilations/{id}", workspace()?),
+            None,
+        ),
+        Command::Run {
+            publication,
+            matrix,
+            request_id,
+        } => (
+            format!("workspaces/{}/runs", workspace()?),
+            Some(
+                json!({"publicationId":publication,"requestId":request_id,"matrix":input(matrix)?}),
+            ),
+        ),
+        Command::Poll { run, page } => (
+            format!("workspaces/{}/runs/{run}?page={page}", workspace()?),
+            None,
+        ),
+        Command::Cancel { attempt, fence } => (
+            format!("workspaces/{}/attempts/{attempt}/cancel", workspace()?),
+            Some(json!({"fencingToken":fence.to_string()})),
+        ),
+        Command::Retry { attempt, fence } => (
+            format!("workspaces/{}/attempts/{attempt}/retry", workspace()?),
+            Some(json!({"fencingToken":fence.to_string()})),
+        ),
+    };
+    let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
+    ensure!(
+        url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && (url.scheme() == "https"
+                || url.scheme() == "http" && url.host_str() == Some("127.0.0.1")),
+        "Use HTTPS or loopback HTTP"
+    );
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let target = url.join(&format!("/api/v1/{route}"))?;
+    let req = if let Some(body) = data {
+        client.post(target).json(&body)
+    } else {
+        client.get(target)
+    };
+    let path = PathBuf::from(env::var("VERIQ_EMPLOYEE_TOKEN_FILE")?);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = path.symlink_metadata()?;
+        ensure!(
+            m.is_file() && m.mode() & 0o077 == 0 && m.uid() == rustix::process::geteuid().as_raw(),
+            "Credential must be private"
+        );
+    }
+    let res = req
+        .bearer_auth(std::fs::read_to_string(path)?.trim())
+        .send()
+        .await?;
+    let status = res.status();
+    let json: Value = res.json().await.context("invalid server response")?;
+    ensure!(
+        status.is_success(),
+        "HTTP {} {} {}",
+        status,
+        json["code"],
+        json["requestId"]
+    );
+    Ok(json)
+}
+#[tokio::main]
+async fn main() -> Result<()> {
+    println!("{}", execute(Cli::parse().command).await?);
+    Ok(())
+}

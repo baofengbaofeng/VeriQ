@@ -1,0 +1,281 @@
+//! Control-plane entry points. Each credential is resolved again on the connection doing the write.
+mod auth;
+mod jobs;
+mod maintenance;
+mod protocol;
+mod runtime;
+mod storage;
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+    routing::{any, get},
+};
+use chrono::NaiveDateTime;
+pub use maintenance::{bootstrap, compiler, doctor, migrate, sweep, worker};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{
+    MySqlConnection, MySqlPool, Row,
+    mysql::{MySqlPoolOptions, MySqlRow},
+    query, query_scalar,
+};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use tracing::Instrument;
+use uuid::Uuid;
+type Db = MySqlConnection;
+type Result<T> = std::result::Result<T, Fault>;
+const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+fn digest(data: impl AsRef<[u8]>) -> Vec<u8> {
+    Sha256::digest(data).to_vec()
+}
+fn id() -> String {
+    Uuid::new_v4().to_string()
+}
+fn secret() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+fn timestamp(t: NaiveDateTime) -> String {
+    t.and_utc()
+        .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+fn checked(b: bool, e: Fault) -> Result<()> {
+    if b { Ok(()) } else { Err(e) }
+}
+fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
+    serde_json::from_slice(body).map_err(|_| INVALID)
+}
+fn response(v: Value) -> Response {
+    Json(v).into_response()
+}
+fn header<'a>(h: &'a HeaderMap, key: &str) -> Option<&'a str> {
+    h.get(key)?.to_str().ok()
+}
+#[derive(Debug, Clone, Copy)]
+struct Fault(u16, &'static str);
+const INVALID: Fault = Fault(422, "INVALID_INPUT");
+const FORBIDDEN: Fault = Fault(403, "FORBIDDEN");
+const UNAUTH: Fault = Fault(401, "AUTHENTICATION_REQUIRED");
+const CONFLICT: Fault = Fault(409, "STATE_CONFLICT");
+const MISSING: Fault = Fault(404, "NOT_FOUND");
+const BUSY: Fault = Fault(503, "UNAVAILABLE");
+impl From<sqlx::Error> for Fault {
+    fn from(e: sqlx::Error) -> Self {
+        if matches!(e, sqlx::Error::RowNotFound) {
+            return MISSING;
+        }
+        if e.as_database_error()
+            .is_some_and(|d| d.is_unique_violation())
+        {
+            return CONFLICT;
+        }
+        tracing::error!(target:"veriq",tag="_com_mysql_failure",event="database.error",errno=e.as_database_error().and_then(|d|d.code()).as_deref().unwrap_or("driver"));
+        BUSY
+    }
+}
+impl From<veriq_assets::AssetError> for Fault {
+    fn from(e: veriq_assets::AssetError) -> Self {
+        Self(e.status, e.code)
+    }
+}
+impl Fault {
+    fn render(self, rid: &str) -> Response {
+        (StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),Json(json!({"code":self.1,"message":self.1,"requestId":rid,"details":{},"retryAfterMs":if self.0==503{1000}else{0}}))).into_response()
+    }
+}
+#[derive(Clone)]
+pub struct App {
+    pool: MySqlPool,
+    store: storage::Store,
+    origin: String,
+    hashers: Arc<tokio::sync::Semaphore>,
+}
+impl App {
+    pub async fn connect() -> anyhow::Result<Self> {
+        let url = std::env::var("VERIQ_DATABASE_URL")?;
+        let pool = MySqlPoolOptions::new()
+            .max_connections(24)
+            .acquire_timeout(Duration::from_secs(3))
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    query("SET time_zone='+00:00',innodb_lock_wait_timeout=3")
+                        .execute(&mut *conn)
+                        .await?;
+                    query("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                        .execute(conn)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect(&url)
+            .await?;
+        let store = storage::Store::open().await?;
+        let origin =
+            std::env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:3000".into());
+        anyhow::ensure!(
+            origin.starts_with("https://") || origin.starts_with("http://127.0.0.1:"),
+            "invalid origin"
+        );
+        Ok(Self {
+            pool,
+            store,
+            origin,
+            hashers: Arc::new(tokio::sync::Semaphore::new(4)),
+        })
+    }
+    pub async fn serve(self, addr: &str) -> anyhow::Result<()> {
+        doctor(&self).await?;
+        let mut routes = Router::new()
+            .route("/live", get(|| async { "ok" }))
+            .route(
+                "/ready",
+                get(|State(app): State<App>| async move {
+                    if doctor(&app).await.is_ok() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    }
+                }),
+            )
+            .route("/api/v1/{*path}", any(http))
+            .route("/metrics", get(http))
+            .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
+            .with_state(self);
+        if let Ok(web) = std::env::var("VERIQ_WEB") {
+            use tower_http::services::{ServeDir, ServeFile};
+            routes = routes.fallback_service(
+                ServeDir::new(&web)
+                    .fallback(ServeFile::new(PathBuf::from(&web).join("index.html"))),
+            );
+        }
+        axum::serve(tokio::net::TcpListener::bind(addr).await?, routes)
+            .with_graceful_shutdown(async {
+                let _ = tokio::signal::ctrl_c().await;
+            })
+            .await?;
+        Ok(())
+    }
+}
+struct Request<'a> {
+    app: &'a App,
+    rid: &'a str,
+    headers: &'a HeaderMap,
+    body: &'a [u8],
+    query: &'a str,
+    method: &'a str,
+}
+impl Request<'_> {
+    fn bearer(&self) -> Result<&str> {
+        header(self.headers, "authorization")
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .filter(|v| v.len() == 64)
+            .ok_or(UNAUTH)
+    }
+    fn page(&self) -> Result<(i64, i64)> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Page {
+            page: Option<i64>,
+            size: Option<i64>,
+        }
+        let p: Page = serde_urlencoded::from_str(self.query).map_err(|_| INVALID)?;
+        let (page, size) = (p.page.unwrap_or(1), p.size.unwrap_or(25));
+        checked(
+            (1..=10000000).contains(&page) && (1..=100).contains(&size),
+            INVALID,
+        )?;
+        Ok((page, size))
+    }
+}
+async fn http(
+    State(app): State<App>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let rid = id();
+    let ctx = veriq_telemetry::TraceContext::inbound(
+        header(&headers, "x-trace-id"),
+        header(&headers, "x-cspanid"),
+        rid.clone(),
+    );
+    let start = std::time::Instant::now();
+    async{
+ let path=uri.path();
+ let label=path.split('/').map(|s|if Uuid::parse_str(s).is_ok(){"{id}"}else if s.len()>=40{"{value}"}else{s}).collect::<Vec<_>>().join("/");
+ tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label.as_str(),method=method.as_str());
+ let req=Request{app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
+ let parts:Vec<_>=path.trim_start_matches("/api/v1/").split('/').collect();
+ let mut res=dispatch(&req,&parts).await.unwrap_or_else(|e| e.render(&rid));
+ let h=res.headers_mut();
+ h.insert("x-request-id",rid.parse().unwrap());
+ h.insert("x-cspanid",ctx.span_id().parse().unwrap());
+ h.insert("x-trace-id",ctx.trace_id().parse().unwrap());
+ h.insert("cache-control","no-store".parse().unwrap());
+ tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label.as_str(),errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
+ res
+ }.instrument(ctx.span()).await
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
+    checked(
+        r.body.len() <= 16 * 1024 * 1024 || r.method == "PUT",
+        INVALID,
+    )?;
+    if let Some(o) = header(r.headers, "origin") {
+        checked(o == r.app.origin, FORBIDDEN)?;
+    }
+    match (r.method, p) {
+        ("GET", ["setup"]) => Ok(response(json!({"initialized":true}))),
+        ("POST", ["identity", action @ ("accept-invite" | "reset-password")]) => {
+            let _permit = r
+                .app
+                .hashers
+                .try_acquire()
+                .map_err(|_| Fault(429, "IDENTITY_BUSY"))?;
+            Ok(response(
+                veriq_identity::redeem(&r.app.pool, action, parse(r.body)?).await?,
+            ))
+        }
+        ("POST", ["login"]) => auth::login(r).await,
+        ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
+        (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
+        ("GET", ["reports", attempt, "artifacts", hash]) => {
+            storage::download(r, attempt, hash).await
+        }
+        ("GET", ["events"]) => jobs::stream(r).await,
+        _ => auth::authorized(r, p).await,
+    }
+}
+async fn audit(db: &mut Db, w: i64, actor: &str, op: &str, target: &str, rid: &str) -> Result<()> {
+    let event=query("INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key) VALUES(?,?,?,?,?,?)").bind(id()).bind(w).bind(actor).bind(op).bind(target).bind(rid).execute(&mut *db).await?.last_insert_id();
+    query("INSERT INTO outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))").bind(w).bind(event).execute(db).await?;
+    Ok(())
+}
+
+impl From<veriq_identity::IdentityError> for Fault {
+    fn from(e: veriq_identity::IdentityError) -> Self {
+        Self(e.status, e.code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn round_trip_claim_and_fail_closed() {
+        let mut example: Value =
+            serde_json::from_str(include_str!("../../../../contracts/fixtures/v1/claim.json"))
+                .unwrap();
+        let req: protocol::Claim = serde_json::from_value(example.clone()).unwrap();
+        assert_eq!(serde_json::to_value(req).unwrap(), example);
+        example["capabilities"]["extra"] = json!(true);
+        assert!(serde_json::from_value::<protocol::Claim>(example).is_err());
+    }
+}

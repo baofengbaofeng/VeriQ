@@ -1,0 +1,23 @@
+[Unit]
+Description=VeriQ compiler
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=veriq-compiler
+WorkingDirectory=/opt/veriq/current
+ExecStart=/opt/veriq/current/bin/veriq-compiler
+EnvironmentFile=/etc/veriq/compiler.env
+StateDirectory=veriq/compiler
+Restart=on-failure
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

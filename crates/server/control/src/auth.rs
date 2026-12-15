@@ -1,0 +1,352 @@
+use super::*;
+use argon2::{Argon2, PasswordHash, PasswordVerifier};
+use axum::http::header::SET_COOKIE;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    email: String,
+    password: String,
+}
+pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
+    let Login { email, password } = parse(r.body)?;
+    checked(
+        email.contains('@') && email.len() <= 255 && (1..=512).contains(&password.len()),
+        INVALID,
+    )?;
+    let row = query("SELECT id,password_hash FROM accounts WHERE email=? AND deleted=0")
+        .bind(email.trim().to_lowercase())
+        .fetch_optional(&r.app.pool)
+        .await?
+        .ok_or(UNAUTH)?;
+    let hash: String = row.get("password_hash");
+    let permit = r
+        .app
+        .hashers
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Fault(429, "LOGIN_BUSY"))?;
+    let valid = tokio::task::spawn_blocking(move || {
+        let _p = permit;
+        PasswordHash::new(&hash).is_ok_and(|encoded| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &encoded)
+                .is_ok()
+        })
+    })
+    .await
+    .map_err(|_| BUSY)?;
+    checked(valid, UNAUTH)?;
+    let mut tx = r.app.pool.begin().await?;
+    let uid: i64 = row.get("id");
+    let token = secret();
+    let csrf = secret();
+    let web = r.headers.contains_key("origin");
+    let inserted=query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM accounts WHERE deleted=0 AND id=? AND password_hash=?")
+ .bind(digest(&token)).bind(web.then(||digest(&csrf))).bind(uid).bind(row.get::<String,_>("password_hash")).execute(&mut *tx).await?;
+    checked(inserted.rows_affected() == 1, UNAUTH)?;
+    let mut data = me(&mut tx, uid, &token).await?;
+    tx.commit().await?;
+    if !web {
+        data["token"] = json!(token)
+    }
+    let mut res = response(data);
+    if web {
+        let secure = if r.app.origin.starts_with("https:") {
+            "; Secure"
+        } else {
+            ""
+        };
+        for cookie in [
+            format!("veriq_session={token}; HttpOnly"),
+            format!("veriq_csrf={csrf}"),
+        ] {
+            res.headers_mut().append(
+                SET_COOKIE,
+                format!("{cookie}; Path=/; SameSite=Strict; Max-Age=43200{secure}")
+                    .parse()
+                    .unwrap(),
+            );
+        }
+    }
+    Ok(res)
+}
+fn cookie<'a>(r: &'a Request<'_>) -> Result<&'a str> {
+    header(r.headers, "cookie")
+        .and_then(|v| {
+            v.split(';')
+                .find_map(|kv| kv.trim().strip_prefix("veriq_session="))
+        })
+        .ok_or(UNAUTH)
+}
+pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
+    let bearer = r.headers.contains_key("authorization");
+    let token = if bearer { r.bearer()? } else { cookie(r)? };
+    let session=query("SELECT account_id,csrf_hash FROM sessions s JOIN accounts a ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND a.deleted=0 FOR SHARE").bind(digest(token)).fetch_optional(db).await?.ok_or(UNAUTH)?;
+    let csrf: Option<Vec<u8>> = session.get("csrf_hash");
+    checked(bearer == csrf.is_none(), FORBIDDEN)?;
+    if !bearer && r.method != "GET" {
+        checked(
+            r.headers.contains_key("origin")
+                && csrf == Some(digest(header(r.headers, "x-csrf-token").ok_or(FORBIDDEN)?)),
+            FORBIDDEN,
+        )?;
+    }
+    Ok(session.get("account_id"))
+}
+async fn workspaces(db: &mut Db, uid: i64, page: i64, size: i64) -> Result<Value> {
+    let rows=query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 ORDER BY w.id LIMIT ? OFFSET ?").bind(uid).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
+    let total:i64=query_scalar("SELECT COUNT(*) FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0").bind(uid).fetch_one(db).await?;
+    let items: Vec<_> = rows.iter().map(workspace).collect();
+    Ok(json!({"items":items,"page":page,"size":size,"total":total}))
+}
+fn workspace(row: &MySqlRow) -> Value {
+    json!({"workspaceId":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role")})
+}
+async fn me(db: &mut Db, uid: i64, token: &str) -> Result<Value> {
+    let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
+    Ok(
+        json!({"accountId":a.get::<String,_>("public_id"),"email":a.get::<String,_>("email"),"createdAt":timestamp(a.get("created_at")),"expiresAt":timestamp(a.get("expires_at")),"workspaces":workspaces(db,uid,1,100).await?["items"]}),
+    )
+}
+pub(super) struct Access {
+    pub uid: i64,
+    pub w: i64,
+    pub admin: bool,
+    pub edit: bool,
+}
+pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
+    let m=query("SELECT w.id,m.role FROM workspaces w JOIN memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+    let role: String = m.get("role");
+    Ok(Access {
+        uid,
+        w: m.get("id"),
+        admin: role == "ADMIN",
+        edit: matches!(role.as_str(), "ADMIN" | "EDITOR"),
+    })
+}
+pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> {
+    let mut tx = r.app.pool.begin().await?;
+    if let Some(token) = header(r.headers, "authorization")
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .filter(|t| t.starts_with("vq_ci_"))
+    {
+        let ["workspaces", wid, rest @ ..] = p else {
+            return Err(FORBIDDEN);
+        };
+        let operation = match (r.method, rest) {
+            ("POST", ["runs"]) => "trigger",
+            ("GET", ["runs", _]) => "poll",
+            ("POST", ["attempts", _, "cancel"]) => "cancel",
+            _ => return Err(FORBIDDEN),
+        };
+        let uid = veriq_identity::service(&mut tx, digest(token), wid, operation).await?;
+        let grant = access(&mut tx, uid, wid).await?;
+        match rest {
+            ["runs", rid] => {
+                checked(query("SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+            }
+            ["attempts", aid, "cancel"] => {
+                checked(query("SELECT j.id FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE j.workspace_id=? AND a.public_id=? AND j.created_by=? FOR UPDATE").bind(grant.w).bind(aid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+            }
+            _ => {}
+        }
+        let result = jobs::workspace(&mut tx, r, &grant, rest).await?;
+        tx.commit().await?;
+        return Ok(result);
+    }
+    let uid = actor(&mut tx, r).await?;
+    let token = r.bearer().or_else(|_| cookie(r))?;
+    let res = match (r.method, p) {
+        ("POST", ["desktop", "authorize"]) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Challenge {
+                challenge: String,
+            }
+            checked(
+                !r.headers.contains_key("authorization") && r.headers.contains_key("origin"),
+                FORBIDDEN,
+            )?;
+            let code = secret();
+            let c: Challenge = parse(r.body)?;
+            checked(
+                c.challenge.len() == 43
+                    && c.challenge
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+                INVALID,
+            )?;
+            query("INSERT INTO desktop_grants(account_id,challenge,code_hash,expires_at,session_id) SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM sessions WHERE token_hash=? AND account_id=?").bind(c.challenge).bind(digest(&code)).bind(digest(token)).bind(uid).execute(&mut *tx).await?;
+            response(json!({"code":code}))
+        }
+        ("GET", ["me"]) => response(me(&mut tx, uid, token).await?),
+        ("POST", ["logout"]) => {
+            let _: Empty = parse(r.body)?;
+            query("UPDATE sessions SET deleted=1 WHERE token_hash=?")
+                .bind(digest(token))
+                .execute(&mut *tx)
+                .await?;
+            response(json!({}))
+        }
+        ("GET", ["workspaces"]) => {
+            let (page, size) = r.page()?;
+            response(workspaces(&mut tx, uid, page, size).await?)
+        }
+        ("GET", ["reports", attempt]) => jobs::report(&mut tx, uid, attempt).await?,
+        ("GET", ["", "metrics"]) => maintenance::metrics(&mut tx, uid).await?,
+        (_, ["workspaces", wid, rest @ ..]) => {
+            let mut a = access(&mut tx, uid, wid).await?;
+            match (r.method,rest){
+ ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("POST",["plans",action])=>{
+ checked(a.edit,FORBIDDEN)?;
+ let result=veriq_plans::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await.map_err(|e|Fault(e.status,e.code))?;
+ audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;
+ response(result)
+ },
+ ("POST",["identity",action])=>{
+ checked(a.admin,FORBIDDEN)?;
+ let result=veriq_identity::dispatch(&mut tx,a.w,uid,action,parse(r.body)?).await?;
+ audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;
+ response(result)
+ },
+ ("POST",["ai",action])=>{
+ let value=parse(r.body)?;
+ tx.commit().await?;
+ let result=veriq_intelligence::dispatch(&r.app.pool,digest(token),a.w,uid,action,value).await.map_err(|e|Fault(e.status,e.code))?;
+ if *action=="events" && header(r.headers,"accept")==Some("text/event-stream"){
+ let mut encoded=String::new();
+ for item in result["items"].as_array().ok_or(BUSY)?{encoded.push_str(&format!("id: {}\ndata: {}\n\n",item["cursor"],item));}
+ encoded.push_str(&format!("event: status\ndata: {}\n\n",result["status"]));
+ return Ok(([("content-type","text/event-stream")],encoded).into_response())
+ }
+ return Ok(response(result))
+ },
+ ("POST",["assets",action])=>{
+ let write=!action.starts_with("get-")&&!action.starts_with("list-");
+ checked(!write||a.edit,FORBIDDEN)?;
+ tx.commit().await?;
+ let input=veriq_assets::prepare(a.w,action,parse(r.body)?).await?;
+ tx=r.app.pool.begin().await?;
+ checked(actor(&mut tx,r).await?==uid,FORBIDDEN)?;
+ let original=a.w;
+ a=access(&mut tx,uid,wid).await?;
+ checked(a.w==original&&(!write||a.edit),FORBIDDEN)?;
+ let output=veriq_assets::dispatch(&mut tx,a.w,a.uid,action,input).await?;
+ if write{audit(&mut tx,a.w,&uid.to_string(),action,wid,r.rid).await?;}
+ response(output)
+ },
+ (_,["devices",path @ ..])=>devices(&mut tx,r,&a,path).await?,
+ _=>jobs::workspace(&mut tx,r,&a,rest).await?
+ }
+        }
+        _ => return Err(MISSING),
+    };
+    tx.commit().await?;
+    Ok(res)
+}
+async fn devices(db: &mut Db, r: &Request<'_>, a: &Access, p: &[&str]) -> Result<Response> {
+    let w = a.w;
+    if (r.method, p) == ("GET", &[][..]) {
+        let (page, size) = r.page()?;
+        let total: i64 =
+            query_scalar("SELECT COUNT(*) FROM runtimes WHERE workspace_id=? AND deleted=0")
+                .bind(w)
+                .fetch_one(&mut *db)
+                .await?;
+        let rows=query("SELECT *,CAST(IFNULL(last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online FROM runtimes WHERE workspace_id=? AND deleted=0 ORDER BY id LIMIT ? OFFSET ?").bind(w).bind(size).bind((page-1)*size).fetch_all(db).await?;
+        let items:Vec<_>=rows.iter().map(|v|json!({"runtimeId":v.get::<String,_>("public_id"),"name":v.get::<String,_>("name"),"engineId":v.get::<String,_>("engine"),"quota":v.get::<i32,_>("quota"),"revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0})).collect();
+        return Ok(response(
+            json!({"items":items,"total":total,"page":page,"size":size}),
+        ));
+    }
+    checked(a.admin, FORBIDDEN)?;
+    let actor = a.uid.to_string();
+    match (r.method, p) {
+        ("POST", []) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Device {
+                name: String,
+                quota: Option<i32>,
+            }
+            let Device { name, quota } = parse(r.body)?;
+            let quota = quota.unwrap_or(1);
+            checked(
+                !name.trim().is_empty() && name.len() <= 200 && (1..=8).contains(&quota),
+                INVALID,
+            )?;
+            let grant = secret();
+            let did = id();
+            query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,quota,engine,created_by) VALUES(?,?,?,?,?,?,?)").bind(w).bind(name).bind(&did).bind(digest(&grant)).bind(quota).bind(ENGINE).bind(a.uid).execute(&mut *db).await?;
+            audit(db, w, &actor, "device.create", &did, r.rid).await?;
+            Ok(response(json!({"runtimeId":did,"enrollmentToken":grant})))
+        }
+        ("GET" | "PUT", [did, "quota"]) => {
+            let row=query("SELECT id,quota,revision FROM runtimes WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE").bind(w).bind(did).fetch_one(&mut *db).await?;
+            let revision: i64 = row.get("revision");
+            if r.method == "GET" {
+                return Ok(response(
+                    json!({"quota":row.get::<i32,_>("quota"),"revision":revision}),
+                ));
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields, rename_all = "camelCase")]
+            struct Quota {
+                quota: i32,
+                expected_revision: i64,
+            }
+            let q: Quota = parse(r.body)?;
+            checked((1..=8).contains(&q.quota), INVALID)?;
+            checked(q.expected_revision == revision, CONFLICT)?;
+            query("UPDATE runtimes SET quota=?,revision=revision+1,updated_by=? WHERE id=?")
+                .bind(q.quota)
+                .bind(a.uid)
+                .bind(row.get::<i64, _>("id"))
+                .execute(&mut *db)
+                .await?;
+            query("UPDATE capacity_pools SET ceiling=? WHERE pool_key=?")
+                .bind(q.quota)
+                .bind(format!("2:{did}"))
+                .execute(&mut *db)
+                .await?;
+            audit(db, w, &actor, "device.quota", did, r.rid).await?;
+            Ok(response(json!({"quota":q.quota,"revision":revision+1})))
+        }
+        ("POST", [did, "revoke"]) => {
+            let _: Empty = parse(r.body)?;
+            let n=query("UPDATE runtimes SET deleted=1,epoch=epoch+1 WHERE workspace_id=? AND public_id=? AND deleted=0").bind(w).bind(did).execute(&mut *db).await?;
+            checked(n.rows_affected() == 1, MISSING)?;
+            audit(db, w, &actor, "device.revoke", did, r.rid).await?;
+            Ok(response(json!({})))
+        }
+        _ => Err(MISSING),
+    }
+}
+
+pub(super) async fn exchange(r: &Request<'_>) -> Result<Response> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Exchange {
+        verifier: String,
+        code: String,
+    }
+    let c: Exchange = parse(r.body)?;
+    checked(
+        !r.headers.contains_key("origin")
+            && c.verifier.len() == 64
+            && c.verifier.bytes().all(|b| b.is_ascii_hexdigit()),
+        INVALID,
+    )?;
+    let mut tx = r.app.pool.begin().await?;
+    let v=query("SELECT g.id,g.account_id FROM desktop_grants g JOIN sessions s ON s.id=g.session_id JOIN accounts a ON a.id=g.account_id WHERE g.code_hash=? AND g.challenge=? AND g.deleted=0 AND s.deleted=0 AND a.deleted=0 AND g.expires_at>UTC_TIMESTAMP(6) AND s.expires_at>UTC_TIMESTAMP(6) FOR UPDATE").bind(digest(c.code)).bind(URL_SAFE_NO_PAD.encode(digest(c.verifier))).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+    query("UPDATE desktop_grants SET deleted=1 WHERE id=?")
+        .bind(v.get::<i64, _>("id"))
+        .execute(&mut *tx)
+        .await?;
+    let token = secret();
+    query("INSERT INTO sessions(account_id,token_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR)").bind(v.get::<i64,_>("account_id")).bind(digest(&token)).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(response(json!({"token":token})))
+}

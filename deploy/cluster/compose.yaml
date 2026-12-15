@@ -1,0 +1,28 @@
+# Run independently in each fault domain. Supply the same single-writer MySQL and shared S3.
+x-common: &common
+  image: ${VERIQ_SERVER_IMAGE:?supply verified server image digest}
+  restart: unless-stopped
+  env_file: [server.env]
+  read_only: true
+  init: true
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    VERIQ_MODE: cluster
+    VERIQ_LISTEN: 0.0.0.0:3000
+    VERIQ_WEB: /opt/veriq/current/web
+services:
+  api:
+    <<: *common
+    command: ["/opt/veriq/current/bin/veriq-server"]
+    ports: ["${VERIQ_BIND:-127.0.0.1}:3000:3000"]
+  scheduler:
+    <<: *common
+    command: ["/opt/veriq/current/bin/veriq-scheduler"]
+  worker:
+    <<: *common
+    command: ["/opt/veriq/current/bin/veriq-worker"]
+  compiler:
+    <<: *common
+    command: ["/opt/veriq/current/bin/veriq-compiler"]

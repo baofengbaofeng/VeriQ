@@ -1,0 +1,39 @@
+[package]
+name = "veriq-control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+argon2 = "0.5"
+rand = "0.8"
+async-stream = "0.3"
+subtle = "2"
+tower-http = {version="0.6", features=["fs","timeout"]}
+veriq-telemetry = {path="../../foundation/telemetry"}
+veriq-assets = {path="../assets"}
+serde_urlencoded = "0.7"
+
+base64 = "0.22"
+veriq-intelligence = {path="../intelligence"}
+veriq-identity = {path="../identity"}
+veriq-plans = {path="../plans"}
+veriq-delivery = {path="../delivery"}
+object_store = {version="0.12", default-features=false,features=["aws"], optional=true}
+
+[features]
+oracle = ["veriq-assets/oracle"]
+mongodb = ["veriq-assets/mongodb"]
+s3=["dep:object_store"]

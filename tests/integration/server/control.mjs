@@ -1,0 +1,169 @@
+// Run against two API processes sharing an isolated, freshly bootstrapped database.
+import { strict as assert } from "node:assert";
+import { randomUUID, createHash } from "node:crypto";
+const [a, b] = [process.env.VERIQ_A, process.env.VERIQ_B];
+assert(a && b && a !== b);
+const instance = randomUUID();
+const call = async (base, path, token, body, status = 200, headers = {}) => {
+    const r = await fetch(base + "/api/v1/" + path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+            "x-veriq-instance": instance,
+            ...(token ? { authorization: "Bearer " + token } : {}),
+            "content-type": "application/json",
+            ...headers,
+        },
+        body: JSON.stringify(body),
+    });
+    const raw = await r.text();
+    assert.equal(r.status, status, path + " " + r.status + " " + (r.ok ? "" : raw.slice(0, 200)));
+    return raw ? JSON.parse(raw) : null;
+};
+const session = await call(a, "login", null, {
+    email: "admin@example.test",
+    password: process.env.VERIQ_ADMIN_PASSWORD,
+});
+const { token } = session,
+    ws = session.workspaces[0].workspaceId,
+    root = "workspaces/" + ws + "/";
+await call(a, root + "devices", null, undefined, 401);
+await call(b, "workspaces/" + randomUUID() + "/devices", token, undefined, 403);
+await call(a, root + "devices", token, { name: "foo", quota: 0 }, 422);
+await call(b, root + "devices", token, { name: "foo", quota: 1, admin: true }, 422);
+const enroll = await call(a, root + "devices", token, { name: "isolation", quota: 1 });
+const device = await call(b, "runtime/enroll", null, { enrollmentToken: enroll.enrollmentToken });
+await call(a, "runtime/enroll", null, { enrollmentToken: enroll.enrollmentToken }, 403);
+const { runtimeId, sessionEpoch, engineId } = await call(a, "runtime/presence", device.token, {});
+const claim = {
+    runtimeId,
+    sessionEpoch,
+    requestId: randomUUID(),
+    availableSlots: 2,
+    capabilities: { os: "linux", arch: "x86_64", engineId, headless: true, isolation: "L2" },
+};
+const post = (base, data, status) => call(base, "runtime/claims", device.token, data, status);
+await post(a, claim, 204);
+const publish = async (source, title = "case") => {
+    const { compilationId } = await call(a, root + "publications", token, { title, source }, 202);
+    for (let i = 0; i < 600; i++) {
+        const found = await call(b, root + "compilations/" + compilationId, token);
+        if (["FAILED", "PUBLISHED"].includes(found.state)) return found;
+        await new Promise((r) => setTimeout(r, 200));
+    }
+    throw Error("compiler timeout");
+};
+assert.equal((await publish('export default async function test() {const x:number="bad";}')).state, "FAILED");
+const pub = await publish(
+    'export default async function test({page,expect,data}) {await page.setContent("<p>ok</p>"); await expect(page.locator("p")).toHaveText(data.expected);}',
+);
+assert.equal(pub.state, "PUBLISHED", JSON.stringify(pub));
+await call(a, "runtime/presence", device.token, {});
+await call(b, "runtime/presence", device.token, {}, 409, { "x-veriq-instance": randomUUID() });
+const run = {
+    requestId: randomUUID(),
+    publicationId: pub.publicationId,
+    matrix: [{ expected: "ok" }, { expected: "bad" }],
+};
+const result = await call(b, root + "runs", token, run);
+assert.deepEqual(await call(a, root + "runs", token, run), result);
+await call(a, root + "runs", token, { ...run, matrix: [{}] }, 409);
+await post(b, claim, 204);
+await post(a, { ...claim, availableSlots: 1 }, 409);
+const requests = [a, b].map(() => ({ ...claim, requestId: randomUUID() }));
+const race = await Promise.all(
+    [a, b].map(async (base, i) => {
+        const r = await fetch(base + "/api/v1/runtime/claims", {
+            method: "POST",
+            headers: {
+                "x-veriq-instance": instance,
+                authorization: "Bearer " + device.token,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify(requests[i]),
+        });
+        return r.status === 204 ? null : await r.json();
+    }),
+);
+assert.equal(race.filter(Boolean).length, 1);
+const i = race.findIndex(Boolean),
+    old = race[i],
+    grant = await post(b, requests[i]);
+assert.equal(grant.attemptId, old.attemptId);
+assert.notEqual(grant.leaseToken, old.leaseToken);
+const { attemptId, fencingToken, leaseToken, nonce } = grant;
+const auth = { sessionEpoch, fencingToken, leaseToken };
+const act = (base, op, extra = {}, status = 200) =>
+    call(base, "runtime/attempts/" + attemptId + "/" + op, device.token, { ...auth, ...extra }, status);
+await act(b, "activate", { leaseToken: old.leaseToken }, 409);
+await act(a, "activate");
+await post(a, requests[i], 409);
+await act(b, "heartbeat");
+await act(b, "events", { sequence: 1, event: { seq: 1, type: "STEP_FINISHED", outcome: "FAILED" } });
+await act(a, "events", { sequence: 1, event: { seq: 1, type: "STEP_FINISHED", outcome: "FAILED" } });
+await act(b, "events", { sequence: 1, event: { seq: 1, type: "COMPLETED" } }, 409);
+await act(a, "stop", { proof: {} }, 422);
+const proof = {
+    device_id: runtimeId,
+    attempt_id: attemptId,
+    fence: Number(fencingToken),
+    nonce,
+    supervisor_pid: 123,
+    worker_pid: 124,
+    supervisor_start: 10,
+    worker_start: 12,
+    boot_id: randomUUID(),
+    scope: "linux_subreaper",
+    gate_closed: true,
+    drained: true,
+    sequence: 2,
+};
+await act(b, "stop", { proof: { ...proof, attempt_id: randomUUID() } }, 409);
+const done = { outcome: "FAILED", manifest: { artifacts: [], eventCount: 1 } };
+await act(a, "complete", done, 409);
+const stopped = await act(b, "stop", { proof });
+assert.equal(stopped.capacity, "RELEASED");
+assert.equal((await act(a, "stop", { proof })).capacity, "RELEASED");
+const finalized = await act(a, "complete", done);
+assert(finalized.receipt);
+assert.equal((await act(b, "complete", done)).receipt, finalized.receipt);
+await act(b, "complete", { ...done, outcome: "PASSED" }, 409);
+assert.equal((await call(a, "reports/" + attemptId, token)).outcome, "FAILED");
+await call(a, "reports/" + attemptId, device.token, undefined, 401);
+console.log("PASS two-node authorization, publication, claim, fencing, stop and receipt tests");
+// Real byte integrity across nodes, wrong digest rejected before metadata becomes visible.
+const second = await post(b, { ...claim, requestId: randomUUID() });
+const endpoint = "runtime/attempts/" + second.attemptId + "/";
+const current = { sessionEpoch, fencingToken: second.fencingToken, leaseToken: second.leaseToken };
+await call(a, endpoint + "activate", device.token, current);
+const bytes = Buffer.from("frozen evidence " + randomUUID());
+const digest = createHash("sha256").update(bytes).digest("hex");
+const url = endpoint + "artifacts/" + digest;
+const headers = {
+    "x-veriq-instance": instance,
+    authorization: "Bearer " + device.token,
+    "x-lease-token": second.leaseToken,
+    "x-fencing-token": second.fencingToken,
+};
+const upload = (body) => fetch(a + "/api/v1/" + url, { method: "PUT", headers, body });
+assert.equal((await upload("wrong")).status, 422);
+assert.equal((await upload(bytes)).status, 200);
+const read = await fetch(b + "/api/v1/reports/" + second.attemptId + "/artifacts/" + digest, {
+    headers: { authorization: "Bearer " + token },
+});
+assert.equal(read.status, 200);
+assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
+const stoppedB = {
+    ...proof,
+    sequence: 1,
+    attempt_id: second.attemptId,
+    nonce: second.nonce,
+    fence: Number(second.fencingToken),
+};
+await call(b, endpoint + "stop", device.token, { ...current, proof: stoppedB });
+await call(a, endpoint + "complete", device.token, {
+    ...current,
+    outcome: "ERROR",
+    manifest: { artifacts: [digest], eventCount: 0 },
+});
+assert.equal((await upload(bytes)).status, 409);
+console.log("PASS object read from alternate API, invalid and late uploads denied");

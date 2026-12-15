@@ -245,3 +245,5 @@ __marimo__/
 
 /desktop/build/
 .claude
+
+target/

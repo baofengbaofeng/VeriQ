@@ -1,0 +1,13 @@
+{
+    "requestId": "d3db2fb2-30d6-4729-a6f6-9f5c80910bae",
+    "runtimeId": "4ddbb99e-ec33-49fd-9454-7bdbc73c1b8e",
+    "sessionEpoch": "42",
+    "availableSlots": 2,
+    "capabilities": {
+        "os": "linux",
+        "arch": "x86_64",
+        "engineId": "node24-playwright1.65.0-chromium1254-linux-x64",
+        "headless": true,
+        "isolation": "L2"
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "veriq-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+veriq-control = {path = "../../crates/server/control"}
+veriq-telemetry = {path="../../crates/foundation/telemetry"}
+
+[features]
+oracle = ["veriq-control/oracle"]
+mongodb = ["veriq-control/mongodb"]
+s3=["veriq-control/s3"]
