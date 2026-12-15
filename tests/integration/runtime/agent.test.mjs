@@ -1,6 +1,7 @@
 // Linux. Build veriq-agent and veriq-supervisor first and provision the pinned browser.
 // A local HTTP fixture injects response loss. The Agent, Supervisor and Worker are real.
 import assert from "node:assert/strict";
+import { reattach } from "../desktop/reattach.mjs";
 import { checkControl } from "../../contracts/logging/verify.mjs";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
@@ -141,6 +142,8 @@ test(
     async (t) => {
         const root = await mkdtemp(join(tmpdir(), "veriq-test-"));
         const profile = join(root, "profile");
+        const host = process.env.VERIQ_REATTACH_HOST_TEST;
+        const employee = randomUUID();
         const pending = [];
         const assigned = new Map();
         const diagnostics = [];
@@ -162,6 +165,16 @@ test(
         let reconciles = 0;
         let restarting = false;
         const server = createServer(async (req, res) => {
+            if (host && req.headers.authorization === "Bearer " + employee) {
+                if (req.url !== "/api/v1/me") return res.writeHead(404).end();
+                return res.end(
+                    JSON.stringify({
+                        accountId: scope.user,
+                        email: "viewer@example.test",
+                        workspaces: [{ workspaceId: workspace, name: "local", role: "VIEWER", permissions: [] }],
+                    }),
+                );
+            }
             assert.equal(req.headers.authorization, `Bearer ${token}`);
             const parts = req.url.split("/");
             const op = parts.at(-1);
@@ -447,10 +460,23 @@ test(
         assert.ok(complete.get(b.attemptId).manifest.artifacts.every((hash) => files.has(hash)));
         assert.deepEqual(report, exported);
         assert.equal((await call("cancel", cancel)).ok, false);
-        const c = assignment(30000);
+        const c = assignment(host ? 100000 : 30000);
         pending.push(c);
         await call("resume");
         await until(async () => (await call("status")).data.running === 1);
+        if (host) {
+            const current = async () => {
+                const { data } = await call("status");
+                const live = data.slots.find((s) => s.attempt === c.attemptId);
+                assert.equal(live.state, "running");
+                return [String(agent.pid), live.attempt, String(live.generation), String(live.slot)];
+            };
+            const expected = await current();
+            await reattach({ host, root, profile, origin, employee, scope, expected });
+            assert.deepEqual(await current(), expected);
+            assert.equal(assigned.size, 3);
+            console.log("PASS Tauri SIGKILL, same Agent PID and running Attempt, generation and slot after reopen");
+        }
         agent.kill("SIGKILL");
         await resumedExit;
         await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
@@ -604,3 +630,115 @@ test(
             assert.ok(!logs.join("").includes(value));
     },
 );
+
+test("supervisor loss leaves an occupied quarantined slot across restart", { timeout: 85000 }, async (t) => {
+    const profile = await mkdtemp(join(tmpdir(), "vq-supervisor-"));
+    const dir = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug");
+    const script = "export default async () => {}";
+    const task = {
+        script,
+        sha256: digest(script),
+        timeoutMs: 30000,
+        title: "lost supervisor",
+        data: {},
+        nonce: randomUUID(),
+        jobId: randomUUID(),
+        attemptId: randomUUID(),
+        leaseToken: randomUUID(),
+        fencingToken: "1",
+    };
+    const attempt = join(profile, "execution/attempts", task.attemptId);
+    let claims = 0;
+    let presence = 0;
+    let killed = false;
+    const forbidden = [];
+    let agent;
+    const server = createServer(async (req, res) => {
+        assert.equal(req.headers.authorization, "Bearer " + token);
+        const op = req.url.split("/").at(-1);
+        for await (const _ of req) {
+            /* consume request */
+        }
+        const send = (v) => res.end(JSON.stringify(v));
+        if (op === "presence") {
+            presence++;
+            return send({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", quota: 1 });
+        }
+        if (op === "claims" && ++claims === 1) return send(task);
+        if (op === "activate" && !killed) {
+            assert.ok(req.url.endsWith("/" + task.attemptId + "/activate"));
+            // Interrupt our fixture's child at the activation boundary, before
+            // the Worker receives START. A missing process is not a drain proof.
+            const ready = JSON.parse(await readFile(join(attempt, "prepared.json")));
+            assert.equal(ready.attempt_id, task.attemptId);
+            assert.equal(ready.nonce, task.nonce);
+            const pid = ready.supervisor_pid;
+            const stat = await readFile("/proc/" + pid + "/stat", "utf8");
+            const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+            assert.equal(Number(fields[1]), agent.pid);
+            assert.equal(Number(fields[19]), ready.supervisor_start);
+            process.kill(pid, "SIGKILL");
+            killed = true;
+            return send({
+                phase: "RUNNING",
+                capacity: "HELD",
+                cancel: false,
+                serverTime: new Date().toISOString(),
+                expiresAt: new Date(Date.now() + 30000).toISOString(),
+                receipt: null,
+            });
+        }
+        forbidden.push(op);
+        return res.writeHead(409).end();
+    });
+    t.after(async () => {
+        if (agent && agent.exitCode === null && !agent.signalCode) {
+            const exit = once(agent, "exit");
+            agent.kill("SIGTERM");
+            await exit;
+        }
+        server.closeAllConnections();
+        server.close();
+        await rm(profile, { recursive: true, force: true });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const env = {
+        ...process.env,
+        VERIQ_SERVER: "http://127.0.0.1:" + server.address().port,
+        VERIQ_PROFILE: profile,
+        VERIQ_USER: scope.user,
+        VERIQ_TOKEN_FILE: join(profile, "token"),
+        VERIQ_SUPERVISOR: join(dir, "veriq-supervisor"),
+        VERIQ_LIMIT: "1",
+    };
+    delete env.VERIQ_OFFLINE_PACKAGE;
+    await writeFile(env.VERIQ_TOKEN_FILE, token, { mode: 0o600 });
+    for (let boot = 0; boot < 2; boot++) {
+        const before = presence;
+        agent = spawn(join(dir, "veriq-agent"), [], { env, stdio: "ignore" });
+        const exit = once(agent, "exit");
+        await until(async () => presence > before && (await readdir(profile)).includes("agent.sock"));
+        const blocked = await until(async () => {
+            const { data } = await ipc(profile, "status");
+            return data?.online && data.quarantined === 1 && data;
+        });
+        assert.equal(killed, true);
+        assert.equal(blocked.reason, "stop_unconfirmed");
+        assert.equal(blocked.available, 0);
+        assert.equal(blocked.slots[0].attempt, task.attemptId);
+        assert.equal(blocked.slots[0].state, "quarantined");
+        assert.equal(blocked.slots[0].reason, "stop_unconfirmed");
+        assert.equal((await ipc(profile, "resume")).data.available, 0);
+        await sleep(2300);
+        assert.equal((await ipc(profile, "status")).data.quarantined, 1);
+        assert.ok(!(await readdir(attempt)).includes("stopped.json"));
+        // The Agent can exit, but must withhold a successful stop receipt.
+        const stop = await ipc(profile, "stop");
+        assert.equal(stop.ok, false);
+        assert.equal(stop.data?.stopped, undefined);
+        assert.equal((await exit)[0], 0);
+        assert.equal(claims, 1);
+        assert.deepEqual(forbidden, []);
+    }
+});

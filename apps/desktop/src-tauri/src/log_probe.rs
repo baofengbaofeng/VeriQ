@@ -4,7 +4,9 @@ use tauri::{AppHandle, plugin::Builder};
 #[tauri::command]
 pub(super) fn collect_diagnostics(app: AppHandle, lines: Vec<String>) {
     println!("RENDERER {}", serde_json::to_string(&lines).unwrap());
-    app.exit(0);
+    if std::env::var("VERIQ_REATTACH_PROBE").as_deref() != Ok("kill") {
+        app.exit(0);
+    }
 }
 
 #[tauri::command]
@@ -26,7 +28,9 @@ fn native_console() {
             .starts_with("http://127.0.0.1:")
     );
     veriq_telemetry::init();
-    let init = if std::env::var("VERIQ_REPORT_HOST_TEST").is_ok() {
+    let init = if std::env::var_os("VERIQ_REATTACH_PROBE").is_some() {
+        include_str!("../../../../tests/integration/desktop/reattach-probe.js")
+    } else if std::env::var("VERIQ_REPORT_HOST_TEST").is_ok() {
         include_str!("../../../../tests/integration/desktop/reports-probe.js")
     } else if std::env::var("VERIQ_CONNECTION_PROBE").as_deref() == Ok("1") {
         include_str!("../../../../tests/integration/desktop/connection-probe.js")
