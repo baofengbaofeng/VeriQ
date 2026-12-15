@@ -186,5 +186,6 @@ export function controlLoad() {
         recording("1000-repeat", 1000),
         recording("5000", 5000, true),
         recording("200-repeat", 200),
+        recording("5000-repeat", 5000, true),
     ];
 }

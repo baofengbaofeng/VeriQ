@@ -59,7 +59,7 @@ const control = controlLoad();
 assert.deepEqual(control, load("linux-control.json"));
 assert.deepEqual(
     control.map((s) => s.completed),
-    [104, 1840, 6900, 9200, 0, 1840],
+    [104, 1840, 6900, 9200, 0, 1840, 0],
 );
 assert.deepEqual(control[2].abort.statusCounts, { 409: 9 });
 assert.equal(control[2].abort.peakConfirmed, 2000);
@@ -104,6 +104,23 @@ assert.equal(peak.abort.ramp.claims, ramp.running + ramp.activated);
 assert.equal(peak.abort.ramp.activations, peak.abort.ramp.claims);
 assert.equal(ramp.occupied, 4 * peak.abort.ramp.activations);
 assert.equal(ramp.frozen, 0);
+const second = control[6];
+const retry = matrix.controlLoad.rampRepeat;
+assert.ok(existsSync(join(root, retry.sample)));
+assert.equal(second.devices, 5000);
+assert.equal(second.abort.peakConfirmed, null);
+assert.equal(second.abort.round, 0);
+assert.deepEqual(second.abort.completedWindows, []);
+assert.deepEqual(second.abort.statusCounts, { 409: 10 });
+assert.equal(second.abort.ramp.heartbeatFailures, 10);
+assert.equal(second.abort.ramp.activations, retry.running + retry.activated + retry.stopping);
+assert.equal(second.abort.ramp.claims, second.abort.ramp.activations);
+assert.equal(second.completed, retry.receipts);
+assert.equal(second.bytesPerCompletion, null);
+assert.equal(retry.heldReservations, 4 * (retry.running + retry.activated));
+assert.equal(retry.quarantinedReservations, 4 * retry.stopping);
+assert.equal(retry.occupied, retry.heldReservations + retry.quarantinedReservations);
+assert.equal(retry.frozen, 0);
 const stopped = matrix.controlLoad.interrupted;
 assert.equal(stopped.devices, control[2].devices);
 assert.equal(stopped.completedCycles, control[2].rows.length);

@@ -593,5 +593,34 @@
         "lockMs": 102360
       }
     ]
+  },
+  {
+    "devices": 5000,
+    "tasks": 10000,
+    "workspaces": 100,
+    "sha256": "c89f7b42e397da10f3eea86d139de678b915d257767b8da37b635675eac9fac6",
+    "completed": 0,
+    "artifactBytes": 0,
+    "bytesPerCompletion": null,
+    "rows": [],
+    "abort": {
+      "round": 0,
+      "peakConfirmed": null,
+      "ramp": {
+        "claims": 8146,
+        "activations": 8146,
+        "heartbeatFailures": 10,
+        "claimP95": 841.081
+      },
+      "elapsedMs": 366815.018,
+      "completedWindows": [],
+      "reconnectMs": null,
+      "requests": 83390,
+      "errors": 10,
+      "statusCounts": {
+        "409": 10
+      },
+      "failureRate": 0.0001199184554502938
+    }
   }
 ]
