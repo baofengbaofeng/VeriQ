@@ -7,6 +7,21 @@ use tokio::sync::Semaphore;
 pub(super) const MAX_BYTES: i64 = 128 * 1024 * 1024;
 const CHUNK: i64 = 1024 * 1024;
 static ASSEMBLY: Semaphore = Semaphore::const_new(2);
+static WAITING: Semaphore = Semaphore::const_new(32);
+
+// Never keep a transaction or assembled bytes in the wait queue. In a completion
+// burst, wait briefly for the two memory-intensive assembly slots before returning 503.
+async fn assembly_slot<'a>(
+    running: &'a Semaphore,
+    waiting: &Semaphore,
+    budget: Duration,
+) -> Result<tokio::sync::SemaphorePermit<'a>> {
+    let _ticket = waiting.try_acquire().map_err(|_| BUSY)?;
+    tokio::time::timeout(budget, running.acquire())
+        .await
+        .map_err(|_| BUSY)?
+        .map_err(|_| BUSY)
+}
 
 pub(super) use protocol::UploadDeclaration as Declaration;
 fn valid_hash(hash: &str) -> bool {
@@ -255,10 +270,12 @@ async fn assemble(store: &storage::Store, u: &Upload, hash: &str) -> Result<Vec<
 
 async fn seal(r: &Request<'_>, aid: &str, hash: &str, u: Upload) -> Result<Response> {
     checked(u.offset == u.total, CONFLICT)?;
-    let _permit = ASSEMBLY.try_acquire().map_err(|_| BUSY)?;
-    let bytes = assemble(&r.app.store, &u, hash).await?;
     let key = format!("{}/{aid}/{hash}", u.workspace);
-    r.app.store.put(&key, &bytes).await?;
+    {
+        let _permit = assembly_slot(&ASSEMBLY, &WAITING, Duration::from_secs(1)).await?;
+        let bytes = assemble(&r.app.store, &u, hash).await?;
+        r.app.store.put(&key, &bytes).await?;
+    }
     let mut tx = r.app.pool.begin().await?;
     let mut current = Upload::load(&mut tx, r, aid, hash).await?;
     checked(current.pk == u.pk && current.chunks == u.chunks, CONFLICT)?;
@@ -323,6 +340,45 @@ pub(super) async fn cleanup(app: &App) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn assembly_bursts_have_bounded_wait_and_preserve_the_memory_limit() {
+        let running = Semaphore::new(2);
+        let waiting = Semaphore::new(1);
+        let budget = Duration::from_secs(1);
+        let first = assembly_slot(&running, &waiting, budget).await.unwrap();
+        let second = assembly_slot(&running, &waiting, budget).await.unwrap();
+        assert_eq!(running.available_permits(), 0);
+        assert_eq!(
+            assembly_slot(&running, &waiting, Duration::from_millis(1))
+                .await
+                .unwrap_err()
+                .0,
+            503
+        );
+        assert_eq!(waiting.available_permits(), 1);
+        let third = assembly_slot(&running, &waiting, budget);
+        tokio::pin!(third);
+        tokio::select! {
+            biased;
+            _=&mut third=>panic!("assembly budget exceeded"),
+            _=tokio::task::yield_now()=>{}
+        }
+        assert_eq!(waiting.available_permits(), 0);
+        assert_eq!(
+            assembly_slot(&running, &waiting, budget)
+                .await
+                .unwrap_err()
+                .0,
+            503
+        );
+        drop(first);
+        let permit = third.await.unwrap();
+        assert_eq!(waiting.available_permits(), 1);
+        assert_eq!(running.available_permits(), 0);
+        drop((second, permit));
+        assert_eq!(running.available_permits(), 2);
+    }
+
     #[test]
     fn reject_invalid_plans_and_offsets() {
         let item = || Declaration {
