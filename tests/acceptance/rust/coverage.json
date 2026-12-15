@@ -1,18 +1,21 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
-  "revision": "c68c427738db310e5d17d0a7025ca448595d54ae",
+  "revision": "b3212ccaead8bb96e2b62b3047efc32f8c12db4e",
   "release": "BLOCKED",
   "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],
   "environment": {
     "local": "Debian Linux x86_64, 4 vCPU, 16 GiB cgroup, MySQL 8.4.13, FILE and RustFS S3 on loopback",
     "browser": "Node 24.22.3, Playwright 1.65.0, Chromium 158.0.8127.18, trusted local fixtures with Chromium sandbox disabled",
     "desktop": "Tauri 2 under Xvfb with WebKitGTK 2.52 from locally extracted libraries",
-    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49504792762",
-    "nativeCIScope": "Supervisor tests at 49ef9ea on Windows Server 2025 and macOS 15. The macOS provider covers controlled processes only."
+    "nativeSmoke": "tests/integration/runtime/native-agent.test.mjs",
+    "databaseTests": "Five ignored Rust tests on a new migrated test database and the plan test on veriq_plans_test. PostgreSQL test uses the packaged API, a dedicated MySQL schema and a temporary loopback PostgreSQL container.",
+    "controlCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49511895276",
+    "nativeCI": "https://github.com/baofengbaofeng/VeriQ/actions/runs/49510912495",
+    "nativeCIScope": "Windows Server 2025 and macOS 15 at 56a0e4f passed the Supervisor, offline browser, Agent IPC and CLI smoke tests. macOS covers controlled processes only. Linux at that revision correctly rejected a stale stop sequence. The test fixture was corrected at b3212cc."
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
-    "packagedRepeat": "At 9e69824 the Server and Runtime archives completed the previous 11-attempt scenario. The new Server package was also checked for schema, API, MCP and Web startup.",
+    "packagedRepeat": "Replayed 12 attempts using the packaged Server and Runtime with the corrected fixture. The final Server archive adds checkpoint and replay commands, with a byte-identical server executable. Rechecked migrations, doctor, MCP and Web startup.",
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
@@ -20,6 +23,8 @@
     "slotsFlag": "VERIQ_TEST_DEVICE_SLOTS=2",
     "browser": ["CANCELLED", "PASSED", "FAILED", "PASSED", "ERROR", "PASSED", "PASSED"],
     "controlFixtures": ["FAILED", "ERROR", "CANCELLED", "ERROR", "INCOMPLETE"],
+    "capturePolicy": "VERIQ_RECORD_VIDEO=1 on the isolated Agent. Video is off by default.",
+    "storedArtifacts": 16,
     "receipts": 11,
     "externalShutdownReviews": 1,
     "pools": 5,
@@ -29,18 +34,34 @@
     "inboxCursorReplay": "tests/integration/server/stream.mjs",
     "dependencyOutage": "tests/integration/distributed/outage.mjs"
   },
+  "recovery": {
+    "script": "tests/integration/distributed/recovery.sh",
+    "tool": "deploy/recovery/veriq-recovery",
+    "source": "Separate 9-attempt fixture, schema v2, MySQL 8.4.13, versioned RustFS bucket, signed full backup and checkpoint. All instances on one Linux machine.",
+    "target": "Fresh socket-only MySQL and a new FILE root. Recovery kept all pools frozen. No production traffic or external credentials.",
+    "verifiedObjects": 10,
+    "verifiedBytes": 59045,
+    "attempts": 9,
+    "receipts": 8,
+    "poolsFrozen": 5,
+    "occupied": 0,
+    "binlogFiles": 2,
+    "rowChanges": 2,
+    "wrongPairRejectedBeforeCreate": true,
+    "limitations": "Signed checkpoint boundaries only. Dedicated quiesced ROW source, DML only, no schema changes or log resets. RPO and RTO not certified."
+  },
   "requirements": {
     "R01": ["tests/integration/assets/http.mjs", "邀请、重置、角色、显示名、成员查询和会话失效", "外部 OAuth 身份提供方、组织管理和完整权限矩阵"],
     "R02": ["tests/integration/assets/journey.rs", "导入、修订、锚点和覆盖", "各格式大文件与解析超时的端到端回归"],
     "R03": ["tests/integration/runtime/full-stack.mjs", "真实录制、断言、编译及不可变数据依赖", "完整编辑器、审批流和调试统计对照"],
-    "R04": ["crates/server/assets/src", "MySQL 只读数据源、版本和凭据隔离", "PostgreSQL、Oracle、MongoDB 真库与离线驱动安装"],
+    "R04": ["tests/integration/assets/postgres.sh", "MySQL 8.4 与 PostgreSQL 17.12 只读数据源、快照版本、工作区与凭据隔离", "Oracle 和 MongoDB 真库与离线驱动安装"],
     "R05": ["tests/integration/server/control.mjs", "个人设备、指定成员共享、运行中撤权、凭据许可、竞争领取、重试、降额和过期隔离", "多主机大规模资源竞争和能力探测"],
-    "R06": ["tests/integration/runtime/full-stack.mjs", "步骤、截图、Trace、手工验证、缺陷复测及历史看板", "视频、完整报告视图及大体积证据分块恢复"],
+    "R06": ["tests/integration/runtime/full-stack.mjs", "步骤、截图、Trace、按设备启用 WebM 视频、证据缺失与断言失败独立记录、手工验证、缺陷复测及历史看板", "完整报告视图、视频资源预算及大体积证据分块恢复"],
     "R07": ["apps/desktop/src-tauri", "Linux 原生登录、主页、并发面板与暂停恢复", "其他平台等价宿主、未接入的云端命令、编辑持久化与升级"],
-    "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头运行、签名校验、断线重放", "跨平台密钥库和真实断网重启后的完整回传"],
+    "R08": ["tests/integration/runtime/agent.test.mjs", "Linux 无头执行、签名校验与重放，已接入 Windows Credential Manager 和 macOS Keychain 读取", "系统密钥库轮换与真实断网重启后的完整回传"],
     "R09": ["crates/server/intelligence/tests/journey.rs", "私有会话、模型流、审批和预算的回环验证", "外部模型、完整工具权限与真实流式中断验证"],
     "R10": ["crates/server/delivery/src/tests.rs", "SMTP、Webhook 回环、CLI、MCP 与 SSE 实现", "真实邮件认证、Git 和受限日志源"],
-    "R11": ["deploy/recovery/veriq-recovery", "第一版 FILE 备份恢复、升级至第二版并重复迁移、四类 Linux 调试包签名和校验", "S3 版本恢复、binlog 回放、生产签名、公证、安装升级卸载"],
+    "R11": ["deploy/recovery/veriq-recovery", "FILE、版本化 S3 至隔离 FILE 恢复、跨日志轮转回放、第二版重复迁移、四类 Linux 调试包签名和校验", "异机恢复、S3 写回、正式签名、公证、安装升级卸载"],
     "R12": ["tests/visual/observations.json", "中英文、主题、时区及原界面基准", "完整可访问性、缩放、多语言帮助与各原生 WebView 复核"]
   },
   "faultGroups": [
@@ -59,9 +80,9 @@
     "M0": "原版复拍两处像素差异。新协议固定数据复核 9 个状态，修复后 9 个结构一致，1 张图仍有像素差异。完整权限矩阵待复核。",
     "M1": "Linux 构建、数据库、日志与协议测试已运行。完整契约覆盖和所有安装环境待验。",
     "M2": "主旅程在 Linux 上通过。各阶段中断恢复仍需逐一验证。",
-    "M3": "Agent 仅支持 Linux x86_64。尚无 Windows 11 和 macOS 全栈结果。",
+    "M3": "Linux x64、Windows x64、macOS x64/arm64 已接入 Agent、本地控制、平台停止证明与资源采样。Windows 11 和 macOS 整体验收延期。",
     "M4": "主旅程通过接口和浏览器测试。各 R 项的剩余范围见 requirements。",
-    "M5": "同机双进程已验证。双主机、L3/L4、对象存储灾备与负载档位待验。",
+    "M5": "同机双进程已验证。同机已恢复版本化 S3 对象并回放两个 binlog 文件。双主机、L3/L4 和负载档位仍有缺口。",
     "M6": "全量故障、性能、UI05、LOG04、签名公证及安装升级验收未通过。按附录 B 保留原知识库和 README。"
   },
   "performance": {
@@ -71,6 +92,6 @@
     "P04": "短测有超出延时目标的轮次。缺少四个规模及重连、集中完成负载。",
     "P05": "采集部分资源样本，缺少同条件对照和中型档稳定负载。",
     "P06": "调试版 95 秒复核 30 份回执，优化构建 232 秒复核 94 份回执和证据。23 个窗口内存中位数从 12.79 升至 14.11 MiB，需排查。168 小时验证延期。",
-    "P07": "已演练 FILE 恢复。UI05、对象版本和异机灾备仍待验。"
+    "P07": "已演练 FILE、S3 固定版本至 FILE 恢复和 MySQL 检查点回放。UI05 和异机灾备仍待验。"
   }
 }

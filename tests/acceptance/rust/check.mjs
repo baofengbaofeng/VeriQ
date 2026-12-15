@@ -2,8 +2,8 @@
 // node tests/acceptance/rust/check.mjs [directory-of-packages trusted-public-key]
 import assert from "node:assert/strict";
 import { createHash, verify } from "node:crypto";
-import { createReadStream, existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 
 const load = (name) => JSON.parse(readFileSync(join(import.meta.dirname, name), "utf8"));
 const matrix = load("coverage.json");
@@ -23,6 +23,14 @@ for (const [path, observed, pending] of Object.values(matrix.requirements)) {
     assert.ok(observed && pending && existsSync(join(root, path)), path);
 }
 for (const [, , , path, scope] of matrix.faultGroups) assert.ok(scope && existsSync(join(root, path)), path);
+assert.ok(existsSync(join(root, matrix.environment.nativeSmoke)));
+const recovery = matrix.recovery;
+for (const path of [recovery.script, recovery.tool]) assert.ok(existsSync(join(root, path)));
+assert.ok(recovery.wrongPairRejectedBeforeCreate);
+assert.ok(recovery.binlogFiles >= 2 && recovery.rowChanges >= 2);
+assert.ok(recovery.verifiedBytes > 0 && recovery.verifiedObjects > 0);
+assert.ok(recovery.poolsFrozen > 0 && recovery.occupied === 0);
+assert.equal(recovery.receipts + 1, recovery.attempts);
 const journey = matrix.journey;
 assert.equal(
     journey.receipts + journey.externalShutdownReviews,
@@ -59,6 +67,8 @@ for (const sample of [probe.idleOptimized.before, probe.idleOptimized.after]) {
     assert.ok(sample.agentOneCorePercent >= 0 && sample.agentRssMiB.count >= 60);
     assert.ok(sample.agentRssMiB.max >= sample.agentRssMiB.p99);
 }
+assert.equal(probe.optimizedSoak.completed, probe.optimizedSoak.checked);
+assert.equal(probe.optimizedSoak.soak.fullDuration, probe.optimizedSoak.soak.elapsedMs >= 168 * 3600000);
 assert.equal(probe.shortSoak.completed, probe.shortSoak.verifiedReceipts);
 assert.equal(probe.shortSoak.fullDuration, probe.shortSoak.elapsedMs >= 168 * 3600000);
 assert.equal(probe.statusQueryAfterRestartMs.after.length, 3);
@@ -71,6 +81,8 @@ for (const info of Object.values(kits.products)) {
     assert.match(info.sha256, /^[a-f0-9]{64}$/);
     if (!directory) continue;
     const archive = join(directory, info.file);
+    assert.equal(info.file, basename(info.file));
+    assert.equal(statSync(archive).size, info.bytes);
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(archive)) hash.update(chunk);
     assert.equal(hash.digest("hex"), info.sha256);
