@@ -3,18 +3,29 @@
 use super::*;
 use std::{collections::BTreeSet, sync::LazyLock};
 
-static SCHEMA: LazyLock<Option<jsonschema::Validator>> = LazyLock::new(|| {
+static SCHEMA: LazyLock<Option<jsonschema::Validator>> =
+    LazyLock::new(|| schema("ResourceDocumentV1"));
+static ADAPTER: LazyLock<Option<jsonschema::Validator>> =
+    LazyLock::new(|| schema("AuthAdapterConfigV1"));
+fn schema(name: &str) -> Option<jsonschema::Validator> {
     let mut schema: Value = serde_json::from_str(include_str!(
         "../../../../packages/contracts/schemas/platform-v1.schema.json"
     ))
     .ok()?;
-    schema["$ref"] = json!("#/$defs/ResourceDocumentV1");
+    schema["$ref"] = json!(format!("#/$defs/{name}"));
     jsonschema::options()
         .should_validate_formats(true)
         .with_pattern_options(jsonschema::PatternOptions::fancy_regex().backtrack_limit(20_000))
         .build(&schema)
         .ok()
-});
+}
+pub fn validate_adapter(value: &Value) -> Result<()> {
+    let schema = ADAPTER.as_ref().ok_or(bad("SCHEMA_UNAVAILABLE"))?;
+    if !portable(value, 0) || !schema.is_valid(value) {
+        return Err(INVALID);
+    }
+    Ok(())
+}
 
 fn portable(value: &Value, depth: usize) -> bool {
     if depth > 64 {

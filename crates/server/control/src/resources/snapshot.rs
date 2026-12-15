@@ -165,7 +165,7 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
     let mut edges = vec![];
     if !dependencies.is_empty() {
         let ids: Vec<i64> = dependencies.iter().map(|d| d.get("draft_id")).collect();
-        let mut bodies=query("SELECT id,content,document_hash FROM authoring_drafts WHERE workspace_id=? AND id IN (SELECT pk FROM JSON_TABLE(?,'$[*]' COLUMNS(pk BIGINT PATH '$')) AS selected)").bind(a.w).bind(json!(ids)).fetch_all(db).await?
+        let mut bodies=query("SELECT id,content,document_hash FROM authoring_drafts WHERE workspace_id=? AND id IN (SELECT pk FROM JSON_TABLE(?,'$[*]' COLUMNS(pk BIGINT PATH '$')) AS selected)").bind(a.w).bind(json!(ids)).fetch_all(&mut *db).await?
             .into_iter().map(|r|(r.get::<i64,_>("id"),r)).collect::<BTreeMap<_,_>>();
         for v in dependencies {
             let body = bodies
@@ -180,7 +180,19 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
             )?);
         }
     }
+    let mut adapters = BTreeMap::new();
+    for item in &assets {
+        for adapter in environment_identity::pins(db, a.w, wid, item, false).await? {
+            adapters.insert(
+                adapter["versionId"].as_str().ok_or(INVALID)?.to_owned(),
+                adapter,
+            );
+        }
+    }
     let mut input = json!({"schemaVersion":"1.0","workspaceId":wid,"engineVersion":VERSION,"entryCaseVersionIds":entries,"assets":assets});
+    if !adapters.is_empty() {
+        input["authAdapters"] = json!(adapters.into_values().collect::<Vec<_>>());
+    }
     let hash = veriq_assets::editor_hash(&input);
     input["sourceHash"] = json!(hex::encode(&hash));
     input["validationTarget"] = json!({"resourceId":rid,"versionId":candidate,"revision":rev});

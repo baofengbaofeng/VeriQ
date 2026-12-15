@@ -59,6 +59,7 @@ if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then
     node tests/e2e/browser/journeys/rust-workspaces.mjs
     node tests/e2e/browser/journeys/rust-requirements.mjs
     node tests/e2e/browser/journeys/rust-resources.mjs
+    node tests/e2e/browser/journeys/rust-environment.mjs
 fi
 node tests/integration/server/model-stream.mjs
 node tests/contracts/logging/live.mjs

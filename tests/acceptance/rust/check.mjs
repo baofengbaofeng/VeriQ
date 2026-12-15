@@ -437,6 +437,23 @@ assert.equal(
 assert.ok(
     spec.paths[editorResource + "/versions/{versionId}/compiled-source"].get.responses[200].content["text/plain"],
 );
+const vaultPath = "/api/v1/workspaces/{wid}/credentials";
+for (const route of [vaultPath, vaultPath + "/{ref}/versions"]) {
+    const operation = spec.paths[route].post;
+    const input = operation.requestBody.content["application/json"].schema;
+    assert.equal(input.properties.value.writeOnly, true);
+    assert.equal(input.properties.allowedIdentityIds.uniqueItems, true);
+    assert.equal(input.additionalProperties, false);
+    const output = operation.responses[201].content["application/json"].schema;
+    assert.equal(output.additionalProperties, false);
+    assert.equal(output.properties.value, undefined);
+    assert.equal(output.properties.secretRef.maxLength, draftSchema.Key.maxLength);
+}
+assert.ok(
+    spec.paths["/api/v1/workspaces/{wid}/auth-adapters"].post.requestBody.content[
+        "application/json"
+    ].schema.properties.configuration.$ref.endsWith("/AuthAdapterConfigV1"),
+);
 const docs = matrix.documentImport;
 for (const path of [
     upload.script,
@@ -450,6 +467,8 @@ for (const path of [
     drafts.validator,
     drafts.compiler,
     drafts.publisher,
+    drafts.identity,
+    drafts.identityConsole,
     drafts.snapshot,
     drafts.sources,
     matrix.schemaUpgrade.script,

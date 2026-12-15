@@ -243,7 +243,14 @@ impl Context<'_> {
             body,
             dependencies,
         } = request;
-        readable(&key, if kind == "REQUIREMENT" { 160 } else { 100 })?;
+        readable(
+            &key,
+            if matches!(kind.as_str(), "CREDENTIAL" | "REQUIREMENT") {
+                160
+            } else {
+                100
+            },
+        )?;
         readable(&title, 200)?;
         if key.trim() != key
             || body.to_string().len()

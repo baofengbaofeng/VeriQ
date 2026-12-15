@@ -1113,6 +1113,89 @@ path("patch", api + "account/preferences", "session", {
         }),
     );
 }
+{
+    const adapters = ws + "auth-adapters",
+        credentials = ws + "credentials",
+        versions = credentials + "/{ref}/versions";
+    const uuid = { type: "string", format: "uuid" },
+        flag = { type: "boolean" },
+        ref = { type: "string", maxLength: 160, pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$" };
+    const text = { type: "string", maxLength: 100, pattern: "\\S" };
+    const fields = {
+        page: { type: "integer", minimum: 1, maximum: 1000000 },
+        size: { type: "integer", minimum: 1, maximum: 100 },
+        q: { type: "string", maxLength: 512 },
+        versionId: uuid,
+        revoked: flag,
+    };
+    const list = (route, props) => {
+        path("get", route);
+        for (const [name, schema] of Object.entries({ ...fields, ...props })) {
+            paths[route].get.parameters.push({ name, in: "query", required: false, schema });
+        }
+    };
+    const obj = (properties) => ({
+        type: "object",
+        properties,
+        required: Object.keys(properties),
+        additionalProperties: false,
+    });
+    const value = {
+        type: "object",
+        minProperties: 1,
+        propertyNames: text,
+        properties: Object.fromEntries(
+            ["username", "password", "token", "apiKey"].map((name) => [name, { ...text, maxLength: 32768 }]),
+        ),
+        additionalProperties: true,
+        writeOnly: true,
+    };
+    const allowedIdentityIds = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: text };
+    const secret = { value, allowedIdentityIds };
+    const configuration = {
+        $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/AuthAdapterConfigV1",
+    };
+    const sort = (fields) => ({
+        type: "string",
+        pattern: "^(" + fields + "):(asc|desc)(,(" + fields + "):(asc|desc))*$",
+    });
+    list(credentials, { sort: sort("createdAt|revoked"), identityId: text, secretRef: ref, distinctRef: flag });
+    list(adapters, {
+        sort: sort("createdAt|revoked|kind"),
+        kind: { enum: ["HTTP_BEARER", "HTTP_SESSION", "BROWSER_SSO"] },
+    });
+    path("post", adapters, "session", obj({ configuration }), "201");
+    path("post", credentials, "session", obj({ secretRef: ref, ...secret }), "201");
+    path("post", versions, "session", obj(secret), "201");
+    const revoke = versions + "/{id}/revoke",
+        disable = adapters + "/{id}/revoke";
+    for (const route of [revoke, disable])
+        path("post", route, "session", { type: "object", additionalProperties: false });
+    const adapter = obj({
+        workspaceId: uuid,
+        versionId: uuid,
+        configuration,
+        contentHash: { type: "string", pattern: "^[0-9a-f]{64}$" },
+        revoked: flag,
+    });
+    const summary = obj({
+        secretRef: ref,
+        versionId: uuid,
+        allowedIdentityIds,
+        revoked: flag,
+        createdAt: { type: "string", format: "date-time" },
+    });
+    for (const [route, schema, status] of [
+        [credentials, summary, 201],
+        [versions, summary, 201],
+        [adapters, adapter, 201],
+        [revoke, summary, 200],
+        [disable, adapter, 200],
+    ]) {
+        paths[route].post.responses[status].content = { "application/json": { schema } };
+    }
+    for (const route of [versions, revoke]) paths[route].post.parameters.find((p) => p.name === "ref").schema = ref;
+}
 for (const name of ["logout", "desktop/authorize"]) path("post", api + name);
 for (const name of ["devices", "devices/{id}/quota", "compilations/{id}", "runs/{id}"]) path("get", ws + name);
 const sha256 = { type: "string", pattern: "^[0-9a-f]{64}$" };

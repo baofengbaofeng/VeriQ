@@ -374,6 +374,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     }
     resources::handle(&mut tx,r,&a,wid,tail).await?
  },
+ (_, [route @ ("credentials"|"auth-adapters"),tail @ ..])=>environment_identity::handle(&mut tx,r,&a,wid,route,tail).await?,
  (_,["service-accounts",tail @ ..])=>service_accounts::handle(&mut tx,r,&a,wid,tail).await?,
  ("GET"|"PUT",["role-policy"])=>policy::handle(&mut tx,r,&a,wid).await?,
  ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),

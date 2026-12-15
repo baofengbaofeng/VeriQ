@@ -54,7 +54,7 @@ fn may_edit(a: &Access, kind: &str) -> Result<()> {
 fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 200 && !name.chars().any(char::is_control)
 }
-fn valid_key(key: &str) -> bool {
+pub(super) fn valid_key(key: &str) -> bool {
     (1..=160).contains(&key.len())
         && key.bytes().enumerate().all(|(i, c)| {
             c.is_ascii_alphabetic()
@@ -222,6 +222,7 @@ pub(super) async fn save(
         (pk, (*rid).to_string(), true)
     };
     if write {
+        environment_identity::pins(&mut tx, a.w, wid, &content, true).await?;
         snapshot::dependencies(&mut tx, a.w, pk, &content, true).await?;
         query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(revision.checked_add(1).ok_or(INVALID)?).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *tx).await?;

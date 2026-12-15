@@ -105,6 +105,8 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/resource-version-options"
         }
         ["workspaces", _, "resources"] => "/api/v1/workspaces/{id}/resources",
+        ["workspaces", _, "credentials"] => "/api/v1/workspaces/{id}/credentials",
+        ["workspaces", _, "auth-adapters"] => "/api/v1/workspaces/{id}/auth-adapters",
         ["workspaces", _, "devices"] => "/api/v1/workspaces/{id}/devices",
         ["workspaces", _, "assets", "check-dataset"] => {
             "/api/v1/workspaces/{id}/assets/check-dataset"
@@ -178,6 +180,12 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "jobs", _, "validation-receipt"] => {
             "/api/v1/workspaces/{id}/jobs/{id}/validation-receipt"
         }
+        ["workspaces", _, "credentials", _, "versions"] => {
+            "/api/v1/workspaces/{id}/credentials/{ref}/versions"
+        }
+        ["workspaces", _, "auth-adapters", _, "revoke"] => {
+            "/api/v1/workspaces/{id}/auth-adapters/{id}/revoke"
+        }
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
         ["workspaces", _, "compilations", _] => "/api/v1/workspaces/{id}/compilations/{id}",
         ["workspaces", _, "runs", _] => "/api/v1/workspaces/{id}/runs/{id}",
@@ -230,6 +238,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ] => "/api/v1/workspaces/{id}/resources/{id}/versions/{versionId}/compiled-source/files",
         ["workspaces", _, "resources", _, "versions", _] => {
             "/api/v1/workspaces/{id}/resources/{id}/versions/{versionId}"
+        }
+        ["workspaces", _, "credentials", _, "versions", _, "revoke"] => {
+            "/api/v1/workspaces/{id}/credentials/{ref}/versions/{id}/revoke"
         }
         _ => "unknown",
     }

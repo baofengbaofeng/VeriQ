@@ -312,3 +312,125 @@ assert.deepEqual(await call(b, detail + "/versions/" + firstCase.id, token), fir
 console.log(
     "PASS managed editor compiler, snapshot dependencies, proof scoping, stale publish denial, immutable history and failed validation",
 );
+
+const credentialPath = base + "/credentials";
+const adapterPath = base + "/auth-adapters";
+const secretRef = ("cred_" + randomUUID()).padEnd(160, "z");
+const rawSecret = randomUUID();
+const credential = { secretRef, value: { token: rawSecret }, allowedIdentityIds: ["employee"] };
+const configuration = { kind: "HTTP_BEARER", identityPath: "/whoami", identityPointer: "/identity" };
+const listCredentials = (filter = "") => call(a, credentialPath + "?secretRef=" + secretRef + filter, token);
+assert.equal((await listCredentials()).total, 0);
+for (const invalid of [
+    { value: { token: " " } },
+    { value: {} },
+    { value: { apiKey: null } },
+    { allowedIdentityIds: [""] },
+    { secretRef: secretRef + "x" },
+    { allowedIdentityIds: ["employee", "employee"] },
+    { secretRef: " " },
+    { unknown: true },
+]) {
+    await call(a, credentialPath, token, { ...credential, ...invalid }, 422);
+}
+await call(a, credentialPath, viewer, credential, 403);
+await call(a, credentialPath, viewer, undefined, 403);
+await call(a, adapterPath, viewer, { configuration }, 403);
+await call(a, adapterPath, token, { configuration: { ...configuration, token: rawSecret } }, 422);
+assert.equal((await listCredentials()).total, 0);
+const created = await call(b, credentialPath, token, credential, 201);
+assert.ok(!JSON.stringify(created).includes(rawSecret));
+assert.equal(created.secretRef, secretRef);
+assert.equal(created.revoked, false);
+await call(a, credentialPath, token, credential, 409);
+const rotations = credentialPath + "/" + secretRef + "/versions";
+for (const invalid of [
+    { value: { token: " " }, allowedIdentityIds: ["employee"] },
+    { value: { password: 3 }, allowedIdentityIds: ["employee"] },
+    { value: { username: " " }, allowedIdentityIds: ["employee"] },
+    { value: { customLogin: { tenant: 1 } }, allowedIdentityIds: [] },
+    credential,
+])
+    await call(a, rotations, token, invalid, 422);
+assert.deepEqual((await listCredentials()).items, [created]);
+for (const query of [
+    "?versionId=invalid",
+    "?sort=revoked:asc,revoked:desc",
+    "?sort=key:asc",
+    "?kind=HTTP_SESSION",
+    "?size=101",
+    "?unknown=1",
+])
+    await call(b, credentialPath + query, token, undefined, 422);
+const rotated = await call(
+    b,
+    rotations,
+    token,
+    { value: { username: "employee", password: randomUUID() }, allowedIdentityIds: ["employee"] },
+    201,
+);
+assert.notEqual(rotated.versionId, created.versionId);
+const versionsPage = await listCredentials("&sort=revoked:asc,createdAt:desc");
+assert.deepEqual(versionsPage.items, [rotated, created]);
+assert.equal((await listCredentials("&identityId=elsewhere")).total, 0);
+assert.equal((await listCredentials("&distinctRef=true")).total, 1);
+assert.equal((await listCredentials("&versionId=" + created.versionId)).items[0].versionId, created.versionId);
+assert.equal((await call(b, credentialPath.replace(ws, other), token)).total, 0);
+const identity = await call(b, adapterPath, token, { configuration }, 201);
+assert.equal(identity.workspaceId, ws);
+assert.deepEqual(identity.configuration, configuration);
+assert.equal(
+    identity.contentHash,
+    createHash("sha256")
+        .update(JSON.stringify(canonical(configuration)))
+        .digest("hex"),
+);
+assert.equal((await call(a, adapterPath + "?kind=HTTP_SESSION", token)).total, 0);
+assert.deepEqual((await call(a, adapterPath + "?revoked=false&kind=HTTP_BEARER&size=1", token)).items, [identity]);
+const environment = { kind: "ENVIRONMENT", name: "QA environment", key: "qa_" + randomUUID() };
+const role = {
+    roleKey: "reader",
+    authAdapterVersionId: identity.versionId,
+    secretRef,
+    secretVersionId: created.versionId,
+    allowedIdentityIds: ["employee"],
+};
+const envBody = (role) => ({
+    ...environment,
+    content: { kind: "ENVIRONMENT", document: { schemaVersion: "1.0", ...documentSamples.ENVIRONMENT, roles: [role] } },
+});
+for (const invalid of [
+    { secretVersionId: randomUUID() },
+    { authAdapterVersionId: randomUUID() },
+    { secretRef: "wrong" },
+    { allowedIdentityIds: ["other"] },
+]) {
+    await call(a, root, token, envBody({ ...role, ...invalid }), 422);
+}
+await call(b, root.replace(ws, other), token, envBody(role), 422);
+const env = await call(a, root, token, envBody(role), 201);
+const envPath = root + "/" + env.id;
+const validated = await validate(envPath);
+const revokeCredential = rotations + "/" + created.versionId + "/revoke";
+await call(a, revokeCredential, viewer, {}, 403);
+assert.equal((await call(b, revokeCredential, token, {})).revoked, true);
+await call(a, envPath + "/publish", token, validated, 422);
+assert.equal((await versions(envPath)).total, 0);
+assert.deepEqual((await listCredentials("&revoked=false")).items, [rotated]);
+await update(
+    a,
+    envPath + "/draft",
+    "PUT",
+    { revision: 1, content: envBody({ ...role, secretVersionId: rotated.versionId }).content },
+    200,
+);
+const environmentVersion = await publish(envPath, await validate(envPath));
+assert.ok(!JSON.stringify(environmentVersion).includes(rawSecret));
+assert.equal(environmentVersion.content.document.roles[0].secretVersionId, rotated.versionId);
+const revokedAdapter = await call(b, adapterPath + "/" + identity.versionId + "/revoke", token, {});
+assert.equal(revokedAdapter.revoked, true);
+assert.equal((await call(a, adapterPath + "?revoked=false", token)).total, 0);
+assert.deepEqual((await call(a, adapterPath + "?revoked=true", token)).items, [revokedAdapter]);
+await call(b, envPath + "/validation-preview", token, undefined, 422);
+assert.equal((await versions(envPath)).total, 1);
+console.log("PASS environment version pins, encrypted credential rotation, revocation, adapter integrity and scope");

@@ -6,6 +6,7 @@ mod client_audit;
 mod device_access;
 mod documents;
 mod employees;
+mod environment_identity;
 mod evidence;
 mod invitations;
 mod jobs;
