@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 const root = resolve(import.meta.dirname, "..");
 const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
 const target = "x86_64-unknown-linux-gnu";
-const optionNames = ["product", "out", "key", "archive", "bin", "desktop", "supervisor", "browsers", "web"];
+const optionNames = ["product", "out", "key", "archive", "bin", "desktop", "supervisor", "browsers", "web", "verified"];
 const {
     positionals: [command],
     values: opts,
@@ -27,7 +27,7 @@ if (opts.help) {
     console.log(`Build or verify a Linux x64 candidate archive
 
   node distribution/release.mjs build --product PRODUCT --key PRIVATE.pem --out DIRECTORY
-      [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR]
+      [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR] [--verified NEW_DIRECTORY]
   node distribution/release.mjs verify --archive ARCHIVE.tar.gz --key PUBLIC.pem [--out NEW_DIRECTORY]
 
 PRODUCT is cli, runtime, server or desktop. Build reads frozen Cargo and pnpm
@@ -155,6 +155,7 @@ function cargoInventory(manifest, roles, stage, components) {
             target,
             "--manifest-path",
             manifest,
+            ...(roles.includes("veriq-server") ? ["--features", "veriq-server/s3"] : []),
         ]),
     );
     const packages = new Map(meta.packages.map((p) => [p.id, p]));
@@ -246,7 +247,7 @@ function javascript(packages, stage, components) {
     assert(compiled.script?.length, "no emitted compiler output");
 }
 
-function browsers(stage, components) {
+function browsers(stage, components, headed) {
     const base = opts.browsers ?? process.env.PLAYWRIGHT_BROWSERS_PATH;
     assert(base, "--browsers or PLAYWRIGHT_BROWSERS_PATH is required");
     const inventory = read(join(stage, "engines/node_modules/playwright-core/browsers.json"));
@@ -258,10 +259,11 @@ function browsers(stage, components) {
             "chrome-headless-shell-linux64/LICENSE.headless_shell",
         ],
         ["ffmpeg", "1013", "ffmpeg-1013", "COPYING.LGPLv2.1"],
+        ...(headed ? [["chromium", "1254", "chromium-1254", "chrome-linux64/ABOUT"]] : []),
     ]) {
         const record = inventory.browsers.find((b) => b.name === name);
         assert.equal(record.revision, revision);
-        if (name === "chromium-headless-shell") assert.equal(record.browserVersion, "158.0.8127.18");
+        if (name.startsWith("chromium")) assert.equal(record.browserVersion, "158.0.8127.18");
         tree(join(base, folder), join(stage, "engines/browsers", folder), ["DEPENDENCIES_VALIDATED"]);
         copy(join(base, folder, license), join(stage, "licenses", name, basename(license)));
         components.set(`pkg:generic/${name}@${revision}`, {
@@ -307,11 +309,14 @@ function stageProduct(product, stage) {
         let path = join(bin, role);
         if (role === "veriq-supervisor" && opts.supervisor) path = opts.supervisor;
         if (role === "veriq-desktop") path = opts.desktop ?? join(root, desktopCrate, "target/release", role);
-        const launch = role === "veriq-supervisor" || role === "veriq-compiler";
-        copy(path, join(stage, launch ? "libexec" : "bin", role), 0o755);
+        const launch = ["veriq-supervisor", "veriq-compiler", "veriq-desktop"].includes(role);
+        const executableDir = role === "veriq-desktop" ? "engines/packages/desktop" : launch ? "libexec" : "bin";
+        copy(path, join(stage, executableDir, role), 0o755);
         if (launch) {
             directory(join(stage, "bin"));
-            fs.writeFileSync(join(stage, "bin", role), wrapper, { mode: 0o755 });
+            fs.writeFileSync(join(stage, "bin", role), wrapper.replace("$root/libexec/", `$root/${executableDir}/`), {
+                mode: 0o755,
+            });
         }
     }
     if (packages.length) {
@@ -324,9 +329,14 @@ function stageProduct(product, stage) {
         assert(fs.existsSync(join(web, "index.html")), "missing web build");
         tree(web, join(stage, "web"));
         tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
+        tree(join(root, "deploy/recovery"), join(stage, "deploy/recovery"));
+        copy(join(root, "deploy/standalone/start.sh"), join(stage, "deploy/standalone/start.sh"), 0o755);
+    }
+    if (product === "desktop") {
+        tree(join(root, "desktop/recorder"), join(stage, "engines/packages/desktop/recorder"));
     }
     if (product === "runtime" || product === "desktop") {
-        browsers(stage, components);
+        browsers(stage, components, product === "desktop");
         tree(join(root, "database/sqlite/runtime"), join(stage, "migrations/runtime"));
     }
     const inventory = [...components.keys()].sort().map((purl) => {
@@ -398,9 +408,9 @@ function checkArchive(path, key, work) {
         collect(stage).filter((item) => item.path !== "manifest.json"),
         manifest.files,
     );
-    if (command === "verify" && opts.out) {
-        assert(!fs.existsSync(opts.out), "installation path already exists");
-        fs.renameSync(stage, opts.out);
+    if (destination) {
+        assert(!fs.existsSync(destination), "installation path already exists");
+        fs.renameSync(stage, destination);
     }
     console.log(`Verified ${basename(path)} with ${manifest.files.length} files`);
 }
@@ -441,7 +451,8 @@ function build(work) {
     for (const suffix of [".sha256", ".sig", ""]) copy(path + suffix, join(opts.out, basename(path) + suffix));
 }
 
-const parent = command === "verify" && opts.out ? dirname(resolve(opts.out)) : tmpdir();
+const destination = command === "verify" ? opts.out : opts.verified;
+const parent = destination ? dirname(resolve(destination)) : tmpdir();
 const work = fs.mkdtempSync(join(parent, "veriq-release-"));
 try {
     if (command === "build" && opts.out && opts.key) build(work);
