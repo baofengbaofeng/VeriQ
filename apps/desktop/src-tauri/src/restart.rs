@@ -90,6 +90,7 @@ fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Rec
         "VERIQ_WORKER",
         "VERIQ_RECORD_VIDEO",
         "VERIQ_RECORD_DOWNLOADS",
+        "VERIQ_LOCAL_RETENTION_DAYS",
         "VERIQ_TRUSTED_TESTS",
     ] {
         if let Some(value) = env::var_os(name) {

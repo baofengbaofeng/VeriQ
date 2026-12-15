@@ -12,6 +12,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -506,10 +507,25 @@ test(
         assert.equal(reconciles, 0);
         assert.equal(complete.has(expired), false);
         candidate = undefined;
-        const lastExit = start();
+        // Age only this disposable profile with the Agent stopped. A signed
+        // offline run and the interrupted attempt must keep their payloads.
+        const database = join(profile, "database/runtime.db");
+        const fixture = new DatabaseSync(database);
+        try {
+            fixture.exec("UPDATE attempt_journal SET updated_at=datetime('now','-32 days')");
+        } finally {
+            fixture.close();
+        }
+        const lastExit = start({ VERIQ_LOCAL_RETENTION_DAYS: "30" });
         await until(() => reconciles === 2);
         await until(async () => !(await call("status")).data.slots.some((slot) => slot.attempt === expired));
         assert.equal(complete.has(expired), false);
+        const retired = join(attempts, b.attemptId);
+        await until(async () => !(await readdir(retired)).includes("evidence"));
+        const kept = await readdir(retired);
+        assert.ok(kept.includes("logs") && kept.includes("stopped.json"));
+        assert.ok((await readdir(join(attempts, offlineId))).includes("evidence"));
+        assert.ok((await readdir(join(attempts, expired))).includes("workspace"));
         const stopped = JSON.parse(await readFile(join(attempts, expired, "stopped.json")));
         assert.equal(stopped.outcome, "INCOMPLETE");
         assert.equal(assigned.size, 3);
@@ -530,6 +546,17 @@ test(
         const bytes = await readFile(join(profile, "database", `maintenance-${backupId}.db`));
         assert.equal(bytes.subarray(0, 15).toString(), "SQLite format 3");
         assert.equal((await lastExit)[0], 0);
+        const audit = new DatabaseSync(database, { readOnly: true });
+        try {
+            const summary = audit.prepare("SELECT phase,receipt,cleanup_state FROM attempt_journal WHERE attempt=?");
+            assert.deepEqual({ ...summary.get(b.attemptId) }, {
+                phase: "CLOSED", receipt: b.attemptId, cleanup_state: "CLEANED",
+            });
+            assert.equal(summary.get(expired).cleanup_state, "KEPT");
+            assert.equal(summary.get(offlineId).cleanup_state, "KEPT");
+        } finally {
+            audit.close();
+        }
         assert.ok(!logs.join("").includes(token));
         assert.equal(activationTraces.size, 3, "Distinct attempts must not reuse trace contexts");
         const lines = logs.join("").split("\n");

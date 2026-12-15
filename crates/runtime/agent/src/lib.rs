@@ -83,6 +83,7 @@ struct Coordinator {
     retry: HashMap<Uuid, Instant>,
     in_flight: Option<(String, Claim)>,
     next_claim: Instant,
+    disk_retry: Option<Instant>,
     idle_backoff: u64,
     journal_empty: bool,
     presence: Option<JoinHandle<Result<Presence>>>,
@@ -107,6 +108,8 @@ impl Coordinator {
             Some("offline")
         } else if self.rotation.is_some() {
             Some("credential_rotation")
+        } else if self.disk_retry.is_some() {
+            Some("disk")
         } else if self.paused {
             Some("paused")
         } else if records.iter().any(|r| r.phase == "QUARANTINED") {
@@ -268,6 +271,27 @@ impl Coordinator {
         }
         Ok(())
     }
+    async fn tick_with_disk_backoff(&mut self) -> Result<()> {
+        if self.disk_retry.is_some_and(|until| Instant::now() >= until) {
+            self.disk_retry = None;
+        }
+        match self.tick().await {
+            Err(error) if journal::is_full(&error) => {
+                // Keep IPC, renewals and already-running work alive. A pending
+                // claim remains durable for exact replay after space returns.
+                if self.disk_retry.is_none() {
+                    tracing::warn!(target:"veriq.runtime",source="agent",event="journal.full");
+                }
+                let deadline = Instant::now() + Duration::from_secs(30);
+                self.disk_retry = Some(deadline);
+                self.next_claim = self.next_claim.max(deadline);
+                self.journal_empty = false;
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
     async fn tick(&mut self) -> Result<()> {
         self.refresh().await?;
         self.usage.poll();
@@ -390,7 +414,7 @@ impl Coordinator {
                         return Ok(Some(receipt));
                     }
                 },
-                _=timer.tick()=>self.tick().await?,
+                _=timer.tick()=>self.tick_with_disk_backoff().await?,
             }
         }
         Ok(None)
@@ -450,6 +474,7 @@ pub async fn run() -> Result<()> {
     if let Some(path) = env::var_os("VERIQ_OFFLINE_PACKAGE") {
         return offline::run(root, db, PathBuf::from(path)).await;
     }
+    let retention = journal::cleanup::configured()?;
     let token = profile::token()?;
     let api = Api::new(env::var("VERIQ_SERVER")?, token)?;
     let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
@@ -549,6 +574,7 @@ pub async fn run() -> Result<()> {
         retry: HashMap::new(),
         in_flight: None,
         next_claim: now,
+        disk_retry: None,
         idle_backoff: 1,
         journal_empty: false,
         presence: None,
@@ -559,8 +585,17 @@ pub async fn run() -> Result<()> {
         quota: presence.quota,
         offline_upload: None,
     };
+    let cleanup = retention
+        .map(|days| journal::cleanup::start(agent.rt.db.clone(), agent.rt.root.clone(), days));
     let result = agent.serve(commands, stop).await;
+    let cleanup = cleanup.map(|(stop, task)| {
+        let _ = stop.send(());
+        task
+    });
     agent.shutdown().await;
+    if let Some(task) = cleanup {
+        task.await?;
+    }
     if let Some(receipt) = result? {
         receipt.finish(&agent).await;
     }

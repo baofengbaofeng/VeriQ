@@ -284,6 +284,8 @@ for (const key of [
     "download",
     "limits",
     "video",
+    "localCleanup",
+    "cleanupMigration",
     "videoTest",
     "captureBudget",
     "retention",

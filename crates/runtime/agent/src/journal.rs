@@ -9,7 +9,19 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
+pub(crate) mod cleanup;
 mod maintenance;
+
+// Only a reported storage limit is recoverable here. Integrity, permission
+// and other SQLite errors still stop the owner.
+pub(crate) fn is_full(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        if let Some(e) = cause.downcast_ref::<std::io::Error>() {
+            return matches!(e.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded);
+        }
+        matches!(cause.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::Database(db)) if db.code().as_deref()==Some("13"))
+    })
+}
 
 #[derive(Clone)]
 pub struct Journal(pub SqlitePool, pub(crate) SqlitePool);
@@ -70,7 +82,7 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
-        ensure!((0..=4).contains(&version), "unsupported runtime schema");
+        ensure!((0..=5).contains(&version), "unsupported runtime schema");
         if version < 2 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
@@ -88,6 +100,13 @@ impl Journal {
         if version < 4 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0004_offline_receipts/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        if version < 5 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0005_local_cleanup/state.sql"
             ))
             .execute(&mut *tx)
             .await?;
@@ -237,12 +256,54 @@ mod tests {
     use crate::profile;
     use serde_json::json;
     #[tokio::test]
+    async fn full_journal_never_half_reserves_or_loses_the_previous_receipt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let db = Journal::open(&root).await?;
+        sqlx::query(
+            "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started,receipt)
+            VALUES(1,'old','{}','CLOSED','now','accepted')",
+        )
+        .execute(&db.0)
+        .await?;
+        let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+            .fetch_one(&db.0)
+            .await?;
+        sqlx::query(&format!("PRAGMA max_page_count={pages}"))
+            .execute(&db.0)
+            .await?;
+        let request = serde_json::json!({"payload":"x".repeat(256*1024)}).to_string();
+        let full = db.reserve(1, &request).await.unwrap_err();
+        assert!(
+            is_full(&full.context("reservation")),
+            "expected SQLITE_FULL"
+        );
+        assert!(db.pending().await?.is_none());
+        assert!(!is_full(&db.reserve(1, "not-json").await.unwrap_err()));
+        sqlx::query("PRAGMA max_page_count=100000")
+            .execute(&db.0)
+            .await?;
+        db.reserve(1, &request).await?;
+        assert_eq!(db.pending().await?, Some((1, request)));
+        let receipt: String =
+            sqlx::query_scalar("SELECT receipt FROM attempt_journal WHERE attempt='old'")
+                .fetch_one(&db.1)
+                .await?;
+        assert_eq!(receipt, "accepted");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v3_offline_receipts_migrate_once_and_keep_original_server_identity() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
         let db = Journal::open(&root).await?;
-        sqlx::raw_sql("DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;
+        sqlx::raw_sql("DROP INDEX local_cleanup_due;
+           ALTER TABLE attempt_journal DROP COLUMN cleanup_at;
+           ALTER TABLE attempt_journal DROP COLUMN cleanup_state;
+           DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;
            INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}','CLOSED','now'),(1,'b','{}','CLOSED','now');
            INSERT INTO offline_queue(package,attempt,digest,report,receipt) VALUES
            ('one','a','hash',json_object('manifest',json_object('artifacts',json_array(1))),'original'),

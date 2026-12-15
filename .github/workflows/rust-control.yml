@@ -154,6 +154,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
       - run: cargo build --locked -p veriq-supervisor -p veriq-agent -p veriq
+      - run: cargo test --locked -p veriq-runtime-agent --lib journal::
       # Measure admission before the crash fixtures exercise repeated browser launches.
       - run: node --test tests/integration/runtime/native-agent.test.mjs
       - run: node --test tests/fault-injection/worker/isolated.test.mjs
