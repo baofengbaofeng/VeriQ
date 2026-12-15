@@ -57,6 +57,41 @@ const data = {
     [`${base}/runtimes/${runtime.id}`]: runtime,
     "/notifications": { ...paged(), unreadCount: 0, readThrough: "0", deliveryThrough: "0", deliveryRevision: "0" },
 };
+// Same fixed identities as the original capture. The control service currently
+// omits the employee display name, system role and personal sharing fields.
+// Leave these absent so the strict comparison exposes changes to the UI.
+function controlResponse(path, current) {
+    const membership = { workspaceId: workspace.id, name: workspace.name, role: workspace.role };
+    const list = (item) => ({ items: [item], page: 1, size: 10, total: 1 });
+    if (path === "/me") {
+        if (guest.includes(current)) return { status: 401, json: { code: "AUTHENTICATION_REQUIRED" } };
+        return {
+            json: {
+                accountId: user.id,
+                email: user.email,
+                createdAt: user.createdAt,
+                expiresAt: "2026-12-03T12:30:00Z",
+                workspaces: [membership],
+            },
+        };
+    }
+    if (path === "/setup") return { json: { initialized: current !== "/setup" } };
+    if (path === "/account/preferences") return { json: { timeZone: "UTC", sorts: {} } };
+    if (path === "/workspaces") return { json: list(membership) };
+    if (path === base) return { json: membership };
+    if (path === `${base}/devices`)
+        return {
+            json: list({
+                runtimeId: runtime.id,
+                name: runtime.name,
+                online: false,
+                engineId: "0.1",
+                quota: 1,
+                revision: 1,
+            }),
+        };
+}
+
 async function serve(route, dist, state) {
     const request = route.request();
     const url = new URL(request.url());
@@ -65,6 +100,10 @@ async function serve(route, dist, state) {
         const path = url.pathname.slice(7);
         const error = (status, code) => route.fulfill({ status, json: { code, message: code } });
         if (request.method() !== "GET") return error(405, "METHOD_NOT_ALLOWED");
+        if (state.control) {
+            const response = controlResponse(path, state.route);
+            if (response) return route.fulfill(response);
+        }
         if (path === "/auth/session" && guest.includes(state.route)) return error(401, "UNAUTHENTICATED");
         if (path === "/notifications/stream") return route.fulfill({ status: 204 });
         if (path.endsWith(`/${runtime.id}`) && !Object.hasOwn(data, path)) return error(404, "NOT_FOUND");
@@ -112,7 +151,7 @@ async function deviceJourney(page, profile, capture, state) {
     await capture(page, profile, "device-empty", "Release empty filtered page");
 }
 
-export async function captureWeb({ playwright, root, clock, profiles, environment, capture }) {
+export async function captureWeb({ playwright, root, clock, profiles, environment, capture, control = false }) {
     const dist = resolve(root, "web/dist");
     const pages = await readFile(resolve(root, "tests/e2e/WEB-PAGES.md"), "utf8");
     const routes = [...pages.matchAll(/^\| `(\/[^\x60]*)`/gm)].map((m) => m[1]);
@@ -136,7 +175,7 @@ export async function captureWeb({ playwright, root, clock, profiles, environmen
                 reducedMotion: "reduce",
             });
             page.setDefaultTimeout(30000);
-            const state = { loading: Promise.withResolvers() };
+            const state = { control, loading: Promise.withResolvers() };
             await page.route("**/*", (route) => serve(route, dist, state));
             await page.clock.setFixedTime(new Date(clock));
             await page.addInitScript(({ language, theme }) => {
@@ -147,7 +186,7 @@ export async function captureWeb({ playwright, root, clock, profiles, environmen
                 console.error("pageerror", state.route, error.message);
                 errors.push(state.route);
             });
-            for (const route of profile === profiles[0] ? inventory : primary) {
+            for (const route of !control && profile === profiles[0] ? inventory : primary) {
                 state.route = route;
                 const path = route.replace(/:\w+/, runtime.id);
                 await page.goto(origin + path, { waitUntil: "networkidle" });
@@ -162,7 +201,7 @@ export async function captureWeb({ playwright, root, clock, profiles, environmen
                 const name = route.slice(1).replace(/:\w+/, "missing").replaceAll("/", "-") || "root";
                 await capture(page, profile, name, `Navigate ${route}`);
                 if (profile !== profiles[0]) continue;
-                if (route === "/runtimes") await deviceJourney(page, profile, capture, state);
+                if (!control && route === "/runtimes") await deviceJourney(page, profile, capture, state);
                 if (route === "/login") {
                     await page.keyboard.press("Tab");
                     await page.keyboard.press("Enter");

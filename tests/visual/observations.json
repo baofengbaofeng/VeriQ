@@ -20,6 +20,61 @@
             }
         ]
     },
+    "webControl": {
+        "revision": "9e69824b4f536ae767adec971b9ed008fff78581",
+        "scope": "Nine Web states from the Server package web bundle with fixed control-plane responses. Other routes and the live API are outside this comparison.",
+        "capture": "node tests/visual/capture.mjs web-control . <new-directory>",
+        "compare": "node tests/visual/compare.mjs web-control <new-directory>",
+        "result": "BLOCKED",
+        "observations": "All four sign-in views matched. The language menu differed only in pixels. Device views changed in both pixels and structure. The projected account and runtime data do not preserve the administration menu, employee name, personal ownership, sharing controls or last-seen time.",
+        "states": {
+            "login-en-light-1280-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "language-menu-en-light-1280-1x": {
+                "pngMatches": false,
+                "structureMatches": true,
+                "differentPixels": 34
+            },
+            "runtimes-en-light-1280-1x": {
+                "pngMatches": false,
+                "structureMatches": false,
+                "differentPixels": 9260
+            },
+            "login-zh-dark-1440-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-zh-dark-1440-1x": {
+                "pngMatches": false,
+                "structureMatches": false,
+                "differentPixels": 9717
+            },
+            "login-zh-light-1024-1x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-zh-light-1024-1x": {
+                "pngMatches": false,
+                "structureMatches": false,
+                "differentPixels": 8673
+            },
+            "login-en-dark-1280-2x": {
+                "pngMatches": true,
+                "structureMatches": true,
+                "differentPixels": 0
+            },
+            "runtimes-en-dark-1280-2x": {
+                "pngMatches": false,
+                "structureMatches": false,
+                "differentPixels": 31862
+            }
+        }
+    },
     "desktop": {
         "scope": "Electron 45.3.1 source workbench in Xvfb. Tray creation and hide then menu restore exercised with KDE selected. Browser OAuth uses the local issuer and an isolated keyring.",
         "deviceAndEnroll": "Chromium renderer with a fixed offline state projection for controls hidden in source mode.",

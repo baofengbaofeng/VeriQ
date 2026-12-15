@@ -13,8 +13,10 @@ import { captureDesktop } from "./desktop/scenarios/workbench.mjs";
 import { capturePanel } from "./desktop/scenarios/panel.mjs";
 
 const [target, directory, output] = process.argv.slice(2);
-if (!["web", "desktop", "panel"].includes(target) || !directory || !output) {
-    throw Error("Usage: node tests/visual/capture.mjs web|desktop|panel <built source root> <new output directory>");
+if (!["web", "web-control", "desktop", "panel"].includes(target) || !directory || !output) {
+    throw Error(
+        "Usage: node tests/visual/capture.mjs web|web-control|desktop|panel <built source root> <new output directory>",
+    );
 }
 const root = resolve(directory);
 const require = createRequire(join(root, "web/package.json"));
@@ -143,6 +145,6 @@ async function capture(page, profile, name, interaction) {
     console.log(key);
 }
 
-const run = { web: captureWeb, desktop: captureDesktop, panel: capturePanel }[target];
-await run({ playwright, root, clock, profiles, environment, capture });
+const run = { web: captureWeb, "web-control": captureWeb, desktop: captureDesktop, panel: capturePanel }[target];
+await run({ playwright, root, clock, profiles, environment, capture, control: target === "web-control" });
 await writeFile(join(output, "inventory.json"), `${JSON.stringify({ environment, inventory }, null, 4)}\n`);

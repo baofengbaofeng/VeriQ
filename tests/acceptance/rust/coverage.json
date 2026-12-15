@@ -11,6 +11,7 @@
   },
   "journey": {
     "script": "tests/integration/distributed/verify.sh",
+    "packagedRepeat": "Same results using the verified Server and Runtime archives, including the bundled Node, compiler and Chromium.",
     "apiHosts": 1,
     "apiProcesses": 2,
     "storage": "S3",
@@ -54,7 +55,7 @@
     ["F28", "F29", "F30", "tests/integration/server/control.mjs", "已验证旧取消、双任务降额和面板竞态，原生前端重连待验"]
   ],
   "milestones": {
-    "M0": "现有基准可查。两处像素差异和完整权限矩阵待复核。",
+    "M0": "原版复拍两处像素差异。新协议固定数据复核 9 个状态，4 个登录页通过，语言菜单像素和 4 个设备页的结构及像素不一致。完整权限矩阵待复核。",
     "M1": "Linux 构建、数据库、日志与协议测试已运行。完整契约覆盖和所有安装环境待验。",
     "M2": "主旅程在 Linux 上通过。各阶段中断恢复仍需逐一验证。",
     "M3": "Agent 仅支持 Linux x86_64。尚无 Windows 11 和 macOS 全栈结果。",
