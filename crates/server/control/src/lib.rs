@@ -5,6 +5,7 @@ mod auth;
 mod client_audit;
 mod collection;
 mod console_plans;
+mod dashboard;
 mod defects;
 mod device_access;
 mod documents;

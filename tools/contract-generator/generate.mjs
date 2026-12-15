@@ -1718,6 +1718,11 @@ for (const op of [
         description:
             "Closing from READY_FOR_RETEST requires a linked passing retest. Reopening retains all previous retest records.",
     });
+    read("quality/dashboard", {
+        days: { type: "integer", enum: [7, 30, 90] },
+        period: { type: "string", enum: ["24H", "7D", "30D", "12M", "ALL"] },
+    }).description =
+        "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
     const stream = ws + "runs/{id}/events/stream";
     path("post", stream, "session", {
         type: "object",

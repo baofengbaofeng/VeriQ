@@ -36,7 +36,7 @@ struct History {
 }
 
 use collection::{envelope, order, pagination, selection};
-const STATE:&str="CAST(CASE WHEN COUNT(*)=COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) THEN 'FINISHED'
+pub(super) const STATE:&str="CAST(CASE WHEN COUNT(*)=COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) THEN 'FINISHED'
     WHEN t.cancelled=1 THEN 'CANCEL_REQUESTED' WHEN MAX(j.fence)>0 THEN 'RUNNING' ELSE 'QUEUED' END AS CHAR CHARACTER SET utf8mb4)";
 
 fn summary(where_clause: &str) -> String {

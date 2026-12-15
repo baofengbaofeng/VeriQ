@@ -358,6 +358,14 @@ try {
     );
     const trace = () => asset("get-trace", { id: requirement.id, historySize: 100 });
     const original = await trace();
+    const summary = await api(root + "quality/dashboard?period=30D");
+    assert.ok(summary.runs.failed >= 1);
+    assert.ok(summary.runs.passed >= 1);
+    assert.ok(summary.requirements.linked >= 1);
+    assert.equal(
+        summary.periodTrend.reduce((n, row) => n + row.failed, 0),
+        summary.runs.failed,
+    );
     const debug = {
         publicationId: publication.publicationId,
         requestId: randomUUID(),
@@ -390,6 +398,10 @@ try {
         404,
     );
     assert.deepEqual(await trace(), original);
+    const updated = await api(root + "quality/dashboard?period=30D");
+    assert.deepEqual(updated.runs, summary.runs);
+    assert.deepEqual(updated.defects, summary.defects);
+    console.log("PASS dashboard formal totals and failure trend exclude debug activity");
     const after = await asset("get-dashboard", { days: 7 });
     assert.deepEqual(after.totals.automated, dashboard.totals.automated);
     assert.deepEqual(after.totals.defects, dashboard.totals.defects);

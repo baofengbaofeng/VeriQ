@@ -196,6 +196,12 @@ for (const key of ["api", "queries", "integration", "browser"]) assert.ok(exists
         spec.paths[base + "/{id}/attachments/{attachmentId}"].get.responses[200].content["application/octet-stream"],
     );
 }
+for (const key of ["api", "integration", "browser"]) assert.ok(existsSync(join(root, matrix.dashboard[key])));
+assert.deepEqual(
+    spec.paths["/api/v1/workspaces/{wid}/quality/dashboard"].get.parameters.find((p) => p.name === "period").schema
+        .enum,
+    ["24H", "7D", "30D", "12M", "ALL"],
+);
 const reports = matrix.reports;
 for (const key of [
     "console",

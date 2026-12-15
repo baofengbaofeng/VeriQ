@@ -13468,6 +13468,71 @@
         }
       }
     },
+    "/api/v1/workspaces/{wid}/quality/dashboard": {
+      "get": {
+        "operationId": "get__api_v1_workspaces_wid_quality_dashboard",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                7,
+                30,
+                90
+              ]
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24H",
+                "7D",
+                "30D",
+                "12M",
+                "ALL"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace."
+      }
+    },
     "/api/v1/workspaces/{wid}/runs/{id}/events/stream": {
       "post": {
         "operationId": "post__api_v1_workspaces_wid_runs_id_events_stream",

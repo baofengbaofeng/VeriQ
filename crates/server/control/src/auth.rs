@@ -363,6 +363,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return documents::import(r,wid,&a).await
  },
+ ("GET",["quality","dashboard"])=>dashboard::read(&mut tx,a.w,r.query).await?,
  ("POST",["test-defects"])=>{
     checked(a.edit,FORBIDDEN)?;
     checked(r.query.is_empty(),INVALID)?;

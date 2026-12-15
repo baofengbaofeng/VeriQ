@@ -39,4 +39,25 @@ export async function checkDefect(page, workspace, failed) {
     await page.reload();
     await row.getByText(/^(In progress|处理中)$/).waitFor({ state: "visible" });
     console.log("PASS live React failed task to defect, file upload and download, state edit and reload");
+    const period = (key) => page.waitForResponse((r) => r.url().includes("/quality/dashboard?period=" + key));
+    const summary = period("30D");
+    await page.goto("/quality/dashboard?workspaceId=" + workspace);
+    const monthly = await (await summary).json();
+    assert.ok(monthly.manual.failed >= 1);
+    assert.ok(monthly.defects.inProgress >= 1);
+    await page.locator(".vq-quality-dashboard-card").nth(3).waitFor({ state: "visible" });
+    const hourly = period("24H");
+    await page
+        .locator(".vq-analytics-periods")
+        .getByRole("button", { name: /^24 (hours|小时)$/ })
+        .click();
+    const recent = await (await hourly).json();
+    assert.equal(recent.periodTrend.length, 24);
+    assert.deepEqual(recent.defects, monthly.defects);
+    await page
+        .locator('.vq-analytics-periods button[aria-pressed="true"]')
+        .filter({ hasText: /^24 (hours|小时)$/ })
+        .first()
+        .waitFor();
+    console.log("PASS live React quality dashboard, four summary panels and rolling 24-hour trend");
 }

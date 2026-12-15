@@ -473,6 +473,17 @@ export async function exercise({
             assert.equal(inbox.items.find((i) => i.runId === target.runId)?.outcome, expected);
         }
         assert.equal((await call(a, path + "/" + queued.runId, reader.token)).outcome, "UNSTABLE");
+        const quality = await call(a, base + "/quality/dashboard?period=7D", viewer);
+        assert.ok(quality.runs.unstable >= 1);
+        assert.equal(
+            quality.periodTrend.reduce((total, item) => total + item.unstable, 0),
+            quality.runs.unstable,
+        );
+        assert.equal(
+            quality.periodTrend.reduce((total, item) => total + item.runs, 0),
+            quality.runs.total,
+        );
+        console.log("PASS quality dashboard counts unstable runs once, independently of jobs and attempts");
         const reportRoot = path + "/" + queued.runId;
         const directoryPage = await call(
             a,

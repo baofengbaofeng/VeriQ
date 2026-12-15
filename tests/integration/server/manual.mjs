@@ -169,3 +169,5 @@ if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
 }
 const { checkDefects } = await import("./defects.mjs");
 await checkDefects({ call, root, a, b, token, actor, failed, child, unrelated, paused });
+const { checkQuality } = await import("./dashboard.mjs");
+await checkQuality({ call, a, b, root, token, actor });
