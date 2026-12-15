@@ -236,6 +236,23 @@ for (const verb of ["put", "delete"])
     assert.ok(memberApi[verb].requestBody.content["application/json"].schema.required.includes("expectedRevision"));
 for (const path of [matrix.memberRoles.source, matrix.memberRoles.test]) assert.ok(existsSync(join(root, path)));
 for (const key of ["source", "test", "browser"]) assert.ok(existsSync(join(root, matrix.rolePolicy[key])));
+for (const key of ["source", "cli", "test", "browser"])
+    assert.ok(existsSync(join(root, matrix.deploymentAccounts[key])));
+const serviceApi = "/api/v1/workspaces/{wid}/service-accounts";
+assert.equal(spec.paths[serviceApi].post.requestBody.content["application/json"].schema.properties.name.maxLength, 160);
+assert.deepEqual(
+    spec.paths[serviceApi + "/{id}/tokens"].post.requestBody.content["application/json"].schema.properties.purpose
+        .const,
+    "RUNTIME_ENROLLMENT",
+);
+const exchange = spec.paths["/api/v1/runtime/enrollments/service"].post;
+assert.deepEqual(exchange.security, [{ enrollment: [] }]);
+assert.deepEqual(exchange.requestBody.content["application/json"].schema.required, [
+    "name",
+    "sharedWithWorkspace",
+    "capabilities",
+]);
+assert.equal(exchange.responses["201"].content["application/json"].schema.properties.deviceToken.readOnly, true);
 const policy = spec.paths["/api/v1/workspaces/{wid}/role-policy"];
 assert.deepEqual(policy.put.requestBody.content["application/json"].schema.required, ["version", "roles"]);
 const roles = spec.components.schemas.WorkspaceRoleGrants.properties;
@@ -271,6 +288,7 @@ for (const path of [
     schema.notificationsMigration,
     schema.employeesMigration,
     schema.memberRolesMigration,
+    schema.rolePolicyMigration,
     schema.migration,
     schema.organization,
     schema.clientAudit,
@@ -285,8 +303,8 @@ for (const path of [
     schema.generationTest,
 ])
     assert.ok(existsSync(join(root, path)));
-assert.equal(schema.version, 13);
-assert.equal(schema.columns, 775);
+assert.equal(schema.version, 14);
+assert.equal(schema.columns, 799);
 const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + schema.version + "]"));
 for (const migration of [
@@ -298,6 +316,7 @@ for (const migration of [
     schema.notificationsMigration,
     schema.employeesMigration,
     schema.memberRolesMigration,
+    schema.rolePolicyMigration,
     schema.migration,
 ]) {
     assert.ok(manifest.includes(migration));

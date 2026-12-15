@@ -91,6 +91,7 @@ export function controlView(path: string, method: string, body: unknown) {
     if (
         /^\/workspaces\/[^/]+\/(?:members|invitations)(?:\/[^/]+)?$/.test(route) ||
         /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
+        /^\/workspaces\/[^/]+\/service-accounts(?:\/[^/]+\/(?:disable|tokens(?:\/[^/]+\/revoke)?))?$/.test(route) ||
         route === "/auth/invitations/accept" ||
         route === "/desktop/authorize" ||
         route === "/account/preferences" ||

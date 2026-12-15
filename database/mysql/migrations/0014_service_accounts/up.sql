@@ -1,0 +1,41 @@
+CREATE TABLE IF NOT EXISTS service_accounts (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    account_id BIGINT NOT NULL UNIQUE COMMENT 'Non-interactive principal with no employee session',
+    name VARCHAR(200) NOT NULL COMMENT 'Deployment account display name',
+    disabled TINYINT NOT NULL DEFAULT 0 COMMENT 'Permanently disabled' CHECK(disabled IN (0,1)),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Issuing administrator',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last administrator to change the account',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Last change in UTC',
+    UNIQUE (workspace_id,id),
+    INDEX idx_service_directory(workspace_id,disabled,created_at),
+    CONSTRAINT fk_service_workspace FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+    CONSTRAINT fk_service_identity FOREIGN KEY(account_id) REFERENCES accounts(id),
+    CONSTRAINT fk_service_creator FOREIGN KEY(created_by) REFERENCES accounts(id),
+    CHECK(CHAR_LENGTH(TRIM(name)) BETWEEN 1 AND 160)
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Deployment identities scoped to one workspace';
+
+CREATE TABLE IF NOT EXISTS service_enrollments (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Internal identity',
+    workspace_id BIGINT NOT NULL COMMENT 'Owning workspace',
+    service_id BIGINT NOT NULL COMMENT 'Issuing deployment account',
+    public_id VARCHAR(45) NOT NULL UNIQUE COMMENT 'Public identifier used for revocation',
+    token_hash BINARY(32) NOT NULL UNIQUE COMMENT 'SHA-256 of the single-use token',
+    issuer_revision BIGINT NOT NULL COMMENT 'Membership revision at issuance',
+    expires_at DATETIME(6) NOT NULL COMMENT 'Last valid instant excluded in UTC',
+    consumed_at DATETIME(6) NULL COMMENT 'Successful exchange time in UTC',
+    runtime_id BIGINT NULL COMMENT 'Device registered by this exchange',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'Soft deletion and revocation flag' CHECK(deleted IN (0,1)),
+    created_by BIGINT NOT NULL COMMENT 'Administrator who issued the token',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Creation time in UTC',
+    updated_by BIGINT NOT NULL COMMENT 'Last principal to consume or revoke',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT 'Last change in UTC',
+    UNIQUE (workspace_id,runtime_id),
+    INDEX idx_service_tokens(workspace_id,service_id,created_at),
+    CONSTRAINT fk_service_parent FOREIGN KEY(workspace_id,service_id) REFERENCES service_accounts(workspace_id,id),
+    CONSTRAINT fk_service_device FOREIGN KEY(workspace_id,runtime_id) REFERENCES runtimes(workspace_id,id),
+    CONSTRAINT fk_service_issuer FOREIGN KEY(workspace_id,created_by) REFERENCES memberships(workspace_id,account_id),
+    CHECK ((consumed_at IS NULL)=(runtime_id IS NULL))
+) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='Single-use device enrollment and revocation history';

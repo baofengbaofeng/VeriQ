@@ -19,6 +19,7 @@ mod retention;
 mod reviews;
 mod routes;
 mod runtime;
+mod service_accounts;
 mod setup;
 mod storage;
 mod uploads;
@@ -371,6 +372,7 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
         ("POST", ["login"]) => auth::login(r).await,
         ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
         (_, ["uploads", aid, hash]) => uploads::dispatch(r, aid, hash).await,
+        ("POST", ["runtime", "enrollments", "service"]) => service_accounts::enroll(r).await,
         (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
         ("GET", ["reports", attempt, "artifacts", hash]) => {
             storage::download(r, attempt, hash).await

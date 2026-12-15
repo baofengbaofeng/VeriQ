@@ -4,7 +4,7 @@ use auth::Access;
 
 const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.enrolled,d.last_seen,d.quota,d.revision,
  CAST(IFNULL(d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online,
- dp.owner_id,u.public_id AS owner,dp.member_ids,dp.workspace_access,dp.managed,dp.credential_delivery";
+ dp.owner_id,u.public_id AS owner,CAST(u.password_hash='SERVICE_DISABLED' AS SIGNED) AS machine,dp.member_ids,dp.workspace_access,dp.managed,dp.credential_delivery";
 const SCOPE:&str=" FROM runtimes d
  JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
  JOIN accounts u ON u.id=dp.owner_id
@@ -24,7 +24,7 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
         "engineId":v.get::<String,_>("engine"),"quota":v.get::<i32,_>("quota"),
         "revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0,
         "enrolled":v.get::<bool,_>("enrolled"),"ownerId":v.get::<String,_>("owner"),
-        "ownerType":"USER","canManage":own&&a.edit,
+        "ownerType":if v.get::<i64,_>("machine")==1 {"SERVICE_ACCOUNT"}else{"USER"},"canManage":own&&a.edit,
         "sharedWithWorkspace":v.get::<bool,_>("workspace_access"),"sharedWithUserIds":grants,
         "trustStatus":if v.get::<bool,_>("managed"){"MANAGED"}else{"USER_REGISTERED"},
         "allowCredentialDelivery":v.get::<bool,_>("credential_delivery"),

@@ -38,7 +38,9 @@ const MEMBER_ROLES: &str =
     include_str!("../../../../database/mysql/migrations/0012_member_roles/up.sql");
 const ROLE_POLICY: &str =
     include_str!("../../../../database/mysql/migrations/0013_role_policy/up.sql");
-const MIGRATIONS: [(i64, &str); 13] = [
+const SERVICE_ACCOUNTS: &str =
+    include_str!("../../../../database/mysql/migrations/0014_service_accounts/up.sql");
+const MIGRATIONS: [(i64, &str); 14] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -52,6 +54,7 @@ const MIGRATIONS: [(i64, &str); 13] = [
     (11, EMPLOYEES),
     (12, MEMBER_ROLES),
     (13, ROLE_POLICY),
+    (14, SERVICE_ACCOUNTS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -148,7 +151,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "44e9f0160c74d58cdc309a4cf81e0e66a26cc12fb19efc04c47c8ea87f779aa6",
+            == "289c5571cdbc22e9d31b6aa3d669456a7b63716a912ddd139e7f06ed8cd31e42",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

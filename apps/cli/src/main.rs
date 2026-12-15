@@ -1,4 +1,5 @@
 //! Browser-independent client. No credentials on the command line or stdout.
+mod enroll;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
@@ -12,6 +13,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Read a single-use service enrollment token from stdin. Create VERIQ_TOKEN_FILE.
+    Enroll {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        share_with_workspace: bool,
+    },
     /// Use VERIQ_EMPLOYEE_TOKEN_FILE or a scoped CI credential.
     Me,
     Devices {
@@ -167,11 +175,41 @@ async fn local(op: Local) -> Result<Value> {
     );
     Ok(out["data"].clone())
 }
+fn origin() -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
+    ensure!(
+        url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && (url.scheme() == "https"
+                || url.scheme() == "http" && url.host_str() == Some("127.0.0.1")),
+        "Use HTTPS or loopback HTTP"
+    );
+    Ok(url)
+}
+fn client() -> Result<reqwest::Client> {
+    let client = reqwest::Client::builder()
+        .retry(reqwest::retry::never())
+        .no_proxy()
+        .pool_max_idle_per_host(2)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    Ok(client)
+}
 async fn execute(op: Command) -> Result<Value> {
     let (route, data) = match op {
         Command::Local { command } => {
             return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
         }
+        Command::Enroll {
+            name,
+            share_with_workspace,
+        } => return enroll::run(name, share_with_workspace).await,
         Command::Me => ("me".into(), None),
         Command::Report {
             attempt,
@@ -255,22 +293,8 @@ async fn execute(op: Command) -> Result<Value> {
             Some(json!({"fencingToken":fence.to_string()})),
         ),
     };
-    let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
-    ensure!(
-        url.host_str().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && (url.scheme() == "https"
-                || url.scheme() == "http" && url.host_str() == Some("127.0.0.1")),
-        "Use HTTPS or loopback HTTP"
-    );
-    let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(2)
-        .pool_idle_timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
+    let url = origin()?;
+    let client = client()?;
     let target = url.join(&format!("/api/v1/{route}"))?;
     let req = if let Some(body) = data {
         client.post(target).json(&body)

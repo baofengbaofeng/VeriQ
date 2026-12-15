@@ -66,6 +66,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", "read-all"] => "/api/v1/notifications/read-all",
         ["notifications", "agent-seen"] => "/api/v1/notifications/agent-seen",
         ["notifications", "stream"] => "/api/v1/notifications/stream",
+        ["runtime", "enrollments", "service"] => "/api/v1/runtime/enrollments/service",
         ["auth", "invitations", "accept"] => "/api/v1/auth/invitations/accept",
         ["admin", "users"] => "/api/v1/admin/users",
         ["auth", "password-reset"] => "/api/v1/auth/password-reset",
@@ -89,6 +90,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", _] => "/api/v1/notifications/{id}",
         ["notifications", _, "read"] => "/api/v1/notifications/{id}/read",
         ["notifications", _, "accept"] => "/api/v1/notifications/{id}/accept",
+        ["workspaces", _, "service-accounts"] => "/api/v1/workspaces/{id}/service-accounts",
         ["workspaces", _, "role-policy"] => "/api/v1/workspaces/{id}/role-policy",
         ["workspaces", _, "invitations"] => "/api/v1/workspaces/{id}/invitations",
         ["admin", "users", _] => "/api/v1/admin/users/{id}",
@@ -125,6 +127,12 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "devices", _, "credential-delivery"] => {
             "/api/v1/workspaces/{id}/devices/{id}/credential-delivery"
         }
+        ["workspaces", _, "service-accounts", _, "disable"] => {
+            "/api/v1/workspaces/{id}/service-accounts/{id}/disable"
+        }
+        ["workspaces", _, "service-accounts", _, "tokens"] => {
+            "/api/v1/workspaces/{id}/service-accounts/{id}/tokens"
+        }
         ["workspaces", _, "members", _] => "/api/v1/workspaces/{id}/members/{id}",
         ["workspaces", _, "invitations", _] => "/api/v1/workspaces/{id}/invitations/{id}",
         ["workspaces", _, "devices", _, "quota"] => "/api/v1/workspaces/{id}/devices/{id}/quota",
@@ -146,6 +154,15 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/compilations/{id}/review"
         }
         ["uploads", _, _] => "/api/v1/uploads/{id}/{value}",
+        [
+            "workspaces",
+            _,
+            "service-accounts",
+            _,
+            "tokens",
+            _,
+            "revoke",
+        ] => "/api/v1/workspaces/{id}/service-accounts/{id}/tokens/{id}/revoke",
         _ => "unknown",
     }
 }

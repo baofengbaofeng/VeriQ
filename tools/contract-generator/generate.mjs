@@ -400,6 +400,81 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             }),
         },
     });
+    const services = ws + "service-accounts";
+    const tokens = services + "/{id}/tokens";
+    const disabled = services + "/{id}/disable";
+    const revoke = tokens + "/{tokenId}/revoke";
+    const exchange = rt + "enrollments/service";
+    const serviceName = { ...displayName, pattern: "^(?=.*\\S)[^\\p{Cc}]+$" };
+    const service = object({ id: identifier, workspaceId: identifier, name: serviceName, disabled: bool });
+    const enrollmentPurpose = { type: "string", const: "RUNTIME_ENROLLMENT" };
+    path("get", services);
+    paths[services].get.parameters.push(
+        ...Object.entries({
+            id: identifier,
+            disabled: bool,
+            page: { type: "integer", minimum: 1, maximum: 10000000, default: 1 },
+            size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+            q: { type: "string", maxLength: 512 },
+            sort: { type: "string", pattern: "^(createdAt|disabled):(asc|desc)(,(createdAt|disabled):(asc|desc))?$" },
+        }).map(([name, schema]) => ({ in: "query", name, schema })),
+    );
+    paths[services].get.responses["200"].content = {
+        "application/json": {
+            schema: object({
+                page: count,
+                size: count,
+                total: count,
+                totalPages: count,
+                items: {
+                    type: "array",
+                    items: object({
+                        ...service.properties,
+                        createdAt: date,
+                        createdBy: object({ kind: { const: "USER" }, displayName: { type: "string" } }),
+                        lastIssuedAt: { ...date, type: ["string", "null"] },
+                        activeTokenCount: count,
+                        registeredDeviceCount: count,
+                    }),
+                },
+            }),
+        },
+    };
+    path("post", services, "session", object({ name: serviceName }), "201");
+    paths[services].post.responses["201"].content = { "application/json": { schema: service } };
+    path("post", disabled, "session", object({}));
+    paths[disabled].post.responses["200"].content = { "application/json": { schema: service } };
+    path("post", tokens, "session", object({ purpose: enrollmentPurpose }), "201");
+    const issuedSecret = { type: "string", pattern: "^[a-f0-9]{64}$", readOnly: true };
+    paths[tokens].post.responses["201"].content = {
+        "application/json": {
+            schema: object({ id: identifier, purpose: enrollmentPurpose, token: issuedSecret, expiresAt: date }),
+        },
+    };
+    paths[tokens].post.description =
+        "Requires manage_workspace. The enrollment token is displayed once and expires in ten minutes. Changing the issuer's membership revision invalidates outstanding grants.";
+    path("post", revoke, "session", object({}));
+    path(
+        "post",
+        exchange,
+        "enrollment",
+        object({
+            name: serviceName,
+            sharedWithWorkspace: bool,
+            capabilities: object({
+                engineVersion: { type: "string", minLength: 1, maxLength: 100 },
+                os: { enum: ["linux", "win32", "windows", "darwin", "macos"] },
+                arch: { enum: ["x64", "x86_64", "arm64", "aarch64"] },
+                browsers: { const: ["chromium"] },
+            }),
+        }),
+        "201",
+    );
+    paths[exchange].post.description =
+        "One device per token. The engine version must match the installation release or the pinned engine ID for a supported OS and architecture. The device credential expires in 90 days or upon revocation.";
+    paths[exchange].post.responses["201"].content = {
+        "application/json": { schema: object({ runnerId: identifier, deviceToken: issuedSecret, expiresAt: date }) },
+    };
     const policy = ws + "role-policy";
     const permissions = [
         "auto_database_evidence",
@@ -999,6 +1074,7 @@ const securitySchemes = {
         description:
             "First-party session or an enabled employee resource JWT signed with RS256 or ES256. Employee tokens require iss, aud, sub, iat, exp, client_id, scope, auth_time, grant_id, workspace_id and operations. Each operation is an HTTP method, a space and the route with UUID parameters normalized to {id}, artifact digest to {value} and the action kept literal. The configured introspection service must confirm the same grant, subject, audience, client, expiry, authorization time, workspace and ordered operations on each request.",
     },
+    enrollment: { type: "http", scheme: "bearer", description: "Single-use service enrollment token" },
     device: { type: "http", scheme: "bearer" },
     cookie: { type: "apiKey", in: "cookie", name: "veriq_session" },
     setupCookie: { type: "apiKey", in: "cookie", name: "veriq_csrf" },
@@ -1041,7 +1117,7 @@ const labels = Object.keys(paths)
     .map((p) => {
         const segments = (p.startsWith(api) ? p.slice(api.length) : p).split("/");
         const pattern = segments.map((s) => (s.startsWith("{") ? "_" : JSON.stringify(s)));
-        const label = p.replaceAll("{wid}", "{id}").replaceAll("{hash}", "{value}");
+        const label = p.replaceAll("{wid}", "{id}").replaceAll("{tokenId}", "{id}").replaceAll("{hash}", "{value}");
         return "[" + pattern.join(",") + "]=>" + JSON.stringify(label) + ",";
     });
 const routes =

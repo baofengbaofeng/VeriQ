@@ -49,6 +49,7 @@ node tests/integration/server/recovery-mail.mjs "$bin/veriq-worker"
 node tests/integration/server/workspaces.mjs
 node tests/integration/server/members.mjs
 node tests/integration/server/role-policy.mjs
+node tests/integration/server/service-accounts.mjs
 node tests/integration/server/invitations.mjs
 node tests/integration/server/reviews.mjs
 if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then

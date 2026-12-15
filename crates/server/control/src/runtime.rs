@@ -15,7 +15,9 @@ pub(super) async fn device(db: &mut Db, r: &Request<'_>) -> Result<Device> {
 async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<Device> {
     // Keep agent ownership exclusive per runtime. Independent devices may share the
     // workspace lock, while retiring the workspace still waits for both transactions.
-    let row=query("SELECT d.id,d.workspace_id,d.public_id,d.engine,d.epoch,d.quota,d.owner_hash,d.last_seen,UTC_TIMESTAMP(6) AS clock FROM runtimes d JOIN workspaces w ON d.workspace_id=w.id WHERE d.token_hash=? AND d.deleted=0 AND d.enrolled=1 AND w.deleted=0 FOR UPDATE OF d FOR SHARE OF w").bind(digest(r.bearer()?)).fetch_optional(&mut *db).await?.ok_or(UNAUTH)?;
+    let row=query("SELECT d.id,d.workspace_id,d.public_id,d.engine,d.epoch,d.quota,d.owner_hash,d.last_seen,UTC_TIMESTAMP(6) AS clock FROM runtimes d JOIN workspaces w ON d.workspace_id=w.id WHERE d.token_hash=? AND d.deleted=0 AND d.enrolled=1 AND w.deleted=0
+        AND NOT EXISTS(SELECT 1 FROM service_enrollments s WHERE s.workspace_id=d.workspace_id AND s.runtime_id=d.id AND s.consumed_at<=UTC_TIMESTAMP(6)-INTERVAL 90 DAY)
+        FOR UPDATE OF d FOR SHARE OF w").bind(digest(r.bearer()?)).fetch_optional(&mut *db).await?.ok_or(UNAUTH)?;
     let instance = Uuid::parse_str(header(r.headers, "x-veriq-instance").ok_or(UNAUTH)?)
         .map_err(|_| INVALID)?;
     let owner = digest(instance.as_bytes());
