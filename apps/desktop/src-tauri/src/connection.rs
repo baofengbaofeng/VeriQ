@@ -211,6 +211,7 @@ impl Host {
             let _ = stop.send(());
         }
         self.streams.clear();
+        self.agent_pool.clear();
         self.editing = Default::default();
         self.recorder = None;
         self.selected.clear();

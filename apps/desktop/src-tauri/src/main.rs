@@ -26,6 +26,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 struct Host {
     streams: cloud::Directory,
+    agent_pool: ipc::Pool,
     editing: recording::Editing,
     recorder: Option<recording::Recorder>,
     origin: String,
@@ -104,6 +105,7 @@ impl Host {
         )?;
         Ok(Self {
             streams: Default::default(),
+            agent_pool: Default::default(),
             recorder: None,
             editing: Default::default(),
             origin,
@@ -197,9 +199,14 @@ async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Va
                 && host.selected == host.binding.workspace
                 && Uuid::parse_str(&host.binding.device).is_ok()
             {
-                let snapshot = ipc::send(&host.profile, &host.binding, Command::Status)
-                    .await
-                    .ok();
+                let snapshot = ipc::send(
+                    &host.agent_pool,
+                    &host.profile,
+                    &host.binding,
+                    Command::Status,
+                )
+                .await
+                .ok();
                 state["agent"] = json!({
                     "device":{"id":host.binding.device,"workspaceId":host.selected},
                     "workspaceId":host.selected,"online":snapshot.as_ref().is_some_and(|s|s["online"]==true && s["paused"]==false),
@@ -245,6 +252,7 @@ async fn login(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     host.login = None;
     host.token = Some(result?);
     host.streams.clear();
+    host.agent_pool.clear();
     host.editing = Default::default();
     host.recorder = None;
     let me = host.identity().await?;
@@ -270,6 +278,7 @@ async fn logout(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     let result = host.request("logout").await;
     host.token = None;
     host.streams.clear();
+    host.agent_pool.clear();
     host.editing = Default::default();
     host.recorder = None;
     result.map(|_| ())
@@ -334,6 +343,7 @@ async fn select_workspace(
     let selected = member(&host.identity().await?, &workspace)?;
     if host.selected != workspace {
         host.streams.clear();
+        host.agent_pool.clear();
         host.editing = Default::default();
         host.recorder = None;
     }
@@ -363,7 +373,7 @@ async fn agent(
     {
         return Err("AGENT_SCOPE_DENIED");
     }
-    let mut snapshot = ipc::send(&host.profile, &scope, command).await?;
+    let mut snapshot = ipc::send(&host.agent_pool, &host.profile, &scope, command).await?;
     snapshot["readOnly"] = json!(
         snapshot["readOnly"] == true
             || !matches!(selected["role"].as_str(), Some("ADMIN" | "OWNER"))
@@ -390,7 +400,7 @@ async fn attempt_report(
         return Err("AGENT_SCOPE_DENIED");
     }
     member(&me, &scope.workspace)?;
-    let status = ipc::send(&host.profile, &scope, Command::Status).await?;
+    let status = ipc::send(&host.agent_pool, &host.profile, &scope, Command::Status).await?;
     if !status["slots"].as_array().is_some_and(|slots| {
         slots
             .iter()

@@ -17,6 +17,9 @@
     "control": "crates/server/control/src/pools.rs",
     "agent": "crates/runtime/agent/src/transport/budget.rs",
     "liveAgent": "tests/integration/runtime/agent.test.mjs",
+    "ipc": "crates/runtime/agent/src/ipc.rs",
+    "desktop": "apps/desktop/src-tauri/src/ipc.rs",
+    "ipcReuse": "Linux local socket, four retained status readers and a fifth one-shot reply. Checked the nonce and scope on every read and rejected a mutation on a retained stream. The host caches one scoped connection for ten seconds between uses, discards rotated credentials and retries a closed read once. The Agent closes retained readers after 64 requests or 15 idle seconds. Mutations use fresh connections.",
     "sources": "crates/server/assets/src/datasets/pools.rs",
     "metrics": "tests/integration/server/role-policy.mjs",
     "https": "tests/integration/assets/https.mjs",
@@ -262,7 +265,7 @@
     "rejectedViewerOperations": 2,
     "conflicts": 1,
     "observed": "Restored the pending fill from SQLite after a second restart. Rejected forged owner, stale revision and expired selector. Checked variable ordering and ambiguity.",
-    "unit": "25 Rust host tests and 49 TypeScript recording, annotation and paging tests. Includes import resumption, origin, user and workspace boundaries, stale concurrent writers, symlink refusal, schema version guard and temporary selection revision checks."
+    "unit": "26 Rust host tests and 49 TypeScript recording, annotation and paging tests. Includes import resumption, origin, user and workspace boundaries, stale concurrent writers, symlink refusal, schema version guard and temporary selection revision checks."
   },
   "offlinePackages": {
     "server": "crates/server/control/src/offline.rs",

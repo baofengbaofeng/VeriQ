@@ -70,21 +70,35 @@ impl Command {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-async fn exchange(root: &Path, mut payload: Value) -> Result<Value> {
-    #[cfg(unix)]
-    use rustix::process::geteuid;
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    #[cfg(unix)]
-    use tokio::net::UnixStream;
+#[cfg(unix)]
+type Socket = tokio::net::UnixStream;
+#[cfg(windows)]
+type Socket = tokio::net::windows::named_pipe::NamedPipeClient;
 
-    #[cfg(windows)]
-    let (mut socket, nonce) =
-        veriq_platform_native::ipc_connect(root).map_err(|_| "AGENT_OFFLINE")?;
+// Host serializes IPC requests. Retain one status connection for its active
+// profile. Check the private nonce again before every exchange.
+struct Idle {
+    root: std::path::PathBuf,
+    scope: Scope,
+    nonce: String,
+    since: std::time::Instant,
+    socket: tokio::io::BufReader<Socket>,
+}
+#[derive(Default)]
+pub struct Pool(std::sync::Mutex<Option<Idle>>);
+impl Pool {
+    pub fn clear(&self) {
+        if let Ok(mut idle) = self.0.lock() {
+            *idle = None;
+        }
+    }
+}
+fn read_nonce(root: &Path) -> Result<String> {
+    let secret = root.join("nonce");
     #[cfg(unix)]
-    let (mut socket, nonce) = {
-        let secret = root.join("nonce");
+    {
+        use rustix::process::geteuid;
+        use std::os::unix::fs::MetadataExt;
         let uid = geteuid().as_raw();
         for (path, dir) in [(root, true), (secret.as_path(), false)] {
             let metadata = path.symlink_metadata().map_err(|_| "AGENT_OFFLINE")?;
@@ -92,37 +106,126 @@ async fn exchange(root: &Path, mut payload: Value) -> Result<Value> {
                 || metadata.uid() != uid
                 || metadata.mode() & 0o077 != 0
                 || (dir && !metadata.is_dir())
-                || (!dir && (!metadata.is_file() || metadata.len() > 128))
+                || (!dir && (!metadata.is_file() || metadata.nlink() != 1 || metadata.len() > 128))
             {
                 return Err("AGENT_PROFILE_DENIED");
             }
         }
-        let nonce = std::fs::read_to_string(secret).map_err(|_| "AGENT_OFFLINE")?;
-        Uuid::parse_str(nonce.trim()).map_err(|_| "AGENT_PROFILE_DENIED")?;
-        let socket = UnixStream::connect(root.join("agent.sock"))
-            .await
-            .map_err(|_| "AGENT_OFFLINE")?;
-        if socket.peer_cred().map_err(|_| "AGENT_OFFLINE")?.uid() != uid {
+    }
+    #[cfg(windows)]
+    {
+        veriq_platform_native::private_path(root, true).map_err(|_| "AGENT_PROFILE_DENIED")?;
+        veriq_platform_native::private_path(&secret, false).map_err(|_| "AGENT_PROFILE_DENIED")?;
+        if secret.metadata().map_err(|_| "AGENT_OFFLINE")?.len() > 128 {
             return Err("AGENT_PROFILE_DENIED");
         }
-        (socket, nonce)
+    }
+    let nonce = std::fs::read_to_string(&secret).map_err(|_| "AGENT_OFFLINE")?;
+    Uuid::parse_str(nonce.trim()).map_err(|_| "AGENT_PROFILE_DENIED")?;
+    Ok(nonce)
+}
+async fn connect(root: &Path, expected: &str) -> Result<tokio::io::BufReader<Socket>> {
+    #[cfg(windows)]
+    let socket = {
+        let (socket, nonce) =
+            veriq_platform_native::ipc_connect(root).map_err(|_| "AGENT_OFFLINE")?;
+        if nonce != expected {
+            return Err("AGENT_PROFILE_DENIED");
+        }
+        socket
     };
+    #[cfg(unix)]
+    let socket = {
+        let socket = Socket::connect(root.join("agent.sock"))
+            .await
+            .map_err(|_| "AGENT_OFFLINE")?;
+        if socket.peer_cred().map_err(|_| "AGENT_OFFLINE")?.uid()
+            != rustix::process::geteuid().as_raw()
+            || read_nonce(root)? != expected
+        {
+            return Err("AGENT_PROFILE_DENIED");
+        }
+        socket
+    };
+    Ok(tokio::io::BufReader::new(socket))
+}
+async fn roundtrip(socket: &mut tokio::io::BufReader<Socket>, line: &[u8]) -> Result<Value> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    socket
+        .get_mut()
+        .write_all(line)
+        .await
+        .map_err(|_| "AGENT_OFFLINE")?;
+    let mut bytes = Vec::new();
+    socket
+        .take(65536)
+        .read_until(b'\n', &mut bytes)
+        .await
+        .map_err(|_| "AGENT_OFFLINE")?;
+    if bytes.is_empty() {
+        return Err("AGENT_OFFLINE");
+    }
+    if bytes.last() != Some(&b'\n') || !socket.buffer().is_empty() {
+        return Err("AGENT_INVALID");
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "AGENT_INVALID")
+}
+async fn exchange(
+    pool: &Pool,
+    root: &Path,
+    scope: &Scope,
+    id: &str,
+    mut payload: Value,
+) -> Result<Value> {
+    let status = payload["op"] == "status";
+    let nonce = read_nonce(root)?;
     payload["nonce"] = json!(nonce.trim());
+    if status {
+        payload["keepAlive"] = json!(true);
+    }
     let mut line = serde_json::to_vec(&payload).map_err(|_| "AGENT_INVALID")?;
     line.push(b'\n');
     if line.len() > 65536 {
         return Err("AGENT_INVALID");
     }
-    socket.write_all(&line).await.map_err(|_| "AGENT_OFFLINE")?;
-    line.clear();
-    BufReader::new(socket.take(65536))
-        .read_until(b'\n', &mut line)
-        .await
-        .map_err(|_| "AGENT_OFFLINE")?;
-    if line.last() != Some(&b'\n') {
-        return Err("AGENT_INVALID");
+    let idle = if status {
+        pool.0
+            .lock()
+            .map_err(|_| "AGENT_OFFLINE")?
+            .take()
+            .filter(|v| {
+                v.root == root
+                    && v.scope == *scope
+                    && v.nonce == nonce
+                    && v.since.elapsed() < std::time::Duration::from_secs(10)
+            })
+    } else {
+        None
+    };
+    let (mut socket, reused) = match idle {
+        Some(idle) => (idle.socket, true),
+        None => (connect(root, &nonce).await?, false),
+    };
+    let reply = match roundtrip(&mut socket, &line).await {
+        Err("AGENT_OFFLINE") if reused => {
+            // Retry only an idempotent read, never a cancellation or mutation.
+            socket = connect(root, &nonce).await?;
+            roundtrip(&mut socket, &line).await?
+        }
+        result => result?,
+    };
+    let keep = status && reply["keepAlive"] == true;
+    let data = verify(reply, id, scope)?;
+    if keep {
+        *pool.0.lock().map_err(|_| "AGENT_OFFLINE")? = Some(Idle {
+            root: root.into(),
+            scope: scope.clone(),
+            nonce,
+            since: std::time::Instant::now(),
+            socket,
+        });
     }
-    serde_json::from_slice(&line).map_err(|_| "AGENT_INVALID")
+    Ok(data)
 }
 
 fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
@@ -144,7 +247,7 @@ fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
     Ok(data)
 }
 
-pub async fn send(root: &Path, scope: &Scope, command: Command) -> Result<Value> {
+pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> Result<Value> {
     if !command.valid() {
         return Err("AGENT_INVALID");
     }
@@ -154,10 +257,12 @@ pub async fn send(root: &Path, scope: &Scope, command: Command) -> Result<Value>
     fields.extend(json!(command).as_object().ok_or("AGENT_INVALID")?.clone());
     payload["id"] = json!(id);
     payload["v"] = json!(1);
-    let response = tokio::time::timeout(std::time::Duration::from_secs(3), exchange(root, payload))
-        .await
-        .map_err(|_| "AGENT_OFFLINE")??;
-    verify(response, &id, scope)
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        exchange(pool, root, scope, &id, payload),
+    )
+    .await
+    .map_err(|_| "AGENT_OFFLINE")?
 }
 
 #[cfg(test)]
@@ -243,7 +348,9 @@ mod socket_tests {
                 .await
                 .unwrap();
         });
+        let pool = Pool::default();
         let receipt = send(
+            &pool,
             &root,
             &scope,
             Command::Cancel {
@@ -259,9 +366,66 @@ mod socket_tests {
         assert!(receipt.get("nonce").is_none());
         fs::set_permissions(root.join("nonce"), fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(
-            send(&root, &scope, Command::Status).await,
+            send(&pool, &root, &scope, Command::Status).await,
             Err("AGENT_PROFILE_DENIED")
         );
         fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn status_pool_reuses_one_connection_then_discards_retired_and_rotated_sessions() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
+        let nonce = root.join("nonce");
+        let old = Uuid::new_v4().to_string();
+        let new = Uuid::new_v4().to_string();
+        fs::write(&nonce, &old).unwrap();
+        fs::set_permissions(&nonce, fs::Permissions::from_mode(0o600)).unwrap();
+        let scope = Scope {
+            user: "u".into(),
+            workspace: "w".into(),
+            device: "d".into(),
+        };
+        let pool = Pool::default();
+        let listener = UnixListener::bind(root.join("agent.sock")).unwrap();
+        let rotated = new.clone();
+        let server = tokio::spawn(async move {
+            for (connection, expected, count) in [(1, &old, 2), (2, &old, 1), (3, &rotated, 1)] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(socket);
+                for _ in 0..count {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(request["nonce"], expected.as_str());
+                    assert_eq!(request["op"], "status");
+                    assert_eq!(request["keepAlive"], true);
+                    let reply = json!({"v":1,"id":request["id"],"ok":true,"keepAlive":true,
+                        "data":{"user":"u","device":"d","workspace":"w","settings":{},"slots":[],"connection":connection}});
+                    reader
+                        .get_mut()
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+                if connection == 2 {
+                    let mut line = String::new();
+                    assert_eq!(reader.read_line(&mut line).await.unwrap(), 0);
+                }
+            }
+        });
+        for number in [1, 1, 2, 3] {
+            if number == 3 {
+                fs::write(&nonce, &new).unwrap();
+            }
+            let result = send(&pool, root, &scope, Command::Status).await.unwrap();
+            assert_eq!(result["connection"], number);
+        }
+        pool.clear();
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

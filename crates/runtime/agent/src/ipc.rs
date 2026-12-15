@@ -23,6 +23,8 @@ struct Request {
     user: String,
     workspace: String,
     device: String,
+    #[serde(default, rename = "keepAlive")]
+    reuse: bool,
     #[serde(flatten)]
     op: Operation,
 }
@@ -44,37 +46,69 @@ enum Operation {
 }
 pub struct Call(Request, oneshot::Sender<Result<Value>>);
 
-async fn handle(stream: LocalStream, nonce: &str, tx: mpsc::Sender<Call>) -> Result<()> {
+// One-shot commands keep their original EOF framing. Only status polling can
+// retain a connection. Reserve the other twelve permits for short exchanges.
+async fn handle(
+    stream: LocalStream,
+    nonce: &str,
+    tx: mpsc::Sender<Call>,
+    retained: &Semaphore,
+) -> Result<()> {
+    use tokio::time::timeout;
     #[cfg(unix)]
     ensure!(
         stream.peer_cred()?.uid() == geteuid().as_raw(),
         "unauthorized peer"
     );
-    let mut stream = BufReader::new(stream).take(65536);
-    let mut line = String::new();
-    stream.read_line(&mut line).await?;
-    ensure!(line.ends_with('\n'), "truncated request");
-    let req: Request = serde_json::from_str(&line)?;
-    ensure!(
-        req.v == 1 && req.nonce == nonce && !req.id.trim().is_empty() && req.id.len() <= 128,
-        "invalid envelope"
-    );
-    let id = req.id.clone();
-    let (reply, receive) = oneshot::channel();
-    tx.try_send(Call(req, reply))
-        .map_err(|_| anyhow::anyhow!("busy"))?;
-    let result = match receive.await? {
-        Ok(data) => json!({"v":1,"id":id,"ok":true,"data":data}),
-        Err(_) => json!({"v":1,"id":id,"ok":false,"error":"REJECTED"}),
-    };
-    let mut response = serde_json::to_vec(&result)?;
-    response.push(b'\n');
-    ensure!(response.len() <= 65536, "oversized response");
-    stream
-        .into_inner()
-        .into_inner()
-        .write_all(&response)
-        .await?;
+    let mut stream = BufReader::new(stream);
+    let mut lease = None;
+    for index in 0..64 {
+        let mut line = String::new();
+        let idle = if index == 0 { 3 } else { 15 };
+        let count = timeout(
+            Duration::from_secs(idle),
+            (&mut stream).take(65536).read_line(&mut line),
+        )
+        .await??;
+        if count == 0 {
+            return Ok(());
+        }
+        ensure!(line.ends_with('\n'), "truncated request");
+        let req: Request = serde_json::from_str(&line)?;
+        ensure!(
+            req.v == 1 && req.nonce == nonce && !req.id.trim().is_empty() && req.id.len() <= 128,
+            "invalid envelope"
+        );
+        let read = matches!(req.op, Operation::Status {});
+        ensure!(
+            read || (index == 0 && !req.reuse),
+            "mutations require a fresh connection"
+        );
+        if req.reuse && index == 0 {
+            lease = retained.try_acquire().ok();
+        }
+        let id = req.id.clone();
+        let reuse = req.reuse && lease.is_some() && index < 63;
+        let (reply, receive) = oneshot::channel();
+        tx.try_send(Call(req, reply))
+            .map_err(|_| anyhow::anyhow!("busy"))?;
+        let result = timeout(Duration::from_secs(3), receive).await??;
+        let keep = reuse && result.is_ok();
+        let mut response = match result {
+            Ok(data) => json!({"v":1,"id":id,"ok":true,"data":data}),
+            Err(_) => json!({"v":1,"id":id,"ok":false,"error":"REJECTED"}),
+        };
+        if keep {
+            response["keepAlive"] = json!(true);
+        }
+        let mut bytes = serde_json::to_vec(&response)?;
+        bytes.push(b'\n');
+        ensure!(bytes.len() <= 65536, "oversized response");
+        timeout(Duration::from_secs(3), stream.get_mut().write_all(&bytes)).await??;
+        if !keep {
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -93,6 +127,7 @@ pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
     profile::persist(&root.join("nonce"), &nonce)?;
     let (tx, rx) = mpsc::channel(16);
     let permits = std::sync::Arc::new(Semaphore::new(16));
+    let retained = std::sync::Arc::new(Semaphore::new(4));
     tokio::spawn(async move {
         loop {
             #[cfg(unix)]
@@ -112,12 +147,12 @@ pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
             let Ok(permit) = permits.clone().try_acquire_owned() else {
                 continue;
             };
+            let retained = retained.clone();
             let tx = tx.clone();
             let nonce = nonce.clone();
             tokio::spawn(async move {
                 let _permit = permit;
-                let _ =
-                    tokio::time::timeout(Duration::from_secs(3), handle(stream, &nonce, tx)).await;
+                let _ = handle(stream, &nonce, tx, &retained).await;
             });
         }
     });

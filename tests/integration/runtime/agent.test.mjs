@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -39,6 +40,44 @@ async function ipc(profile, op, fields = {}) {
     const reply = JSON.parse(data);
     assert.equal(reply.id, id);
     return reply;
+}
+
+// Four readers can keep their connections without occupying the short command budget.
+async function retainedStatus(profile) {
+    const nonce = await readFile(join(profile, "nonce"), "utf8");
+    const clients = [];
+    async function read(client, fields = {}) {
+        const id = randomUUID();
+        client.socket.write(
+            JSON.stringify({ ...scope, id, nonce, v: 1, op: "status", keepAlive: true, ...fields }) + "\n",
+        );
+        const line = await client.lines.next();
+        if (line.done) return;
+        const reply = JSON.parse(line.value);
+        assert.equal(reply.id, id);
+        return reply;
+    }
+    try {
+        for (let index = 0; index < 5; index++) {
+            const socket = createConnection(join(profile, "agent.sock"));
+            const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+            const client = { socket, lines };
+            clients.push(client);
+            const reply = await read(client);
+            assert.ok(reply.ok);
+            assert.equal(reply.keepAlive, index < 4 ? true : undefined);
+        }
+        assert.ok((await clients[4].lines.next()).done);
+        assert.ok((await ipc(profile, "status")).ok);
+        assert.equal((await read(clients[0])).data.device, scope.device);
+        assert.equal((await read(clients[1], { workspace: randomUUID() })).ok, false);
+        assert.ok((await clients[1].lines.next()).done);
+        assert.equal(await read(clients[2], { op: "pause", keepAlive: false }), undefined);
+        assert.equal(await read(clients[3], { nonce: randomUUID() }), undefined);
+        assert.equal((await read(clients[0])).data.paused, false);
+    } finally {
+        for (const { socket } of clients) socket.destroy();
+    }
 }
 
 test(
@@ -293,6 +332,7 @@ test(
         await until(async () => (await readdir(profile)).includes("agent.sock"));
         const call = (op, fields) => ipc(profile, op, fields);
         assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
+        await retainedStatus(profile);
         const settings = { ...(await call("status")).data.settings, limit: 2, memoryMiB: 128 };
         assert.equal((await call("configure", { settings })).ok, true);
         assert.equal((await call("configure", { settings })).ok, false);
