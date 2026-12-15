@@ -392,9 +392,11 @@ impl Context<'_> {
             .fetch_one(&mut *self.tx)
             .await?;
         let start = now.date() - chrono::Duration::days(days - 1);
+        let outcomes =
+            json!({"PENDING":0,"PASSED":0,"FAILED":0,"ERROR":0,"CANCELLED":0,"INCOMPLETE":0});
         let empty = json!({
             "manual":{"PENDING":0,"PASSED":0,"FAILED":0,"BLOCKED":0},
-            "automated":{"PENDING":0,"PASSED":0,"FAILED":0,"ERROR":0,"CANCELLED":0,"INCOMPLETE":0},
+            "automated":outcomes,"debug":outcomes,
             "defects":{"OPEN":0,"CLOSED":0}
         });
         let mut buckets: BTreeMap<_, _> = (0..days)
@@ -407,22 +409,23 @@ impl Context<'_> {
             .collect();
         let mut totals = empty;
         let queries=[
-            ("manual","SELECT DATE(created_at),COALESCE(outcome,'PENDING'),COUNT(*) FROM manual_tests
-                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2"),
-            ("defects","SELECT DATE(created_at),state,COUNT(*) FROM defects
-                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2"),
-            ("automated","SELECT DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM attempts a
+            ("manual","SELECT 0,DATE(created_at),COALESCE(outcome,'PENDING'),COUNT(*) FROM manual_tests
+                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
+            ("defects","SELECT 0,DATE(created_at),state,COUNT(*) FROM defects
+                WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
+            ("automated","SELECT CAST(j.debug AS SIGNED),DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM attempts a
                 JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
-                WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.debug=0 AND a.deleted=0 GROUP BY 1,2")
+                WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.deleted=0 AND a.deleted=0 GROUP BY 1,2,3")
         ];
         for (channel, sql) in queries {
-            let counts: Vec<(chrono::NaiveDate, String, i64)> = sqlx::query_as(sql)
+            let counts: Vec<(i64, chrono::NaiveDate, String, i64)> = sqlx::query_as(sql)
                 .bind(self.workspace)
                 .bind(start)
                 .bind(now)
                 .fetch_all(&mut *self.tx)
                 .await?;
-            for (date, outcome, count) in counts {
+            for (debug, date, outcome, count) in counts {
+                let channel = if debug == 0 { channel } else { "debug" };
                 buckets.get_mut(&date.to_string()).ok_or(INVALID)?[channel][&outcome] =
                     json!(count);
                 totals[channel][&outcome] =

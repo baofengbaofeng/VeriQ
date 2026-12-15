@@ -275,6 +275,42 @@ try {
     console.log(
         "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated retest and dashboard history",
     );
+    const trace = () => asset("get-trace", { id: requirement.id, historySize: 100 });
+    const original = await trace();
+    const debug = {
+        publicationId: publication.publicationId,
+        requestId: randomUUID(),
+        matrix: matrix.slice(1),
+        debug: true,
+    };
+    const session = await api(root + "runs", debug);
+    await api(root + "runs", { ...debug, debug: false }, 409);
+    const attempts = await poll("two debug results", async () => {
+        const { items } = await api(root + "runs/" + session.runId);
+        return items.length === 2 && items.every((item) => item.phase === "CLOSED") && items;
+    });
+    assert.deepEqual(
+        attempts.map((item) => item.outcome),
+        ["PASSED", "FAILED"],
+    );
+    for (const row of attempts) {
+        assert.equal(row.debug, true);
+        assert.equal((await api("reports/" + row.attemptId)).debug, true);
+    }
+    assert.equal((await api("reports/" + failed)).debug, false);
+    await asset("open-defect", { attemptId: attempts[1].attemptId, title: "debug only" }, 404);
+    assert.deepEqual(await trace(), original);
+    const after = await asset("get-dashboard", { days: 7 });
+    assert.deepEqual(after.totals.automated, dashboard.totals.automated);
+    assert.deepEqual(after.totals.defects, dashboard.totals.defects);
+    for (const outcome of ["PASSED", "FAILED"]) {
+        assert.equal(after.totals.debug[outcome], dashboard.totals.debug[outcome] + 1);
+        assert.equal(
+            Object.values(after.days).reduce((sum, bucket) => sum + bucket.debug[outcome], 0),
+            after.totals.debug[outcome],
+        );
+    }
+    console.log("PASS debug runs have separate daily and total counts and cannot affect formal history or defects");
     if (env.VERIQ_TEST_DEVICE_SLOTS === "2") {
         const { browserCrash } = await import("./browser-crash.mjs");
         await browserCrash({ api, root, agent, profile, device, poll });

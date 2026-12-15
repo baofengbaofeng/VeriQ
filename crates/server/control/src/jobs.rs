@@ -96,8 +96,8 @@ pub(super) async fn workspace(
                 .fetch_one(&mut *db)
                 .await?;
             let total:i64=query_scalar("SELECT COUNT(*) FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=?").bind(run).fetch_one(&mut *db).await?;
-            let list=query("SELECT j.public_id AS job,j.state,j.matrix_index,a.public_id AS attempt,a.phase,a.capacity,a.outcome,a.evidence,a.fence FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=? ORDER BY j.matrix_index,a.fence LIMIT ? OFFSET ?").bind(run).bind(size).bind((page-1)*size).fetch_all(db).await?;
-            let items:Vec<_>=list.iter().map(|row| json!({"jobId":row.get::<String,_>("job"),"state":row.get::<String,_>("state"),"matrixIndex":row.get::<i32,_>("matrix_index"),"attemptId":row.get::<Option<String>,_>("attempt"),"fencingToken":row.get::<Option<i64>,_>("fence").map(|x|x.to_string()),"phase":row.get::<Option<String>,_>("phase"),"capacity":row.get::<Option<String>,_>("capacity"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<Option<String>,_>("evidence")})).collect();
+            let list=query("SELECT j.public_id AS job,j.state,j.debug,j.matrix_index,a.public_id AS attempt,a.phase,a.capacity,a.outcome,a.evidence,a.fence FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.run_id=? ORDER BY j.matrix_index,a.fence LIMIT ? OFFSET ?").bind(run).bind(size).bind((page-1)*size).fetch_all(db).await?;
+            let items:Vec<_>=list.iter().map(|row| json!({"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"state":row.get::<String,_>("state"),"matrixIndex":row.get::<i32,_>("matrix_index"),"attemptId":row.get::<Option<String>,_>("attempt"),"fencingToken":row.get::<Option<i64>,_>("fence").map(|x|x.to_string()),"phase":row.get::<Option<String>,_>("phase"),"capacity":row.get::<Option<String>,_>("capacity"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<Option<String>,_>("evidence")})).collect();
             Ok(response(
                 json!({"items":items,"page":page,"size":size,"total":total}),
             ))
@@ -147,7 +147,7 @@ pub(super) async fn workspace(
     }
 }
 pub(super) async fn report(db: &mut Db, uid: i64, aid: &str) -> Result<Response> {
-    let row=query("SELECT a.*,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
+    let row=query("SELECT a.*,j.debug,j.public_id AS job,r.public_id AS run,p.public_id AS publication,c.public_id AS receipt,c.manifest,s.proof FROM attempts a JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id JOIN publications p ON p.id=j.publication_id JOIN memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN completion_receipts c ON c.attempt_id=a.id LEFT JOIN stop_receipts s ON s.attempt_id=a.id WHERE a.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(aid).bind(uid).fetch_one(&mut *db).await?;
     let events: Vec<Value> = query_scalar(
         "SELECT payload FROM execution_events WHERE attempt_id=? ORDER BY sequence_no LIMIT 100",
     )
@@ -155,7 +155,7 @@ pub(super) async fn report(db: &mut Db, uid: i64, aid: &str) -> Result<Response>
     .fetch_all(db)
     .await?;
     Ok(response(
-        json!({"attemptId":aid,"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":row.get::<i64,_>("sequence_no")}),
+        json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":row.get::<i64,_>("sequence_no")}),
     ))
 }
 pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
