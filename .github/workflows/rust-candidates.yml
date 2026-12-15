@@ -41,6 +41,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf xvfb xauth dbus-x11 x11-utils
       - name: Build and verify all four products with a disposable key
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/packages"

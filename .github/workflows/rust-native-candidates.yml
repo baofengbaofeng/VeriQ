@@ -40,6 +40,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
       - run: pnpm --filter @veriq/desktop build:renderer
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: node --test distribution/platform.test.mjs
       - if: runner.os == 'Windows'
         shell: powershell
