@@ -1,4 +1,8 @@
 name: Native client test packages
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
 on:
   push:
     branches: [dev]

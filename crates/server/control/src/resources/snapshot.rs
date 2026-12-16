@@ -199,10 +199,7 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
             );
         }
     }
-    let mut input = json!({"schemaVersion":"1.0","workspaceId":wid,"engineVersion":VERSION,"entryCaseVersionIds":entries,"assets":assets});
-    if !adapters.is_empty() {
-        input["authAdapters"] = json!(adapters.into_values().collect::<Vec<_>>());
-    }
+    let mut input = source_projection(wid, VERSION, &entries, &assets, adapters);
     let hash = veriq_assets::editor_hash(&input);
     input["sourceHash"] = json!(hex::encode(&hash));
     input["validationTarget"] = json!({"resourceId":rid,"versionId":candidate,"revision":rev});
@@ -217,4 +214,48 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
         edges,
         name: header.try_get("name")?,
     })
+}
+
+// Project only the immutable fields shared with the TypeScript compiler.
+// The adapter version keys are ordered lexically, including mixed-case UUIDs.
+fn source_projection(
+    wid: &str,
+    engine: &str,
+    entries: &[String],
+    assets: &[Value],
+    adapters: BTreeMap<String, Value>,
+) -> Value {
+    let mut input = json!({"schemaVersion":"1.0","workspaceId":wid,"engineVersion":engine,
+        "entryCaseVersionIds":entries,"assets":assets});
+    if !adapters.is_empty() {
+        input["authAdapters"] = json!(adapters.into_values().collect::<Vec<_>>());
+    }
+    input
+}
+
+#[test]
+fn compiler_and_publication_share_the_source_hash() {
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../../../packages/contracts/fixtures/identity-source.json"
+    ))
+    .unwrap();
+    let s = &vector["snapshot"];
+    let adapters = s["authAdapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| (v["versionId"].as_str().unwrap().to_owned(), v.clone()))
+        .collect();
+    let entries: Vec<String> = serde_json::from_value(s["entryCaseVersionIds"].clone()).unwrap();
+    let input = source_projection(
+        s["workspaceId"].as_str().unwrap(),
+        s["engineVersion"].as_str().unwrap(),
+        &entries,
+        s["assets"].as_array().unwrap(),
+        adapters,
+    );
+    assert_eq!(
+        hex::encode(veriq_assets::editor_hash(&input)),
+        vector["sha256"]
+    );
 }

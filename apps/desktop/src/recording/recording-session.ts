@@ -142,7 +142,7 @@ function validatedTable(input: unknown): RecordingTable | undefined {
 }
 
 /**
- * This recording capability belongs only to the WebContents at creation time; navigation start revokes the previous
+ * The isolated Playwright page owns this recording capability. Navigation revokes the previous
  * document, and collection may continue only after the current main frame finishes loading.
  */
 export class RecordingSession {

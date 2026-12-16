@@ -303,6 +303,22 @@ def _html_attribute(node: "Node", source: bytes, path: str) -> tuple[bytes, byte
     return key, raw
 
 
+def _static_svg_tag(node: "Node", tag: bytes, source: bytes) -> bool:
+    """Permit only the static icon subset, without comments or embedded HTML in foreign content."""
+    if tag not in {b"svg", b"path", b"g", b"defs", b"lineargradient", b"stop"}:
+        return False
+    parent = node.parent
+    while parent is not None and parent.type == "element":
+        start = parent.named_children[0]
+        if source[start.start_byte : start.start_byte + 4].lower() == b"<svg":
+            body = source[parent.start_byte : parent.end_byte]
+            return b"<!" not in body and re.search(
+                rb"<(?!/?(?:svg|path|g|defs|lineargradient|stop)(?:[ \t\r\n/>]))", body, re.I
+            ) is None
+        parent = parent.parent
+    return False
+
+
 def _html_tag(node: "Node", source: bytes, path: str) -> tuple[bytes, dict[bytes, bytes]]:
     """
     Cross-check tag boundaries and attribute gaps from the mature tree to keep loose whitespace from forming tags.
@@ -313,7 +329,7 @@ def _html_tag(node: "Node", source: bytes, path: str) -> tuple[bytes, dict[bytes
     opening, name, *remaining = node.children
     closing = remaining[-1]
     tag = source[name.start_byte : name.end_byte].lower()
-    if name.type != "tag_name" or tag not in HTML_ELEMENTS:
+    if name.type != "tag_name" or (tag not in HTML_ELEMENTS and not _static_svg_tag(node, tag, source)):
         raise _failure(path, "Unsupported HTML element", line)
     if opening.end_byte != name.start_byte:
         raise _failure(path, "Unsupported HTML tag boundary", line)

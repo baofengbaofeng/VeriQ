@@ -360,6 +360,7 @@ def test_cli_writes_report_and_returns_rule_exit_from_another_cwd(
     result = subprocess.run(
         [
             sys.executable,
+            "-B",
             str(repository / "scripts/comment_audit.py"),
             "--output",
             str(output),
@@ -852,6 +853,7 @@ def test_new_parser_cli_rejects_entire_report_without_source_leaks(
     result = subprocess.run(
         [
             sys.executable,
+            "-B",
             str(repository / "scripts/comment_audit.py"),
             "--output",
             str(output),

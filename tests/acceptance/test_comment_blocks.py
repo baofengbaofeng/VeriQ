@@ -184,7 +184,7 @@ def _run(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     failure semantics.
     """
     return subprocess.run(
-        [sys.executable, str(SCRIPT), "--root", str(root), *arguments],
+        [sys.executable, "-B", str(SCRIPT), "--root", str(root), *arguments],
         capture_output=True,
         text=True,
         check=False,

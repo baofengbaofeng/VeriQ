@@ -1,4 +1,8 @@
 name: Rust control plane
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
 on:
   push:
     branches: [dev]

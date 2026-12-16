@@ -104,6 +104,7 @@ def run_audit_cli(
     return subprocess.run(
         [
             sys.executable,
+            "-B",
             str(root / "scripts/comment_audit.py"),
             "--output",
             str(output),

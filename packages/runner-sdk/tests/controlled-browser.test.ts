@@ -146,6 +146,7 @@ test.each(["one-line", "CRLF"] as const)(
             const fixture = await command(
                 python,
                 [
+                    "-B",
                     "-c",
                     String.raw`
 import base64,io,json,pathlib,sys,zipfile
@@ -167,7 +168,7 @@ report.write_bytes(('<script>data:application/zip;base64,'+encoded+'</script>').
             expect(fixture.code).toBe(0);
             const scan = await command(
                 python,
-                ["-c", scanProgram],
+                ["-B", "-c", scanProgram],
                 root,
                 JSON.stringify({ root, endpoint, token, stdout: "", stderr: "" }),
             );
@@ -292,7 +293,7 @@ test.skipIf(process.platform === "win32")(
             expect(reserve.bavail * reserve.bsize >= RESERVE).toBe(true);
             const scan = await command(
                 process.platform === "darwin" ? "python3" : "python",
-                ["-c", scanProgram],
+                ["-B", "-c", scanProgram],
                 root,
                 JSON.stringify({
                     root,

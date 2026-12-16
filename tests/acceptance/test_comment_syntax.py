@@ -808,14 +808,12 @@ def test_html_parser_dependency_faults_are_named(
 
 def test_tracked_html_preserves_guide_comment_ranges_and_known_fixture_digests() -> None:
     """
-    Help pages preserve comment coordinates while other tracked HTML is bound to its original fixture digest.
+    Check live entry points structurally. Only test fixtures are bound to exact bytes.
     """
     expected = {
-        "apps/desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
         "apps/desktop/tests/renderer-feedback.html": (
             "bdd503b71e0f262d07b8bcb3e1727ce87b118f7479444d573911e3b2d549ead2"
         ),
-        "web/index.html": "988c5af3c5d95ddb35359d25ac262049afb20d37a01d39cc310a7e15bed3037c",
         "apps/web/tests/agent-strict-fixture.html": (
             "d7a8c188fddbc1f6e9a721ccb0889cdd140a77c37a8809a1ebf0e38084f8868d"
         ),
@@ -830,12 +828,12 @@ def test_tracked_html_preserves_guide_comment_ranges_and_known_fixture_digests()
             "faf7a08e494994ffc7e739c12dd968fc1e7351cb969f730d1b5717c2ce17b836"
         ),
         "fixtures/demo-app/index.html": "a18e94a56ac8757946e458abb46686b0dee08729d9dfd46de5417faea80e3d22",
-        "index.html": "165a30e48c598b8a2b510bb7b2ce83176a3e08f201c33509604c84f6e9fdfa22",
     }
     inventory = importlib.import_module("source_inventory").inventory(ROOT)
     actual = {entry["path"].as_posix() for entry in inventory if entry["language"] == "html"}
     guide_paths = {name for name in actual if name.startswith("guides/")}
-    assert actual - guide_paths == expected.keys()
+    entry_points = {"apps/desktop/src/renderer/index.html", "apps/web/index.html", "index.html"}
+    assert actual - guide_paths == expected.keys() | entry_points
     assert "guides/browser/account.html" in guide_paths
     syntax = _syntax()
     for name in sorted(guide_paths):
@@ -843,6 +841,10 @@ def test_tracked_html_preserves_guide_comment_ranges_and_known_fixture_digests()
         parsed = syntax.comment_ranges(raw, "html", name)
         for span in parsed:
             assert raw[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
+    for name in sorted(entry_points):
+        raw = (ROOT / name).read_bytes()
+        assert b"<html" in raw.lower() and b"</html>" in raw.lower()
+        assert syntax.comment_ranges(raw, "html", name) == []
     for name, digest in expected.items():
         raw = (ROOT / name).read_bytes()
         assert raw and hashlib.sha256(raw).hexdigest() == digest
@@ -896,3 +898,12 @@ def test_html_root_error_flag_prevents_partial_ranges(
     monkeypatch.setattr(syntax, "_parser", flagged_parser)
     with pytest.raises(ValueError, match="Syntax error"):
         syntax.comment_ranges(source, "html", "sample.html")
+
+
+def test_inline_svg_only_accepts_static_icon_markup() -> None:
+    """SVG icons may contain paths, but never hide comments or switch back into an HTML context."""
+    parse = _syntax().comment_ranges
+    assert parse(b'<svg><g><path d="M0 0"/></g></svg>', "html", "icon.html") == []
+    for body in (b"<path/>", b"<svg><g><!--x--></g></svg>", b"<svg><title>test</title></svg>"):
+        with pytest.raises(ValueError):
+            parse(body, "html", "icon.html")

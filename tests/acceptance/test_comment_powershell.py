@@ -462,12 +462,12 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
     )
     parent.write_text(
         "import pathlib, subprocess, sys, time\n"
-        "subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])\n"
+        "subprocess.Popen([sys.executable, '-B', sys.argv[1], sys.argv[2]])\n"
         "while not pathlib.Path(sys.argv[2]).exists(): time.sleep(0.01)\n",
         encoding="utf-8",
     )
     runtime = adapter.runtime_path()
-    control = [sys.executable, str(parent), str(child), str(child_pid)]
+    control = [sys.executable, "-B", str(parent), str(child), str(child_pid)]
     original: Callable[[list[str], Path, float, int], bytes] = adapter.run_parser
 
     def controlled(_arguments: list[str], directory: Path, timeout: float, limit: int) -> bytes:

@@ -91,3 +91,10 @@ Desktop.ini
 *.swp
 *.swo
 *~
+
+# Python tooling and test fixtures
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.venv/

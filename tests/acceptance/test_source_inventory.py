@@ -275,6 +275,7 @@ def test_inventory_and_width_work_without_optional_parser_packages(
     result = subprocess.run(
         [
             sys.executable,
+            "-B",
             "-S",
             "-c",
             "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "

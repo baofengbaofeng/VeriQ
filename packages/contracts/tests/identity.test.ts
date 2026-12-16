@@ -132,7 +132,7 @@ test("evidence manifests require an explicit sensitivity classification", () => 
         }),
     ).toEqual([]);
 });
-test("registry source projection matches Python with mixed-case UUID lexical ordering", async () => {
+test("registry source projection matches the Rust publication vector with mixed-case UUID lexical ordering", async () => {
     const { createHash } = await import("node:crypto");
     const vector = (await import("../fixtures/identity-source.json", { with: { type: "json" } })).default;
     expect(createHash("sha256").update(assetSourceBytes(vector.snapshot)).digest("hex")).toBe(vector.sha256);

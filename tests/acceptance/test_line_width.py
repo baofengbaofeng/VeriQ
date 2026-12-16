@@ -81,7 +81,7 @@ def _run(root: Path) -> subprocess.CompletedProcess[str]:
     This ensures source violations cannot be misjudged as command success merely through direct function calls.
     """
     return subprocess.run(
-        [sys.executable, str(SCRIPT), "--root", str(root)],
+        [sys.executable, "-B", str(SCRIPT), "--root", str(root)],
         capture_output=True,
         text=True,
         check=False,

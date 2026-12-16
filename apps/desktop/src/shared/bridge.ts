@@ -22,10 +22,8 @@ export interface DesktopState {
     tray: boolean;
     version: string;
     diagnostics?: {
-        uiNode?: string;
         webView?: string;
         host?: string;
-        uiChromium?: string;
         platform: string;
         arch: string;
         engineVersion?: string;

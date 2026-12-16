@@ -47,7 +47,7 @@ def checkout_fixture(tmp_path):
 def stage(checkout):
     """Run the upload preparation entry point against an isolated source checkout."""
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts/stage_pages.py")],
+        [sys.executable, "-B", str(ROOT / "scripts/stage_pages.py")],
         cwd=checkout,
         capture_output=True,
         text=True,

@@ -594,6 +594,7 @@ test("retained Playwright traces exclude recovery credentials after cleanup", { 
             const audit = spawnSync(
                 "python3",
                 [
+                    "-B",
                     "-c",
                     `
 import base64, json, pathlib, re, sys, zipfile

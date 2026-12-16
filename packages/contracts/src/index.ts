@@ -121,11 +121,8 @@ export function canonicalBytes(value: unknown): Uint8Array {
 }
 
 /**
- * The exact source projection shared with Python; SHA-256 is computed by the caller. Excludes validationTarget,
- * receipt/job, and the claimed sourceHash.
- * Public function assetSourceBytes projects the canonical bytes of the asset source: excludes
- * validationTarget/receipt and the claimed sourceHash.
- * Callers compute SHA-256 themselves.
+ * Canonical source projection shared with the Rust publication service. Callers hash these bytes with SHA-256.
+ * Validation targets, receipts, jobs and the claimed source hash are excluded.
  */
 export function assetSourceBytes(snapshot: Record<string, unknown>): Uint8Array {
     return canonicalBytes(
