@@ -73,8 +73,14 @@ const options = {
     noEmitOnError: true,
 };
 const host = ts.createCompilerHost(options);
+// TypeScript normalizes separators, while fileURLToPath uses native paths.
+// Match only this virtual entry using the compiler host's case policy.
+const canonical = (path) => host.getCanonicalFileName(path.replaceAll("\\", "/"));
+const key = canonical(file);
 const original = host.readFile;
-host.readFile = (name) => (name === file ? src : original(name));
+const exists = host.fileExists;
+host.readFile = (name) => (canonical(name) === key ? src : original(name));
+host.fileExists = (name) => canonical(name) === key || exists(name);
 const program = ts.createProgram([file], options, host);
 const diagnostics = ts
     .getPreEmitDiagnostics(program)

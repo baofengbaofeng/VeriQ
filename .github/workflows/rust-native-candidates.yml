@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/rust-native-candidates.yml
       - distribution/*.mjs
+      - packages/compiler/src/*.mjs
       - deploy/windows/services/**
       - deploy/macos/launchd/**
   workflow_dispatch:
@@ -38,6 +39,7 @@ jobs:
         with:
           version: 11.25.0
       - run: pnpm install --frozen-lockfile
+      - run: node --test tests/contracts/compiler/control.test.mjs
       - run: pnpm --filter @veriq/runner-worker exec playwright install chromium
       - run: pnpm --filter @veriq/desktop build:renderer
         env:
