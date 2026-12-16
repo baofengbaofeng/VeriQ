@@ -524,6 +524,12 @@ fn seal_scoped(scope: &str, workspace: i64, id: &str, password: &str) -> Result<
     }
     seal_bytes(scope, workspace, id, password.as_bytes())
 }
+pub fn seal_upload_chunk(workspace: i64, scope: &str, bytes: &[u8]) -> Result<Vec<u8>> {
+    seal_bytes("upload", workspace, scope, bytes)
+}
+pub fn open_upload_chunk(workspace: i64, scope: &str, sealed: &[u8]) -> Result<Vec<u8>> {
+    open_bytes("upload", workspace, scope, sealed)
+}
 pub fn seal_assistant_file(
     workspace: i64,
     owner: i64,

@@ -13,9 +13,9 @@ struct Import {
     key: String,
     title: String,
     #[serde(default, deserialize_with = "required_when_present")]
-    file: Option<Upload>,
+    file: Option<attachment_uploads::Upload<Upload>>,
     #[serde(default, deserialize_with = "required_when_present")]
-    files: Option<Vec<Upload>>,
+    files: Option<Vec<attachment_uploads::Upload<Upload>>>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -60,7 +60,7 @@ fn media(name: &str) -> Result<(&'static str, &'static str)> {
 }
 
 impl Import {
-    fn input(self) -> Result<Value> {
+    fn input(self, files: Vec<Upload>) -> Result<Value> {
         checked(
             !self.request_id.is_nil()
                 && !self.key.is_empty()
@@ -75,11 +75,6 @@ impl Import {
                 && !self.title.chars().any(char::is_control),
             INVALID,
         )?;
-        let files = match (self.file, self.files) {
-            (Some(file), None) => vec![file],
-            (None, Some(files)) if (1..=10).contains(&files.len()) => files,
-            _ => return Err(INVALID),
-        };
         let mut sources = vec![];
         for f in files {
             checked(
@@ -101,17 +96,27 @@ pub(super) async fn import(r: &Request<'_>, wid: &str, prior: &Access) -> Result
         .try_acquire()
         .map_err(|_| Fault(429, "IMPORT_BUSY"))?;
     let bytes = r.body.to_vec();
+    let mut data: Import = tokio::task::spawn_blocking(move || parse(&bytes))
+        .await
+        .map_err(|_| BUSY)??;
+    let files = match (data.file.take(), data.files.take()) {
+        (Some(file), None) => vec![file],
+        (None, Some(files)) if (1..=10).contains(&files.len()) => files,
+        _ => return Err(INVALID),
+    };
+    let files =
+        attachment_uploads::resolve(r, prior, attachment_uploads::Purpose::Requirement, files)
+            .await?;
     let (request, input, hash) = tokio::task::spawn_blocking(move || {
-        let _guard = permit;
-        let data: Import = parse(&bytes)?;
         let request = data.request_id.to_string();
-        let input = data.input()?;
+        let input = data.input(files)?;
         let hash = digest(veriq_crypto::canonical_json(input.clone()));
         Ok::<_, Fault>((request, input, hash))
     })
     .await
     .map_err(|_| BUSY)??;
     let mut prepared = veriq_assets::prepare(prior.w, "import-requirement", input).await?;
+    drop(permit);
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;

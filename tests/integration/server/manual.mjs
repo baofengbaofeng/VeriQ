@@ -167,7 +167,10 @@ if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
     const { checkManual } = await import("../../e2e/browser/journeys/rust-manual.mjs");
     await checkManual(ws);
 }
-const { checkDefects } = await import("./defects.mjs");
+const { checkDefects, checkLargeAttachments } = await import("./defects.mjs");
 await checkDefects({ call, root, a, b, token, actor, failed, child, unrelated, paused });
 const { checkQuality } = await import("./dashboard.mjs");
 await checkQuality({ call, a, b, root, token, actor });
+if (process.env.VERIQ_TEST_LARGE_ATTACHMENTS === "1") {
+    await checkLargeAttachments({ call, root, a, b, token, failed });
+}

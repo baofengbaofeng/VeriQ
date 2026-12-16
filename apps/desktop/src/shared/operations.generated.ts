@@ -341,6 +341,14 @@ export type CloudOperation =
           data: S["ManualExecutionComplete"];
       }
     | {
+          operation: "putAttachmentChunk";
+          params: {
+              workspaceId: string;
+              uploadId: string;
+          };
+          data: S["AttachmentChunk"];
+      }
+    | {
           operation: "listTestDefects";
           params: {
               workspaceId: string;

@@ -68,9 +68,14 @@ impl Pools {
         }
     }
 
+    pub fn transfer(&self) -> &MySqlPool {
+        &self.transfer
+    }
+
     pub fn select(&self, path: &[&str]) -> &MySqlPool {
         match path {
             ["uploads", ..]
+            | ["workspaces", _, "attachment-uploads", _]
             | ["reports", _, "artifacts", _]
             | [
                 "workspaces",
@@ -182,6 +187,12 @@ mod tests {
         assert!(
             pools
                 .select(&["runtime", "attempts", "id", "datasets"])
+                .try_acquire()
+                .is_none()
+        );
+        assert!(
+            pools
+                .select(&["workspaces", "id", "attachment-uploads", "id"])
                 .try_acquire()
                 .is_none()
         );

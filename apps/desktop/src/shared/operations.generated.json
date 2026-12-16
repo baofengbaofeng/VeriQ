@@ -754,6 +754,15 @@
         "idempotency": false,
         "kind": "json"
     },
+    "putAttachmentChunk": {
+        "path": "/api/v1/workspaces/{workspaceId}/attachment-uploads/{uploadId}",
+        "method": "PUT",
+        "ids": ["workspaceId", "uploadId"],
+        "queries": {},
+        "request": "AttachmentChunk",
+        "idempotency": false,
+        "kind": "json"
+    },
     "listTestDefects": {
         "path": "/api/v1/workspaces/{workspaceId}/test-defects",
         "method": "GET",

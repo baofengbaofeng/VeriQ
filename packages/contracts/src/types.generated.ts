@@ -2148,6 +2148,23 @@ export type ManualStepOutcome = "PASSED" | "FAILED" | "BLOCKED";
 export type TestDefectState = "OPEN" | "IN_PROGRESS" | "READY_FOR_RETEST" | "CLOSED";
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DefectAttachmentUpload".
+ */
+export type DefectAttachmentUpload =
+  | {
+      name: string;
+      uploadId: Id;
+      sha256: Sha256;
+    }
+  | {
+      name: string;
+      /**
+       * Standard Base64 for at most 10 MiB of original bytes.
+       */
+      dataBase64: string;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "TestDefectCreate".
  */
 export type TestDefectCreate = {
@@ -2380,6 +2397,30 @@ export type EvidenceConnectionDTO =
     };
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementUpload".
+ */
+export type RequirementUpload =
+  | {
+      name: string;
+      mediaType:
+        | "text/markdown"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/x-xmind";
+      uploadId: Id;
+      sha256: Sha256;
+    }
+  | {
+      name: string;
+      mediaType:
+        | "text/markdown"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/x-xmind";
+      dataBase64: string;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "RequirementDocumentImport".
  */
 export type RequirementDocumentImport = {
@@ -2453,6 +2494,25 @@ export type RequirementDocumentImport1 =
  * via the `definition` "AgentAttachmentMediaType".
  */
 export type AgentAttachmentMediaType = "text/plain" | "text/markdown" | "text/csv" | "image/png" | "image/jpeg";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AgentAttachmentUpload".
+ */
+export type AgentAttachmentUpload =
+  | {
+      name: string;
+      mediaType: AgentAttachmentMediaType;
+      uploadId: Id;
+      sha256: Sha256;
+    }
+  | {
+      name: string;
+      mediaType: AgentAttachmentMediaType;
+      /**
+       * Standard Base64 file bytes. Each attachment is at most 10 MiB decoded.
+       */
+      dataBase64: string;
+    };
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentDelegationMode".
@@ -2860,6 +2920,8 @@ export interface ContractDefinitions {
   ManualExecutionComplete?: ManualExecutionComplete;
   ManualExecutionDTO?: ManualExecutionDTO;
   TestDefectState?: TestDefectState;
+  AttachmentChunk?: AttachmentChunk;
+  AttachmentChunkReceipt?: AttachmentChunkReceipt;
   DefectAttachmentUpload?: DefectAttachmentUpload;
   DefectAttachmentDTO?: DefectAttachmentDTO;
   TestDefectCreate?: TestDefectCreate;
@@ -4621,14 +4683,22 @@ export interface ManualExecutionDTO {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "DefectAttachmentUpload".
+ * via the `definition` "AttachmentChunk".
  */
-export interface DefectAttachmentUpload {
-  name: string;
-  /**
-   * Standard Base64 for at most 10 MiB of original bytes.
-   */
+export interface AttachmentChunk {
+  purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT";
+  sizeBytes: number;
+  offset: number;
   dataBase64: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AttachmentChunkReceipt".
+ */
+export interface AttachmentChunkReceipt {
+  uploadId: string;
+  receivedBytes: number;
+  complete: boolean;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -5753,19 +5823,6 @@ export interface RequirementCaseLinkDTO {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "RequirementUpload".
- */
-export interface RequirementUpload {
-  name: string;
-  mediaType:
-    | "text/markdown"
-    | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    | "application/x-xmind";
-  dataBase64: string;
-}
-/**
- * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "RequirementSource".
  */
 export interface RequirementSource {
@@ -6065,18 +6122,6 @@ export interface RequirementDocumentDTO {
           name: string;
         }
       ];
-}
-/**
- * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "AgentAttachmentUpload".
- */
-export interface AgentAttachmentUpload {
-  name: string;
-  mediaType: AgentAttachmentMediaType;
-  /**
-   * Standard Base64 file bytes. Each attachment is at most 10 MiB decoded.
-   */
-  dataBase64: string;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema

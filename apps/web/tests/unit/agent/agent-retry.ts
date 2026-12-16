@@ -112,14 +112,22 @@ test("attachment identity binds request replay without persisting the selected f
     const { storage } = sessionFixture(context);
     const key = "veriq.agent.retry/attachments";
     const signal = new AbortController().signal;
-    const firstFile = { name: "private-notes.txt", mediaType: "text/plain" as const, dataBase64: "YQ==" };
+    const firstFile = {
+        name: "private-notes.txt",
+        mediaType: "text/plain" as const,
+        uploadId: crypto.randomUUID(),
+        sha256: "a".repeat(64),
+    };
     const firstFiles = [firstFile];
     const send = (attachments: typeof firstFiles) =>
         agentSubmission(key, "", { confirmation: false, attachments }, signal);
     const first = await send(firstFiles);
     assert.deepEqual(first.attachments, firstFiles);
-    assert.equal((await send(firstFiles)).requestId, first.requestId);
-    const second = await send([{ ...firstFile, dataBase64: "Yg==" }]);
+    const repeat = { ...firstFile, uploadId: crypto.randomUUID() };
+    const retry = await send([repeat]);
+    assert.equal(retry.requestId, first.requestId);
+    assert.deepEqual(retry.attachments, [repeat]);
+    const second = await send([{ ...firstFile, sha256: "b".repeat(64) }]);
     assert.notEqual(second.requestId, first.requestId);
     assert.match(storage.getItem(key) ?? "", /^[a-f0-9]{64}\/[a-f0-9-]{36}\/$/);
 });

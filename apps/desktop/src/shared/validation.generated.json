@@ -8531,23 +8531,91 @@
             "type": "string",
             "enum": ["OPEN", "IN_PROGRESS", "READY_FOR_RETEST", "CLOSED"]
         },
-        "DefectAttachmentUpload": {
+        "AttachmentChunk": {
             "type": "object",
             "properties": {
-                "name": {
+                "purpose": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 180
+                    "enum": ["ASSISTANT", "DEFECT", "REQUIREMENT"]
+                },
+                "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9961472,
+                    "multipleOf": 524288
                 },
                 "dataBase64": {
                     "type": "string",
                     "minLength": 4,
-                    "maxLength": 13981016,
-                    "description": "Standard Base64 for at most 10 MiB of original bytes."
+                    "maxLength": 699052
                 }
             },
-            "required": ["name", "dataBase64"],
+            "required": ["purpose", "sizeBytes", "offset", "dataBase64"],
             "additionalProperties": false
+        },
+        "AttachmentChunkReceipt": {
+            "type": "object",
+            "properties": {
+                "uploadId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "receivedBytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760
+                },
+                "complete": {
+                    "type": "boolean"
+                }
+            },
+            "required": ["uploadId", "receivedBytes", "complete"],
+            "additionalProperties": false
+        },
+        "DefectAttachmentUpload": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "uploadId": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "sha256": {
+                            "$ref": "#/$defs/Sha256"
+                        }
+                    },
+                    "required": ["name", "uploadId", "sha256"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "dataBase64": {
+                            "type": "string",
+                            "minLength": 4,
+                            "maxLength": 13981016,
+                            "description": "Standard Base64 for at most 10 MiB of original bytes."
+                        }
+                    },
+                    "required": ["name", "dataBase64"],
+                    "additionalProperties": false
+                }
+            ]
         },
         "DefectAttachmentDTO": {
             "type": "object",
@@ -10379,30 +10447,61 @@
             "additionalProperties": false
         },
         "RequirementUpload": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 180
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "mediaType": {
+                            "type": "string",
+                            "enum": [
+                                "text/markdown",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/x-xmind"
+                            ]
+                        },
+                        "uploadId": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "sha256": {
+                            "$ref": "#/$defs/Sha256"
+                        }
+                    },
+                    "required": ["name", "mediaType", "uploadId", "sha256"],
+                    "additionalProperties": false
                 },
-                "mediaType": {
-                    "type": "string",
-                    "enum": [
-                        "text/markdown",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "application/x-xmind"
-                    ]
-                },
-                "dataBase64": {
-                    "type": "string",
-                    "minLength": 4,
-                    "maxLength": 13981016
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "mediaType": {
+                            "type": "string",
+                            "enum": [
+                                "text/markdown",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/x-xmind"
+                            ]
+                        },
+                        "dataBase64": {
+                            "type": "string",
+                            "minLength": 4,
+                            "maxLength": 13981016
+                        }
+                    },
+                    "required": ["name", "mediaType", "dataBase64"],
+                    "additionalProperties": false
                 }
-            },
-            "required": ["name", "mediaType", "dataBase64"],
-            "additionalProperties": false
+            ]
         },
         "RequirementDocumentImport": {
             "type": "object",
@@ -10627,25 +10726,50 @@
             "enum": ["text/plain", "text/markdown", "text/csv", "image/png", "image/jpeg"]
         },
         "AgentAttachmentUpload": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 180
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "mediaType": {
+                            "$ref": "#/$defs/AgentAttachmentMediaType"
+                        },
+                        "uploadId": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "sha256": {
+                            "$ref": "#/$defs/Sha256"
+                        }
+                    },
+                    "required": ["name", "mediaType", "uploadId", "sha256"],
+                    "additionalProperties": false
                 },
-                "mediaType": {
-                    "$ref": "#/$defs/AgentAttachmentMediaType"
-                },
-                "dataBase64": {
-                    "type": "string",
-                    "minLength": 4,
-                    "maxLength": 13981016,
-                    "description": "Standard Base64 file bytes. Each attachment is at most 10 MiB decoded."
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "mediaType": {
+                            "$ref": "#/$defs/AgentAttachmentMediaType"
+                        },
+                        "dataBase64": {
+                            "type": "string",
+                            "minLength": 4,
+                            "maxLength": 13981016,
+                            "description": "Standard Base64 file bytes. Each attachment is at most 10 MiB decoded."
+                        }
+                    },
+                    "required": ["name", "mediaType", "dataBase64"],
+                    "additionalProperties": false
                 }
-            },
-            "required": ["name", "mediaType", "dataBase64"],
-            "additionalProperties": false
+            ]
         },
         "AgentAttachmentDTO": {
             "type": "object",
@@ -13426,6 +13550,12 @@
         },
         "api_AgentAttachmentMediaType": {
             "$ref": "#/$defs/AgentAttachmentMediaType"
+        },
+        "api_AttachmentChunk": {
+            "$ref": "#/$defs/AttachmentChunk"
+        },
+        "api_AttachmentChunkReceipt": {
+            "$ref": "#/$defs/AttachmentChunkReceipt"
         },
         "api_AgentAttachmentUpload": {
             "$ref": "#/$defs/AgentAttachmentUpload"

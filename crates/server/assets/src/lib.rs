@@ -19,7 +19,8 @@ mod requirements;
 mod versions;
 pub use datasets::pools::evidence::Policy as DatabasePolicy;
 pub use versions::{
-    assistant_file, model_key, resolve, seal_assistant_file, seal_connection, seal_model_key,
+    assistant_file, model_key, open_upload_chunk, resolve, seal_assistant_file, seal_connection,
+    seal_model_key, seal_upload_chunk,
 };
 
 /// Aggregate registry size and in-flight reads. Never expose source labels.

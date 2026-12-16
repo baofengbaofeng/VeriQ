@@ -85,7 +85,9 @@ const ASSISTANT_FILES: &str =
     include_str!("../../../../database/mysql/migrations/0036_assistant_files/up.sql");
 const INBOX_STREAM: &str =
     include_str!("../../../../database/mysql/migrations/0037_inbox_stream/up.sql");
-const MIGRATIONS: [(i64, &str); 37] = [
+const ATTACHMENT_UPLOADS: &str =
+    include_str!("../../../../database/mysql/migrations/0038_attachment_uploads/up.sql");
+const MIGRATIONS: [(i64, &str); 38] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -123,6 +125,7 @@ const MIGRATIONS: [(i64, &str); 37] = [
     (35, WORKER_ISOLATION),
     (36, ASSISTANT_FILES),
     (37, INBOX_STREAM),
+    (38, ATTACHMENT_UPLOADS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -219,7 +222,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "7d4123ae30cbaa0a79edfcb18b30490b7aa476f22802dabc3fcad78cf97a9719",
+            == "90e6b553d05c494ff652c39d214693f5d433818fd98a0d276f764458ba5dcc6c",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -475,6 +478,9 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
     }
     if tables::cleanup(&app.pool).await.is_err() {
         tracing::warn!(target:"veriq",event="editor.cleanup_failed");
+    }
+    if attachment_uploads::expire(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="attachment.cleanup_failed");
     }
     if uploads::cleanup(app).await.is_err() {
         tracing::warn!(target:"veriq",event="upload.cleanup_failed");

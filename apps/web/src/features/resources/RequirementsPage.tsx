@@ -18,7 +18,7 @@ import { useOperationFeedback } from "../../components/operation-feedback";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel } from "../../components/ui";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { fileBase64 } from "../../lib/file-base64";
+import { uploadAttachment, type AttachmentReference } from "../../transport/attachment-upload";
 import { pageQueryString } from "../../lib/page-query";
 import { ApiError, request } from "../../transport/api";
 import icons from "../../styles/admin-icons.svg?no-inline";
@@ -283,7 +283,7 @@ function RequirementDocuments({
             </DataTable>
             {importing && (
                 <RequirementImportDialog
-                    root={root}
+                    workspaceId={workspace.id}
                     signal={signal}
                     close={() => setImporting(false)}
                     saved={() => {
@@ -569,12 +569,12 @@ function selectionError(files: File[]) {
 }
 
 function RequirementImportDialog({
-    root,
+    workspaceId,
     signal,
     close,
     saved,
 }: {
-    root: string;
+    workspaceId: string;
     signal?: AbortSignal;
     close: () => void;
     saved: () => void;
@@ -614,14 +614,14 @@ function RequirementImportDialog({
         try {
             if (replay.current?.files !== files || replay.current.key !== key || replay.current.title !== title)
                 replay.current = { key, title, files, id: crypto.randomUUID() };
-            const uploads: Schemas["RequirementUpload"][] = [];
+            const uploads: AttachmentReference<Schemas["RequirementUpload"]>[] = [];
             for (const { file } of files) {
                 const mediaType = fileType(file.name)?.mediaType;
                 if (!mediaType) throw new Error(tx("Select Markdown, Excel, Word or XMind files."));
-                uploads.push({ name: file.name, mediaType, dataBase64: await fileBase64(file, signal) });
+                uploads.push({ ...(await uploadAttachment(workspaceId, "REQUIREMENT", file, signal)), mediaType });
             }
             await request<Revision>(
-                root,
+                `/workspaces/${workspaceId}/requirement-documents`,
                 "POST",
                 {
                     requestId: replay.current.id,

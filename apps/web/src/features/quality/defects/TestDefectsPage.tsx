@@ -29,7 +29,7 @@ import {
 import { Notice, Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { useTableTimestamp } from "../../../i18n/display-time-zone";
-import { fileBase64 } from "../../../lib/file-base64";
+import { uploadAttachment, type AttachmentReference } from "../../../transport/attachment-upload";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { ApiError, binaryRequest, request } from "../../../transport/api";
@@ -332,7 +332,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                     key={draft?.executionId}
                     open={drawer?.open ?? true}
                     fallbackFocus={createTrigger}
-                    root={root}
+                    workspaceId={workspace.id}
                     sourceDraft={draft}
                     signal={signal}
                     close={() => setDrawer({ type: "create", open: false })}
@@ -440,7 +440,7 @@ function DefectFilterDialog({
 function CreateDefectDrawer({
     open,
     fallbackFocus,
-    root,
+    workspaceId,
     sourceDraft,
     signal,
     close,
@@ -449,7 +449,7 @@ function CreateDefectDrawer({
 }: {
     open: boolean;
     fallbackFocus: RefObject<HTMLButtonElement>;
-    root: string;
+    workspaceId: string;
     sourceDraft?: SourceEvidenceDraft;
     signal?: AbortSignal;
     close: () => void;
@@ -457,6 +457,7 @@ function CreateDefectDrawer({
     saved: () => void;
 }) {
     const id = useId();
+    const root = `/workspaces/${workspaceId}/test-defects`;
     const [source, setSource] = useState<EvidenceType>(sourceDraft?.type ?? "manual");
     const [sourceExecutionId, setSourceExecutionId] = useState(sourceDraft?.executionId ?? "");
     const [invalidExecution, setInvalidExecution] = useState(false);
@@ -485,9 +486,8 @@ function CreateDefectDrawer({
         const { requestId } = replay.current;
         void action.submit(
             async (complete) => {
-                const attachments: NonNullable<Schemas["TestDefectCreate"]["attachments"]> = [];
-                for (const file of files)
-                    attachments.push({ name: file.name, dataBase64: await fileBase64(file, signal) });
+                const attachments: AttachmentReference<Schemas["DefectAttachmentUpload"]>[] = [];
+                for (const file of files) attachments.push(await uploadAttachment(workspaceId, "DEFECT", file, signal));
                 await request<Defect>(
                     root,
                     "POST",

@@ -53,7 +53,28 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
         requirementDocumentId: doc.documentId,
         requirementAttachmentIds: [doc.originals.find((o) => o.name === source.name).attachmentId],
     };
+    const stage = async (purpose) => {
+        const uploadId = randomUUID();
+        const result = await fetch(b + root.replace(/agent\/$/, "attachment-uploads/") + uploadId, {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({
+                purpose,
+                offset: 0,
+                sizeBytes: privateImage.length,
+                dataBase64: data.attachments[2].dataBase64,
+            }),
+        });
+        assert.equal(result.status, 200);
+        const { name, mediaType } = data.attachments[2];
+        return { name, mediaType, uploadId, sha256: createHash("sha256").update(privateImage).digest("hex") };
+    };
+    const reference = await stage("ASSISTANT");
+    const staged = { ...data, attachments: [...data.attachments.slice(0, 2), reference] };
     const count = calls();
+    await request(b, route, { ...staged, attachments: [await stage("DEFECT")] }, 404);
+    await request(a, route, { ...staged, attachments: [{ ...reference, sha256: "0".repeat(64) }] }, 409);
+    await request(a, route, { ...staged, attachments: Array(10).fill(reference) }, 413);
     for (const bad of [
         file("../notes.txt", "text/plain", "x"),
         file("notes.md", "text/plain", "x"),
@@ -73,11 +94,11 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
     assert.equal((await request(a, route, data, 422)).code, "AGENT_IMAGE_UNSUPPORTED");
     assert.equal(calls(), count);
     await imageSupport(true);
-    const turn = await request(a, route, data);
+    const turn = await request(a, route, staged);
     assert.equal(turn.status, "COMPLETED", turn.errorCode);
     assert.equal(turn.reply, "I used the selected checkout rule.");
     assert.deepEqual(await request(b, route, data), turn);
-    const replay = await send(b, route + "/stream", data);
+    const replay = await send(b, route + "/stream", staged);
     assert.equal(replay.status, 200);
     assert.match(await replay.text(), /event: done/);
     await request(b, route, { ...data, attachments: data.attachments.toReversed() }, 409);
@@ -102,7 +123,5 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
     await request(a, route, { ...empty, text: "   ", attachments: [source] }, 422);
     assert.equal((await request(b, route, { ...empty, attachments: [source] })).status, "COMPLETED");
     assert.equal(calls(), count + 2);
-    console.log(
-        "PASS private assistant originals, document selection, image metadata removal, sanitization, cross-node replay and session-scoped downloads",
-    );
+    console.log("PASS private assistant files, image sanitization, scoped downloads and cross-node chunk replay");
 }

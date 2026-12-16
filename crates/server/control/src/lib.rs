@@ -1,5 +1,6 @@
 //! Control-plane entry points. Each credential is resolved again on the connection doing the write.
 mod account;
+mod attachment_uploads;
 mod audit_read;
 mod auth;
 mod client_audit;
@@ -271,6 +272,10 @@ impl App {
                 axum::routing::post(tables::receive),
             )
             .route(
+                "/api/v1/workspaces/{wid}/attachment-uploads/{uploadId}",
+                axum::routing::put(attachment_uploads::receive),
+            )
+            .route(
                 "/api/v1/workspaces/{wid}/test-defects",
                 get(http).post(defects::upload),
             )
@@ -470,6 +475,9 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
         ("POST", ["auth", "password-reset", "confirm"]) => employees::confirm(r).await,
         ("POST", ["login"]) => auth::login(r).await,
         ("POST", ["desktop", "exchange"]) => auth::exchange(r).await,
+        ("PUT", ["workspaces", wid, "attachment-uploads", id]) => {
+            attachment_uploads::put(r, wid, id).await
+        }
         (_, ["uploads", aid, hash]) => {
             uploads::dispatch(r, uploads::Target::Attempt(aid), hash).await
         }

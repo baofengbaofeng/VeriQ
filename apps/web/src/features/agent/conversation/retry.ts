@@ -2,6 +2,7 @@
  * When a conversation response is lost, only the request identity and reviewed identifiers are restored across
  * reloads. Storage holds no message body, model configuration, or employee credentials.
  */
+import type { AttachmentReference } from "../../../transport/attachment-upload";
 import type { AgentSchemas } from "../adapters";
 import type { AgentContext } from "../domain-shortcut";
 
@@ -85,17 +86,17 @@ export async function agentSubmission(
     intent: {
         confirmation: boolean;
         expectedProposalId?: string;
-        attachments?: Submission["attachments"];
+        attachments?: AttachmentReference<AgentSchemas["AgentAttachmentUpload"]>[];
         context?: AgentContext | null;
         requirementAttachmentIds?: string[];
         delegationMode?: Exclude<AgentSchemas["AgentDelegationMode"], "AUTO">;
     },
     signal: AbortSignal,
 ): Promise<Submission> {
-    // Digests of old attachment-free requests remain replayable; attachments participate in the hash in submission
-    // order, and browser storage continues to record only irreversible digests and bound IDs.
+    // A retry uploads the same originals under fresh temporary IDs. Hash their stable content and metadata in
+    // submission order, keeping file names and upload IDs out of browser storage.
     const attachments = intent.attachments?.length ? intent.attachments : undefined;
-    const materials = attachments?.map(({ name, mediaType, dataBase64 }) => [name, mediaType, dataBase64]);
+    const materials = attachments?.map(({ name, mediaType, sha256 }) => [name, mediaType, sha256]);
     const { domain, requirementDocumentId, runId, defectId } = intent.context ?? {};
     const body =
         domain || runId || defectId

@@ -119,6 +119,7 @@ const ALLOWED: &[&str] = &[
     "previewResourceValidation",
     "previewTableImport",
     "publishResource",
+    "putAttachmentChunk",
     "putWorkspaceRolePolicy",
     "queryTableRows",
     "recordManualStep",
@@ -590,6 +591,18 @@ mod tests {
             .map_err(|_| INVALID)
     }
     #[test]
+    fn chunks_are_bound_to_the_selected_workspace() {
+        let t = target();
+        let mut command = json!({"operation":"putAttachmentChunk","params":{"workspaceId":t.selected,"uploadId":key()},
+            "data":{"purpose":"ASSISTANT","sizeBytes":1,"offset":0,"dataBase64":"YQ=="}});
+        assert_eq!(
+            build(&t, command.clone(), false).unwrap().method(),
+            Method::PUT
+        );
+        command["params"]["workspaceId"] = json!(key());
+        assert!(build(&t, command, false).is_err());
+    }
+    #[test]
     fn every_admitted_method_has_a_rust_handler_and_exact_parameter_set() {
         let spec: Value = serde_json::from_str(include_str!(
             "../../../../contracts/openapi/v1/openapi.yaml"
@@ -603,7 +616,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 149);
+        assert_eq!(rules.catalog.len(), 150);
         for (name, rule) in &rules.catalog {
             let path = rule.path.replace("/runtimes", "/devices");
             assert!(path.starts_with("/api/v1/"));

@@ -34,7 +34,7 @@ struct Create {
     #[serde(default, deserialize_with = "required_when_present")]
     case_execution_id: Option<Uuid>,
     #[serde(default)]
-    attachments: Vec<Attachment>,
+    attachments: Vec<attachment_uploads::Upload<Attachment>>,
 }
 fn valid(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.chars().count() <= max && !s.contains('\0')
@@ -42,9 +42,7 @@ fn valid(s: &str, max: usize) -> bool {
 fn key(s: &str) -> bool {
     s.is_empty() || valid(s, 100) && !s.chars().any(char::is_control)
 }
-fn prepare(raw: Vec<u8>) -> Result<(Create, Attachments, Vec<u8>)> {
-    let mut c: Create = parse(&raw)?;
-    drop(raw);
+fn prepare(c: Create, attachments: Vec<Attachment>) -> Result<(Create, Attachments, Vec<u8>)> {
     checked(
         !c.request_id.is_nil()
             && valid(&c.title, 200)
@@ -56,7 +54,7 @@ fn prepare(raw: Vec<u8>) -> Result<(Create, Attachments, Vec<u8>)> {
                 .is_some_and(|v| !v.is_nil()),
         INVALID,
     )?;
-    let files = Attachments::prepare(std::mem::take(&mut c.attachments))?;
+    let files = Attachments::prepare(attachments)?;
     let hashes = files
         .entries()
         .map(|(name, bytes)| (name, hex::encode(digest(bytes))))
@@ -74,7 +72,17 @@ fn prepare(raw: Vec<u8>) -> Result<(Create, Attachments, Vec<u8>)> {
 
 pub(super) async fn create(r: &Request<'_>, prior: &Access, wid: &str) -> Result<Response> {
     let raw = r.body.to_vec();
-    let (input, files, hash) = tokio::task::spawn_blocking(move || prepare(raw))
+    let mut input: Create = tokio::task::spawn_blocking(move || parse(&raw))
+        .await
+        .map_err(|_| BUSY)??;
+    let attachments = attachment_uploads::resolve(
+        r,
+        prior,
+        attachment_uploads::Purpose::Defect,
+        std::mem::take(&mut input.attachments),
+    )
+    .await?;
+    let (input, files, hash) = tokio::task::spawn_blocking(move || prepare(input, attachments))
         .await
         .map_err(|_| BUSY)??;
     r.recheck().await?;

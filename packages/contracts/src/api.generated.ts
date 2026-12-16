@@ -747,6 +747,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/attachment-uploads/{uploadId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical
+         * bytes. References expire 30 minutes after the first chunk.
+         */
+        put: operations["putAttachmentChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/test-defects": {
         parameters: {
             query?: never;
@@ -5962,7 +5982,29 @@ export interface components {
          * @enum {string}
          */
         AgentAttachmentMediaType: "text/plain" | "text/markdown" | "text/csv" | "image/png" | "image/jpeg";
+        AttachmentChunk: {
+            /**
+             * @enum {string}
+             */
+            purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT";
+            sizeBytes: number;
+            offset: number;
+            dataBase64: string;
+        };
+        AttachmentChunkReceipt: {
+            /**
+             * Format: uuid
+             */
+            uploadId: string;
+            receivedBytes: number;
+            complete: boolean;
+        };
         AgentAttachmentUpload: {
+            name: string;
+            mediaType: components["schemas"]["AgentAttachmentMediaType"];
+            uploadId: components["schemas"]["Id"];
+            sha256: components["schemas"]["Sha256"];
+        } | {
             name: string;
             mediaType: components["schemas"]["AgentAttachmentMediaType"];
             /**
@@ -6289,6 +6331,15 @@ export interface components {
             requestId: components["schemas"]["Id"];
         };
         RequirementUpload: {
+            name: string;
+            /**
+             * @enum {string}
+             */
+            mediaType: "text/markdown" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/x-xmind";
+            uploadId: components["schemas"]["Id"];
+            sha256: components["schemas"]["Sha256"];
+        } | {
             name: string;
             /**
              * @enum {string}
@@ -9069,6 +9120,10 @@ export interface components {
             sizeBytes: number;
         };
         DefectAttachmentUpload: {
+            name: string;
+            uploadId: components["schemas"]["Id"];
+            sha256: components["schemas"]["Sha256"];
+        } | {
             name: string;
             /**
              * @description Standard Base64 for at most 10 MiB of original bytes.
@@ -15026,6 +15081,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManualExecutionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putAttachmentChunk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                uploadId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachmentChunk"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentChunkReceipt"];
                 };
             };
             /**

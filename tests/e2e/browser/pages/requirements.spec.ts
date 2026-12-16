@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
+import { captureUploads } from "../support/attachment-uploads";
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
     await consoleFixture(page);
+    const uploads = await captureUploads(page, "REQUIREMENT");
     const id = "11111111-2222-4333-8444-555555555555";
     const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
     const data = {
@@ -28,7 +31,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
         providerStatus: "READY",
     };
     await page.route(`**/api/v1/workspaces/${workspace.id}/agent/settings`, (route) =>
-        route.fulfill({ json: { data: settings } }),
+        route.fulfill({ json: settings }),
     );
     await page.route(`**${root}**`, async (route) => {
         const req = route.request();
@@ -37,52 +40,49 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
             const upload = req.postDataJSON();
             expect(upload.key).toBe("refund");
             expect(upload.title).toBe(data.title);
-            expect(upload.file.name).toBe("refund.md");
-            expect(Buffer.from(upload.file.dataBase64, "base64").toString()).toBe("# Refund policy\n\nSeven days");
+            expect(uploads).toHaveLength(1);
+            expect(uploads[0]?.sha256).toBe(createHash("sha256").update("# Refund policy\n\nSeven days").digest("hex"));
+            expect(upload.file).toEqual({ ...uploads[0], name: "refund.md", mediaType: "text/markdown" });
             expect(upload.requestId).toMatch(/^[a-f0-9-]{36}$/);
             imported = true;
-            return route.fulfill({ json: { data } });
+            return route.fulfill({ json: data });
         }
         if (url.pathname === `${root}/${id}/case-links`)
             return route.fulfill({
-                json: {
-                    data: pageData([
-                        {
-                            id: "11111111-2222-4333-8444-555555555556",
-                            caseName: "Refund boundary",
-                            version: 1,
-                            documentId: id,
-                            caseVersionId: "11111111-2222-4333-8444-555555555557",
-                            location: { line: 3 },
-                            status: "RETEST",
-                            manualEvidence: { id: "11111111-2222-4333-8444-555555555558", outcome: "PASSED" },
-                            automatedEvidence: { id: "11111111-2222-4333-8444-555555555559", outcome: "FAILED" },
-                        },
-                    ]),
-                },
+                json: pageData([
+                    {
+                        id: "11111111-2222-4333-8444-555555555556",
+                        caseName: "Refund boundary",
+                        version: 1,
+                        documentId: id,
+                        caseVersionId: "11111111-2222-4333-8444-555555555557",
+                        location: { line: 3 },
+                        status: "RETEST",
+                        manualEvidence: { id: "11111111-2222-4333-8444-555555555558", outcome: "PASSED" },
+                        automatedEvidence: { id: "11111111-2222-4333-8444-555555555559", outcome: "FAILED" },
+                    },
+                ]),
             });
         if (url.pathname === `${root}/${id}`)
             return route.fulfill({
                 json: {
-                    data: {
-                        ...data,
-                        markdown: "# Refund policy\n\nSeven days",
-                        automaticMarkdown: "# Refund policy\n\nSeven days",
-                        editRevision: 0,
-                        originalAvailable: true,
-                        originals: [{ attachmentId: id, name: data.sourceName }],
-                        source: {
-                            lines: [
-                                { line: 1, text: "# Refund policy" },
-                                { line: 3, text: "Seven days" },
-                            ],
-                        },
+                    ...data,
+                    markdown: "# Refund policy\n\nSeven days",
+                    automaticMarkdown: "# Refund policy\n\nSeven days",
+                    editRevision: 0,
+                    originalAvailable: true,
+                    originals: [{ attachmentId: id, name: data.sourceName }],
+                    source: {
+                        lines: [
+                            { line: 1, text: "# Refund policy" },
+                            { line: 3, text: "Seven days" },
+                        ],
                     },
                 },
             });
         expect(url.searchParams.get("page")).toBe("1");
         expect(url.searchParams.get("size")).toBe("10");
-        return route.fulfill({ json: { data: pageData(imported ? [data] : []) } });
+        return route.fulfill({ json: pageData(imported ? [data] : []) });
     });
     await page.route(/\/agent\/sessions\/[^/]+\/turns(?:\/stream)?(?:\?|$)/, async (route) => {
         if (route.request().method() === "POST") agentTurns += 1;
@@ -103,6 +103,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
     await expect(dialog.getByLabel("File")).toHaveAttribute("aria-invalid", "true");
     expect(imported).toBe(false);
+    expect(uploads).toHaveLength(0);
     const file = dialog.locator('input[type="file"]');
     await file.setInputFiles([
         { name: "refund.md", mimeType: "text/markdown", buffer: Buffer.from("# Refund policy\n\nSeven days") },
@@ -189,47 +190,42 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
             expect(path).toBe(`${root}/${inheritedDocumentId}/case-links/${caseLinkId}`);
             expect(req.postData()).toBeNull();
             deletes += 1;
-            return route.fulfill({ json: { data: {} } });
+            return route.fulfill({ json: {} });
         }
         if (path === detailPath)
             return route.fulfill({
                 json: {
-                    data: {
-                        ...row,
-                        originals,
-                        originalAvailable: true,
-                        markdown,
-                        automaticMarkdown: automatic,
-                        editedMarkdown: markdown,
-                        editRevision: 1,
-                    },
+                    ...row,
+                    originals,
+                    originalAvailable: true,
+                    markdown,
+                    automaticMarkdown: automatic,
+                    editedMarkdown: markdown,
+                    editRevision: 1,
                 },
             });
-        if (path === `${detailPath}/case-links`)
-            return route.fulfill({ json: { data: pageData(deletes ? [] : [link]) } });
+        if (path === `${detailPath}/case-links`) return route.fulfill({ json: pageData(deletes ? [] : [link]) });
         if (path === `${detailPath}/original`) originalReads += 1;
         expect(path).toBe(root);
         listReads += 1;
-        return route.fulfill({ json: { data: pageData([{ ...row, linkedCaseCount: deletes ? 0 : 1 }]) } });
+        return route.fulfill({ json: pageData([{ ...row, linkedCaseCount: deletes ? 0 : 1 }]) });
     });
     const sessionId = "11111111-2222-4333-8444-555555555557";
     const session = { id: sessionId, workspaceId: workspace.id, archived: false, title, createdAt: row.createdAt };
     await page.route("**/agent/settings", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    defaultProviderId: sessionId,
-                    agentProviderId: null,
-                    resolvedProviderId: sessionId,
-                    providerStatus: "READY",
-                },
+                defaultProviderId: sessionId,
+                agentProviderId: null,
+                resolvedProviderId: sessionId,
+                providerStatus: "READY",
             },
         }),
     );
     await page.route("**/agent/sessions", (route) =>
-        route.fulfill({ json: { data: route.request().method() === "POST" ? session : pageData() } }),
+        route.fulfill({ json: route.request().method() === "POST" ? session : pageData() }),
     );
-    await page.route(`**/agent/sessions/${sessionId}`, (route) => route.fulfill({ json: { data: session } }));
+    await page.route(`**/agent/sessions/${sessionId}`, (route) => route.fulfill({ json: session }));
     await page.route(/\/agent\/sessions\/[^/]+\/turns(?:\/stream)?(?:\?|$)/, async (route) => {
         if (route.request().method() === "POST") {
             submitted.push(route.request().postDataJSON());
@@ -392,25 +388,24 @@ for (const excel of [false, true]) {
         let writes = 0;
         await page.route(`**${root}/resource-version-options?*`, (route) => {
             expect(new URL(route.request().url()).searchParams.get("kind")).toBe("CASE");
-            return route.fulfill({ json: { data: pageData([version]) } });
+            return route.fulfill({ json: pageData([version]) });
         });
         await page.route(`**${root}/requirement-documents**`, (route) => {
             const req = route.request();
             const url = new URL(req.url());
-            if (url.pathname === detail)
-                return route.fulfill({ json: { data: { ...row, source, markdown: "Seven days" } } });
+            if (url.pathname === detail) return route.fulfill({ json: { ...row, source, markdown: "Seven days" } });
             if (url.pathname === `${detail}/case-links`) {
                 if (req.method() === "POST") {
                     expect(req.postDataJSON()).toEqual({ caseVersionId: version.id, location });
                     writes++;
                     if (writes === 1)
                         return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Please retry." } });
-                    return route.fulfill({ json: { data: link } });
+                    return route.fulfill({ json: link });
                 }
                 const visible = writes === 2 && !url.searchParams.get("q") && url.searchParams.get("page") === "1";
-                return route.fulfill({ json: { data: pageData(visible ? [link] : []) } });
+                return route.fulfill({ json: pageData(visible ? [link] : []) });
             }
-            return route.fulfill({ json: { data: pageData([{ ...row, linkedCaseCount: writes === 2 ? 1 : 0 }]) } });
+            return route.fulfill({ json: pageData([{ ...row, linkedCaseCount: writes === 2 ? 1 : 0 }]) });
         });
         await page.goto("/resources/requirements");
         const listing = page.getByRole("table", { name: excel ? "需求文档" : "Requirement documents" });
@@ -507,13 +502,13 @@ for (const zh of [false, true]) {
             term = params.get("q");
             const number = Number(params.get("page") || "1");
             return route.fulfill({
-                json: { data: { ...pageData([members[number - 1]]), page: number, total: 2, totalPages: 2 } },
+                json: { ...pageData([members[number - 1]]), page: number, total: 2, totalPages: 2 },
             });
         });
         let query = new URLSearchParams();
         await page.route(`**${root}/requirement-documents**`, (route) => {
             query = new URL(route.request().url()).searchParams;
-            return route.fulfill({ json: { data: pageData([]) } });
+            return route.fulfill({ json: pageData([]) });
         });
         await page.goto("/resources/requirements");
         const search = page.getByRole("searchbox", { name: zh ? "搜索需求文档" : "Search requirement documents" });

@@ -17,7 +17,7 @@ struct Submit {
     requirement_document_id: Option<Uuid>,
     defect_id: Option<Uuid>,
     #[serde(default)]
-    attachments: Vec<files::Upload>,
+    attachments: Vec<attachment_uploads::Upload<files::Upload>>,
     #[serde(default)]
     requirement_attachment_ids: Vec<Uuid>,
 }
@@ -270,10 +270,10 @@ pub(super) async fn start(
 ) -> Result<Response> {
     checked(a.edit, FORBIDDEN)?;
     let raw = r.body.to_vec();
-    let (mut submit, hash) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (mut submit, mut input) = tokio::task::spawn_blocking(move || -> Result<_> {
         let submit: Submit = parse(&raw)?;
-        let hash = digest(veriq_crypto::canonical_json(parse(&raw)?));
-        Ok((submit, hash))
+        let input: Value = parse(&raw)?;
+        Ok((submit, input))
     })
     .await
     .map_err(|_| BUSY)??;
@@ -300,6 +300,7 @@ pub(super) async fn start(
                 && approval::draft_phrase(&submit.text),
             Fault(422, "AGENT_CONFIRM_TARGET_REQUIRED"),
         )?;
+        let hash = digest(veriq_crypto::canonical_json(input));
         return approval::confirm(r, a, wid, sid, &target.to_string(), Some((request, hash))).await;
     }
     checked(
@@ -308,12 +309,36 @@ pub(super) async fn start(
     )?;
     let tid = id();
     let selected_original = !submit.requirement_attachment_ids.is_empty();
+    checked(
+        submit.attachments.len() + submit.requirement_attachment_ids.len() <= 10,
+        Fault(413, "AGENT_ATTACHMENT_LIMIT"),
+    )?;
+    let uploads = attachment_uploads::resolve(
+        r,
+        a,
+        attachment_uploads::Purpose::Assistant,
+        std::mem::take(&mut submit.attachments),
+    )
+    .await?;
+    // Hash the inline representation, so re-staging never changes a receipt.
+    let (uploads, hash) = tokio::task::spawn_blocking(move || -> Result<_> {
+        if let Some(items) = input.get_mut("attachments").and_then(Value::as_array_mut) {
+            for (item, upload) in items.iter_mut().zip(&uploads) {
+                if item.get("uploadId").is_some() {
+                    *item = serde_json::to_value(upload).map_err(|_| INVALID)?;
+                }
+            }
+        }
+        Ok((uploads, digest(veriq_crypto::canonical_json(input))))
+    })
+    .await
+    .map_err(|_| BUSY)??;
     let mut files = files::prepare(
         r,
         a,
         sid,
         &tid,
-        std::mem::take(&mut submit.attachments),
+        uploads,
         submit.requirement_document_id,
         &submit.requirement_attachment_ids,
     )

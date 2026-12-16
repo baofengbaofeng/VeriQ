@@ -1,6 +1,6 @@
 /**
- * Files awaiting send exist only in the current session view, and their content is read into the submission body
- * within limits; saved turns render only the file metadata persisted by the server.
+ * Files awaiting send exist only in the current session view. Saved turns render only the file metadata
+ * persisted by the server.
  */
 import { useEffect, useId, useState } from "react";
 import { useDropzone } from "react-dropzone";
@@ -9,9 +9,9 @@ import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
 import type { AgentDraftAttachment } from "../draft-attachment";
-import { fileBase64 } from "../../../lib/file-base64";
+import { uploadAttachment, type AttachmentReference } from "../../../transport/attachment-upload";
 
-type Upload = NonNullable<AgentSchemas["AgentTurnSubmit"]["attachments"]>[number];
+type Upload = AttachmentReference<AgentSchemas["AgentAttachmentUpload"]>;
 type Metadata = NonNullable<AgentSchemas["AgentTurnDTO"]["attachmentDetails"]>[number];
 const fileTypes: Partial<Record<string, Upload["mediaType"]>> = {
     txt: "text/plain",
@@ -135,18 +135,19 @@ export function stageAgentAttachments(
 }
 
 /**
- * Encode browser files only when the user sends; chunked conversion limits function argument counts, and after a
- * session switch, already-read material is no longer converted nor a submission ID established.
+ * Upload browser and shortcut files only on send, preserving draft order for the replay digest. A session
+ * switch interrupts the upload before the turn can be submitted.
  */
-export async function encodeAgentAttachments(
+export async function uploadAgentAttachments(
+    workspaceId: string,
     attachments: StagedAgentAttachment[],
     signal: AbortSignal,
 ): Promise<Upload[]> {
-    const encoded: Upload[] = [];
-    for (const { file, name, mediaType } of attachments) {
-        encoded.push({ name, mediaType, dataBase64: await fileBase64(file, signal) });
+    const uploads: Upload[] = [];
+    for (const { file, mediaType } of attachments) {
+        uploads.push({ ...(await uploadAttachment(workspaceId, "ASSISTANT", file, signal)), mediaType });
     }
-    return encoded;
+    return uploads;
 }
 
 function AttachmentThumbnail({ file, mediaType }: Pick<StagedAgentAttachment, "file" | "mediaType">) {

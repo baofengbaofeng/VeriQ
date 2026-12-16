@@ -54,7 +54,31 @@ for (const data of [
 ])
     await call(b, route, token, { ...input, ...data }, 422);
 assert.equal((await list()).total, 0);
-const [doc, replay] = await Promise.all([a, b].map((host) => call(host, route, token, input)));
+const uploadId = randomUUID();
+const put = await fetch(a + "/api/v1/" + root + "attachment-uploads/" + uploadId, {
+    method: "PUT",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({
+        purpose: "REQUIREMENT",
+        sizeBytes: Buffer.byteLength(content),
+        offset: 0,
+        dataBase64: input.file.dataBase64,
+    }),
+});
+assert.equal(put.status, 200);
+const reference = {
+    name: input.file.name,
+    mediaType: input.file.mediaType,
+    uploadId,
+    sha256: createHash("sha256").update(content).digest("hex"),
+};
+const staged = { ...input, file: reference };
+await call(b, route, token, { ...input, file: { ...reference, sha256: "f".repeat(64) } }, 409);
+assert.equal((await list()).total, 0);
+const [doc, replay] = await Promise.all([
+    call(a, route, token, staged),
+    call(b, route, token, { ...input, file: undefined, files: [reference] }),
+]);
 assert.deepEqual(doc, replay);
 const path = route + "/" + doc.documentId;
 assert.equal(doc.revision, 1);
@@ -72,6 +96,7 @@ await call(b, route, token, { ...input, title: "changed" }, 409);
 const other = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "scope" + randomUUID() }))
     .workspaceId;
 await call(a, path.replace(ws, other), token, undefined, 404);
+await call(a, route.replace(ws, other), token, staged, 404);
 const original = path + "/original?attachmentId=" + doc.originals[0].attachmentId;
 const blob = await fetch(b + "/api/v1/" + original, { headers: { authorization: "Bearer " + token } });
 assert.equal(blob.status, 200);

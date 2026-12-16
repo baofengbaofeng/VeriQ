@@ -148,6 +148,13 @@ paths[api + "me"].get.parameters.push({
         "Numeric cursors replay from the beginning to recover gaps. Deduplicate replays by the new event ID.";
     stream.responses[200].content = { "text/event-stream": { schema: { type: "string" } } };
 }
+{
+    const route = ws + "attachment-uploads/{uploadId}";
+    const schema = (type) => ({ $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + type });
+    path("put", route, "session", schema("AttachmentChunk"));
+    paths[route].put.description = "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical bytes. References expire 30 minutes after the first chunk.";
+    paths[route].put.responses[200].content = { "application/json": { schema: schema("AttachmentChunkReceipt") } };
+}
 const report = paths[api + "reports/{id}"].get;
 report.parameters.push(
     { name: "after", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },

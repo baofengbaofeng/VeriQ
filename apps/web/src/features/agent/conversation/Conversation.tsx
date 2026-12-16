@@ -60,7 +60,7 @@ import {
     AgentAttachmentList,
     AgentAttachmentPicker,
     agentAttachmentMediaType,
-    encodeAgentAttachments,
+    uploadAgentAttachments,
     stageAgentAttachments,
     type StagedAgentAttachment,
 } from "../attachments/Attachments";
@@ -558,7 +558,7 @@ function Thread({
             const allFiles = downloads.length
                 ? stageAgentAttachments(files, downloads, supportsImages === true)
                 : files;
-            const attachments = await encodeAgentAttachments(allFiles, signal);
+            const attachments = await uploadAgentAttachments(workspace.id, allFiles, signal);
             const data = await agentSubmission(
                 retryKey,
                 messageText,

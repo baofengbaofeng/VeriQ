@@ -9,7 +9,7 @@ const BAD: Fault = Fault(422, "AGENT_ATTACHMENT_INVALID");
 const LIMIT: Fault = Fault(413, "AGENT_ATTACHMENT_LIMIT");
 const MIB: usize = 1 << 20;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Upload {
     name: String,

@@ -9,7 +9,8 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
     assert.equal((await call(a, options + "source=MANUAL&executionId=" + child.id, token)).total, 0);
     assert.equal((await call(a, options + "source=AUTOMATED", token)).total, 0);
     await call(a, options + "source=bad", token, undefined, 422);
-    const bytes = Buffer.from([0, 17, 42, 255]);
+    const chunk = 512 * 1024;
+    const bytes = Buffer.concat([Buffer.alloc(chunk, 19), Buffer.from([0, 17, 42, 255])]);
     const file = { name: "review.bin", dataBase64: bytes.toString("base64") };
     const data = {
         title: "Shipping",
@@ -19,6 +20,50 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
         manualExecutionId: failed.id,
         attachments: [file],
     };
+    const uploadId = randomUUID();
+    const upload = root + "attachment-uploads/" + uploadId;
+    const first = {
+        purpose: "DEFECT",
+        sizeBytes: bytes.length,
+        offset: 0,
+        dataBase64: bytes.subarray(0, chunk).toString("base64"),
+    };
+    const last = { ...first, offset: chunk, dataBase64: bytes.subarray(chunk).toString("base64") };
+    const reference = { name: file.name, uploadId, sha256: createHash("sha256").update(bytes).digest("hex") };
+    const staged = { ...data, attachments: [reference] };
+    const put = (host, part, status = 200, who = token) => call(host, upload, who, part, status, "PUT");
+    await put(a, first, 403, actor.token);
+    await put(b, last, 404);
+    for (const patch of [{ purpose: "UNKNOWN" }, { offset: 1 }, { offset: "0" }, { dataBase64: "YQ==" }, { extra: 1 }])
+        await put(a, { ...first, ...patch }, 422);
+    await put(b, { ...first, sizeBytes: 10 * 1024 * 1024 + 1 }, 413);
+    const progress = { uploadId, receivedBytes: chunk, complete: false };
+    for (const receipt of await Promise.all([a, b].map((host) => put(host, first)))) {
+        assert.deepEqual(receipt, progress);
+    }
+    await put(b, { ...first, purpose: "REQUIREMENT" }, 409);
+    await put(b, { ...first, sizeBytes: bytes.length + 1 }, 409);
+    await put(a, { ...first, dataBase64: Buffer.alloc(chunk).toString("base64") }, 409);
+    await call(a, path, token, staged, 404);
+    const complete = { uploadId, receivedBytes: bytes.length, complete: true };
+    assert.deepEqual(await put(b, last), complete);
+    assert.deepEqual(await put(a, last), complete);
+    const email = randomUUID() + "@example.test";
+    const password = randomUUID();
+    const invite = await call(a, root + "identity/invite", token, { email, role: "EDITOR" });
+    await call(b, "identity/accept-invite", null, { token: invite.token, password });
+    const editor = await call(a, "login", null, { email, password });
+    await put(a, last, 404, editor.token);
+    await call(b, path, editor.token, staged, 404);
+    await call(a, path, token, { ...data, attachments: [{ ...reference, sha256: "0".repeat(64) }] }, 409);
+    for (const bad of [
+        { ...reference, dataBase64: "YQ==" },
+        { ...reference, sha256: "bad" },
+        { ...reference, mediaType: null },
+    ]) {
+        await call(a, path, token, { ...data, attachments: [bad] }, 422);
+    }
+    await call(a, path, token, { ...data, attachments: [reference, reference] }, 422);
     const list = (q = "") => call(a, path + "?q=OPS-47" + q, token);
     await call(b, path, actor.token, data, 403);
     for (const [patch, status] of [
@@ -34,7 +79,8 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
         await call(a, path, token, { ...data, ...patch }, status);
     }
     assert.equal((await list()).total, 0);
-    const [defect, replay] = await Promise.all([a, b].map((host) => call(host, path, token, data)));
+    const [defect, replay] = await Promise.all([a, b].map((host) => call(host, path, token, staged)));
+    assert.deepEqual(await call(b, path, token, data), defect);
     assert.deepEqual(defect, replay);
     assert.equal(defect.state, "OPEN");
     assert.equal(defect.description, data.description);
@@ -104,4 +150,46 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
     console.log(
         "PASS defect transitions, revision conflict, closure gate, reopened evidence and immutable retest history",
     );
+}
+
+export async function checkLargeAttachments({ call, root, a, b, token, failed }) {
+    const chunk = 512 * 1024;
+    const path = root + "test-defects";
+    const data = { title: "Large files", description: "Byte integrity", manualExecutionId: failed.id };
+    // Three maximum-size files exceed the cluster's 32 MiB JSON limit after base64 encoding.
+    const attachments = [];
+    for (let i = 1; i <= 3; i++) {
+        const uploadId = randomUUID();
+        const part = Buffer.alloc(chunk, i);
+        const hash = createHash("sha256");
+        const sizeBytes = 10 * 1024 * 1024;
+        for (let offset = 0; offset < sizeBytes; offset += chunk) {
+            hash.update(part);
+            const response = await call(
+                b,
+                root + "attachment-uploads/" + uploadId,
+                token,
+                { purpose: "DEFECT", sizeBytes, offset, dataBase64: part.toString("base64") },
+                200,
+                "PUT",
+            );
+            assert.equal(response.receivedBytes, offset + chunk);
+            assert.equal(response.complete, offset + chunk === sizeBytes);
+        }
+        attachments.push({ name: i + ".bin", uploadId, sha256: hash.digest("hex") });
+    }
+    const large = { ...data, requestId: randomUUID(), issueKey: "LARGE-1", attachments };
+    const created = await call(b, path, token, large);
+    assert.equal(created.attachments.length, 3);
+    for (const item of created.attachments) {
+        const result = await fetch(a + "/api/v1/" + path + "/" + created.id + "/attachments/" + item.id, {
+            headers: { authorization: "Bearer " + token },
+        });
+        assert.equal(result.status, 200);
+        const digest = createHash("sha256")
+            .update(Buffer.from(await result.arrayBuffer()))
+            .digest("hex");
+        assert.equal(digest, attachments.find((file) => file.name === item.name).sha256);
+    }
+    console.log("PASS maximum-size chunks, reference submission beyond 32 MiB encoded, verified downloads");
 }

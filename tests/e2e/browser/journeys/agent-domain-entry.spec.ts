@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { captureUploads } from "../support/attachment-uploads";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
@@ -36,13 +38,14 @@ async function agentFixture(
         includeArchived?: boolean;
     } = {},
 ) {
+    const uploads = await captureUploads(page, "ASSISTANT");
     let sessions = 0;
     const turns: Record<string, unknown>[] = [];
     const persisted = [...(history ?? [])];
     await page.route(`**${workspacePath}/agent/**`, (route) => {
         const request = route.request();
         const { pathname, searchParams } = new URL(request.url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         switch (pathname.slice(workspacePath.length)) {
             case "/agent/settings":
                 return data(
@@ -99,7 +102,7 @@ async function agentFixture(
                 return route.fallback();
         }
     });
-    return { sessions: () => sessions, turns };
+    return { sessions: () => sessions, turns, uploads };
 }
 
 async function openReportAnalysis(page: Page, supportsImages?: boolean) {
@@ -131,53 +134,47 @@ async function openReportAnalysis(page: Page, supportsImages?: boolean) {
         if (pathname.endsWith("/events/stream")) return route.fulfill({ contentType: "text/event-stream", body: "" });
         if (pathname.endsWith("/report/cases") && searchParams.get("includeCaseTitles") === "true") {
             return route.fulfill({
-                json: {
-                    data: pageData([
-                        {
-                            id: originalRunId,
-                            title: "Checkout validation",
-                            diagnostics: { failureCodes: ["ASSERTION_FAILED"], retryRecovered: false },
-                            attempts: [{ id: attemptId, outcome: "FAILED" }],
-                        },
-                    ]),
-                },
+                json: pageData([
+                    {
+                        id: originalRunId,
+                        title: "Checkout validation",
+                        diagnostics: { failureCodes: ["ASSERTION_FAILED"], retryRecovered: false },
+                        attempts: [{ id: attemptId, outcome: "FAILED" }],
+                    },
+                ]),
             });
         }
         if (pathname.endsWith("/report/artifacts") && searchParams.get("caseExecutionId") === originalRunId) {
             return route.fulfill({
-                json: {
-                    data: pageData([
-                        {
-                            id: evidenceId,
-                            attemptId,
-                            caseExecutionId: originalRunId,
-                            kind: "LOG",
-                            sizeBytes: log.length,
-                            sha256: "a".repeat(64),
-                            state: "AVAILABLE",
-                        },
-                        {
-                            id: screenshotId,
-                            attemptId,
-                            caseExecutionId: originalRunId,
-                            kind: "SCREENSHOT",
-                            sizeBytes: screenshot.length,
-                            sha256: "b".repeat(64),
-                            state: "AVAILABLE",
-                        },
-                    ]),
-                },
+                json: pageData([
+                    {
+                        id: evidenceId,
+                        attemptId,
+                        caseExecutionId: originalRunId,
+                        kind: "LOG",
+                        sizeBytes: log.length,
+                        sha256: "a".repeat(64),
+                        state: "AVAILABLE",
+                    },
+                    {
+                        id: screenshotId,
+                        attemptId,
+                        caseExecutionId: originalRunId,
+                        kind: "SCREENSHOT",
+                        sizeBytes: screenshot.length,
+                        sha256: "b".repeat(64),
+                        state: "AVAILABLE",
+                    },
+                ]),
             });
         }
         if (!pathname.endsWith("/report/header")) return route.fallback();
         return route.fulfill({
             json: {
-                data: {
-                    run: { id: runId, state: "FINISHED", source: "CONNECTED_LOCAL", outcome: "FAILED" },
-                    statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 1 },
-                    gateAtExecution: { passed: false, reasons: ["RUN_NOT_PASSED"] },
-                    gateNow: { passed: false, reasons: ["CURRENT_RUNTIME_AUTHORITY_REVOKED", "RUN_NOT_PASSED"] },
-                },
+                run: { id: runId, state: "FINISHED", source: "CONNECTED_LOCAL", outcome: "FAILED" },
+                statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 1 },
+                gateAtExecution: { passed: false, reasons: ["RUN_NOT_PASSED"] },
+                gateNow: { passed: false, reasons: ["CURRENT_RUNTIME_AUTHORITY_REVOKED", "RUN_NOT_PASSED"] },
             },
         });
     });
@@ -236,12 +233,10 @@ for (const { language, theme, open, history, status, report, analyze } of [
         await page.route(`**${workspacePath}/runs/${runId}/report/header`, (route) =>
             route.fulfill({
                 json: {
-                    data: {
-                        run: { id: runId, workspaceId: workspace.id, state: "FINISHED", outcome: "FAILED" },
-                        statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
-                        gateAtExecution: { passed: false },
-                        gateNow: { passed: false },
-                    },
+                    run: { id: runId, workspaceId: workspace.id, state: "FINISHED", outcome: "FAILED" },
+                    statistics: { caseCount: 1, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+                    gateAtExecution: { passed: false },
+                    gateNow: { passed: false },
                 },
             }),
         );
@@ -281,11 +276,12 @@ test("report shortcut sends PNG failure evidence only on explicit submission and
 }) => {
     const { draft, agent, evidenceId, log, screenshotId, screenshotName, pngBase64, downloads } =
         await openReportAnalysis(page, true);
+    const notes = Buffer.alloc(512 * 1024 + 11, "Checkout observations");
     await draft.fill("Explain the failed checkout.");
     await page.locator(".vq-agent-composer input[type=file]").setInputFiles({
         name: "notes.txt",
         mimeType: "text/plain",
-        buffer: Buffer.from("Checkout observations"),
+        buffer: notes,
     });
     const attachments = page.getByRole("list", { name: "Selected attachments", exact: true });
     await expect(attachments.getByRole("listitem")).toHaveCount(2);
@@ -300,6 +296,7 @@ test("report shortcut sends PNG failure evidence only on explicit submission and
     await collapse.press("Space");
     await expect(attachments.getByRole("listitem")).toHaveCount(2);
     expect(agent.turns).toEqual([]);
+    expect(agent.uploads).toHaveLength(0);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
     await expect(draft).toHaveValue("Explain the failed checkout.");
@@ -307,22 +304,26 @@ test("report shortcut sends PNG failure evidence only on explicit submission and
     await expect(page.getByText("Private reply.", { exact: true })).toBeVisible();
     expect(agent.sessions()).toBe(1);
     expect(agent.turns).toHaveLength(2);
-    expect(agent.turns[0]).toEqual({
-        requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i),
-        text: "Explain the failed checkout.",
-        domain: "EXECUTION_REPORT",
-        runId,
-        attachments: [
-            {
-                name: "notes.txt",
-                mediaType: "text/plain",
-                dataBase64: Buffer.from("Checkout observations").toString("base64"),
-            },
-            { name: `log-${evidenceId}.txt`, mediaType: "text/plain", dataBase64: log.toString("base64") },
-            { name: screenshotName, mediaType: "image/png", dataBase64: pngBase64 },
-        ],
-    });
-    expect(agent.turns[1]).toEqual(agent.turns[0]);
+    expect(agent.uploads).toHaveLength(6);
+    const hashes = [notes, log, Buffer.from(pngBase64, "base64")].map((bytes) =>
+        createHash("sha256").update(bytes).digest("hex"),
+    );
+    expect(agent.uploads.map((upload) => upload.sha256)).toEqual([...hashes, ...hashes]);
+    expect(agent.turns[0]?.requestId).toMatch(/^[a-f0-9-]{36}$/i);
+    for (const [index, turn] of agent.turns.entries()) {
+        const offset = index * 3;
+        expect(turn).toEqual({
+            requestId: agent.turns[0]?.requestId,
+            text: "Explain the failed checkout.",
+            domain: "EXECUTION_REPORT",
+            runId,
+            attachments: [
+                { name: "notes.txt", mediaType: "text/plain", ...agent.uploads[offset] },
+                { name: `log-${evidenceId}.txt`, mediaType: "text/plain", ...agent.uploads[offset + 1] },
+                { name: screenshotName, mediaType: "image/png", ...agent.uploads[offset + 2] },
+            ],
+        });
+    }
     expect(downloads).toEqual([evidenceId, screenshotId, evidenceId, screenshotId]);
 });
 
@@ -352,7 +353,7 @@ test("report shortcut waits for model configuration before staging evidence", as
     }
     // Re-read the provider after the workspace is configured. The original shortcut must retain its PNG.
     await page.route(`**${workspacePath}/agent/settings`, (route) =>
-        route.fulfill({ json: { data: { providerStatus: "READY", supportsImages: true } } }),
+        route.fulfill({ json: { providerStatus: "READY", supportsImages: true } }),
     );
     await page.getByRole("main").focus();
     await expect(panel).toBeHidden();
@@ -457,7 +458,7 @@ async function openDefect(page: Page, includeAttachment = false) {
     };
     await page.route(`**${workspacePath}/test-defects**`, (route) => {
         const { pathname } = new URL(route.request().url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         if (pathname.endsWith(`/attachments/${defectAttachmentId}`))
             return route.fulfill({ contentType: "application/octet-stream", body: defectAttachmentBody });
         if (pathname.endsWith("/repair-context"))
@@ -534,6 +535,8 @@ test("defect analysis opens the Agent window and retains the draft after dismiss
     expect(agent.turns).toEqual([]);
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
     await expect(dialog.getByText("Private reply.", { exact: true })).toBeVisible();
+    expect(agent.uploads).toHaveLength(1);
+    expect(agent.uploads[0]?.sha256).toBe(createHash("sha256").update(defectAttachmentBody).digest("hex"));
     expect(agent.turns).toEqual([
         {
             requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i),
@@ -544,7 +547,7 @@ test("defect analysis opens the Agent window and retains the draft after dismiss
                 {
                     name: "observations.txt",
                     mediaType: "text/plain",
-                    dataBase64: Buffer.from(defectAttachmentBody).toString("base64"),
+                    ...agent.uploads[0],
                 },
             ],
         },
@@ -564,9 +567,9 @@ test("the design shortcut sends the selected requirement revision after explicit
     };
     await page.route(`**${workspacePath}/requirement-documents**`, (route) => {
         const path = new URL(route.request().url()).pathname;
-        if (path.endsWith("/case-links")) return route.fulfill({ json: { data: pageData() } });
+        if (path.endsWith("/case-links")) return route.fulfill({ json: pageData() });
         return route.fulfill({
-            json: { data: path.endsWith(requirementDocumentId) ? requirement : pageData([requirement]) },
+            json: path.endsWith(requirementDocumentId) ? requirement : pageData([requirement]),
         });
     });
     await page.goto("/resources/requirements");
@@ -648,9 +651,7 @@ test("the execution plan shortcut opens an editable draft without leaving the li
         maxCaseRetries: 0,
         variables: {},
     };
-    await page.route(`**${workspacePath}/execution-plans?*`, (route) =>
-        route.fulfill({ json: { data: pageData([plan]) } }),
-    );
+    await page.route(`**${workspacePath}/execution-plans?*`, (route) => route.fulfill({ json: pageData([plan]) }));
     await page.goto("/execution-plans");
     await page.getByRole("button", { name: "Discuss with Agent", exact: true }).click();
     await expect(page).toHaveURL(/\/execution-plans$/);

@@ -4948,6 +4948,76 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/attachment-uploads/{uploadId}": {
+            "put": {
+                "operationId": "putAttachmentChunk",
+                "tags": [
+                    "quality"
+                ],
+                "description": "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical bytes. References expire 30 minutes after the first chunk.",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": [
+                            "veriq:employee"
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "uploadId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AttachmentChunk"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AttachmentChunkReceipt"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/test-defects": {
             "get": {
                 "operationId": "listTestDefects",
@@ -19083,7 +19153,13 @@
             "AgentAttachmentMediaType": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/AgentAttachmentMediaType"
             },
-            "AgentAttachmentUpload": {
+            "AttachmentChunk": {
+            "$ref": "../schemas/platform-v1.schema.json#/$defs/AttachmentChunk"
+        },
+        "AttachmentChunkReceipt": {
+            "$ref": "../schemas/platform-v1.schema.json#/$defs/AttachmentChunkReceipt"
+        },
+        "AgentAttachmentUpload": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/AgentAttachmentUpload"
             },
             "AgentAttachmentDTO": {
