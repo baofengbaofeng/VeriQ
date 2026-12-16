@@ -9,9 +9,10 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
     environment.browser = browser.version();
     environment.surface = "Tauri renderer, simulated commands";
     try {
-        for (const profile of profiles.slice(0, 2)) {
+        for (const profile of profiles) {
             const page = await browser.newPage({
                 viewport: { width: profile.width, height: profile.height },
+                deviceScaleFactor: profile.scale,
                 timezoneId: "UTC",
                 locale: profile.language,
                 colorScheme: profile.theme,
@@ -134,6 +135,11 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
                     .first()
                     .waitFor();
                 assert.equal(await dialog.locator(".agent-slot").count(), Math.max(0, count));
+                assert.equal(await page.evaluate(() => devicePixelRatio), profile.scale);
+                assert(await dialog.evaluate((node) => {
+                    const rect = node.getBoundingClientRect();
+                    return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth;
+                }), "panel must fit the available width");
                 await capture(
                     page,
                     profile,

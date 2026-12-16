@@ -80,6 +80,26 @@
             "interaction": "Open resource settings from live panel",
             "png": "6fb0ac3f4d8a15b687ac34c7acb54389489a219609f0df00e65fa11a61eabb3c",
             "structure": "a494181b7fabc6fe9b67d4e567b1a1ef164151a949493e7109a32c61f3e24a7b"
+        },
+        "slots-4-zh-light-1024-1x": {
+            "interaction": "Open panel from device controls",
+            "png": "d09239b6eaf3847348eb48ab177975e953070b0234c6d27779b6b95b601080f4",
+            "structure": "64ea1763cb1dea868dadc986260c9d89b2e62e782121dd390bb4acdccad688a0"
+        },
+        "settings-zh-light-1024-1x": {
+            "interaction": "Open resource settings from live panel",
+            "png": "cca5ceb6dc806de7f2cbd732a651571662716e6392c667d1f6fd9e022e5225ab",
+            "structure": "685527961e9ab7d75eb74345fac33915743703d89a1025f233f04e28eed29e1d"
+        },
+        "slots-4-en-dark-1280-2x": {
+            "interaction": "Open panel from device controls",
+            "png": "135a31daa0fc6ca2bae58cf5fba60eb9f02abffd049e4cddae05dcfb680f5981",
+            "structure": "1f5fa8370e9d6dec5ee95a8f71a52f1e37849390c153d8709c0dec049a39f6a6"
+        },
+        "settings-en-dark-1280-2x": {
+            "interaction": "Open resource settings from live panel",
+            "png": "f95985e31790287ef4054a6505a1182133a0a89eaa0eac0565a2aa3bcc8c9d50",
+            "structure": "fcda9707e234baf11d70c16b72f163ada5024a96a2d5b39eae28456bcd6ffaf6"
         }
     }
 }
