@@ -1,0 +1,78 @@
+{
+  "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
+  "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
+  "scope": "Development package identity only. Verification of existing Linux archives, not a reproducibility or production signing claim. Archive file names, test public key fingerprint and dependency locks are in candidate.json.",
+  "release": "BLOCKED",
+  "buildInputs": {
+    "functionalBase": "85b9b9f7242b72b36ca015b23169a9831dfca3b3",
+    "rendererAndHelp": "79ef7112e047d11bb76eea408d871eb5c55cda8a",
+    "profile": "debug with production renderer assets"
+  },
+  "checks": {
+    "clients": {
+      "commit": "3f08618399f5ca00dd1a903d8c98fae4e529ba70",
+      "run": 49688294206,
+      "passed": [
+        "windows-2025",
+        "macos-15-intel",
+        "macos-15"
+      ]
+    },
+    "controlAndSupervisor": {
+      "commit": "3f08618399f5ca00dd1a903d8c98fae4e529ba70",
+      "run": 49688294240,
+      "passed": [
+        "linux",
+        "macos-15",
+        "windows-2025"
+      ]
+    },
+    "advisories": {
+      "run": 49688294291,
+      "desktop": "passed",
+      "workspace": [
+        "RUSTSEC-2023-0071",
+        "RUSTSEC-2026-0543",
+        "RUSTSEC-2026-0555"
+      ]
+    },
+    "nativeOfflineHelp": "WebKitGTK under Xvfb loaded packaged index, JS, stylesheet, catalog and nested settings article in a test-only WebView build."
+  },
+  "limits": [
+    "Playwright includes its upstream electron/loader.js adapter. No Electron runtime, Python distribution or node-gyp dependency in the four inventories.",
+    "Chromium, headless shell and FFmpeg license declarations need distribution review.",
+    "Eight requested slots reached a peak of four in the recorded shared-host run. Keep the default at one.",
+    "Linux ARM64 and Kata are unqualified.",
+    "Separate hosts, Win11 and macOS device journeys, 168 hours, production signatures and notarization are deferred."
+  ],
+  "required_targets": [
+    {
+      "gate": "archive-identity",
+      "platform": "linux-x64",
+      "check": "cli",
+      "command": "node tests/acceptance/rust/candidate.mjs \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "81d566ffa18199cb2af699a1f13e3f8216f803457ca39246096fd2d263b5528d"
+    },
+    {
+      "gate": "archive-identity",
+      "platform": "linux-x64",
+      "check": "desktop",
+      "command": "node tests/acceptance/rust/candidate.mjs \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "0a9bc1a7e798a189b9255a0134a37ed92655abc61132067cf24600fb1139f3ee"
+    },
+    {
+      "gate": "archive-identity",
+      "platform": "linux-x64",
+      "check": "runtime",
+      "command": "node tests/acceptance/rust/candidate.mjs \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "fb407d30b2d94bc951a2477ee4f25d76dac59dae27e74ea01c1958869af0cee7"
+    },
+    {
+      "gate": "archive-identity",
+      "platform": "linux-x64",
+      "check": "server",
+      "command": "node tests/acceptance/rust/candidate.mjs \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0"
+    }
+  ]
+}
