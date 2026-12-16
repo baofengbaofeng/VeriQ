@@ -96,13 +96,26 @@ function safeTree(path, manifest, collect) {
         manifest.files,
         "modified installation",
     );
-    // Refuse to remove even empty directories outside the authenticated file inventory.
+    verifyDirectories(path, manifest.files);
+}
+
+// collect() checks file bytes and the exact allowed Chromium link targets.
+// Node recursive readdir without Dirents follows directory links and lists
+// Versions/Current twice. Walk only physical directories, including empty ones.
+export function verifyDirectories(path, files) {
     const dirs = new Set();
-    for (const file of manifest.files) {
+    for (const file of files) {
         for (let dir = dirname(file.path); dir !== "."; dir = dirname(dir)) dirs.add(portable(dir));
     }
-    for (const name of fs.readdirSync(path, { recursive: true })) {
-        if (fs.lstatSync(join(path, name)).isDirectory()) assert.ok(dirs.has(portable(name)), "unmanaged directory");
+    const pending = [""];
+    while (pending.length) {
+        const base = pending.pop();
+        for (const entry of fs.readdirSync(join(path, base), { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const name = join(base, entry.name);
+            assert.ok(dirs.has(portable(name)), "unmanaged directory");
+            pending.push(name);
+        }
     }
 }
 

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { verifyDirectories } from "./lifecycle.mjs";
 import { host, native, launcher, validatedTarget, browserLink } from "./platform.mjs";
 
 test("product targets and pinned Chromium folders follow the native process", () => {
@@ -45,3 +46,20 @@ test(
             for (const base of [root, alias]) assert.throws(() => browserLink(join(base, name), base), /browser link/);
     },
 );
+
+test("directory inventory never follows Chromium framework aliases", { skip: native.windows }, (t) => {
+    const root = fs.mkdtempSync(join(tmpdir(), "veriq-directory-test-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(join(root, "Versions/1254/Resources/en"), { recursive: true });
+    fs.writeFileSync(join(root, "Versions/1254/Resources/en/chrome.pak"), "bytes");
+    fs.symlinkSync("1254", join(root, "Versions/Current"));
+    fs.symlinkSync("Versions/Current/Resources", join(root, "Resources"));
+    const entries = [
+        { path: "Versions/1254/Resources/en/chrome.pak" },
+        { path: "Versions/Current", link: "1254" },
+        { path: "Resources", link: "Versions/Current/Resources" },
+    ];
+    verifyDirectories(root, entries);
+    fs.mkdirSync(join(root, "Versions/1254/Resources/untracked"));
+    assert.throws(() => verifyDirectories(root, entries), /unmanaged directory/);
+});
