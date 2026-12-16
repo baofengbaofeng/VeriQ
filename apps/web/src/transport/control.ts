@@ -16,7 +16,7 @@ export function controlInput(path: string, method: string, data: unknown) {
         data !== null &&
         !("requestId" in data)
     ) {
-        return { ...data, requestId: crypto.randomUUID() };
+        throw new Error("WORKSPACE_REQUEST_ID_REQUIRED");
     }
     return data;
 }

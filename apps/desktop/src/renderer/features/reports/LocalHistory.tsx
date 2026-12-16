@@ -153,7 +153,7 @@ export function LocalHistory({
                                         )}
                                     </td>
                                     <TableActionCell>
-                                        {item.state === "RUNNING" && (
+                                        {item.state === "RUNNING" && item.phaseAllowsCancel !== false && (
                                             <button type="button" onClick={() => cancelRun(item.id)}>
                                                 {cancelLabel}
                                             </button>

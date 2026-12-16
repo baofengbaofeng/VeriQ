@@ -5,27 +5,19 @@
  */
 import type { PlatformComponents } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
+export type DraftTrial = {
+    draftValidationJobId: string;
+    environmentVersionId: string;
+    roleKeys: [string];
+    browsers: ["chromium"];
+    runtimeIds: [string];
+    variables: Record<string, unknown>;
+    dataRowKeys?: string[];
+};
 export type CloudOperation =
-    | {
-          operation: "session";
-      }
-    | {
-          operation: "logout";
-          data: S["Empty"];
-      }
-    | {
-          operation: "listWorkspaces";
-          query?: Record<string, string | number | boolean>;
-      }
     | {
           operation: "createWorkspace";
           data: S["WorkspaceWrite"];
-      }
-    | {
-          operation: "getWorkspace";
-          params: {
-              workspaceId: string;
-          };
       }
     | {
           operation: "renameWorkspace";
@@ -33,13 +25,6 @@ export type CloudOperation =
               workspaceId: string;
           };
           data: S["WorkspaceRename"];
-      }
-    | {
-          operation: "archiveWorkspace";
-          params: {
-              workspaceId: string;
-          };
-          agentFormTurnId?: string;
       }
     | {
           operation: "listMembers";
@@ -54,7 +39,7 @@ export type CloudOperation =
               workspaceId: string;
               userId: string;
           };
-          data: S["MemberWrite"];
+          data: S["MemberWrite"] & { expectedRevision: number };
           agentFormTurnId?: string;
       }
     | {
@@ -63,6 +48,7 @@ export type CloudOperation =
               workspaceId: string;
               userId: string;
           };
+          data: { expectedRevision: number };
           agentFormTurnId?: string;
       }
     | {
@@ -236,19 +222,6 @@ export type CloudOperation =
           data: S["CollectSystemLogsRequest"];
       }
     | {
-          operation: "getEvidenceSources";
-          params: {
-              workspaceId: string;
-          };
-      }
-    | {
-          operation: "updateEvidenceSources";
-          params: {
-              workspaceId: string;
-          };
-          data: S["EvidenceSourcesWrite"];
-      }
-    | {
           operation: "getRunDatabaseEvidence";
           params: {
               workspaceId: string;
@@ -257,36 +230,12 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
-          operation: "listRunSystemLogs";
-          params: {
-              workspaceId: string;
-              runId: string;
-          };
-          query?: Record<string, string | number | boolean | string[]>;
-      }
-    | {
-          operation: "verifyRunDatabaseEvidence";
-          params: {
-              workspaceId: string;
-              runId: string;
-          };
-          data: S["DatabaseEvidenceVerify"];
-      }
-    | {
           operation: "verifyRunDatabaseEvidenceV2";
           params: {
               workspaceId: string;
               runId: string;
           };
           data: S["DatabaseEvidenceVerifyV2"];
-      }
-    | {
-          operation: "collectRunSystemLogs";
-          params: {
-              workspaceId: string;
-              runId: string;
-          };
-          data: S["CollectSystemLogsRequest"];
       }
     | {
           operation: "getDefectRepairContext";
@@ -370,31 +319,6 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
-          operation: "downloadAgentAttachment";
-          params: {
-              workspaceId: string;
-              sessionId: string;
-              turnId: string;
-              attachmentId: string;
-          };
-      }
-    | {
-          operation: "downloadRequirementOriginal";
-          params: {
-              workspaceId: string;
-              documentId: string;
-          };
-          query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "downloadDefectAttachment";
-          params: {
-              workspaceId: string;
-              defectId: string;
-              attachmentId: string;
-          };
-      }
-    | {
           operation: "getTestDefect";
           params: {
               workspaceId: string;
@@ -437,14 +361,6 @@ export type CloudOperation =
               documentId: string;
           };
           data: S["RequirementMarkdownUpdate"];
-      }
-    | {
-          operation: "retryRequirementParsing";
-          params: {
-              workspaceId: string;
-              documentId: string;
-          };
-          data: S["RequirementParsingRetry"];
       }
     | {
           operation: "listRequirementCaseLinks";
@@ -545,22 +461,6 @@ export type CloudOperation =
               sessionId: string;
               taskId: string;
           };
-      }
-    | {
-          operation: "getAgentWorkspaceForm";
-          params: {
-              workspaceId: string;
-              sessionId: string;
-              turnId: string;
-          };
-      }
-    | {
-          operation: "streamAgentTurn";
-          params: {
-              workspaceId: string;
-              sessionId: string;
-          };
-          data: S["AgentTurnSubmit"];
       }
     | {
           operation: "confirmAgentTurn";
@@ -686,11 +586,11 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
-          operation: "createRun";
+          operation: "createDraftTrial";
           params: {
               workspaceId: string;
           };
-          data: S["RunCreate"];
+          data: DraftTrial;
           idempotencyKey: string;
       }
     | {
@@ -769,28 +669,6 @@ export type CloudOperation =
           };
           data: S["EmptyObject"];
           agentFormTurnId?: string;
-      }
-    | {
-          operation: "approveEnrollment";
-          params: {
-              enrollmentId: string;
-          };
-          data: S["EnrollmentApprove"];
-          agentFormTurnId?: string;
-      }
-    | {
-          operation: "listBundles";
-          params: {
-              workspaceId: string;
-          };
-          query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "getBundle";
-          params: {
-              workspaceId: string;
-              bundleId: string;
-          };
       }
     | {
           operation: "testProvider";
@@ -900,10 +778,6 @@ export type CloudOperation =
           data: S["NotificationAgentSeenRequest"];
       }
     | {
-          operation: "subscribeNotificationInbox";
-          data: S["Empty"];
-      }
-    | {
           operation: "getNotification";
           params: {
               notificationId: string;
@@ -924,16 +798,6 @@ export type CloudOperation =
           };
           data: S["Empty"];
           agentFormTurnId?: string;
-      }
-    | {
-          operation: "getAccount";
-      }
-    | {
-          operation: "getAccountPreferences";
-      }
-    | {
-          operation: "updateAccountPreferences";
-          data: S["PreferencePatch"];
       }
     | {
           operation: "changePassword";
@@ -1068,10 +932,6 @@ export type CloudOperation =
           agentFormTurnId?: string;
       }
     | {
-          operation: "inspectEnrollment";
-          data: S["EnrollmentInspect"];
-      }
-    | {
           operation: "disableServiceAccount";
           params: {
               workspaceId: string;
@@ -1100,14 +960,6 @@ export type CloudOperation =
           agentFormTurnId?: string;
       }
     | {
-          operation: "auditReconcileAttempt";
-          params: {
-              attemptId: string;
-              workspaceId: string;
-          };
-          data: S["AdminReconcileRequest"];
-      }
-    | {
           operation: "getPublishedCompiledSource";
           params: {
               workspaceId: string;
@@ -1115,14 +967,6 @@ export type CloudOperation =
               versionId: string;
           };
           query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "streamRunReport";
-          params: {
-              workspaceId: string;
-              runId: string;
-          };
-          data: S["ReportStreamRequest"];
       }
     | {
           operation: "getAttemptHistory";
@@ -1139,14 +983,6 @@ export type CloudOperation =
               attemptId: string;
           };
           query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "downloadAttemptArtifact";
-          params: {
-              workspaceId: string;
-              attemptId: string;
-              artifactId: string;
-          };
       }
     | {
           operation: "getReportDisplay";
@@ -1178,15 +1014,6 @@ export type CloudOperation =
           };
       }
     | {
-          operation: "getWorkspaceOperationsMetrics";
-          params: {
-              workspaceId: string;
-          };
-      }
-    | {
-          operation: "getSampleWorkspacePackage";
-      }
-    | {
           operation: "createTableQuery";
           params: {
               workspaceId: string;
@@ -1214,20 +1041,6 @@ export type CloudOperation =
           params: {
               workspaceId: string;
               queryId: string;
-          };
-      }
-    | {
-          operation: "listResourceVersionOptions";
-          params: {
-              workspaceId: string;
-          };
-          query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "getResourceVersionOption";
-          params: {
-              workspaceId: string;
-              versionId: string;
           };
       }
     | {
@@ -1271,13 +1084,6 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
-          operation: "resolveExecutionPlan";
-          params: {
-              workspaceId: string;
-          };
-          data: S["ExecutionPlanWrite"];
-      }
-    | {
           operation: "listRunDiagnostics";
           params: {
               workspaceId: string;
@@ -1292,3 +1098,98 @@ export type CloudOperation =
               runId: string;
           };
       };
+
+export type LocalOperation =
+    | {
+          operation: "listWorkspaces";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "getWorkspace";
+          params: {
+              workspaceId: string;
+          };
+      }
+    | {
+          operation: "approveEnrollment";
+          params: {
+              enrollmentId: string;
+          };
+          data: S["EnrollmentApprove"];
+          agentFormTurnId?: string;
+      }
+    | {
+          operation: "getAccount";
+      }
+    | {
+          operation: "getAccountPreferences";
+      }
+    | {
+          operation: "updateAccountPreferences";
+          data: S["PreferencePatch"];
+      }
+    | {
+          operation: "listResourceVersionOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "getResourceVersionOption";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      };
+
+export type DownloadOperation =
+    | {
+          operation: "downloadAgentAttachment";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+              turnId: string;
+              attachmentId: string;
+          };
+      }
+    | {
+          operation: "downloadRequirementOriginal";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "downloadDefectAttachment";
+          params: {
+              workspaceId: string;
+              defectId: string;
+              attachmentId: string;
+          };
+      };
+
+export type StreamOperation =
+    | {
+          operation: "streamAgentTurn";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+          };
+          data: S["AgentTurnSubmit"];
+      }
+    | {
+          operation: "subscribeNotificationInbox";
+          data: S["Empty"];
+      }
+    | {
+          operation: "streamRunReport";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          data: S["ReportStreamRequest"];
+      };
+
+export type RequestOperation = CloudOperation | LocalOperation;

@@ -15,7 +15,16 @@ export default defineConfig({
         outDir: "dist-desktop",
         emptyOutDir: false,
         commonjsOptions: { include: [/node_modules/, /validators\.cjs$/] },
-        lib: { entry: resolve("src/desktop.ts"), formats: ["es"], fileName: () => "index.js" },
+        lib: {
+            entry: {
+                index: resolve("src/desktop.ts"),
+                adapters: resolve("src/desktop-adapters.ts"),
+                control: resolve("src/transport/control.ts"),
+            },
+            formats: ["es"],
+            fileName: (_format, entry) => entry + ".js",
+            cssFileName: "web",
+        },
         rollupOptions: {
             external: ["react", "react/jsx-runtime", "react-dom", "@tanstack/react-query", "i18next", "react-i18next"],
         },

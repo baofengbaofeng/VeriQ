@@ -52,7 +52,7 @@ jobs:
       - run: pnpm --filter @veriq/desktop build:renderer
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-      - run: node --test distribution/platform.test.mjs
+      - run: node --test distribution/platform.test.mjs distribution/engines.test.mjs
       - if: runner.os == 'Windows'
         shell: powershell
         run: |

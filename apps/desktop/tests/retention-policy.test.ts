@@ -90,6 +90,9 @@ test("desktop maintenance guidance covers disk pause and retained scratch in bot
 });
 
 test("device operations give scoped recovery instructions without echoing private data", () => {
+    assert.match(desktopErrorMessage("AGENT_REJECTED", "zh"), /部分更改可能已生效/);
+    assert.match(desktopErrorMessage("AGENT_REJECTED", "en"), /may have taken effect/);
+    assert.match(desktopErrorMessage("AGENT_INVALID", "en"), /before submitting again/);
     assert.match(desktopErrorMessage("AGENT_RESULT_UNKNOWN", "zh"), /避免重复提交/);
     assert.match(desktopErrorMessage("AGENT_RESULT_UNKNOWN", "en"), /before submitting again/);
     assert.match(desktopErrorMessage("AGENT_STOP_UNCONFIRMED", "zh"), /隔离槽位/);

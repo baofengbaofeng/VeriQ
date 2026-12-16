@@ -48,7 +48,22 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
                     repositoryBytes: 0,
                     run: header.run,
                     generatedAt: "2026-01-01T00:00:00Z",
-                    attempts: [],
+                    attempts: [
+                        {
+                            job: caseExecutionId,
+                            attempt: attemptId,
+                            elapsedMs: null,
+                            outcome: "FAILED",
+                            evidence: "RETIRED",
+                        },
+                        {
+                            job: caseExecutionId,
+                            attempt: retryId,
+                            elapsedMs: 42,
+                            outcome: "PASSED",
+                            evidence: "ACKNOWLEDGED",
+                        },
+                    ],
                     defects: [],
                     totals: { FAILED: 1 },
                     confidence: {
@@ -208,6 +223,72 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     await expect(retry).toBeVisible();
     await attempts.getByRole("button", { name: "All", exact: true }).click();
     await expect(attempts.getByRole("rowheader")).toHaveCount(10);
+});
+
+test("finished reports follow a live retry and a retry completed while away", async ({ page }) => {
+    await reportFixture(page);
+    const finish = Promise.withResolvers<void>();
+    let live = false;
+    let version = 1;
+    let streams = 0;
+    await page.route(`**${runPath}/report/header`, (route) => route.fulfill({ json: live ? liveHeader : header }));
+    await page.route(`**${runPath}/events/stream`, async (route) => {
+        streams++;
+        await finish.promise;
+        await route.fulfill({
+            contentType: "text/event-stream",
+            body: `event: header\ndata: ${JSON.stringify(header)}\n\n`,
+        });
+    });
+    await page.route(`**${runPath}/report/cases?*`, (route) =>
+        route.fulfill({
+            json: pageData([
+                {
+                    id: caseExecutionId,
+                    state: live ? "RUNNING" : "FINISHED",
+                    diagnostics: { failureCodes: [], retryRecovered: false },
+                    attempts: [
+                        {
+                            id: version === 1 ? attemptId : retryId,
+                            attemptNo: version,
+                            phase: "CLOSED",
+                            outcome: "PASSED",
+                            facts: {},
+                            compensations: [],
+                        },
+                    ],
+                },
+            ]),
+        }),
+    );
+    const refocus = () =>
+        page.evaluate(() => {
+            window.dispatchEvent(new Event("focus"));
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+    await page.goto(reportPath);
+    const attempt = (n: number) => page.getByRole("link", { name: `Attempt ${n} Passed`, exact: true });
+    const summary = page.locator(".report-summary-status");
+    await expect(attempt(1)).toBeVisible();
+    try {
+        live = true;
+        version = 2;
+        await refocus();
+        await expect(summary).toContainText("Running");
+        await expect(attempt(2)).toBeVisible();
+        await refocus();
+        await expect.poll(() => streams).toBe(1);
+    } finally {
+        live = false;
+        version = 3;
+        finish.resolve();
+    }
+    await expect(summary).toContainText("Finished");
+    await expect(attempt(3)).toBeVisible();
+    version = 4;
+    await refocus();
+    await expect(attempt(4)).toBeVisible();
+    expect(streams).toBe(1);
 });
 
 test("eight diagnostic pages load while just one owns the live report stream", async ({ page, context }) => {
@@ -1624,6 +1705,9 @@ test("report chapter tabs navigate inside the report and show score limits", asy
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "Report", exact: true }).click();
     await expect(page.getByRole("heading", { name: "1. Conclusion" })).toBeVisible();
+    await expect(page.getByText(/Total time from creation to closure · Unknown/)).toBeVisible();
+    await expect(page.getByText(/RETIRED · Time from creation to closure · Unknown/)).toBeVisible();
+    await expect(page.getByText(/ACKNOWLEDGED · Time from creation to closure · 42 ms/)).toBeVisible();
     await page.getByRole("tab", { name: "Confidence", exact: true }).click();
     await expect(page.getByRole("heading", { name: "4. Confidence" })).toBeInViewport();
     await expect(page.getByText(/79.99 \/ 100/)).toBeVisible();

@@ -126,6 +126,9 @@ impl Input {
             ))
             .await?
         };
+        self.checked_entry(&page)
+    }
+    fn checked_entry(&self, page: &Value) -> Result<Entry> {
         let entry: Entry = serde_json::from_value(page["items"][0].clone()).map_err(|_| DENIED)?;
         if entry.id != self.artifact_id
             || entry.attempt_id != self.attempt_id
@@ -386,7 +389,12 @@ mod tests {
         let id = Uuid::new_v4();
         let mut input =
             json!({"runId":id,"attemptId":id,"artifactId":id,"action":"save","local":false});
-        assert!(serde_json::from_value::<Input>(input.clone()).is_ok());
+        let request = serde_json::from_value::<Input>(input.clone()).unwrap();
+        let mut page = json!({"items":[{"id":id,"attemptId":id,"state":"AVAILABLE","kind":"TRACE","sha256":"test","sizeBytes":3}]});
+        assert!(request.checked_entry(&page).is_ok());
+        page["items"][0]["attemptId"] = json!(Uuid::new_v4());
+        assert!(request.checked_entry(&page).is_err());
+        assert!(request.checked_entry(&json!({"items":[]})).is_err());
         input["path"] = json!("elsewhere");
         assert!(serde_json::from_value::<Input>(input).is_err());
     }

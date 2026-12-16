@@ -16,18 +16,7 @@ import { useCollectionPage, CollectionControls } from "../../components/collecti
 import { Checkbox } from "@veriq/ui";
 import { RunDocument, ArchiveButton } from "./RunDocument";
 import { tx, useAppLocale } from "../../i18n/locale";
-import {
-    useCallback,
-    useContext,
-    useEffect,
-    useMemo,
-    useId,
-    useRef,
-    useState,
-    type Dispatch,
-    type ReactNode,
-    type SetStateAction,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams, useNavigate, useLocation, type To } from "react-router-dom";
 import type { ReportCaseStatus } from "@veriq/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -58,7 +47,6 @@ import { Tooltip } from "../../components/Tooltip";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import {
     CloudReportAdapter,
-    observeReportHeader,
     reportAuthentication,
     reportFailureGroups,
     type ReportAdapter,
@@ -67,6 +55,7 @@ import {
     type ReportHeader,
     type ReportEvent,
 } from "./adapters";
+import { useReportSubscription } from "./useReportSubscription";
 import { reportI18n } from "./i18n";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { reportAttemptLocation, reportDiagnosticTarget, type ReportDiagnosticTarget } from "./report-location";
@@ -119,7 +108,7 @@ export function ReportPage({
         initialRunId && !reportAdapter && hasWorkspacePermission(workspace, "view")
             ? reportDiagnosticTarget(params)
             : undefined;
-    const adapter = useMemo(
+    const adapter = useMemo<ReportAdapter>(
         () => reportAdapter ?? nativeAdapter ?? new CloudReportAdapter(selected),
         [reportAdapter, nativeAdapter, selected],
     );
@@ -150,7 +139,12 @@ export function ReportPage({
                             runId={initialRunId}
                             diagnosticTarget={diagnosticTarget}
                             signal={signal}
-                            rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                            rawEvidenceAllowed={
+                                hasWorkspacePermission(workspace, "manage_environment") &&
+                                (!adapter.nativeArtifact ||
+                                    !adapter.cloudWorkspaceId ||
+                                    hasWorkspacePermission(workspace, "download"))
+                            }
                             sourceWorkspaceId={
                                 !reportAdapter && hasWorkspacePermission(workspace, "download")
                                     ? workspace.id
@@ -184,7 +178,7 @@ export function ReportPage({
                         signal={signal}
                         allowTableExport={canExportWorkspaceTable(workspace)}
                         manage={
-                            adapter instanceof CloudReportAdapter &&
+                            !!adapter.cloudWorkspaceId &&
                             !workspace.archived &&
                             hasWorkspacePermission(workspace, "manage_workspace")
                         }
@@ -306,7 +300,7 @@ function RunHistory({
     const t = useLabels();
     const [filters, setFilters] = useState(initial?.filters ?? emptyReportFilters);
     const [filterOpen, setFilterOpen] = useState(false);
-    const cloud = adapter instanceof CloudReportAdapter ? adapter.workspaceId : undefined;
+    const cloud = adapter.cloudWorkspaceId;
     const zh = useAppLocale().language === "zh";
     const [chosen, choose] = useState<string[]>([]);
     const [archived, archive] = useState("");
@@ -606,25 +600,19 @@ export function ReportView({
         setReport(undefined);
         setRestart((r) => r + 1);
     };
-    // The subscription always occupies the same child position and must not remount when the report goes from
-    // loading to success; only a key change from an explicit Retry ends the old subscription, preserving the
-    // selected item and page size owned by the parent.
-    const subscription = (
-        <ReportSubscription
-            key={restart}
-            adapter={adapter}
-            runId={runId}
-            signal={signal}
-            diagnostic={!!diagnosticTarget}
-            setReport={setReport}
-            setError={setError}
-            setGeneration={setGeneration}
-        />
-    );
+    useReportSubscription({
+        adapter,
+        runId,
+        signal,
+        diagnostic: !!diagnosticTarget,
+        restart,
+        setReport,
+        setError,
+        setGeneration,
+    });
     if (diagnosticTarget && !error) {
         return (
             <>
-                {subscription}
                 <section
                     ref={diagnosticPage}
                     className="report-diagnostic-page"
@@ -648,7 +636,6 @@ export function ReportView({
     if (!report || diagnosticTarget)
         return (
             <>
-                {subscription}
                 {error ? (
                     <div>
                         <p role="alert">{tx(error)}</p>
@@ -665,7 +652,6 @@ export function ReportView({
     const formatCount = new Intl.NumberFormat(reportI18n.language);
     return (
         <>
-            {subscription}
             <section className="report-detail" aria-label={tx("Run report")}>
                 <section className="report-summary" aria-label={t("summary")}>
                     <header className="report-summary-heading">
@@ -913,7 +899,7 @@ function ReportArtifactsTable({
     const [caseExecutionId, setCaseExecutionId] = useState("");
     const [states, setStates] = useState<string[]>([]);
     const [kinds, setKinds] = useState<string[]>([]);
-    const access = useReportEvidenceActions(adapter, enabled && rawEvidenceAllowed, signal);
+    const access = useReportEvidenceActions(adapter, runId, enabled && rawEvidenceAllowed, signal);
     const evidence = useCollectionPage({
         sorting: {
             table: "runArtifacts",
@@ -1217,84 +1203,6 @@ function DiagnosticAttempts({
             )}
         </div>
     );
-}
-
-function ReportSubscription({
-    adapter,
-    runId,
-    signal,
-    diagnostic,
-    setReport,
-    setError,
-    setGeneration,
-}: {
-    adapter: ReportAdapter;
-    runId: string;
-    signal?: AbortSignal;
-    diagnostic: boolean;
-    setReport: Dispatch<SetStateAction<ReportHeader | undefined>>;
-    setError: Dispatch<SetStateAction<string>>;
-    setGeneration: Dispatch<SetStateAction<number>>;
-}) {
-    useEffect(() => {
-        const lifetime = new AbortController();
-        const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-        const subscription = new AbortController();
-        const live = AbortSignal.any([active, subscription.signal]);
-        let finished = false;
-        let refreshing = false;
-
-        const fail = (error: unknown) => {
-            if (active.aborted) return;
-            setError(error instanceof Error ? error.message : String(error));
-            setReport(undefined);
-            lifetime.abort();
-        };
-        const apply = (header: ReportHeader) => {
-            finished = header.run.state === "FINISHED";
-            if (finished) subscription.abort();
-            setError("");
-            if (!diagnostic) setReport(header);
-        };
-        const refreshFinished = async () => {
-            if (!finished || refreshing || active.aborted || document.visibilityState !== "visible") return;
-            refreshing = true;
-            try {
-                const header = await adapter.header(runId, active);
-                if (!active.aborted) apply(header);
-            } catch (error) {
-                fail(error);
-            } finally {
-                refreshing = false;
-            }
-        };
-        const start = async () => {
-            const header = await adapter.header(runId, active);
-            if (active.aborted) return;
-            apply(header);
-            if (finished) return;
-
-            const receive = (next: ReportHeader) => {
-                if (live.aborted) return;
-                apply(next);
-                setGeneration((g) => g + 1);
-            };
-            try {
-                if (diagnostic || adapter instanceof CloudReportAdapter) {
-                    await observeReportHeader(adapter, runId, receive, live);
-                } else {
-                    await adapter.subscribeHeader(runId, receive, live);
-                }
-            } catch (error) {
-                if (!live.aborted) throw error;
-            }
-        };
-        document.addEventListener("visibilitychange", refreshFinished, { signal: active });
-        window.addEventListener("focus", refreshFinished, { signal: active });
-        void start().catch(fail);
-        return () => lifetime.abort();
-    }, [adapter, runId, signal, diagnostic, setReport, setError, setGeneration]);
-    return null;
 }
 
 type ReportCase = RunReport["cases"][number];
@@ -1676,7 +1584,7 @@ function AttemptFactBadges({ attempt }: { attempt: ReportAttempt }) {
             })}
             {attempt.activatedAt && attempt.finishedAt && (
                 <StatusTag>
-                    {t("duration")}: {Date.parse(attempt.finishedAt) - Date.parse(attempt.activatedAt)} ms
+                    {t("sinceActivation")}: {Date.parse(attempt.finishedAt) - Date.parse(attempt.activatedAt)} ms
                 </StatusTag>
             )}
             {typeof attempt.facts.errorCode === "string" && (
@@ -1765,9 +1673,10 @@ function ScopedAttemptDetails({
                 ...(!adapter.readOnly && { createdAt: tx("Created") }),
             },
         },
-        queryKey: ["workspace", "report-artifacts", adapter, attemptId],
+        queryKey: ["workspace", "report-artifacts", adapter, runId, attemptId],
         enabled: readArtifacts,
-        queryFn: ({ pageParam, signal }) => adapter.artifacts(attemptId, pageParam, AbortSignal.any([signal, active])),
+        queryFn: ({ pageParam, signal }) =>
+            adapter.artifacts({ runId, attemptId }, pageParam, AbortSignal.any([signal, active])),
     });
     const refreshArtifacts = artifacts.refetch;
     const artifactGeneration = useRef(generation);
@@ -1797,7 +1706,7 @@ function ScopedAttemptDetails({
             do {
                 refreshHistory.current = false;
                 const after = cursor.current;
-                const page = await adapter.history(attemptId, after, active);
+                const page = await adapter.history({ runId, attemptId }, after, active);
                 if (active.aborted) return;
                 if (page.hasMore && page.nextSequence <= after) throw new Error("REPORT_RESYNC_REQUIRED");
                 if (page.items.length) {
@@ -1816,7 +1725,7 @@ function ScopedAttemptDetails({
             loadingHistory.current = false;
             if (!active.aborted) setHistoryBusy(false);
         }
-    }, [adapter, attemptId, active]);
+    }, [adapter, runId, attemptId, active]);
     const display = metadata.data?.display;
     const authentication = reportAuthentication(events);
     const started = events.find((event) => event.type === "ATTEMPT_STARTED")?.payload;
@@ -1826,7 +1735,7 @@ function ScopedAttemptDetails({
         typeof observedVersion === "string" && /^[0-9]+(?:\.[0-9]+){3}$/.test(observedVersion)
             ? observedVersion
             : undefined;
-    const access = useReportEvidenceActions(adapter, rawEvidenceAllowed, active);
+    const access = useReportEvidenceActions(adapter, runId, rawEvidenceAllowed, active);
     const evidenceRows = artifacts.isSuccess ? artifacts.data.items : [];
     const evidenceActions = (artifact: ReportArtifact) =>
         access.actions(artifact, attemptId, reportCode(t, "artifactKind", artifact.kind, t("unknown")));

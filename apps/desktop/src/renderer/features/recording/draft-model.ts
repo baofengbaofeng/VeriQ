@@ -18,6 +18,11 @@ export interface CatalogVersion {
     document: ElementCatalogV1;
 }
 
+/** Generate keys only for new resources. Never rewrite a pending request. */
+export function recordingResourceKey(kind: "CASE" | "CATALOG" | "CAPTURE" | "SUITE", id: string) {
+    return kind + "_" + id.replaceAll("-", "").toUpperCase();
+}
+
 export function newRecordingDraft(): RecordingDraft {
     return {
         id: crypto.randomUUID(),
@@ -293,7 +298,7 @@ export function buildCaseDraft(
 
     const document: CaseDslV1 = {
         schemaVersion: "1.0",
-        caseKey: `case_${draft.id.replaceAll("-", "")}`,
+        caseKey: draft.pendingCaseCreate?.document.caseKey ?? recordingResourceKey("CASE", draft.id),
         title: draft.title,
         kind: draft.kind,
         roleKey: draft.roleKey,

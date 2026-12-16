@@ -35,3 +35,22 @@ test("closing the conversation while the host opens a stream releases the late h
     assert.deepEqual(closed, [pending, "late-handle"]);
     assert.equal(result[0]?.status, "rejected");
 });
+
+import { operation } from "../src/renderer/ipc/operation";
+import catalog from "../src/shared/operations.generated.json" with { type: "json" };
+
+test("only the approved channel can construct each desktop operation", () => {
+    assert.ok(!("archiveWorkspace" in catalog));
+    assert.ok(!("createRun" in catalog));
+    assert.equal(catalog.createDraftTrial.request, "DraftTrial");
+    assert.equal(catalog.createDraftTrial.path, "/api/v1/workspaces/{workspaceId}/draft-trials");
+    for (const [name, rule] of Object.entries(catalog)) {
+        const path = ("adapterPath" in rule ? rule.adapterPath : rule.path).slice(7).replace(/\{[^}]+\}/g, "id");
+        for (const channel of ["cloud", "download", "stream"] as const) {
+            const build = () => operation(path, rule.method, undefined, undefined, channel);
+            if (channel === (rule.channel === "local" ? "cloud" : rule.channel)) {
+                assert.equal(build().operation, name, path);
+            } else assert.throws(build, /HOST_OPERATION_UNAVAILABLE/);
+        }
+    }
+});

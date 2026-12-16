@@ -188,7 +188,7 @@
     justify-self: start;
     font: inherit;
 }
-.vq-agent-msg-actions button {
+.vq-agent-msg-actions [data-vq-icon-only] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -201,7 +201,7 @@
     color: var(--vq-muted);
     cursor: pointer;
 }
-.vq-agent-attachment button {
+.vq-agent-attachment [data-vq-icon-only] {
     flex: none;
     width: 24px;
     height: 24px;
@@ -450,7 +450,7 @@
     justify-self: start;
     margin-inline-start: var(--agent-avatar-inset);
 }
-.vq-agent-msg-actions button:hover {
+.vq-agent-msg-actions [data-vq-icon-only]:hover {
     color: var(--vq-brand);
 }
 .vq-agent .vq-agent-composer .vq-agent-composer-input {
@@ -552,7 +552,7 @@
     color: var(--vq-muted);
     white-space: nowrap;
 }
-.vq-agent-attachment button:hover:not(:disabled) {
+.vq-agent-attachment [data-vq-icon-only]:hover:not(:disabled) {
     background: var(--agent-soft);
     color: var(--vq-brand);
 }

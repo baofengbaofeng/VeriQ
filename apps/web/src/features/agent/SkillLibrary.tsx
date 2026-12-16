@@ -24,6 +24,8 @@ type Skill = {
     permitted: boolean;
     shared: boolean;
     uses: number;
+    isLatest?: boolean;
+    hasGrant?: boolean;
 };
 type Preview = { files: Record<string, string>; manifest: { files: { path: string; script: boolean }[] } };
 type Page = { items: Skill[]; page: number; totalPages: number; total: number };
@@ -156,6 +158,9 @@ export function SkillLibrary({
                 )}
             </div>
             <Notice error={a.error} />
+            {listing.data?.items.some((item) =>
+                personal ? typeof item.isLatest !== "boolean" : manage && typeof item.hasGrant !== "boolean",
+            ) && <p role="alert">{t("请刷新以获取管理权限信息", "Refresh to load management permissions")}</p>}
             <TableViewport>
                 <Table>
                     <thead>
@@ -215,13 +220,15 @@ export function SkillLibrary({
                                             </Button>
                                             {personal && (
                                                 <>
-                                                    <Button
-                                                        type="button"
-                                                        tone="secondary"
-                                                        onClick={() => setUpload(item)}
-                                                    >
-                                                        {t("新版本", "New version")}
-                                                    </Button>
+                                                    {item.isLatest === true && (
+                                                        <Button
+                                                            type="button"
+                                                            tone="secondary"
+                                                            onClick={() => setUpload(item)}
+                                                        >
+                                                            {t("新版本", "New version")}
+                                                        </Button>
+                                                    )}
                                                     {["SHARE", "UNSHARE", ...(item.scripted ? ["REQUEST"] : [])].map(
                                                         (s, i) => (
                                                             <Button
@@ -241,22 +248,36 @@ export function SkillLibrary({
                                                             </Button>
                                                         ),
                                                     )}
-                                                    <Button
-                                                        type="button"
-                                                        tone="secondary"
-                                                        disabled={a.busy}
-                                                        onClick={() =>
-                                                            mutate(item, item.enabled ? "DISABLE" : "ENABLE", true)
-                                                        }
-                                                    >
-                                                        {item.enabled ? t("停用", "Disable") : t("启用", "Enable")}
-                                                    </Button>
-                                                    <Button type="button" tone="secondary" onClick={() => remove(item)}>
-                                                        {t("删除", "Delete")}
-                                                    </Button>
+                                                    {item.isLatest === true && (
+                                                        <>
+                                                            <Button
+                                                                type="button"
+                                                                tone="secondary"
+                                                                disabled={a.busy}
+                                                                onClick={() =>
+                                                                    mutate(
+                                                                        item,
+                                                                        item.enabled ? "DISABLE" : "ENABLE",
+                                                                        true,
+                                                                    )
+                                                                }
+                                                            >
+                                                                {item.enabled
+                                                                    ? t("停用", "Disable")
+                                                                    : t("启用", "Enable")}
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                tone="secondary"
+                                                                onClick={() => remove(item)}
+                                                            >
+                                                                {t("删除", "Delete")}
+                                                            </Button>
+                                                        </>
+                                                    )}
                                                 </>
                                             )}
-                                            {manage && (
+                                            {manage && item.hasGrant === true && item.enabled && (
                                                 <>
                                                     {item.scripted && !item.approved && (
                                                         <Button

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PlatformComponents } from "@veriq/contracts";
-import { CloudReportAdapter } from "../../web/src/features/reports/adapters.ts";
-import { installHostTransport } from "../../web/src/transport/api.ts";
+import { CloudReportAdapter, installHostTransport } from "../../web/src/desktop-adapters.ts";
 import { nativeCloudReports } from "../src/renderer/features/reports/cloud-reports.ts";
 import type { DesktopBridge } from "../src/shared/bridge.ts";
 
@@ -77,9 +76,15 @@ test("native artifact context includes streamed Attempts and rejects cross-scope
     const adapter = nativeCloudReports(workspaceId, new CloudReportAdapter(workspaceId), async (input) => {
         actions.push(input);
     });
-    assert.equal((await adapter.report(runId)).cases.length, 0);
     assert(adapter.nativeArtifact);
-    await assert.rejects(adapter.nativeArtifact(attemptId, attemptId, "trace"), /REPORT_CONTEXT_MISSING/);
+    const context = { runId, attemptId, artifactId: attemptId };
+    await adapter.nativeArtifact(context, "preview");
+    await adapter.nativeArtifact(context, "save");
+    assert.deepEqual(
+        actions.splice(0),
+        ["preview", "save"].map((action) => ({ ...context, local: false, action })),
+    );
+    assert.equal((await adapter.report(runId)).cases.length, 0);
     const controller = new AbortController();
     await adapter.subscribe(
         runId,
@@ -89,7 +94,8 @@ test("native artifact context includes streamed Attempts and rejects cross-scope
         },
         controller.signal,
     );
-    await adapter.nativeArtifact(attemptId, attemptId, "trace");
+    await assert.rejects(adapter.nativeArtifact(context, "trace", controller.signal), /abort/i);
+    await adapter.nativeArtifact(context, "trace");
     assert.deepEqual(actions, [{ local: false, runId, attemptId, artifactId: attemptId, action: "trace" }]);
     next = {
         ...streamed,

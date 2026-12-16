@@ -6,7 +6,7 @@
 
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Tooltip } from "./Tooltip";
+import { ButtonBase } from "@veriq/ui";
 
 /**
  * Tone describes an operation's priority or risk. The size class controls icon-only hit areas and the alignment of
@@ -36,13 +36,9 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps
  * The button has the primary tone by default and does not submit its owning form. The native type, disabled state, and
  * ref pass through to the actual button, preserving keyboard focus behavior.
  */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ tone, size, className, type = "button", tooltip, title, ...props }, ref) => {
-        const element = <button ref={ref} type={type} className={button({ tone, size, className })} {...props} />;
-        const hint = tooltip ?? title;
-        return hint ? <Tooltip content={hint}>{element}</Tooltip> : element;
-    },
-);
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ tone, size, className, ...props }, ref) => (
+    <ButtonBase ref={ref} className={button({ tone, size, className })} {...props} />
+));
 Button.displayName = "Button";
 
 /**

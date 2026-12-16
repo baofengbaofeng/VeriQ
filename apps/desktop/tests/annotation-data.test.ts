@@ -100,3 +100,14 @@ function selectableColumns(document: DatasetV1 | DatasetV2): string[] {
         )
         .map(([key]) => key);
 }
+
+test("long duplicate recording columns preserve all values and fall back without truncation", () => {
+    const first = "a".repeat(100);
+    const { document } = tableDataset({
+        columns: [first, "column_3", first, first + "b", first + "c"],
+        rows: [["A", "B", "C", "D", "E"]],
+    });
+    assert.ok(document.schemaVersion === "2.0" && document.source.kind === "STATIC");
+    assert.deepEqual(Object.keys(document.fields), [first, "column_3", "column_3_2", "column_4", "column_5"]);
+    assert.deepEqual(Object.values(requirePresent(document.source.rows[0]).values), ["A", "B", "C", "D", "E"]);
+});

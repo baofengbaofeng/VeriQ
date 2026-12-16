@@ -21,7 +21,13 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
     // The source identity binds the workspace and the original source reference; retry changes only the request
     // generation, retaining the paginated cache key and preventing old-workspace receipts from entering the new view.
     const identity = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
-    const [ready, setReady] = useState<{ identity: typeof identity; reader: Reader }>();
+    const [ready, setReady] = useState<{ identity: typeof identity; retry: number; reader: Reader }>();
+    const unavailable = useMemo<Reader>(() => {
+        const stale = async (): Promise<never> => {
+            throw new Error("STALE_TABLE_QUERY");
+        };
+        return { key: "", sourceKey: identity.key, page: stale, select: stale };
+    }, [identity]);
     const [failure, setFailure] = useState<{ identity: typeof identity; retry: number; message: string }>();
     const [retry, setRetry] = useState(0);
     const request = useMemo(() => ({ identity, retry }), [identity, retry]);
@@ -62,17 +68,23 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     key: ctx.id,
                     sourceKey,
                     renew: () => {
-                        if (!closed) setRetry((value) => value + 1);
+                        if (closed) return;
+                        closed = true;
+                        setRetry((value) => value + 1);
                     },
-                    page: async (selector, query) =>
-                        (await window.veriq.localTable({
+                    page: async (selector, query) => {
+                        if (closed) throw new Error("STALE_TABLE_QUERY");
+                        const result = (await window.veriq.localTable({
                             workspaceId,
                             id: ctx.id,
                             revision: ctx.revision,
                             action: "choices",
                             query,
                             ...(selector ? { selector } : {}),
-                        })) as Page<ChoiceRow>,
+                        })) as Page<ChoiceRow>;
+                        if (closed) throw new Error("STALE_TABLE_QUERY");
+                        return result;
+                    },
                     select: async (versionId, rowId) => {
                         if (closed) throw new Error("STALE_TABLE_QUERY");
                         await window.veriq.localTable({
@@ -87,7 +99,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     },
                 };
                 setFailure(undefined);
-                setReady({ identity: request.identity, reader });
+                setReady({ ...request, reader });
             },
             failed: (error) => {
                 if (!closed) setFailure({ identity: request.identity, retry: request.retry, message: String(error) });
@@ -99,7 +111,11 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
         };
     }, [request]);
     return {
-        reader: source && ready?.identity === identity ? ready.reader : undefined,
+        reader: !source
+            ? undefined
+            : ready?.identity === identity && ready.retry === retry
+              ? ready.reader
+              : unavailable,
         error: source && failure?.identity === identity && failure.retry === retry ? failure.message : undefined,
         retry: () => setRetry((i) => i + 1),
     };
@@ -113,27 +129,34 @@ export function useSourcePage(selector?: ChoiceSelector, explicit?: Reader, enab
     const page = useCollectionPage({
         queryKey: ["recording-choices", reader?.sourceKey ?? reader?.key, selector],
         gcTime: 0,
-        enabled: !!reader && enabled,
+        enabled: !!reader?.key && enabled,
         queryFn: ({ pageParam }) => requirePresent(reader).page(selector, pageParam),
     });
     const previous = useRef<Reader>();
     useEffect(() => {
         const old = previous.current;
         previous.current = reader;
-        if (enabled && reader?.sourceKey && old?.sourceKey === reader.sourceKey && old.key !== reader.key)
+        if (
+            enabled &&
+            reader?.key &&
+            reader.sourceKey &&
+            old?.sourceKey === reader.sourceKey &&
+            old.key !== reader.key &&
+            !page.isFetching
+        )
             void page.refetch();
-    }, [reader, enabled, page.refetch]);
+    }, [reader, enabled, page.refetch, page.isFetching]);
     const retryQuery = () => {
         if (reader?.renew && expiredChoiceSource(page.error)) reader.renew();
         else void page.refetch();
     };
-    return { ...page, retryQuery };
+    return { ...page, data: reader?.key ? page.data : undefined, available: !!reader?.key, retryQuery };
 }
 export function SourceControls({ page, label }: { page: ReturnType<typeof useSourcePage>; label: string }) {
     return (
         <>
-            <CollectionControls view={page.view} label={label} busy={page.isFetching} />
-            {page.error && (
+            <CollectionControls view={page.view} label={label} busy={!page.available || page.isFetching} />
+            {page.available && page.error && (
                 <button type="button" onClick={page.retryQuery}>
                     重试 / Retry
                 </button>

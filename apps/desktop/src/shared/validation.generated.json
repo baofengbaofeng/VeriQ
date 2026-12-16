@@ -8595,7 +8595,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "uploadId": {
                             "$ref": "#/$defs/Id"
@@ -8613,7 +8613,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "dataBase64": {
                             "type": "string",
@@ -8636,7 +8636,7 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 180
+                    "maxLength": 255
                 },
                 "sizeBytes": {
                     "type": "integer",
@@ -8802,8 +8802,7 @@
                     "properties": {
                         "line": {
                             "type": "integer",
-                            "minimum": 1,
-                            "maximum": 25000
+                            "minimum": 1
                         }
                     },
                     "required": ["line"],
@@ -10464,7 +10463,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "type": "string",
@@ -10491,7 +10490,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "type": "string",
@@ -10520,7 +10519,9 @@
                     "$ref": "#/$defs/Id"
                 },
                 "key": {
-                    "$ref": "#/$defs/Key"
+                    "type": "string",
+                    "maxLength": 160,
+                    "pattern": "^[A-Z_][A-Z0-9_.-]*$"
                 },
                 "title": {
                     "type": "string",
@@ -10540,7 +10541,7 @@
                     }
                 }
             },
-            "required": ["requestId", "key"],
+            "required": ["requestId", "key", "title"],
             "oneOf": [
                 {
                     "properties": {
@@ -10668,7 +10669,7 @@
                 "sourceName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 180
+                    "maxLength": 255
                 },
                 "sourceFormat": {
                     "type": "string",
@@ -10720,7 +10721,7 @@
                             "name": {
                                 "type": "string",
                                 "minLength": 1,
-                                "maxLength": 180
+                                "maxLength": 255
                             }
                         },
                         "required": ["attachmentId", "name"],
@@ -10743,7 +10744,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "$ref": "#/$defs/AgentAttachmentMediaType"
@@ -10764,7 +10765,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "$ref": "#/$defs/AgentAttachmentMediaType"
@@ -10810,7 +10811,7 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 180
+                    "maxLength": 255
                 },
                 "mediaType": {
                     "anyOf": [
@@ -12768,6 +12769,9 @@
         "api_WorkspaceWrite": {
             "type": "object",
             "properties": {
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                },
                 "key": {
                     "$ref": "#/$defs/api_Key"
                 },
@@ -12778,12 +12782,19 @@
                     "pattern": "\\S"
                 }
             },
-            "required": ["key", "name"],
+            "required": ["key", "name", "requestId"],
             "additionalProperties": false
         },
         "api_WorkspaceRename": {
             "type": "object",
             "properties": {
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
                 "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12791,7 +12802,7 @@
                     "pattern": "\\S"
                 }
             },
-            "required": ["name"],
+            "required": ["name", "expectedRevision", "requestId"],
             "additionalProperties": false
         },
         "api_MemberDTO": {
@@ -14192,10 +14203,11 @@
                 "browsers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/$defs/api_Browser"
+                        "type": "string",
+                        "enum": ["chromium"]
                     },
                     "minItems": 1,
-                    "maxItems": 3,
+                    "maxItems": 1,
                     "uniqueItems": true
                 },
                 "runtimeIds": {
@@ -14332,6 +14344,9 @@
                 },
                 "workspaceId": {
                     "$ref": "#/$defs/api_Id"
+                },
+                "enabled": {
+                    "type": "boolean"
                 },
                 "archived": {
                     "type": "boolean"
@@ -17646,24 +17661,15 @@
             "type": "object",
             "properties": {
                 "purpose": {
-                    "enum": ["RUNTIME_ENROLLMENT", "MAINTENANCE", "EXECUTION"]
+                    "enum": ["RUNTIME_ENROLLMENT", "EXECUTION"]
                 },
                 "operations": {
                     "type": "array",
                     "items": {
-                        "enum": [
-                            "expired-leases/reap",
-                            "fixture-cleanups/reconcile",
-                            "capacity/reconcile",
-                            "artifacts/expire",
-                            "lifecycle/expire",
-                            "trigger",
-                            "read",
-                            "cancel"
-                        ]
+                        "enum": ["trigger", "read", "cancel"]
                     },
                     "minItems": 1,
-                    "maxItems": 5,
+                    "maxItems": 3,
                     "uniqueItems": true
                 },
                 "planIds": {
@@ -17679,33 +17685,6 @@
             "required": ["purpose"],
             "additionalProperties": false,
             "allOf": [
-                {
-                    "if": {
-                        "properties": {
-                            "purpose": {
-                                "const": "MAINTENANCE"
-                            }
-                        }
-                    },
-                    "then": {
-                        "required": ["operations"],
-                        "properties": {
-                            "operations": {
-                                "items": {
-                                    "enum": [
-                                        "expired-leases/reap",
-                                        "fixture-cleanups/reconcile",
-                                        "capacity/reconcile",
-                                        "artifacts/expire",
-                                        "lifecycle/expire"
-                                    ]
-                                },
-                                "type": "array"
-                            },
-                            "planIds": false
-                        }
-                    }
-                },
                 {
                     "if": {
                         "properties": {
@@ -19212,7 +19191,7 @@
                         "$ref": "#/$defs/api_Id"
                     },
                     "minItems": 0,
-                    "maxItems": 50,
+                    "maxItems": 100,
                     "uniqueItems": true
                 },
                 "expiresAt": {
@@ -20295,6 +20274,91 @@
             },
             "required": ["data", "requestId"],
             "additionalProperties": false
+        },
+        "api_DraftTrial": {
+            "type": "object",
+            "properties": {
+                "draftValidationJobId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                },
+                "environmentVersionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                    }
+                },
+                "roleKeys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "\\S"
+                    },
+                    "minItems": 1,
+                    "maxItems": 1
+                },
+                "browsers": {
+                    "type": "array",
+                    "items": {
+                        "const": "chromium"
+                    },
+                    "minItems": 1,
+                    "maxItems": 1
+                },
+                "runtimeIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                    },
+                    "minItems": 1,
+                    "maxItems": 1
+                },
+                "variables": {
+                    "type": "object"
+                },
+                "dataRowKeys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "\\S"
+                    },
+                    "uniqueItems": true,
+                    "minItems": 1,
+                    "maxItems": 100
+                }
+            },
+            "required": [
+                "draftValidationJobId",
+                "environmentVersionId",
+                "roleKeys",
+                "browsers",
+                "runtimeIds",
+                "variables"
+            ],
+            "additionalProperties": false
+        },
+        "api_MemberRemoval": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            },
+            "required": ["expectedRevision"]
         }
     }
 }

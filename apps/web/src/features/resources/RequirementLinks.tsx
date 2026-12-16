@@ -135,8 +135,13 @@ export function RequirementLinks({
             return;
         }
         const fields = new FormData(event.currentTarget);
+        const line = Number(fields.get("line"));
+        if (lineSource && (!Number.isSafeInteger(line) || line < 1)) {
+            event.currentTarget.querySelector<HTMLInputElement>('input[name="line"]')?.focus();
+            return;
+        }
         const location = lineSource
-            ? { line: Number(fields.get("line")) }
+            ? { line }
             : {
                   sheet: String(fields.get("sheet")),
                   cell: String(fields.get("cell")).toUpperCase(),
@@ -340,7 +345,7 @@ export function RequirementLinks({
                                     required
                                     hint={tx("Use a location from the requirement preview.")}
                                 >
-                                    <Input id={`${id}-line`} type="number" name="line" min={1} max={25000} required />
+                                    <Input id={`${id}-line`} type="number" name="line" min={1} required />
                                 </Field>
                             ) : (
                                 <>

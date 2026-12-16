@@ -28,12 +28,12 @@ export default function UsageChart({
         maximumFractionDigits: 6,
     });
     const totalMicros = points.reduce((sum, point) => sum + Math.round(point.costUsd * 1_000_000), 0);
+    const total = t("totalCost", { amount: usd.format(totalMicros / 1_000_000) });
+    const summary = period === "24H" ? total + " · " + t("hourlyWindow") : total;
     return (
         <AnalyticsChart
             title={t("usageTrend")}
-            description={
-                !loading && !error ? t("totalCost", { amount: usd.format(totalMicros / 1_000_000) }) : undefined
-            }
+            description={!loading && !error ? summary : undefined}
             periodLabel={t("usagePeriod")}
             period={period}
             onPeriodChange={onPeriodChange}

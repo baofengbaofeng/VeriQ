@@ -11,7 +11,13 @@ import { Link, useInRouterContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { FormProvider, get, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { validateSchema, type DatasetV2, type ResourceDocumentV1, type ResourceKind } from "@veriq/contracts";
+import {
+    writableDatasetField,
+    validateSchema,
+    type DatasetV2,
+    type ResourceDocumentV1,
+    type ResourceKind,
+} from "@veriq/contracts";
 import { DialogActions, Section } from "@veriq/ui";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import type { Workspace } from "../workspaces/adapters";
@@ -27,7 +33,9 @@ import {
     type Resource,
     type Draft,
     type Receipt,
+    type Version,
 } from "./adapters";
+import { publicationCandidate, publishCandidate, type Preview } from "./candidate";
 import { formJson } from "./datasets/dataset-import";
 import { ImportRows } from "./datasets/DatasetImportRows";
 import { BoundedFields } from "./BindingFields";
@@ -59,6 +67,13 @@ import {
     diagnosticRows,
     invalidInlineJson,
 } from "./editor-support";
+
+function checkDatasetWrites(content: ResourceDocumentV1) {
+    if (content.kind === "DATASET" && content.document.schemaVersion === "2.0") {
+        const invalid = Object.keys(content.document.fields).find((key) => !writableDatasetField(key));
+        if (invalid !== undefined) throw new Error(tx("Dataset field name format") + " · " + invalid);
+    }
+}
 
 const schemas: Record<ResourceKind, string> = {
     CASE: "CaseDslV1",
@@ -619,6 +634,7 @@ function ScopedResourceEditor({
             const problems = validateSchema("ResourceDocumentV1", next);
             if (problems.length) throw new Error(problems.map((p) => `${p.path}: ${p.message}`).join("\n"));
             if ((next as ResourceDocumentV1).kind !== resource.kind) throw new Error("RESOURCE_KIND_IMMUTABLE");
+            checkDatasetWrites(next as ResourceDocumentV1);
             invalidateValidation();
             form.reset({ content: formJson(next as ResourceDocumentV1) });
             setFormLifetime((previous) => previous + 1);
@@ -737,9 +753,10 @@ function ScopedResourceEditor({
         generation: number,
         feedback: PendingOperation | undefined,
         request: AbortSignal,
+        prepared?: Preview,
     ) {
         validationDialog.current = feedback ?? null;
-        const preview = await adapter.preview(resource.id, request);
+        const preview = prepared ?? (await adapter.preview(resource.id, request));
         request.throwIfAborted();
         if (preview.revision !== saved.revision || preview.documentHash !== saved.documentHash)
             throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
@@ -766,9 +783,13 @@ function ScopedResourceEditor({
     }
     // Publishing keeps a single waiting operation; after the same poll verifies the receipt, re-read the preview,
     // and if another session changed the draft or engine, do not send the publish request.
-    async function waitForPublicationReceipt(feedback: PendingOperation, request: AbortSignal) {
+    async function waitForPublicationReceipt(
+        feedback: PendingOperation,
+        request: AbortSignal,
+        preview: Preview,
+        generation: number,
+    ) {
         request.throwIfAborted();
-        const generation = invalidateValidation();
         const completion = new Promise<Receipt>((resolve, reject) => {
             publicationWaiter.current = {
                 resolve,
@@ -784,13 +805,18 @@ function ScopedResourceEditor({
         };
         request.addEventListener("abort", abort, { once: true });
         try {
-            const [, validated] = await Promise.all([queueDraftValidation(generation, feedback, request), completion]);
+            const [, validated] = await Promise.all([
+                queueDraftValidation(generation, feedback, request, preview),
+                completion,
+            ]);
             request.throwIfAborted();
             feedback.update(t("publishing"));
             const latest = await adapter.preview(resource.id, request);
             request.throwIfAborted();
             if (
                 validationGeneration.current !== generation ||
+                latest.resourceId !== resource.id ||
+                latest.candidateVersionId !== preview.candidateVersionId ||
                 latest.revision !== saved.revision ||
                 latest.documentHash !== saved.documentHash ||
                 latest.sourceHash !== validated.sourceHash ||
@@ -822,27 +848,55 @@ function ScopedResourceEditor({
         run(async () => {
             try {
                 guard(true);
-                const proof =
-                    needsValidation && feedback ? await waitForPublicationReceipt(feedback, request) : currentReceipt;
-                request.throwIfAborted();
-                if (!proof) throw new Error("VALIDATION_NOT_COMPLETED");
-                if (needsValidation) {
+                let generation = validationGeneration.current;
+                const check = () => {
                     const state = publicationState.current;
                     if (!state.canPublish) throw new Error(t("readonly"));
                     if (
                         !state.clean ||
+                        state.draft.resourceId !== resource.id ||
+                        resource.workspaceId !== workspace.id ||
+                        validationGeneration.current !== generation ||
                         state.draft.revision !== saved.revision ||
                         state.draft.documentHash !== saved.documentHash
-                    ) {
+                    )
                         throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
-                    }
+                };
+                const alreadyPublished = () => {
+                    if (feedback) feedback.complete("success", t("alreadyPublished"));
+                    else showSuccess(t("alreadyPublished"));
+                    void refresh();
+                };
+                let version: Version;
+                if (needsValidation && feedback) {
+                    const { preview, exists } = await publicationCandidate(
+                        adapter,
+                        workspace.id,
+                        saved,
+                        request,
+                        check,
+                    );
+                    request.throwIfAborted();
+                    check();
+                    if (exists) return alreadyPublished();
+                    generation = invalidateValidation();
+                    const proof = await waitForPublicationReceipt(feedback, request, preview, generation);
+                    const result = await publishCandidate(adapter, workspace.id, preview, proof.id, request, check);
+                    request.throwIfAborted();
+                    check();
+                    if (result.existing) return alreadyPublished();
+                    version = result.version;
+                } else {
+                    request.throwIfAborted();
+                    check();
+                    if (!currentReceipt) throw new Error("VALIDATION_NOT_COMPLETED");
+                    version = await adapter.publish(
+                        resource.id,
+                        { revision: saved.revision, validationReceiptId: currentReceipt.id },
+                        signal,
+                    );
+                    signal.throwIfAborted();
                 }
-                const version = await adapter.publish(
-                    resource.id,
-                    { revision: saved.revision, validationReceiptId: proof.id },
-                    signal,
-                );
-                signal.throwIfAborted();
                 onResource({ ...resource, status: "PUBLISHED", latestVersionId: version.id });
                 if (feedback) feedback.complete("success", t("published"));
                 else showSuccess(t("published"));
@@ -865,6 +919,7 @@ function ScopedResourceEditor({
                         : undefined;
                     run(async () => {
                         guard();
+                        checkDatasetWrites(content);
                         invalidateValidation();
                         const draft = await adapter.save(resource.id, { revision: saved.revision, content }, signal);
                         signal.throwIfAborted();

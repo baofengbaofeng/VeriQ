@@ -34,13 +34,8 @@ export const workspaceApi = {
     workspace: (id: string, signal?: AbortSignal) => request<Workspace>(`/workspaces/${id}`, "GET", undefined, signal),
     createWorkspace: (data: Schemas["WorkspaceWrite"], signal?: AbortSignal) =>
         request<Workspace>("/workspaces", "POST", data, signal),
-    renameWorkspace: (id: string, name: string, expectedRevision: number | undefined, signal?: AbortSignal) =>
-        request<Workspace>(
-            `/workspaces/${id}`,
-            "PATCH",
-            { name, ...(expectedRevision !== undefined && { expectedRevision }) },
-            signal,
-        ),
+    renameWorkspace: (id: string, data: Schemas["WorkspaceRename"], signal?: AbortSignal) =>
+        request<Workspace>(`/workspaces/${id}`, "PATCH", data, signal),
     archiveWorkspace: (id: string, expectedRevision: number | undefined, signal?: AbortSignal) =>
         request<Schemas["Empty"]>(`/workspaces/${id}`, "DELETE", { expectedRevision }, signal),
     members: (

@@ -7,6 +7,8 @@ import { Checkbox, DialogActions, Button } from "@veriq/ui";
 import {
     accepts,
     validateSchema,
+    datasetFieldNameLimit,
+    writableDatasetField,
     valueType,
     type DataFieldV2,
     type DataRowV2,
@@ -71,11 +73,14 @@ function DatasetFieldDialog({
     const [pointer, setPointer] = useState(editing.pointer);
     const [unavailable, setUnavailable] = useState(false);
     const [invalidKey, setInvalidKey] = useState(false);
-    const issue = duplicate(key)
-        ? tx("Duplicate dataset field name")
-        : unavailable
-          ? tx("Dataset field unavailable")
-          : undefined;
+    const issue =
+        key.length > datasetFieldNameLimit
+            ? tx("Dataset field too long")
+            : duplicate(key)
+              ? tx("Duplicate dataset field name")
+              : unavailable
+                ? tx("Dataset field unavailable")
+                : undefined;
     return (
         <FormDialog
             open
@@ -91,7 +96,7 @@ function DatasetFieldDialog({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    const invalid = !!validateSchema("Key", key).length;
+                    const invalid = !writableDatasetField(key);
                     setInvalidKey(invalid);
                     if (invalid) return;
                     if (!issue && !apply(key, field, pointer)) setUnavailable(true);
@@ -450,7 +455,7 @@ export function DatasetFields({
                     apply={(key, field, pointer) => {
                         if (
                             readOnly ||
-                            validateSchema("Key", key).length ||
+                            !writableDatasetField(key) ||
                             (key !== editing.original && Object.hasOwn(dataset.fields, key))
                         )
                             return false;

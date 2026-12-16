@@ -1,5 +1,5 @@
 import type { DesktopBridge } from "../../shared/bridge";
-import type { CloudOperation } from "../../shared/operations.generated";
+import type { StreamOperation } from "../../shared/operations.generated";
 import { desktopErrorCode } from "../../shared/desktop-errors";
 
 /**
@@ -8,7 +8,7 @@ import { desktopErrorCode } from "../../shared/desktop-errors";
  */
 export async function openDesktopStream(
     bridge: Pick<DesktopBridge, "streamOpen" | "streamClose" | "streamPull">,
-    operation: CloudOperation,
+    operation: StreamOperation,
     signal: AbortSignal,
 ): Promise<Response> {
     signal.throwIfAborted();

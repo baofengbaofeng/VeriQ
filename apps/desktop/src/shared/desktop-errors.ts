@@ -9,6 +9,15 @@ const guidance: Record<string, readonly [string, string]> = {
         "请核对签发者、密钥指纹、修订号和当前设备。已吊销的密钥不能重新启用。",
         "Check the issuer, fingerprint, revision and device. Revoked keys cannot be trusted again.",
     ],
+    DRAFT_CONFLICT: ["草稿已在其他窗口更改，请复制为新草稿。", "Draft changed elsewhere. Save a copy as a new draft."],
+    DRAFT_SAVE_FAILED: [
+        "无法写入本机草稿。请检查存储空间并复制为新草稿。",
+        "Local draft could not be saved. Check available storage and save a copy.",
+    ],
+    RECORDING_EXPORT_FAILED: [
+        "没有待保存的草稿更改。脚本导出未确认，请检查本机文件。",
+        "No draft changes are pending. Script export is unconfirmed. Check local files.",
+    ],
     INVALID_RECORDING_DRAFT: [
         "这份本机草稿的数据不完整。原记录已保留，可以打开其他草稿。",
         "This local draft contains incomplete data. Its original record is retained. You can open another draft.",
@@ -60,16 +69,32 @@ const guidance: Record<string, readonly [string, string]> = {
         "Device revocation is unconfirmed. Ask an administrator to check the device in this workspace first.",
     ],
     AGENT_SCOPE_DENIED: [
-        "请核对登录账号、当前工作区和设备管理权限。",
-        "Check the signed-in account, current workspace and device management permissions.",
+        "请核对登录账号、当前工作区和设备管理权限。再次操作前请先刷新状态。",
+        "Check the signed-in account, current workspace and device management permissions. Refresh status before resubmitting.",
     ],
     AGENT_START_FAILED: [
         "后台启动未确认。请先刷新设备状态，再检查运行环境和设备凭据。",
         "Agent startup is unconfirmed. Refresh device status and check the runtime and device credentials.",
     ],
+    AGENT_INVALID: [
+        "后台回执无效，无法确认操作结果。请先刷新状态，避免重复提交。",
+        "Invalid Agent response. Check the current state before submitting again.",
+    ],
+    AGENT_REJECTED: [
+        "后台处理请求失败。部分更改可能已生效，请先刷新并核对状态。",
+        "Agent processing failed. Some changes may have taken effect. Refresh and check the current state.",
+    ],
+    AGENT_OFFLINE: [
+        "无法连接本机后台，请检查运行状态后重试。",
+        "Could not reach the local Agent. Check its status before trying again.",
+    ],
+    RECORDING_SELECTED_ROWS_CHANGED: [
+        "请选择 1 至 100 个不同的有效数据行，或使用不超过 100 行的静态数据集。",
+        "Choose 1–100 distinct valid rows or a static dataset with at most 100 rows.",
+    ],
     AGENT_RESULT_UNKNOWN: [
-        "未收到操作回执。请先刷新并核对任务状态，避免重复提交。",
-        "No receipt arrived. Refresh and check the task state before submitting again.",
+        "无法确认操作结果。请先刷新并核对任务状态，避免重复提交。",
+        "The operation result is unconfirmed. Refresh and check the task state before submitting again.",
     ],
     AGENT_STOP_UNCONFIRMED: [
         "无法确认任务已安全停止。请核对隔离槽位和待上传记录，暂缓升级或解绑。",

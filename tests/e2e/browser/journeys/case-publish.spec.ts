@@ -160,6 +160,14 @@ test("resource forms save a canonical case and publish only after server-side va
         await acknowledgeOperation(page, "Saved");
         expect(await page.locator('ul[role="alert"]').count()).toBe(0);
         const version = await compiler.publish();
+        const repeatWrites: string[] = [];
+        page.on("request", (request) => {
+            if (request.method() === "POST" && /\/(validate|publish)$/u.test(request.url()))
+                repeatWrites.push(request.url());
+        });
+        await page.getByRole("button", { name: "Publish version", exact: true }).click();
+        await acknowledgeOperation(page, "This draft already has a published version");
+        expect(repeatWrites).toEqual([]);
         const files = await (
             await page.request.get(
                 `/api/v1/workspaces/${workspace.workspaceId}/resources/${version.resourceId}/versions/${version.id}` +
@@ -2785,4 +2793,56 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     );
     expect(reboundAssertion).toHaveProperty("datasetExpected.alias", "remote");
     expect(reboundAssertion).not.toHaveProperty("datasetExpected.parameters");
+});
+
+test("dataset field writes stop at 100 characters without shortening row keys", async ({ page }) => {
+    test.setTimeout(120_000);
+    const { workspaceId, headers } = await editorScope(page, `field-limit-${randomUUID()}`);
+    const base = `/api/v1/workspaces/${workspaceId}/resources`;
+    const key = "R".repeat(160);
+    const valid = "a".repeat(100);
+    const invalid = valid + "a";
+    const content = (name: string) => ({
+        kind: "DATASET",
+        document: {
+            schemaVersion: "2.0",
+            shape: "TABLE",
+            fields: { [name]: { type: "string", required: true, nullable: false } },
+            source: { kind: "STATIC", rows: [{ key, values: { [name]: "Original" } }] },
+        },
+    });
+    const created = await page.request.post(base, {
+        headers,
+        data: { kind: "DATASET", name: "Limits", key: "FIELD_LIMIT", content: content("label") },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = await created.json();
+    await page.goto(`/resources/datasets/${id}?workspaceId=${workspaceId}`);
+    await page.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
+    await replaceEditorJson(page, JSON.stringify(content(invalid)));
+    await page.getByRole("button", { name: "Apply JSON", exact: true }).click();
+    await acknowledgeOperation(page, /100 characters/, "failed");
+    await page.getByRole("button", { name: "Discard JSON changes", exact: true }).click();
+    await acknowledgeOperation(page, "JSON changes discarded");
+    await page.getByRole("tab", { name: "Import", exact: true }).click();
+    await page.getByRole("radio", { name: "Text", exact: true }).check();
+    await page.getByLabel("Import text").fill(`key,${invalid}\nfirst,changed`);
+    await expect(page.getByRole("tabpanel", { name: "Import", exact: true }).getByRole("alert")).toContainText(
+        "1 · " + invalid + " · Field name exceeds 100",
+    );
+    await expect(page.getByRole("button", { name: "Apply import" })).toBeDisabled();
+    await page.getByRole("tab", { name: "Data (Form)", exact: true }).click();
+    await page.getByRole("button", { name: "Edit field", exact: true }).click();
+    const editing = page.getByRole("dialog", { name: "Edit field", exact: true });
+    const name = editing.getByRole("textbox", { name: "Field name", exact: true });
+    const apply = editing.getByRole("button", { name: "Apply", exact: true });
+    await name.fill(invalid);
+    await expect(editing.getByRole("alert")).toContainText("100 characters");
+    await expect(apply).toBeDisabled();
+    expect((await (await page.request.get(base + "/" + id + "/draft")).json()).revision).toBe(1);
+    await name.fill(valid);
+    await apply.click();
+    const draft = await saveDraft(page);
+    expect(draft.revision).toBe(2);
+    expect(draft.content).toEqual(content(valid));
 });

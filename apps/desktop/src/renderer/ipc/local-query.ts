@@ -1,10 +1,10 @@
 import { requirePresent } from "@veriq/contracts/required";
 import { submitLocalTable } from "./table-request";
-import type { ResourceAdapter, TemporaryTableTransport } from "@veriq/web/desktop";
+import type { ResourceAdapter, TemporaryTableTransport } from "@veriq/web/adapters";
 import type { AgentState } from "../../shared/bridge";
 import type { LocalOperation } from "../../shared/bridge";
 import type { ResourceRead, TableCommand } from "../../shared/local-query";
-import { LocalResourceAdapter } from "@veriq/web/desktop";
+import { LocalResourceAdapter } from "@veriq/web/adapters";
 
 /**
  * When a request is cancelled, an already arrived host receipt is discarded, and the local resource adapter queries

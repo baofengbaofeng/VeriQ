@@ -1,3 +1,4 @@
+import { clearRequestIntents } from "../lib/request-intent";
 import { additionalResourceKinds, resourcePages } from "../features/resources/resource-routes";
 /**
  * The Web entry first probes the installation state, then reads the current session and account, injects a stable
@@ -110,8 +111,10 @@ function ConsoleSession({ onWorkspaceName }: TitleProps) {
             if (current()) setUser(account);
         } catch (e) {
             if (!current()) return;
-            if (e instanceof ApiError && e.status === 401) setUser(null);
-            else throw e;
+            if (e instanceof ApiError && e.status === 401) {
+                clearRequestIntents();
+                setUser(null);
+            } else throw e;
         }
     }, []);
     /**
@@ -153,6 +156,7 @@ function ConsoleSession({ onWorkspaceName }: TitleProps) {
     useEffect(() => {
         mounted.current = true;
         const expired = () => {
+            clearRequestIntents();
             identityGeneration.current += 1;
             setUser(null);
         };
@@ -176,6 +180,7 @@ function ConsoleSession({ onWorkspaceName }: TitleProps) {
         loadGeneration.current += 1;
         try {
             await accountApi.logout();
+            if (identityGeneration.current === request) clearRequestIntents();
             if (mounted.current && identityGeneration.current === request) await readIdentity(request);
         } catch {
             if (mounted.current && identityGeneration.current === request)

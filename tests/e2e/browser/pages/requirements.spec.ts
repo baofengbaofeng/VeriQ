@@ -9,6 +9,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     const uploads = await captureUploads(page, "REQUIREMENT");
     const id = "11111111-2222-4333-8444-555555555555";
     const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
+    const longName = "r".repeat(178) + ".md";
     const data = {
         documentId: id,
         key: "REFUND",
@@ -16,7 +17,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
         revision: 1,
         attachmentCount: 1,
         parseStatus: "PARSED",
-        sourceName: "refund.md",
+        sourceName: longName,
         sourceFormat: "MARKDOWN",
         sha256: "0".repeat(64),
         createdAt: "2026-12-04T10:00:00Z",
@@ -53,7 +54,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
             expect(upload.title).toBe(data.title);
             expect(uploads).toHaveLength(1);
             expect(uploads[0]?.sha256).toBe(createHash("sha256").update("# Refund policy\n\nSeven days").digest("hex"));
-            expect(upload.file).toEqual({ ...uploads[0], name: "refund.md", mediaType: "text/markdown" });
+            expect(upload.file).toEqual({ ...uploads[0], name: longName, mediaType: "text/markdown" });
             expect(upload.requestId).toMatch(/^[a-f0-9-]{36}$/);
             imported = true;
             return route.fulfill({ json: data });
@@ -118,12 +119,12 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     expect(uploads).toHaveLength(0);
     const file = dialog.locator('input[type="file"]');
     await file.setInputFiles([
-        { name: "refund.md", mimeType: "text/markdown", buffer: Buffer.from("# Refund policy\n\nSeven days") },
+        { name: longName, mimeType: "text/markdown", buffer: Buffer.from("# Refund policy\n\nSeven days") },
         { name: "unused.md", mimeType: "text/markdown", buffer: Buffer.from("Excluded") },
     ]);
     await dialog.getByRole("button", { name: "Remove unused.md" }).click();
     expect(await file.evaluate((el: HTMLInputElement) => Array.from(el.files ?? [], (f) => f.name))).toEqual([
-        "refund.md",
+        longName,
     ]);
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
@@ -381,8 +382,8 @@ for (const excel of [false, true]) {
         const longText = `Seven days ${"Refund policy ".repeat(20)}end`;
         const source = excel
             ? { worksheets: [{ sheet: "Rules", rows: [{ B2: longText }] }] }
-            : { lines: Array.from({ length: 40 }, (_, i) => ({ line: i + 2, text: longText })) };
-        const location = excel ? { sheet: "Rules", cell: "B2" } : { line: 2 };
+            : { lines: Array.from({ length: 40 }, (_, i) => ({ line: i + 25001, text: longText })) };
+        const location = excel ? { sheet: "Rules", cell: "B2" } : { line: 25001 };
         const version = {
             id: "11111111-2222-4333-8444-555555555562",
             kind: "CASE",
@@ -447,7 +448,7 @@ for (const excel of [false, true]) {
         await summary.click();
         const preview = dialog.locator(".vq-requirement-source .monaco-editor");
         const line = preview.locator(".view-line").nth(excel ? 1 : 0);
-        await expect(line).toHaveText(`${excel ? "B2" : "2"}  ${longText}`, { timeout: 15000 });
+        await expect(line).toHaveText(`${excel ? "B2" : "25001"}  ${longText}`, { timeout: 15000 });
         await expect(hint).toBeVisible();
         expect(
             await hint.evaluate((element) => {
@@ -476,7 +477,7 @@ for (const excel of [false, true]) {
             await dialog.getByRole("textbox", { name: "工作表" }).fill("Rules");
             await dialog.getByRole("textbox", { name: "单元格" }).fill("b2");
         } else {
-            await dialog.getByRole("spinbutton", { name: "Line number" }).fill("2");
+            await dialog.getByRole("spinbutton", { name: "Line number" }).fill("25001");
         }
         await picker.click();
         await dialog.getByRole("option", { name: /Refund boundary/ }).click();
@@ -490,7 +491,7 @@ for (const excel of [false, true]) {
         await expect(dialog).toBeHidden();
         await expect(search).toHaveValue("");
         await expect(drawer.getByRole("table")).toContainText("Refund boundary · v3");
-        await expect(drawer.getByRole("table")).toContainText(excel ? "Rules!B2" : "L2");
+        await expect(drawer.getByRole("table")).toContainText(excel ? "Rules!B2" : "L25001");
         await drawer.getByRole("button", { name: excel ? "关闭" : "Close", exact: true }).click();
         await expect(listing.locator("tbody .vq-requirement-count").last()).toHaveText("1");
         expect(writes).toBe(2);

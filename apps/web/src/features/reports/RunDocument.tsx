@@ -25,7 +25,7 @@ type DocumentData = {
         caseVersion: string;
         headless: boolean | null;
         outcome: string;
-        elapsedMs: number;
+        elapsedMs: number | null;
         evidence: string;
     }[];
     defects: { id: string; title: string; state: string; attempt: string; plan: string }[];
@@ -180,7 +180,10 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                       ))}
                       <p>
                           {t("执行尝试", "Attempts")} · {d.attempts.length} ·{" "}
-                          {d.attempts.reduce((s, x) => s + x.elapsedMs, 0)} ms
+                          {t("创建至关闭累计耗时", "Total time from creation to closure")} ·{" "}
+                          {d.attempts.some((x) => x.elapsedMs == null)
+                              ? t("未知", "Unknown")
+                              : d.attempts.reduce((s, x) => s + (x.elapsedMs ?? 0), 0) + " ms"}
                       </p>
                   </>,
                   <>
@@ -255,7 +258,9 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                   <>
                       {d.attempts.map((x) => (
                           <p key={x.attempt}>
-                              <code>{x.attempt}</code> · {x.outcome} · {x.evidence} · {x.elapsedMs} ms
+                              <code>{x.attempt}</code> · {x.outcome} · {x.evidence} ·{" "}
+                              {t("创建至关闭耗时", "Time from creation to closure")} ·{" "}
+                              {x.elapsedMs == null ? t("未知", "Unknown") : x.elapsedMs + " ms"}
                           </p>
                       ))}
                   </>,

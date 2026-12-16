@@ -31,7 +31,12 @@ type Preview = {
     signal: AbortSignal;
 };
 
-export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolean, signal?: AbortSignal) {
+export function useReportEvidenceActions(
+    adapter: ReportAdapter,
+    runId: string,
+    allowed: boolean,
+    signal?: AbortSignal,
+) {
     const { t } = useTranslation("reports", { i18n: reportI18n });
     const { language } = useAppLocale();
     const feedback = useOperationFeedback();
@@ -48,7 +53,7 @@ export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolea
             active.removeEventListener("abort", close);
             controller.abort();
         };
-    }, [adapter, allowed, signal]);
+    }, [adapter, runId, allowed, signal]);
 
     const activePreview =
         allowed && preview?.signal === scope.current && !preview?.signal.aborted ? preview : undefined;
@@ -59,8 +64,7 @@ export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolea
         if (adapter.nativeArtifact) {
             void adapter
                 .nativeArtifact(
-                    attemptId,
-                    artifact.id,
+                    { runId, attemptId, artifactId: artifact.id },
                     artifact.kind === "TRACE" ? "trace" : "preview",
                     active,
                     artifact.kind === "TRACE" ? traceViewerPreferences(language) : undefined,
@@ -78,9 +82,12 @@ export function useReportEvidenceActions(adapter: ReportAdapter, allowed: boolea
         const active = scope.current;
         if (!active || active.aborted) return;
         if (adapter.nativeArtifact) {
-            void adapter.nativeArtifact(attemptId, artifact.id, "save", active).catch((error: unknown) => {
-                if (!active.aborted) feedback.showFailure(error instanceof Error ? error.message : t("evidenceFailed"));
-            });
+            void adapter
+                .nativeArtifact({ runId, attemptId, artifactId: artifact.id }, "save", active)
+                .catch((error: unknown) => {
+                    if (!active.aborted)
+                        feedback.showFailure(error instanceof Error ? error.message : t("evidenceFailed"));
+                });
             return;
         }
         const task = feedback.showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });

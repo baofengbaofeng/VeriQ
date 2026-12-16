@@ -17,11 +17,21 @@ import {
     useOperationFeedback,
     validateRecordingCase,
 } from "@veriq/web/desktop";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+    useImperativeHandle,
+    type Ref,
+    useCallback,
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import type { LocatorV1, PlatformComponents } from "@veriq/contracts";
 import type { AnnotationAction, RecordingEvent, RecordingMode, RecordingNotice } from "../../../shared/recording";
 import { desktopErrorMessage } from "../../../shared/desktop-errors";
-import { createRecordingServices } from "./services";
+import { createRecordingServices, ExistingPublication } from "./services";
 import { AnnotationDataPanel, type AnnotationActionEvent } from "./AnnotationDataPanel";
 import { bindSelectColumn, optionDataset, tableDataset } from "./annotation-data";
 import {
@@ -30,6 +40,7 @@ import {
     copyRecordingDraft,
     migrateRecordingDrafts,
     newRecordingDraft,
+    recordingResourceKey,
     parseDraftObject,
     type DraftReference,
     type RecordingDraft,
@@ -96,7 +107,12 @@ function executionVariables(value: string | undefined): S["ExecutionPlanWrite"][
     return parsed as S["ExecutionPlanWrite"]["variables"];
 }
 
+export interface RecordingExit {
+    finish(): Promise<boolean>;
+}
+
 interface Props {
+    exit?: Ref<RecordingExit>;
     workspaceId: string;
     owner: string;
     language: "zh" | "en";
@@ -117,7 +133,7 @@ export function RecordingWorkspace(props: Props) {
         </TemporaryTableScope>
     );
 }
-function RecordingEditor({ workspaceId, owner, language, openReport, resourceTools }: Props) {
+function RecordingEditor({ exit, workspaceId, owner, language, openReport, resourceTools }: Props) {
     const controlId = useId();
     const bridge = window.veriq;
     const { showPending } = useOperationFeedback();
@@ -125,7 +141,10 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     const services = useMemo(() => createRecordingServices(workspaceId), [workspaceId]);
     const [draft, setDraft] = useState(newRecordingDraft);
     const draftRef = useRef(draft);
+    const [offer, setOffer] = useState<{ draft: RecordingDraft; id: string; resume: () => void }>();
     const [draftSaved, setDraftSaved] = useState(false);
+    const latestWrite = useRef<Promise<string>>();
+    const [exportNotice, setExportNotice] = useState("");
     const queries = useQueryClient();
     const runtimePage = useCollectionPage({
         queryKey: ["workspace", workspaceId, "recording-runtimes"],
@@ -246,7 +265,9 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         roles.length > 0,
     );
     const runtimeId = runtimeSelection.data?.status !== "REVOKED" ? runtimeSelection.data?.id : undefined;
-    const readyForRun = !!environment && !!runtimeId && roles.some(({ roleKey }) => roleKey === draft.roleKey);
+    const supportedBrowser = (draft.browser ?? defaultBrowser) === defaultBrowser;
+    const readyForRun =
+        supportedBrowser && !!environment && !!runtimeId && roles.some(({ roleKey }) => roleKey === draft.roleKey);
     const build = useMemo(() => buildCaseDraft(draft, catalog, validateRecordingCase), [draft, catalog]);
     const publicationCurrent =
         !!build.content &&
@@ -259,32 +280,38 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         draft.runtimeId ?? "",
     ]);
 
+    const refreshDrafts = useCallback(() => {
+        void queries
+            .invalidateQueries({ queryKey: ["workspace", workspaceId, "recording-drafts", owner] })
+            .catch(() => setError("草稿目录刷新失败 / Draft list refresh failed"));
+    }, [queries, workspaceId, owner]);
+
     const change = useCallback(
         (update: DraftUpdate) => {
             const next = update(draftRef.current);
             if (next === draftRef.current) return;
-            if (draftRef.current.id !== next.id) setDraftSaved(false);
+            setDraftSaved(false);
             draftRef.current = next;
             setDraft(next);
-            void bridge
-                .recordingDraft({ workspaceId, owner, action: "put", draft: next })
-                .then(() => {
-                    if (draftRef.current === next) setDraftSaved(true);
-                    return queries.invalidateQueries({
-                        queryKey: ["workspace", workspaceId, "recording-drafts", owner],
-                    });
-                })
-                .catch((reason) => {
-                    if (draftRef.current !== next) return;
-                    const message = reason instanceof Error ? reason.message : String(reason);
-                    setError(
-                        message === "DRAFT_CONFLICT"
-                            ? "草稿已在其他窗口更改，请复制为新草稿或重新载入 / Draft changed elsewhere. Save a copy or reload."
-                            : "无法写入本机草稿 / Local draft could not be saved",
-                    );
-                });
+            latestWrite.current = bridge.recordingDraft({ workspaceId, owner, action: "put", draft: next }).then(
+                () => {
+                    if (draftRef.current === next) {
+                        setDraftSaved(true);
+                        refreshDrafts();
+                    }
+                    return "";
+                },
+                (reason) => {
+                    const code =
+                        (reason instanceof Error ? reason.message : String(reason)) === "DRAFT_CONFLICT"
+                            ? "DRAFT_CONFLICT"
+                            : "DRAFT_SAVE_FAILED";
+                    if (draftRef.current === next) setError(desktopErrorMessage(code, languageRef.current));
+                    return code;
+                },
+            );
         },
-        [owner, workspaceId, queries],
+        [owner, workspaceId, refreshDrafts],
     );
 
     const refreshVersions = useCallback(
@@ -462,7 +489,11 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         else setStatus(message);
     }
 
-    async function action(work: (signal: AbortSignal) => Promise<void>, result?: string) {
+    async function action(
+        work: (signal: AbortSignal, choice?: string) => Promise<void>,
+        result?: string,
+        choice?: string,
+    ) {
         const signal = lifetime.current?.signal;
         if (!signal || signal.aborted || actionLock.current) return;
         actionLock.current = true;
@@ -477,10 +508,24 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             : undefined;
         pendingWrite.current = pending;
         try {
-            await work(signal);
+            await work(signal, choice);
             if (!signal.aborted && result) pending?.complete("success", result);
         } catch (failure) {
-            if (!signal.aborted) {
+            if (!signal.aborted && failure instanceof ExistingPublication) {
+                const id = failure.version.id;
+                setOffer({
+                    draft: draftRef.current,
+                    id,
+                    resume: () => {
+                        setOffer(undefined);
+                        void action(work, "已选用已有版本 / Existing version selected", id);
+                    },
+                });
+                pending?.complete(
+                    "success",
+                    "此草稿已有发布版本，请确认是否使用 / This draft already has a version. Choose whether to use it.",
+                );
+            } else if (!signal.aborted) {
                 if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
                 else setError(desktopErrorMessage(failure, language));
             }
@@ -491,20 +536,67 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         }
     }
 
-    async function closeBrowser() {
+    async function closeBrowser(copy = false) {
+        const signal = requirePresent(lifetime.current).signal;
         const id = sessionRef.current;
-        if (id) await bridge.recordingClose(id);
+        if (id) await bridge.recordingPrepare(id);
+        signal.throwIfAborted();
+        let write: Promise<string> | undefined;
+        let failure: string | undefined;
+        do {
+            write = latestWrite.current;
+            failure = await write;
+            signal.throwIfAborted();
+        } while (write !== latestWrite.current);
+        if (copy) {
+            const original = draftRef.current;
+            const next = copyRecordingDraft(original);
+            try {
+                await bridge.recordingDraft({ workspaceId, owner, action: "put", draft: next });
+            } catch {
+                throw new Error("DRAFT_SAVE_FAILED");
+            }
+            signal.throwIfAborted();
+            if (original !== draftRef.current) throw new Error("DRAFT_CONFLICT");
+            draftRef.current = next;
+            latestWrite.current = undefined;
+            setDraft(next);
+            setDraftSaved(true);
+            setError("");
+            refreshDrafts();
+        } else if (failure) throw new Error(failure);
+        if (!id) return;
         sessionRef.current = "";
         setSession("");
         setMode("paused");
         setPath("");
         clearSelection();
         setRevealStepId("");
+        try {
+            await bridge.recordingClose(id);
+            setExportNotice("录制脚本已导出 / Recording script exported");
+        } catch {
+            setExportNotice("脚本导出未确认 / Script export unconfirmed");
+            throw new Error("RECORDING_EXPORT_FAILED");
+        }
+        signal.throwIfAborted();
     }
+
+    useImperativeHandle(exit, () => ({
+        async finish() {
+            let done = false;
+            await action(async () => {
+                await closeBrowser();
+                done = true;
+            });
+            return done;
+        },
+    }));
 
     async function openBrowser(signal: AbortSignal) {
         if (!environment) return;
         setBrowserNotice("");
+        setExportNotice("");
         const { sessionId } = await bridge.recordingOpen({
             workspaceId,
             resourceId: environment.resourceId,
@@ -544,14 +636,22 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 },
                 signal,
             );
+            signal.throwIfAborted();
+            if (draftRef.current !== current) throw new Error("DRAFT_CONFLICT");
             remember(recovered);
             existing = refOf(recovered);
         }
-        if (!existing)
+        if (!existing) {
             change((previous) => ({
                 ...previous,
                 pendingCaseCreate: { name: current.title, document: content.document },
             }));
+            const pending = draftRef.current;
+            const failure = await latestWrite.current;
+            signal.throwIfAborted();
+            if (failure || pending !== draftRef.current) throw new Error(failure || "DRAFT_CONFLICT");
+        }
+        const saving = draftRef.current;
         const saved = await services.saveDraft(
             {
                 clientDraftId: current.id,
@@ -562,6 +662,8 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             },
             signal,
         );
+        signal.throwIfAborted();
+        if (draftRef.current !== saving) throw new Error("DRAFT_CONFLICT");
         remember(saved);
         publishStatus(`草稿已保存 / Draft saved · r${saved.revision}`);
         return saved;
@@ -578,11 +680,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const recover = previous?.baseVersionId === baseVersionId ? previous : undefined;
         const clientDraftId = recover?.clientDraftId ?? current.catalogClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, catalogClientId: clientDraftId }));
+        const saving = draftRef.current;
         publishStatus("正在保存元素目录草稿 / Saving element catalog draft");
         const saved = await services.saveDraft(
             {
                 clientDraftId,
-                key: `catalog_${clientDraftId.replaceAll("-", "")}`,
+                key: recordingResourceKey("CATALOG", clientDraftId),
                 name: `${current.title || "Recorded"} catalog`,
                 content: {
                     kind: "ELEMENT_CATALOG",
@@ -592,6 +695,8 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             },
             signal,
         );
+        signal.throwIfAborted();
+        if (draftRef.current !== saving) throw new Error("DRAFT_CONFLICT");
         change((item) => ({ ...item, catalogDraft: { ...refOf(saved), baseVersionId, clientDraftId } }));
         publishStatus(`元素目录草稿已保存 / Catalog draft saved · r${saved.revision}`);
         return saved;
@@ -609,7 +714,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 const saved = await services.saveDraft(
                     {
                         clientDraftId,
-                        key: `capture_${clientDraftId.replaceAll("-", "")}`,
+                        key: recordingResourceKey("CAPTURE", clientDraftId),
                         name,
                         content: table ? tableDataset(table) : optionDataset(options ?? []),
                     },
@@ -651,12 +756,27 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         }
     }
 
-    async function publishCatalog(signal: AbortSignal) {
+    // A local change during a remote read invalidates the proposed choice.
+    async function publishSaved(saved: S["DraftDTO"], signal: AbortSignal, choice?: string) {
+        const original = draftRef.current;
+        const check = () => {
+            signal.throwIfAborted();
+            if (lifetime.current?.signal !== signal || draftRef.current !== original) throw new Error("DRAFT_CONFLICT");
+        };
+        const version = await services.publishDraft(saved, signal, check, choice);
+        check();
+        return version;
+    }
+
+    async function publishCatalog(signal: AbortSignal, choice?: string) {
         const saved = await saveCatalogDraft(signal);
         if (!saved) return;
         publishStatus("正在发布元素目录 / Publishing element catalog");
-        const published = await services.publishDraft(saved.resourceId, saved.revision, signal);
+        const source = draftRef.current;
+        const published = await publishSaved(saved, signal, choice);
         await refreshVersions(signal);
+        signal.throwIfAborted();
+        if (draftRef.current !== source) throw new Error("DRAFT_CONFLICT");
         change((item) => {
             const { catalogDraft: _published, catalogClientId: _id, ...rest } = item;
             return { ...rest, catalogVersionId: published.id, proposals: [] };
@@ -666,10 +786,18 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
 
     async function startTrial(signal: AbortSignal) {
         if (!readyForRun || !runtimeId) throw new Error("RECORDING_EXECUTION_SELECTION_REQUIRED");
-        const saved = await saveCase(signal);
         const current = draftRef.current;
         const keys = rowKeys.filter((key) => current.dataRowKeys.includes(key));
-        if (keys.length !== current.dataRowKeys.length) throw new Error("RECORDING_SELECTED_ROWS_CHANGED");
+        const rows = keys.length ? keys : rowKeys;
+        if (
+            keys.length !== current.dataRowKeys.length ||
+            rows.length > 100 ||
+            new Set(rows).size !== rows.length ||
+            rows.some((key) => !key.trim() || [...key].length > 100) ||
+            (current.datasetVersionId && !rows.length)
+        )
+            throw new Error("RECORDING_SELECTED_ROWS_CHANGED");
+        const saved = await saveCase(signal);
         const variables = executionVariables(current.planVariables);
         const selection = JSON.stringify([configuration, keys, variables]);
         const pending = current.pendingTrial;
@@ -687,7 +815,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 draftValidationJobId: jobId,
                 environmentVersionId: current.environmentVersionId,
                 roleKeys: [current.roleKey],
-                browsers: [current.browser ?? defaultBrowser],
+                browsers: [defaultBrowser],
                 runtimeIds: [runtimeId],
                 variables,
                 ...(keys.length ? { dataRowKeys: keys } : {}),
@@ -702,13 +830,16 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         publishStatus("试跑已提交 / Trial submitted");
     }
 
-    async function publishSuite(signal: AbortSignal) {
+    async function publishSuite(signal: AbortSignal, choice?: string) {
         const saved = await saveCase(signal);
+        signal.throwIfAborted();
         const previous = draftRef.current.casePublication;
         let caseVersionId = previous?.revision === saved.revision ? previous.id : "";
+        const suiteChoice = caseVersionId ? choice : undefined;
         if (!caseVersionId) {
             publishStatus("正在发布用例 / Publishing case");
-            const published = await services.publishDraft(saved.resourceId, saved.revision, signal);
+            const published = await publishSaved(saved, signal, choice);
+            signal.throwIfAborted();
             caseVersionId = published.id;
             change((item) => ({
                 ...item,
@@ -729,18 +860,22 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const clientDraftId = current.suiteClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, suiteClientId: clientDraftId }));
         publishStatus("正在发布套件 / Publishing suite");
+        const saving = draftRef.current;
         const savedSuite = await services.saveDraft(
             {
                 clientDraftId,
-                key: `suite_${current.id.replaceAll("-", "")}`,
+                key: recordingResourceKey("SUITE", current.id),
                 name: `${current.title} suite`,
                 content: { kind: "SUITE", document: { schemaVersion: "1.0", cases: [{ versionId: caseVersionId }] } },
                 ...(existing ? { existing } : {}),
             },
             signal,
         );
+        signal.throwIfAborted();
+        if (draftRef.current !== saving) throw new Error("DRAFT_CONFLICT");
         change((item) => ({ ...item, suiteDraft: { ...refOf(savedSuite), caseVersionId } }));
-        const published = await services.publishDraft(savedSuite.resourceId, savedSuite.revision, signal);
+        const published = await publishSaved(savedSuite, signal, suiteChoice);
+        signal.throwIfAborted();
         change((item) => ({ ...item, suitePublication: { id: published.id, caseVersionId } }));
         publishStatus(`套件已发布 / Suite published · v${published.versionNo}`);
     }
@@ -762,7 +897,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     suiteVersionId: suite.id,
                     environmentVersionId: current.environmentVersionId,
                     roleKeys: [current.roleKey],
-                    browsers: [current.browser ?? defaultBrowser],
+                    browsers: [defaultBrowser],
                     runtimeIds: [runtimeId],
                     overlapPolicy,
                     maxCaseRetries,
@@ -780,6 +915,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const launched = { ...plan, launchKey: crypto.randomUUID(), lastRunId: result.runId };
         change((item) => ({ ...item, plan: launched }));
         publishStatus(`计划已启动 / Plan launched · ${plan.name}`);
+        await closeBrowser();
         openReport(result.runId);
     }
 
@@ -902,6 +1038,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             onValueChange={(selectedValue) => {
                                 const id = selectedValue;
                                 void action(async () => {
+                                    await closeBrowser();
                                     const restored = (await bridge.recordingDraft({
                                         workspaceId,
                                         owner,
@@ -909,7 +1046,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                         id,
                                     })) as RecordingDraft;
                                     if (restored) {
-                                        await closeBrowser();
+                                        latestWrite.current = undefined;
                                         draftRef.current = restored;
                                         setDraft(restored);
                                         setDraftSaved(true);
@@ -968,11 +1105,10 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     </button>
                     <button
                         type="button"
-                        disabled={busy || !draftSaved}
+                        disabled={busy || (!draftSaved && !latestWrite.current && !session)}
                         onClick={() =>
                             void action(async () => {
-                                await closeBrowser();
-                                change(copyRecordingDraft);
+                                await closeBrowser(true);
                                 publishStatus("已保留原草稿 / Original draft retained");
                             })
                         }
@@ -983,6 +1119,13 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         刷新已发布版本 / Refresh published versions
                     </button>
                 </div>
+                {draft.pendingCaseCreate?.document.caseKey.startsWith("case_") && (
+                    <p role="status">
+                        旧版创建请求尚未确认。请重试原请求并核对云端，仅在确认未创建后复制为新草稿。 / A previous create
+                        request is unconfirmed. Retry it and check the cloud. Copy as a new draft only if the original
+                        was never created.
+                    </p>
+                )}
                 <fieldset disabled={busy}>
                     <legend>用例设置 / Case settings</legend>
                     <label>
@@ -1461,15 +1604,20 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             value={draft.browser ?? defaultBrowser}
                             onChange={(event) => {
                                 const value = event.target.value;
-                                if (value === "chromium" || value === "firefox" || value === "webkit")
-                                    change((item) => ({ ...item, browser: value }));
+                                if (value === defaultBrowser) change((item) => ({ ...item, browser: value }));
                             }}
                         >
                             <option value="chromium">Chromium</option>
-                            <option value="firefox">Firefox</option>
-                            <option value="webkit">WebKit</option>
+                            {!supportedBrowser && (
+                                <option disabled value={draft.browser}>
+                                    {draft.browser}
+                                </option>
+                            )}
                         </select>
                     </label>
+                    {!supportedBrowser && (
+                        <p role="alert">请选择 Chromium 后再试跑或启动计划 / Choose Chromium to run a trial or plan</p>
+                    )}
                     <label htmlFor={controlId + "-runtime"}>
                         <span className="field-required" aria-hidden="true">
                             *
@@ -1635,7 +1783,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         <button
                             type="button"
                             data-testid="recording-open-report"
-                            onClick={() => openReport(draft.run?.runId ?? "")}
+                            onClick={() =>
+                                void action(async () => {
+                                    await closeBrowser();
+                                    openReport(draft.run?.runId ?? "");
+                                })
+                            }
                         >
                             打开试跑报告 / Open trial report
                         </button>
@@ -1700,6 +1853,28 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                     {panels[key]}
                                 </div>
                             ))}
+                        {offer?.draft === draft && (
+                            <div className="header-actions">
+                                <UuidText>{offer.id}</UuidText>
+                                <button
+                                    className="vq-btn vq-btn-primary"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={offer.resume}
+                                >
+                                    使用已有版本并继续 / Use existing version and continue
+                                </button>
+                                <button
+                                    className="vq-btn"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => setOffer(undefined)}
+                                >
+                                    取消 / Cancel
+                                </button>
+                            </div>
+                        )}
+                        {exportNotice && <p role="status">{exportNotice}</p>}
                         {(status || error) && (
                             <div className="recording-feedback">
                                 {status && (
@@ -1745,7 +1920,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                         type="button"
                                         data-testid="recording-browser-close"
                                         disabled={busy}
-                                        onClick={() => void action(closeBrowser)}
+                                        onClick={() => void action(() => closeBrowser())}
                                     >
                                         关闭浏览器 / Close browser
                                     </button>

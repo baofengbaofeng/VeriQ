@@ -297,6 +297,7 @@ export function BackgroundTasks({
                             onChange={(event) => tasks.setSearch(event.target.value)}
                         />
                         <button
+                            data-vq-icon-only=""
                             type="button"
                             aria-label={tx("Close background tasks")}
                             onClick={() => {

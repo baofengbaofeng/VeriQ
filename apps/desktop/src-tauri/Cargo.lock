@@ -4407,6 +4407,7 @@ dependencies = [
  "veriq-desktop-contract",
  "veriq-platform-native",
  "veriq-telemetry",
+ "veriq-worker-contract",
  "zeroize",
 ]
 
@@ -4456,6 +4457,13 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "veriq-clock",
+]
+
+[[package]]
+name = "veriq-worker-contract"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

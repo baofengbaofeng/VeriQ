@@ -70,16 +70,12 @@ fn key(path: &Path) -> Result<Vec<u8>> {
     Ok(raw.to_vec())
 }
 fn version(name: &str) -> Result<Version> {
-    let suffix = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => "-linux-x64.tar.gz",
-        ("windows", "x86_64") => "-windows-x64.tar.gz",
-        ("macos", "aarch64") => "-macos-arm64.tar.gz",
-        ("macos", "x86_64") => "-macos-x64.tar.gz",
-        _ => return Err(DISABLED),
-    };
+    let host = veriq_worker_contract::engine::lookup(std::env::consts::OS, std::env::consts::ARCH)
+        .ok_or(DISABLED)?;
+    let suffix = format!("-{}.tar.gz", host.label);
     let v = name
         .strip_prefix("veriq-desktop-")
-        .and_then(|s| s.strip_suffix(suffix))
+        .and_then(|s| s.strip_suffix(&suffix))
         .ok_or(INVALID)?;
     let next = Version::parse(v).map_err(|_| INVALID)?;
     if !next.build.is_empty() || !next.pre.is_empty() || next.to_string() != v {

@@ -54,6 +54,10 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Installation secret is invalid": ["安装密钥无效", "Installation secret is invalid"],
     "Reset link is invalid or expired": ["密码重置链接无效或已过期，请重新申请", "Reset link is invalid or expired"],
     "Email or password is incorrect": ["邮箱或密码错误", "Email or password is incorrect"],
+    RETRY_REQUIRES_NEW_RUN: [
+        "此运行已进入归档或后续任务已推进，请按当前配置提交新运行",
+        "Archiving has started or a later job has advanced. Start a new run with the current configuration.",
+    ],
     STATE_CONFLICT: ["请求与已有数据冲突，请刷新后重试", "Request conflicts with existing data"],
     INVALID_INPUT: ["请检查填写的内容及文件格式", "Check the entered values and file format"],
     SKILL_SANDBOX_UNAVAILABLE: [
@@ -171,9 +175,9 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "每个文件都须有内容且不超过 10 MiB。",
         "Each file must be nonempty and no larger than 10 MiB.",
     ],
-    "Use filenames of at most 180 characters.": [
-        "每个文件名最多包含 180 个字符。",
-        "Use filenames of at most 180 characters.",
+    "Use filenames of at most 255 characters.": [
+        "每个文件名最多包含 255 个字符。",
+        "Use filenames of at most 255 characters.",
     ],
     "Select Markdown, Excel, Word or XMind files.": [
         "请选择 Markdown、Excel、Word 或 XMind 文件。",
@@ -218,9 +222,14 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Trace Viewer could not start.": ["无法启动 Trace 查看器。", "Trace Viewer could not start."],
     "Invalid Trace file.": ["Trace 文件无效。", "Invalid Trace file."],
     "Detail field label": ["{{label}}：", "{{label}}:"],
+    "Dataset field too long": ["字段名称最多 100 个字符", "Field names can contain up to 100 characters"],
+    "Correct overlong import field": [
+        "字段名称超过 100 个字符，请修改源数据后重新检查",
+        "Field name exceeds 100 characters. Correct the source and check again.",
+    ],
     "Dataset field name format": [
-        "以字母或下划线开头，可包含数字、下划线、点和连字符。",
-        "Start with a letter or underscore. Digits, underscores, dots and hyphens are also allowed.",
+        "最多 100 个字符，以字母或下划线开头，可包含数字、下划线、点和连字符。",
+        "Use up to 100 characters. Start with a letter or underscore. Digits, dots and hyphens are also allowed.",
     ],
     "Edit field": ["编辑字段", "Edit field"],
     "Remove dataset field prompt": [

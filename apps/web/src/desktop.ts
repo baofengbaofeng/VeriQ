@@ -4,6 +4,7 @@
  * Callers consume the standalone declarations and build output from this entry.
  */
 import "./app/register-locales";
+export * from "./desktop-adapters";
 
 export { ResourceSelect, ResourceSelectItem } from "./features/resources/ResourceSelect";
 export { FormDialog } from "./components/FormDialog";
@@ -19,28 +20,13 @@ export { Sheet } from "./components/Sheet";
 export { Spinner } from "./components/Spinner";
 export { installBrowserDiagnostics } from "./transport/browser-logging";
 export { useOperationFeedback } from "./components/operation-feedback";
-export { ApiError, installHostTransport, scopeAgentFormSignal, type HostTransport } from "./transport/api";
 export type { Workspace } from "./features/workspaces/adapters";
-export { canonicalBytes } from "@veriq/contracts";
 export { WorkspaceIdentityManager } from "./features/workspaces/identities/IdentityManager";
 export { ResourceWorkspaceView } from "./features/resources/ResourceWorkspaceView";
-export {
-    CloudResourceAdapter,
-    LocalResourceAdapter,
-    type ResourceAdapter,
-    type LocalResourceSnapshot,
-} from "./features/resources/adapters";
 export { reportDatabaseAccess } from "./features/reports/ReportDatabaseEvidence";
 export { EvidenceConnections } from "./features/quality/evidence/EvidenceConnections";
 export { ReportWorkspaceView } from "./features/reports/ReportPage";
-export {
-    CloudReportAdapter,
-    LocalReportAdapter,
-    type ReportAdapter,
-    type LocalReportSnapshot,
-} from "./features/reports/adapters";
 export { BundleWorkspaceView } from "./features/bundles/BundlePage";
-export { CloudBundleAdapter, type BundleAdapter } from "./features/bundles/adapters";
 export { DesktopManagementForm } from "./app/agent-forms/DesktopManagementForm";
 export { DesktopAgentWorkspaceView as AgentWorkspaceView } from "./app/agent-forms/DesktopAgentWorkspaceView";
 export {
@@ -49,9 +35,7 @@ export {
     type WorkspaceFormReference,
 } from "./features/agent/forms/workspace-forms";
 export type { WorkspaceFormDestination } from "./app/agent-forms/form-destination";
-export { CloudAgentAdapter } from "./features/agent/adapters";
 export { AiWorkspaceView } from "./features/ai/AiPage";
-export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
 export { AccountPreferences, useSavePreference } from "./app/AccountPreferences";

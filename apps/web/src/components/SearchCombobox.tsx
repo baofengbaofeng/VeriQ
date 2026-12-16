@@ -560,6 +560,7 @@ export function SearchCombobox({
                 )}
                 <button
                     type="button"
+                    data-vq-icon-only=""
                     aria-label={toggleLabel}
                     disabled={disabled}
                     onClick={() => {

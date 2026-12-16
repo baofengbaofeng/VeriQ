@@ -48,3 +48,38 @@ test("damaged or misaddressed restores do not advance the editor's revision", as
         /INVALID_RECORDING_DRAFT/,
     );
 });
+
+import { recordingSession } from "../src/renderer/ipc/recording-session";
+
+test("finish waits for the in-flight poll and drains once before export", async () => {
+    for (const count of [0, 1, 16, 17, 500]) {
+        const ids = Array.from({ length: count }, (_, i) => String(i));
+        const queue = [...ids];
+        const delivered: string[] = [];
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const commands: string[] = [];
+        const session = recordingSession(
+            "id",
+            async ({ op }) => {
+                commands.push(op);
+                if (op !== "poll") return {};
+                started.resolve();
+                const events = queue.splice(0, 16).map((id) => ({ id, type: "click", candidates: [], navigation: 1 }));
+                await release.promise;
+                return { events };
+            },
+            (event) => delivered.push(event.id),
+        );
+        await started.promise;
+        const finish = Promise.all([session.prepare(), session.prepare()]);
+        assert.deepEqual(delivered, []);
+        release.resolve();
+        await finish;
+        assert.deepEqual(delivered, ids);
+        assert.equal(commands.filter((op) => op === "prepare").length, 1);
+        assert.equal(commands.includes("close"), false);
+        await Promise.all([session.close(), session.close()]);
+        assert.equal(commands.filter((op) => op === "close").length, 1);
+    }
+});

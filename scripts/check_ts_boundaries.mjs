@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
-import { isAbsolute, posix } from "node:path";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { isAbsolute, join, posix } from "node:path";
 
 /**
  * Use the project's locked TypeScript parser to read real imports. Git provides the candidate file scope, including
@@ -13,19 +15,39 @@ const require = createRequire(new URL("packages/contracts/package.json", root));
 const ts = require("typescript");
 const sourceRoots = ["apps/web/src/", "apps/web/vendor/catalog/", "apps/desktop/src/", "packages/"];
 const applications = new Set(["web", "desktop"]);
-const tracked = new Set(
-    execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root })
-        .toString("utf8")
-        .split("\0")
-        .filter((file) => file && existsSync(new URL(file, root))),
-);
+const desktopEntries = new Map([
+    ["@veriq/web/desktop", "apps/web/src/desktop.ts"],
+    ["@veriq/web/adapters", "apps/web/src/desktop-adapters.ts"],
+    ["@veriq/web/control", "apps/web/src/transport/control.ts"],
+]);
+const pathFor = (file) => join(fileURLToPath(root), file);
+async function candidates() {
+    const files = new Set();
+    const git = spawn("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
+        cwd: root,
+        stdio: ["ignore", "pipe", "inherit"],
+    });
+    const closed = once(git, "close");
+    let pending = "";
+    for await (const chunk of git.stdout.setEncoding("utf8")) {
+        const paths = (pending + chunk).split("\0");
+        pending = paths.pop();
+        for (const file of paths) if (file) files.add(file);
+    }
+    const [code] = await closed;
+    if (code !== 0 || pending) throw new Error("Incomplete Git candidate list");
+    return files;
+}
+const tracked = await candidates();
+const present = (file) => tracked.has(file) && existsSync(pathFor(file));
 const failures = new Set();
 const edges = new Map();
 const sources = [...tracked].filter(
     (file) =>
         sourceRoots.some((prefix) => file.startsWith(prefix)) &&
         (file.startsWith("packages/") ? file.split("/")[2] === "src" : true) &&
-        /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file),
+        /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) &&
+        present(file),
 );
 
 function imports(source) {
@@ -76,12 +98,12 @@ function imports(source) {
 function relativeTarget(file, specifier) {
     if (!specifier.startsWith(".") || isAbsolute(specifier)) return undefined;
     const raw = posix.normalize(posix.join(posix.dirname(file), specifier.split("?", 1)[0]));
-    const exact = new URL(raw, root);
+    const exact = pathFor(raw);
     if (existsSync(exact) && lstatSync(exact).isFile()) return raw;
     const suffixes = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"];
     const base = raw.replace(/\.(m|c)?js$/u, "");
     const candidates = [...suffixes.map((ext) => base + ext), ...suffixes.map((ext) => posix.join(raw, "index" + ext))];
-    return candidates.find((candidate) => existsSync(new URL(candidate, root))) ?? raw;
+    return candidates.find((candidate) => existsSync(pathFor(candidate))) ?? raw;
 }
 
 function packageTarget(specifier) {
@@ -97,7 +119,9 @@ function packageTarget(specifier) {
         (pattern) => pattern === entry || (pattern.endsWith("*") && entry.startsWith(pattern.slice(0, -1))),
     );
     const target = exports[entry];
-    const source = typeof target === "string" && target.startsWith("./src/") ? posix.join(folder, target) : undefined;
+    const source =
+        desktopEntries.get(specifier) ??
+        (typeof target === "string" && target.startsWith("./src/") ? posix.join(folder, target) : undefined);
     return { folder, exported, source };
 }
 
@@ -197,7 +221,7 @@ function circularEdges(graph) {
 }
 
 for (const file of sources.sort()) {
-    const source = ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true);
+    const source = ts.createSourceFile(file, readFileSync(pathFor(file), "utf8"), ts.ScriptTarget.Latest, true);
     for (const edge of imports(source)) {
         const location = source.getLineAndCharacterOfPosition(edge.position).line + 1;
         if (
@@ -212,7 +236,7 @@ for (const file of sources.sort()) {
         const report = (reason) => failures.add(`${file}:${location} ${edge.name} — ${reason}`);
         if (/^@veriq\//u.test(edge.name) && !dependency) report("unknown workspace package");
         if (dependency && !dependency.exported) report("workspace package does not export this entry");
-        if (dependency?.source && !tracked.has(dependency.source))
+        if (dependency?.source && !present(dependency.source))
             report("workspace export points to a file outside the Git candidate");
         if (
             edge.name.startsWith("@assistant-ui/") &&
@@ -232,13 +256,13 @@ for (const file of sources.sort()) {
                 edges.set(file, imported);
             }
         }
-        if (local && !tracked.has(local)) report("relative import does not resolve to a Git-visible file");
+        if (local && !present(local)) report("relative import does not resolve to a Git-visible file");
         const reason = boundary(file, target, edge.name);
         if (reason) report(reason);
     }
 }
 // Catch indirect imports through otherwise allowed browser assembly modules, including lazy ones.
-const desktopReachable = new Set(["apps/web/src/desktop.ts", "apps/desktop/src/renderer/src.tsx"]);
+const desktopReachable = new Set([...desktopEntries.values(), "apps/desktop/src/renderer/src.tsx"]);
 for (const source of desktopReachable) {
     for (const target of edges.get(source) ?? []) {
         if (target.startsWith(tailAdmin) || target.startsWith(preview) || target.startsWith(catalog + "demo/")) {

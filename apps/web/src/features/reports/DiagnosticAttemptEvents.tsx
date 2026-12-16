@@ -201,9 +201,28 @@ export function DiagnosticAttemptEvents({
                         const step = event.stepId ? steps.get(event.stepId) : undefined;
                         const assertion = step?.assertions.find(({ id }) => id === event.assertionId);
                         const observer = step?.observers.find(({ id }) => id === payload.observerId);
+                        const path = step?.sourcePath.split("/");
+                        const phase =
+                            path?.[1] === "prepare"
+                                ? t("setupPhase")
+                                : path?.[1] === "steps"
+                                  ? t("mainPhase")
+                                  : path?.[1] === "cleanup"
+                                    ? [t("cleanup"), path[2]].join(" ")
+                                    : undefined;
+                        const stage = assertion?.sourcePath.split("/").at(-2);
                         const target = [
+                            phase,
+                            step?.parentId,
                             step?.sourceId ?? event.stepId,
                             event.type === "STEP_STARTED" || event.type === "STEP_FINISHED" ? step?.action : undefined,
+                            stage === "before"
+                                ? t("beforeCheck")
+                                : stage === "after"
+                                  ? t("afterCheck")
+                                  : stage === "responseAssertions"
+                                    ? t("responseCheck")
+                                    : undefined,
                             assertion
                                 ? [assertion.sourceId, assertion.type, assertion.operator].filter(Boolean).join(" ")
                                 : event.assertionId,

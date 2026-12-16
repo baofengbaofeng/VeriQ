@@ -82,7 +82,7 @@ impl Tables {
                 return Ok(Value::Null);
             }
             Action::Replace { id, revision, rows } => {
-                let entry = self.entry(&id, revision)?;
+                let entry = self.entry(&id, revision, "STALE_TABLE_QUERY")?;
                 if !matches!(entry.data, Data::Rows(_)) {
                     return Err(DENIED);
                 }
@@ -95,7 +95,7 @@ impl Tables {
                 revision,
                 query,
             } => {
-                let Data::Rows(rows) = &self.entry(&id, revision)?.data else {
+                let Data::Rows(rows) = &self.entry(&id, revision, "STALE_TABLE_QUERY")?.data else {
                     return Err(DENIED);
                 };
                 return page(rows.iter().cloned(), &query, revision);
@@ -106,7 +106,9 @@ impl Tables {
                 row_id,
                 version_id,
             } => {
-                let Data::Columns(version, rows) = &self.entry(&id, revision)?.data else {
+                let Data::Columns(version, rows) =
+                    &self.entry(&id, revision, "TABLE_QUERY_NOT_FOUND")?.data
+                else {
                     return Err(DENIED);
                 };
                 if *version != version_id || !rows.iter().any(|row| row["id"] == row_id) {
@@ -120,7 +122,7 @@ impl Tables {
                 query,
                 selector,
             } => {
-                return match &self.entry(&id, revision)?.data {
+                return match &self.entry(&id, revision, "TABLE_QUERY_NOT_FOUND")?.data {
                     Data::Columns(_, rows) => page(rows.iter().cloned(), &query, revision),
                     Data::Workspace(source) => page(
                         select(source, selector.ok_or(DENIED)?)?.into_iter(),
@@ -146,12 +148,11 @@ impl Tables {
         );
         Ok(json!({"id":id,"revision":1}))
     }
-    fn entry(&mut self, id: &str, revision: u64) -> Result<&mut Table> {
-        let t = self
-            .0
-            .get_mut(id)
-            .filter(|t| t.revision == revision)
-            .ok_or("STALE_TABLE_QUERY")?;
+    fn entry(&mut self, id: &str, revision: u64, missing: &'static str) -> Result<&mut Table> {
+        let t = self.0.get_mut(id).ok_or(missing)?;
+        if t.revision != revision {
+            return Err("STALE_TABLE_QUERY");
+        }
         t.expires = Instant::now() + TTL;
         Ok(t)
     }
@@ -411,7 +412,15 @@ mod tests {
                 .is_err()
         );
         t.run(json!({"action":"close","id":id})).unwrap();
-        assert!(t.run(choose(&version, "col21")).is_err());
+        assert_eq!(
+            t.run(choose(&version, "col21")),
+            Err("TABLE_QUERY_NOT_FOUND")
+        );
+        let next = t.run(json!({"action":"source","source":source})).unwrap()["id"].clone();
+        let list = |r| json!({"action":"choices","id":next,"revision":r,"query":{}});
+        assert_eq!(t.run(list(2)), Err("STALE_TABLE_QUERY"));
+        t.0.values_mut().next().unwrap().expires = Instant::now();
+        assert_eq!(t.run(list(1)), Err("TABLE_QUERY_NOT_FOUND"));
     }
     #[test]
     fn observer_order_disabled_steps_and_ambiguous_locators() {
@@ -455,6 +464,6 @@ mod tests {
         assert!(t.run(query(1)).is_err());
         assert_eq!(t.run(query(2)).unwrap()["total"], 0);
         t.0.values_mut().next().unwrap().expires = Instant::now();
-        assert!(t.run(query(2)).is_err());
+        assert_eq!(t.run(query(2)), Err("STALE_TABLE_QUERY"));
     }
 }

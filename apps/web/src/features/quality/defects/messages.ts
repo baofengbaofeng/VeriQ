@@ -13,9 +13,9 @@ export const testDefectMessages = {
         "最多选择 10 个文件，每个文件不超过 10 MiB。",
         "Select up to ten files, each at most 10 MiB.",
     ],
-    "Use 1–10 nonempty files, up to 10 MiB each and 180 characters per name.": [
-        "最多选择 10 个非空文件，每个文件不超过 10 MiB，文件名不超过 180 个字符。",
-        "Use 1–10 nonempty files, up to 10 MiB each and 180 characters per name.",
+    "Use 1–10 nonempty files, up to 10 MiB each and 255 characters per name.": [
+        "最多选择 10 个非空文件，每个文件不超过 10 MiB，文件名不超过 255 个字符。",
+        "Use 1–10 nonempty files, up to 10 MiB each and 255 characters per name.",
     ],
     "Repair source code repository": ["源代码仓库", "Source code repository"],
     "Unable to read defect attachment.": ["无法读取缺陷附件。", "Unable to read defect attachment."],

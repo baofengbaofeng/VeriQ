@@ -10,6 +10,7 @@ import {
     migrateRecordingDrafts,
     readRecordingDraft,
     newRecordingDraft,
+    recordingResourceKey,
     sameLocator,
 } from "../src/renderer/features/recording/draft-model";
 
@@ -356,4 +357,36 @@ test("document-wide candidates cannot automatically bind scoped or record-key ca
             "click",
         );
     }
+});
+
+test("new recording keys include uppercase hex and match the case document", () => {
+    for (const kind of ["CASE", "CATALOG", "CAPTURE", "SUITE"] as const)
+        assert.equal(recordingResourceKey(kind, firstVersion), kind + "_6091645DC2614042BAD02229628E9078");
+    const draft = {
+        ...newRecordingDraft(),
+        id: firstVersion,
+        title: "Trial",
+        roleKey: "operator",
+        catalogVersionId: firstVersion,
+        steps: [{ step: { id: "one", action: "goto" as const, path: "/" } }],
+    };
+    const result = buildCaseDraft(draft, { versionId: firstVersion, document }, validateCaseSchema);
+    assert.equal(result.content?.document.caseKey, recordingResourceKey("CASE", draft.id));
+    assert.ok(result.content);
+    const originalKey = "case_" + draft.id.replaceAll("-", "");
+    const pending = {
+        ...draft,
+        pendingCaseCreate: { name: "Original", document: { ...result.content.document, caseKey: originalKey } },
+    };
+    const render = (value: typeof draft) =>
+        buildCaseDraft(value, { versionId: firstVersion, document }, validateCaseSchema).content?.document.caseKey;
+    assert.equal(render(pending), originalKey);
+    const copy = copyRecordingDraft(pending);
+    assert.notEqual(copy.id, pending.id);
+    assert.equal(copy.pendingCaseCreate, undefined);
+    assert.equal(pending.pendingCaseCreate.document.caseKey, originalKey);
+    assert.equal(
+        buildCaseDraft(copy, { versionId: firstVersion, document }, validateCaseSchema).content?.document.caseKey,
+        recordingResourceKey("CASE", copy.id),
+    );
 });

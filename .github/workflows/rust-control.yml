@@ -56,7 +56,7 @@ jobs:
           rustup show
           cargo fmt --all -- --check
           node tools/contract-generator/generate.mjs
-          git diff --exit-code -- contracts packages/contracts/src/generated crates/server/control
+          git diff --exit-code -- contracts packages/contracts/src/generated crates/server/control crates/contracts/worker/src/engine.rs packages/runner-worker/src/engine.generated.ts distribution/engines.generated.json
           node tools/architecture-check/check.mjs
           node --test tests/integration/deployment/profiles.mjs
           bash tests/integration/deployment/standalone.sh
@@ -64,13 +64,13 @@ jobs:
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/desktop test:recorder
           pnpm --filter @veriq/desktop test:unit
-          pnpm --filter @veriq/web exec node --import tsx --test tests/unit/control.test.ts
+          pnpm --filter @veriq/web test:control
           pnpm --filter @veriq/contracts check
           pnpm --filter @veriq/contracts test
           pnpm --filter @veriq/runner-worker check
           pnpm --filter @veriq/runner-worker test
           node --test tests/contracts/control/*.test.mjs
-          node --test distribution/platform.test.mjs distribution/lifecycle.test.mjs distribution/licenses/verify.test.mjs
+          node --test distribution/platform.test.mjs distribution/engines.test.mjs distribution/lifecycle.test.mjs distribution/licenses/verify.test.mjs
       - run: |
           echo "VERIQ_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
           echo "VERIQ_ASSET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"

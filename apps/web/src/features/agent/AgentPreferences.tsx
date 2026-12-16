@@ -195,6 +195,39 @@ function AuthorizedPreferences({
                                     "Workspace skills · Select defaults for new conversations",
                                 )}
                             </h3>
+                            {p.defaultSkills.length > 0 && (
+                                <div className="vq-skills">
+                                    {p.defaultSkills.map((id) => (
+                                        <div key={id} className="vq-skills-line">
+                                            <code>{id}</code>
+                                            <Button
+                                                type="button"
+                                                tone="secondary"
+                                                disabled={a.busy}
+                                                aria-label={t("移除默认版本 ", "Remove default ") + id}
+                                                onClick={() =>
+                                                    setDraft({
+                                                        ...p,
+                                                        defaultSkills: p.defaultSkills.filter((key) => key !== id),
+                                                    })
+                                                }
+                                            >
+                                                {t("移除", "Remove")}
+                                            </Button>
+                                        </div>
+                                    ))}
+                                    <div>
+                                        <Button
+                                            type="button"
+                                            tone="secondary"
+                                            disabled={a.busy}
+                                            onClick={() => setDraft({ ...p, defaultSkills: [] })}
+                                        >
+                                            {t("清空默认版本", "Clear default skills")}
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
                             <SkillLibrary
                                 workspace={w}
                                 manage
@@ -234,7 +267,7 @@ export function SkillPicker({
     workspace: string;
     text: string;
     selected?: string[];
-    change: (next: string[]) => void;
+    change: (next: string[] | undefined) => void;
     onText: (v: string) => void;
 }) {
     const [open, set] = useState(false),
@@ -243,7 +276,10 @@ export function SkillPicker({
     return (
         <div className="vq-skills-line">
             <Button type="button" tone="secondary" onClick={() => set(true)}>
-                Skill{selected ? " · " + selected.length : ""}
+                Skill ·{" "}
+                {selected === undefined
+                    ? t("继承会话默认值", "Session defaults")
+                    : selected.length || t("不使用", "None")}
             </Button>
             {selected?.length ? (
                 <Button tone="secondary" type="button" onClick={() => change([])}>
@@ -261,22 +297,47 @@ export function SkillPicker({
                 }}
             >
                 {(open || slash) && (
-                    <SkillLibrary
-                        workspace={workspace}
-                        selected={selected ?? []}
-                        initial={slash ? text.slice(1) : ""}
-                        onSelect={(ids) => {
-                            change(ids);
-                            if (slash) {
-                                onText("");
-                                set(true);
-                            }
-                        }}
-                        onOutput={(output) => {
-                            onText((slash ? "" : text) + "\n" + output);
-                            set(false);
-                        }}
-                    />
+                    <div className="vq-skills">
+                        <div className="vq-skills-line">
+                            <Button
+                                type="button"
+                                tone="secondary"
+                                aria-pressed={selected === undefined}
+                                onClick={() => change(undefined)}
+                            >
+                                {t("继承会话默认值", "Use session defaults")}
+                            </Button>
+                            <Button
+                                type="button"
+                                tone="secondary"
+                                aria-pressed={selected?.length === 0}
+                                onClick={() => change([])}
+                            >
+                                {t("不使用 Skill", "Use no skills")}
+                            </Button>
+                            {selected && selected.length > 0 && (
+                                <span>
+                                    {t("已选版本", "Selected versions")} · {selected.length}
+                                </span>
+                            )}
+                        </div>
+                        <SkillLibrary
+                            workspace={workspace}
+                            selected={selected ?? []}
+                            initial={slash ? text.slice(1) : ""}
+                            onSelect={(ids) => {
+                                change(ids);
+                                if (slash) {
+                                    onText("");
+                                    set(true);
+                                }
+                            }}
+                            onOutput={(output) => {
+                                onText((slash ? "" : text) + "\n" + output);
+                                set(false);
+                            }}
+                        />
+                    </div>
                 )}
             </FormDialog>
         </div>

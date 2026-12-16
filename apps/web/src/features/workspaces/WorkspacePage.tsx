@@ -1,3 +1,4 @@
+import { workspaceRequest } from "../../lib/request-intent";
 import { AgentPreferences } from "../agent/AgentPreferences";
 import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
@@ -268,6 +269,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const { signal } = useWorkspace(),
         a = useAction();
     const workspaceTimestamp = useTableTimestamp();
+    const { user } = useContext(Auth);
     const { id } = ws;
     const canManage = hasWorkspacePermission(ws, "manage_workspace") && !ws.archived;
     const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
@@ -381,7 +383,21 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                             const submitter = (event.nativeEvent as SubmitEvent).submitter;
                             void a.submit(
                                 async (complete) => {
-                                    await workspaceApi.renameWorkspace(id, v.name, renameBase?.revision, signal);
+                                    const expectedRevision = renameBase?.revision;
+                                    if (!user || !expectedRevision) return;
+                                    const intent = await workspaceRequest(user.id, [
+                                        "rename",
+                                        id,
+                                        expectedRevision,
+                                        v.name,
+                                    ]);
+                                    if (signal?.aborted) return;
+                                    await workspaceApi.renameWorkspace(
+                                        id,
+                                        { name: v.name, expectedRevision, requestId: intent.key },
+                                        signal,
+                                    );
+                                    intent.finish();
                                     complete("Workspace updated", () => setRenameOpen(false));
                                     await refresh();
                                 },
@@ -409,7 +425,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                     {tx("Cancel")}
                                 </Button>
                             </Dialog.Close>
-                            <Button type="submit" size="regular" disabled={a.busy}>
+                            <Button type="submit" size="regular" disabled={a.busy || !renameBase?.revision}>
                                 {tx("Rename Workspace")}
                             </Button>
                         </DialogActions>

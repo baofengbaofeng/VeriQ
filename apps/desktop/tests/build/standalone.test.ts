@@ -31,3 +31,42 @@ test("desktop standalone validators preserve contract sample results and errors"
         assert.equal(generated.schemaValidator(sample.schema, true)(sample.value), valid, sample.schema);
     }
 });
+
+test("public desktop entries resolve to one build and control can load without a view", async () => {
+    const root = new URL("../../../web/dist-desktop/", import.meta.url);
+    for (const [name, output, declaration] of [
+        ["desktop", "index", "desktop"],
+        ["adapters", "adapters", "desktop-adapters"],
+        ["control", "control", "transport/control"],
+    ]) {
+        assert.equal(import.meta.resolve("@veriq/web/" + name), new URL(output + ".js", root).href);
+        assert.ok((await readFile(new URL("types/" + declaration + ".d.ts", root))).length);
+    }
+    assert.equal(import.meta.resolve("@veriq/web/desktop.css"), new URL("web.css", root).href);
+    assert.ok((await readFile(new URL("web.css", root))).length);
+    const { controlRoute, controlInput } = await import("@veriq/web/control");
+    assert.equal(controlRoute("/workspaces/w/runtimes?page=2", "GET"), "/workspaces/w/devices?page=2");
+    const input = { key: "team", name: "Test", requestId: crypto.randomUUID() };
+    assert.equal(controlInput("/workspaces", "POST", input), input);
+    const { installHostTransport, CloudResourceAdapter } = await import("@veriq/web/adapters");
+    const view = await import("@veriq/web/desktop");
+    assert.equal(view.installHostTransport, installHostTransport);
+    assert.equal(view.CloudResourceAdapter, CloudResourceAdapter);
+    assert.equal(typeof view.ReportWorkspaceView, "function");
+    const calls: string[] = [];
+    installHostTransport({
+        json: async (path) => {
+            calls.push(path);
+            return {};
+        },
+        stream: async () => {
+            throw new Error("unexpected stream");
+        },
+        binary: async () => {
+            throw new Error("unexpected binary");
+        },
+    });
+    await new CloudResourceAdapter("w").resource("r");
+    await new view.CloudReportAdapter("w").report("run");
+    assert.deepEqual(calls, ["/workspaces/w/resources/r", "/workspaces/w/runs/run/report"]);
+});

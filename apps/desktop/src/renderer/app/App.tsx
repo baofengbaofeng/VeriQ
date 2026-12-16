@@ -38,7 +38,7 @@ import type { DesktopState } from "../../shared/bridge";
 import { DesktopAgentForms } from "../features/agent/AgentForms";
 import { RetentionPanel } from "../features/settings/RetentionPanel";
 import { RecordingResources } from "../features/recording/RecordingResources";
-import { RecordingWorkspace } from "../features/recording/RecordingWorkspace";
+import { RecordingWorkspace, type RecordingExit } from "../features/recording/RecordingWorkspace";
 import { desktopErrorCode, desktopErrorMessage, desktopStateLabel } from "../../shared/desktop-errors";
 import { cloudAdapters, saveOriginal, DesktopLocalReports } from "../ipc/adapters";
 import { LocalOperationAudit } from "../features/settings/LocalOperationAudit";
@@ -114,6 +114,10 @@ export function App() {
     useApplicationTitle();
     const [language, setLanguage] = useState<"zh" | "en">(appI18n.language.startsWith("zh") ? "zh" : "en"),
         t = labels[language];
+    const recordingExit = useRef<RecordingExit>(null);
+    async function leaveRecording(navigate: () => void) {
+        if (!recordingExit.current || (await recordingExit.current.finish())) navigate();
+    }
     const [offlineTools, setOfflineTools] = useState(false);
     const [toolsOwner, setToolsOwner] = useState("");
     const [tab, setTab] = useState<Tab>("overview"),
@@ -278,6 +282,7 @@ export function App() {
      * standalone Agent, and clearing page selection does not cancel execution.
      */
     async function selectWorkspace(id: string) {
+        if (recordingExit.current && !(await recordingExit.current.finish())) return;
         const selected = await bridge.select(id);
         setWorkspace(selected);
         queries.clear();
@@ -447,7 +452,12 @@ export function App() {
                         <small>Deterministic testing</small>
                     </div>
                 </div>
-                <button type="button" onClick={() => (state?.user ? setToolsOwner("") : setOfflineTools(false))}>
+                <button
+                    type="button"
+                    onClick={() =>
+                        void leaveRecording(() => (state?.user ? setToolsOwner("") : setOfflineTools(false)))
+                    }
+                >
                     {state?.user
                         ? language === "zh"
                             ? "返回工作区"
@@ -463,8 +473,11 @@ export function App() {
                             key={key}
                             aria-current={tab === key ? "page" : undefined}
                             onClick={() => {
-                                setError("");
-                                setTab(key);
+                                if (tab !== key)
+                                    void leaveRecording(() => {
+                                        setError("");
+                                        setTab(key);
+                                    });
                             }}
                         >
                             {t[key]}
@@ -754,7 +767,12 @@ export function App() {
                                         language={language}
                                         selectRun={setRun}
                                         cancelRun={(runId) =>
-                                            void action(() => bridge.local({ operation: "cancel", runId }))
+                                            void action(async () => {
+                                                await bridge.local({ operation: "cancel", runId });
+                                                await queries.invalidateQueries({
+                                                    queryKey: ["desktop-history", localWorkspace],
+                                                });
+                                            })
                                         }
                                     />
                                 )}
@@ -775,7 +793,10 @@ export function App() {
                                     initialRunId={initialCloudRun}
                                     adapter={adapters.reports}
                                     signal={scope.signal}
-                                    rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                                    rawEvidenceAllowed={
+                                        hasWorkspacePermission(workspace, "manage_environment") &&
+                                        hasWorkspacePermission(workspace, "download")
+                                    }
                                     databaseAccess={reportDatabaseAccess(workspace)}
                                     allowTableExport={canExportWorkspaceTable(workspace)}
                                     auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
@@ -800,6 +821,7 @@ export function App() {
                     {tab === "recording" &&
                         (workspace && userId && state?.origin ? (
                             <RecordingWorkspace
+                                exit={recordingExit}
                                 key={cloudScope}
                                 workspaceId={workspace.id}
                                 owner={JSON.stringify([state.origin, userId, workspace.id])}

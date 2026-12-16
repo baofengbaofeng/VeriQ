@@ -11,6 +11,7 @@ license = "AGPL-3.0-only"
 tauri-build = "2"
 
 [dependencies]
+veriq-worker-contract = { version = "=0.1.0", path = "../../../crates/contracts/worker" }
 veriq-clock = { version = "=0.1.0", path = "../../../crates/foundation/clock" }
 time = "=0.3.55"
 zeroize = "1"

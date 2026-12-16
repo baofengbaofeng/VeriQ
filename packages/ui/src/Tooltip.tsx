@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import * as React from "react";
 import * as Popper from "@radix-ui/react-popper";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
@@ -16,8 +16,8 @@ export function Tooltip({
     disableHoverableContent,
     className,
 }: {
-    content: ReactNode;
-    children: ReactNode;
+    content: React.ReactNode;
+    children: React.ReactNode;
     side?: "top" | "right" | "bottom" | "left";
     /**
      * Include a plain text trigger in the keyboard focus order.
@@ -28,10 +28,10 @@ export function Tooltip({
 }) {
     const scope = useTooltipScope(undefined);
     const popperScope = usePopperScope(scope.__scopeTooltip);
-    const trigger = useRef<HTMLButtonElement>(null);
-    const pointer = useRef<DOMRect | null>(null);
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const pointer = React.useRef<DOMRect | null>(null);
     // Register before the portal opens so its first placement uses the pointer.
-    const anchor = useRef({
+    const anchor = React.useRef({
         get contextElement() {
             return trigger.current ?? undefined;
         },

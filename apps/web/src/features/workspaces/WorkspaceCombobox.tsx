@@ -127,6 +127,7 @@ export function WorkspaceCombobox() {
                     />
                 </Tooltip>
                 <button
+                    data-vq-icon-only=""
                     type="button"
                     aria-label={tx("Select Workspace")}
                     aria-expanded={open}

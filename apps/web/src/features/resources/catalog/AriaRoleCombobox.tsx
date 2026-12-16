@@ -84,7 +84,7 @@ function RolePickerInput({
                     }
                 }}
             />
-            <Button aria-label={tx("Select ARIA role")}>
+            <Button data-vq-icon-only="" aria-label={tx("Select ARIA role")}>
                 <svg aria-hidden="true" width="16" height="16">
                     <use href={`${icons}#account-chevron`} />
                 </svg>

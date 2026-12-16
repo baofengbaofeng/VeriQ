@@ -5,6 +5,26 @@
  * translation.
  */
 export const interactionMessages: Record<string, readonly [string, string]> = {
+    "Execution plans require Chromium.": ["执行计划仅支持 Chromium。", "Execution plans require Chromium."],
+    "Select Chromium to replace the incompatible browser selection.": [
+        "当前浏览器选择不受支持，请选择 Chromium 替换。",
+        "Select Chromium to replace the incompatible browser selection.",
+    ],
+    "No eligible execution devices.": ["没有符合执行计划条件的设备。", "No eligible execution devices."],
+    "Revoked devices are excluded in the desktop app.": [
+        "桌面端仅显示未撤销的设备。",
+        "Revoked devices are excluded in the desktop app.",
+    ],
+    "Retry this trigger?": ["重试本次触发？", "Retry this trigger?"],
+    "Retry this trigger": ["重试本次触发", "Retry this trigger"],
+    "The last result is unknown. Retry with the original request ID.": [
+        "上次触发结果未知，使用原请求标识重试。",
+        "The last result is unknown. Retry with the original request ID.",
+    ],
+    "This plan has changed. Review its current revision before retrying with the original request ID.": [
+        "计划已变更，请核对当前版本后再使用原请求标识重试。",
+        "This plan has changed. Review its current revision before retrying with the original request ID.",
+    ],
     "After changing your password, sign in again with the new password.": [
         "修改密码后，请使用新密码重新登录。",
         "After changing your password, sign in again with the new password.",

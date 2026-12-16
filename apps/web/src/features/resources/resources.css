@@ -507,7 +507,7 @@ fieldset.vq-dataset-control-lock {
     align-items: center;
     inline-size: max-content;
 }
-.vq-dataset-import-column-editor button {
+.vq-dataset-import-column-editor [data-vq-icon-only] {
     inline-size: 24px;
     min-block-size: 24px;
     margin: 0;

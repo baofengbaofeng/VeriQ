@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { controlInput, controlRoute, controlView } from "../../src/transport/control";
+import { installHostTransport, request, usesHostTransport } from "../../../src/transport/api";
+import { workspaceApi } from "../../../src/features/workspaces/adapters";
+import { controlInput, controlRoute, controlView } from "../../../src/transport/control";
 
 test("session projections omit bearer credentials and leave workspace authorization to the server", () => {
     const user = { accountId: "e1", email: "person@example.test", token: "private", expiresAt: "later" };
@@ -29,7 +31,7 @@ test("device directory keeps server pages, total and identity, quota receipts ke
     assert.deepEqual(controlView(write, "PUT", updated), updated);
 });
 
-import { callbackLocation, desktopChallenge } from "../../src/transport/desktop-sign-in";
+import { callbackLocation, desktopChallenge } from "../../../src/transport/desktop-sign-in";
 
 test("desktop sign-in rejects injected destinations, duplicate parameters and malformed challenges", () => {
     const fields = "#desktopChallenge=" + "a".repeat(43) + "&state=" + "b".repeat(32);
@@ -160,14 +162,41 @@ test("workspace receipts preserve the immutable key, server timestamp and displa
 
 test("workspace operations carry an operation UUID and preserve the selected revision on replay", () => {
     const draft = { key: "qa_1", name: "QA" };
-    const create = controlInput("/workspaces", "POST", draft) as { requestId: string };
-    assert.match(create.requestId, /^[0-9a-f-]{36}$/);
-    assert.deepEqual(controlInput("/workspaces", "POST", create), create);
-    const edit = controlInput("/workspaces/w1", "PATCH", { name: "QA2", expectedRevision: 2 }) as {
-        requestId: string;
-        expectedRevision: number;
-    };
+    assert.throws(() => controlInput("/workspaces", "POST", draft), /WORKSPACE_REQUEST_ID_REQUIRED/);
+    const create = { ...draft, requestId: crypto.randomUUID() };
+    assert.equal(controlInput("/workspaces", "POST", create), create);
+    const edit = { name: "QA2", expectedRevision: 2, requestId: crypto.randomUUID() };
+    assert.equal(controlInput("/workspaces/w1", "PATCH", edit), edit);
     assert.equal(edit.expectedRevision, 2);
     assert.notEqual(edit.requestId, create.requestId);
     assert.equal(controlInput("/workspaces/w1/members", "POST", draft), draft);
+});
+
+test("host transport forwards workspace request IDs and plan trigger headers unchanged", async () => {
+    const received: unknown[] = [];
+    const unexpected = async (): Promise<never> => {
+        throw new Error("unexpected transport");
+    };
+    assert.equal(usesHostTransport(), false);
+    installHostTransport({
+        json: async (path, method, data, _signal, headers) => {
+            received.push([path, method, controlInput(path, method, data), headers]);
+            return {};
+        },
+        stream: unexpected,
+        binary: unexpected,
+    });
+    assert.equal(usesHostTransport(), true);
+    const create = { requestId: crypto.randomUUID(), name: "QA", key: "qa" };
+    const rename = { requestId: crypto.randomUUID(), name: "QA2", expectedRevision: 2 };
+    const trigger = "/workspaces/w1/execution-plans/p/trigger";
+    const headers = { "Idempotency-Key": crypto.randomUUID() };
+    await workspaceApi.createWorkspace(create);
+    await workspaceApi.renameWorkspace("w1", rename);
+    await request(trigger, "POST", {}, undefined, headers);
+    assert.deepEqual(received, [
+        ["/workspaces", "POST", create, {}],
+        ["/workspaces/w1", "PATCH", rename, {}],
+        [trigger, "POST", {}, headers],
+    ]);
 });

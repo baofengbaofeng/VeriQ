@@ -32,7 +32,7 @@
         "build:tauri": "pnpm build:renderer && cargo build --locked --manifest-path src-tauri/Cargo.toml --release",
         "dev:tauri": "pnpm build:renderer && cargo run --locked --manifest-path src-tauri/Cargo.toml",
         "test:recorder": "node --test tests/recorder.test.mjs tests/native/annotation-table.test.ts",
-        "test:tauri": "node --import tsx --test tests/concurrency.test.ts ../web/tests/unit/control.test.ts && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+        "test:tauri": "node --import tsx --test tests/concurrency.test.ts && cargo test --locked --manifest-path src-tauri/Cargo.toml",
         "build": "pnpm build:tauri",
         "dev": "pnpm dev:tauri",
         "check": "node scripts/generate-operations.mjs --check && pnpm --filter @veriq/web build:desktop:types && tsc -p tsconfig.host.json && tsc -p tsconfig.renderer.json",

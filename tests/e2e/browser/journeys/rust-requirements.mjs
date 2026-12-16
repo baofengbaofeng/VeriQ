@@ -27,15 +27,16 @@ try {
     const dialog = page.getByRole("dialog", { name: /^(?:导入需求|Import requirement)$/ });
     await dialog.locator('input[name="key"]').fill(key);
     await dialog.locator('input[name="title"]').fill(title);
-    const content = Buffer.from("# Approval\n\nEvery order needs approval.");
-    await dialog
-        .locator('input[type="file"]')
-        .setInputFiles({ name: "orders.md", mimeType: "text/markdown", buffer: content });
+    const name = "a".repeat(178) + ".md";
+    const content = Buffer.from("# Approval" + "\n".repeat(25000) + "Every order needs approval.");
+    await dialog.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/markdown", buffer: content });
     const imported = page.waitForResponse(
         (r) => r.request().method() === "POST" && r.url().endsWith("/requirement-documents"),
     );
     await dialog.locator('button[type="submit"]').click();
-    assert.equal((await imported).status(), 200);
+    const response = await imported;
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).source.lines[1].line, 25001);
     await button(page, /^(?:OK|确定)$/).click();
     const open = async () => {
         const row = page.getByRole("row").filter({ hasText: key });
@@ -46,6 +47,7 @@ try {
     await expect(detail).toContainText("Every order needs approval.");
     const downloaded = page.waitForEvent("download");
     await detail.locator("a[download]").click();
+    assert.equal((await downloaded).suggestedFilename(), name);
     assert.deepEqual(await readFile(await (await downloaded).path()), content);
     await button(detail, /^(?:查看全文|View full text)$/).click();
     const full = page.locator(".vq-requirement-dialog");

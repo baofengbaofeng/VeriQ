@@ -1,3 +1,4 @@
+import { datasetFieldNameLimit } from "@veriq/contracts";
 import { rowSortFields } from "./row-sorting";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
@@ -187,13 +188,21 @@ function ImportColumnName({
                     }
                 }}
             />
+            {name.length > datasetFieldNameLimit && <span role="alert">{tx("Dataset field too long")}</span>}
             <Tooltip content={tx("Save")}>
-                <button type="button" disabled={busy} aria-label={tx("Save")} onClick={() => void save()}>
+                <button
+                    data-vq-icon-only=""
+                    type="button"
+                    disabled={busy}
+                    aria-label={tx("Save")}
+                    onClick={() => void save()}
+                >
                     <span aria-hidden="true">✓</span>
                 </button>
             </Tooltip>
             <Tooltip content={tx("Cancel")}>
                 <button
+                    data-vq-icon-only=""
                     type="button"
                     disabled={busy}
                     aria-label={tx("Cancel")}
@@ -841,7 +850,15 @@ export function ImportRows({
                         <ul role="alert">
                             {[
                                 ...new Set(
-                                    result.issues.map((issue) => [issue.row, issue.field, issue.code].join(" · ")),
+                                    result.issues.map((issue) =>
+                                        [
+                                            issue.row,
+                                            issue.field,
+                                            issue.code === "FIELD_NAME_TOO_LONG"
+                                                ? tx("Correct overlong import field")
+                                                : issue.code,
+                                        ].join(" · "),
+                                    ),
                                 ),
                             ].map((message) => (
                                 <li key={message}>{message}</li>

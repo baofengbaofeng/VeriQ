@@ -5,14 +5,14 @@ import { installed } from "../support/install-console";
 import { chooseWorkspace } from "../support/console-controls";
 
 test("private skill upload, workspace sharing and versioned Agent defaults", async ({ page, baseURL }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120_000);
     await installed(page, baseURL);
     const { workspaceId, headers } = await editorScope(page, "skill-" + randomUUID(), "/account");
     const code = "SKILL_" + randomUUID().replaceAll("-", "").toUpperCase();
     const path = "/api/v1/workspaces/" + workspaceId;
     const skills = "/api/v1/account/skills";
     const copy = {
-        name: "Order checks",
+        name: "Order checks " + code.slice(-12),
         code,
         format: "MD",
         description: "Check order totals",
@@ -46,9 +46,38 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     expect(response.status(), await response.text()).toBe(200);
     const { versionId } = await response.json();
     const row = page.getByRole("row").filter({ hasText: code });
+    const personal = async (q: string) =>
+        (await (await page.request.get(skills + "?workspace=" + workspaceId + "&q=" + q)).json()).items;
+    const managed = async () => (await (await page.request.get(path + "/skills?manage=true&q=" + code)).json()).items;
+    const [first] = await personal(code);
+    expect(first.isLatest).toBe(true);
+    expect(first).not.toHaveProperty("hasGrant");
+    expect((await managed())[0].hasGrant).toBe(false);
+    const access = path + "/skills/" + versionId + "/access";
+    expect((await page.request.post(access, { headers, data: { action: "DISABLE" } })).status()).toBe(404);
+    expect((await managed())[0].hasGrant).toBe(false);
     const shared = page.waitForResponse((r) => r.url().endsWith("/skills/" + versionId + "/access"));
     await row.getByRole("button", { name: "Share", exact: true }).click();
     expect((await shared).status()).toBe(200);
+    expect((await managed())[0].hasGrant).toBe(true);
+    const newer = await page.request.post(skills, { headers, data: { ...copy, revision: 1, name: "Revision two" } });
+    expect(newer.status()).toBe(200);
+    expect(
+        (await personal(encodeURIComponent(copy.name))).find((v: { versionId: string }) => v.versionId === versionId)
+            .isLatest,
+    ).toBe(false);
+    await page.getByRole("textbox", { name: "Search skills" }).fill(copy.name);
+    await expect(row.getByRole("button", { name: "New version" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "View" })).toBeEnabled();
+    const change = (revision: number) =>
+        page.request.put(skills + "/" + first.skillId, { headers, data: { action: "DELETE", revision } });
+    expect((await change(1)).status()).toBe(409);
+    const visible = (await (await page.request.get(path + "/skills?q=" + code)).json()).items;
+    for (const item of visible) {
+        expect(item).not.toHaveProperty("isLatest");
+        expect(item).not.toHaveProperty("hasGrant");
+    }
     const preview = await page.request.get(path + "/skills/" + versionId);
     expect((await preview.json()).files["SKILL.md"]).toBe("Verify the total");
     await page.goto("/workspaces?tab=agent-settings");
@@ -63,7 +92,15 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     expect(await (await page.request.get(profile)).json()).toEqual(original);
     await page.getByRole("textbox", { name: /Agent name/ }).fill("Order analyst");
     await page.getByRole("textbox", { name: /Default prompt/ }).fill("Verify order totals");
-    await page.getByRole("row").filter({ hasText: code }).getByRole("button", { name: "Select", exact: true }).click();
+    const privateRow = page.getByRole("row").filter({ hasText: code }).filter({ hasText: "Revision two" });
+    await expect(privateRow).toBeVisible();
+    await expect(privateRow.getByRole("button", { name: "Disable" })).toHaveCount(0);
+    await page
+        .getByRole("row")
+        .filter({ hasText: code })
+        .filter({ hasText: copy.name })
+        .getByRole("button", { name: "Select", exact: true })
+        .click();
     await page.getByRole("button", { name: "Save Agent settings", exact: true }).click();
     await acknowledgeOperation(page, "Agent settings saved");
     const saved = await (await page.request.get(profile)).json();
@@ -77,4 +114,11 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     expect(await (await page.request.get(profile)).json()).toEqual(saved);
     await page.reload();
     await expect(page.getByRole("textbox", { name: /Agent name/ })).toHaveValue("Order analyst");
+    expect((await change(2)).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("row").filter({ hasText: code })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove default " + versionId }).click();
+    await page.getByRole("button", { name: "Save Agent settings", exact: true }).click();
+    await acknowledgeOperation(page, "Agent settings saved");
+    expect((await (await page.request.get(profile)).json()).defaultSkills).toEqual([]);
 });

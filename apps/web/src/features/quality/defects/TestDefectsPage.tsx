@@ -4,7 +4,7 @@ import { StatusTag } from "../../../components/StatusTag";
 import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
+import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
 import { Button, Field, FileInput, Input, Select, SelectItem, Textarea } from "../../../components";
@@ -567,10 +567,10 @@ function CreateDefectDrawer({
                                         (file) =>
                                             file.size === 0 ||
                                             file.size > attachmentFileBytes ||
-                                            [...file.name].length > 180,
+                                            [...file.name].length > attachmentNameCharacters,
                                     );
                                 const message = invalid
-                                    ? tx("Use 1–10 nonempty files, up to 10 MiB each and 180 characters per name.")
+                                    ? tx("Use 1–10 nonempty files, up to 10 MiB each and 255 characters per name.")
                                     : "";
                                 if (invalid) currentTarget.value = "";
                                 currentTarget.setCustomValidity(message);

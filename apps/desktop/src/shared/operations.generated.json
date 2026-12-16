@@ -1,23 +1,7 @@
 {
-    "session": {
-        "path": "/api/v1/auth/session",
-        "method": "GET",
-        "ids": [],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
-    "logout": {
-        "path": "/api/v1/auth/logout",
-        "method": "POST",
-        "ids": [],
-        "queries": {},
-        "request": "Empty",
-        "idempotency": false,
-        "kind": "json"
-    },
     "listWorkspaces": {
+        "channel": "local",
+        "handler": "workspaces",
         "path": "/api/v1/workspaces",
         "method": "GET",
         "ids": [],
@@ -57,6 +41,7 @@
         "kind": "json"
     },
     "createWorkspace": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces",
         "method": "POST",
         "ids": [],
@@ -66,6 +51,8 @@
         "kind": "json"
     },
     "getWorkspace": {
+        "channel": "local",
+        "handler": "workspace_detail",
         "path": "/api/v1/workspaces/{workspaceId}",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -75,6 +62,7 @@
         "kind": "json"
     },
     "renameWorkspace": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}",
         "method": "PATCH",
         "ids": ["workspaceId"],
@@ -83,17 +71,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "archiveWorkspace": {
-        "path": "/api/v1/workspaces/{workspaceId}",
-        "method": "DELETE",
-        "ids": ["workspaceId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "agentForm": true,
-        "kind": "json"
-    },
     "listMembers": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/members",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -138,6 +117,7 @@
         "kind": "json"
     },
     "updateMember": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/members/{userId}",
         "method": "PUT",
         "ids": ["workspaceId", "userId"],
@@ -148,16 +128,18 @@
         "kind": "json"
     },
     "removeMember": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/members/{userId}",
         "method": "DELETE",
         "ids": ["workspaceId", "userId"],
         "queries": {},
-        "request": null,
+        "request": "MemberRemoval",
         "idempotency": false,
         "agentForm": true,
         "kind": "json"
     },
     "inviteMember": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/invitations",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -168,6 +150,7 @@
         "kind": "json"
     },
     "listInvitations": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/invitations",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -207,6 +190,7 @@
         "kind": "json"
     },
     "listResources": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -255,6 +239,7 @@
         "kind": "json"
     },
     "createResource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -265,6 +250,7 @@
         "kind": "json"
     },
     "listDatasetCopySources": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/dataset-copies",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -294,6 +280,7 @@
         "kind": "json"
     },
     "copyDataset": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/dataset-copies",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -304,6 +291,7 @@
         "kind": "json"
     },
     "getResource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}",
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
@@ -313,6 +301,7 @@
         "kind": "json"
     },
     "updateResource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}",
         "method": "PATCH",
         "ids": ["workspaceId", "resourceId"],
@@ -323,6 +312,7 @@
         "kind": "json"
     },
     "getDraft": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/draft",
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
@@ -332,6 +322,7 @@
         "kind": "json"
     },
     "updateDraft": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/draft",
         "method": "PUT",
         "ids": ["workspaceId", "resourceId"],
@@ -342,6 +333,7 @@
         "kind": "json"
     },
     "previewHttpDataset": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/http-preview",
         "method": "POST",
         "ids": ["workspaceId", "resourceId"],
@@ -351,6 +343,7 @@
         "kind": "json"
     },
     "validateResource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/validate",
         "method": "POST",
         "ids": ["workspaceId", "resourceId"],
@@ -361,6 +354,7 @@
         "kind": "json"
     },
     "publishResource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/publish",
         "method": "POST",
         "ids": ["workspaceId", "resourceId"],
@@ -371,6 +365,7 @@
         "kind": "json"
     },
     "listVersions": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions",
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
@@ -397,6 +392,7 @@
         "kind": "json"
     },
     "getVersion": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}",
         "method": "GET",
         "ids": ["workspaceId", "resourceId", "versionId"],
@@ -406,6 +402,7 @@
         "kind": "json"
     },
     "listDependents": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents",
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
@@ -445,6 +442,7 @@
         "kind": "json"
     },
     "getAgentSettings": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/settings",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -454,6 +452,7 @@
         "kind": "json"
     },
     "updateAgentSettings": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/settings",
         "method": "PUT",
         "ids": ["workspaceId"],
@@ -463,6 +462,7 @@
         "kind": "json"
     },
     "listEvidenceConnections": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -500,6 +500,7 @@
         "kind": "json"
     },
     "createEvidenceConnection": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -509,6 +510,7 @@
         "kind": "json"
     },
     "updateEvidenceConnection": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}",
         "method": "PUT",
         "ids": ["workspaceId", "connectionId"],
@@ -518,6 +520,7 @@
         "kind": "json"
     },
     "checkEvidenceConnection": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}/check",
         "method": "POST",
         "ids": ["workspaceId", "connectionId"],
@@ -526,25 +529,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "getEvidenceSources": {
-        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-sources",
-        "method": "GET",
-        "ids": ["workspaceId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
-    "updateEvidenceSources": {
-        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-sources",
-        "method": "PUT",
-        "ids": ["workspaceId"],
-        "queries": {},
-        "request": "EvidenceSourcesWrite",
-        "idempotency": false,
-        "kind": "json"
-    },
     "getRunDatabaseEvidence": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -560,58 +546,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "listRunSystemLogs": {
-        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs",
-        "method": "GET",
-        "ids": ["workspaceId", "runId"],
-        "queries": {
-            "sort": {
-                "type": "string",
-                "maxLength": 256,
-                "pattern": "^(?:createdAt|eventAt|level):(?:asc|desc)(?:,(?:createdAt|eventAt|level):(?:asc|desc))*$"
-            },
-            "page": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991,
-                "default": 1
-            },
-            "size": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100,
-                "default": 25
-            },
-            "q": {
-                "type": "string",
-                "maxLength": 254
-            },
-            "levels": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 100,
-                "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 16
-                },
-                "explode": true
-            }
-        },
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
-    "verifyRunDatabaseEvidence": {
-        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify",
-        "method": "POST",
-        "ids": ["workspaceId", "runId"],
-        "queries": {},
-        "request": "DatabaseEvidenceVerify",
-        "idempotency": false,
-        "kind": "json"
-    },
     "verifyRunDatabaseEvidenceV2": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/database-evidence/verify-v2",
         "method": "POST",
         "ids": ["workspaceId", "runId"],
@@ -620,16 +556,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "collectRunSystemLogs": {
-        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs/collect",
-        "method": "POST",
-        "ids": ["workspaceId", "runId"],
-        "queries": {},
-        "request": "CollectSystemLogsRequest",
-        "idempotency": false,
-        "kind": "json"
-    },
     "getDefectRepairContext": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/repair-context",
         "method": "GET",
         "ids": ["workspaceId", "defectId"],
@@ -639,6 +567,7 @@
         "kind": "json"
     },
     "getQualityDashboard": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/quality/dashboard",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -658,6 +587,7 @@
         "kind": "json"
     },
     "listManualExecutions": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/manual-tests",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -719,6 +649,7 @@
         "kind": "json"
     },
     "assignManualExecution": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/manual-tests",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -728,6 +659,7 @@
         "kind": "json"
     },
     "getManualExecution": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}",
         "method": "GET",
         "ids": ["workspaceId", "executionId"],
@@ -737,6 +669,7 @@
         "kind": "json"
     },
     "recordManualStep": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/steps/{number}",
         "method": "PUT",
         "ids": ["workspaceId", "executionId", "number"],
@@ -746,6 +679,7 @@
         "kind": "json"
     },
     "completeManualExecution": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/complete",
         "method": "POST",
         "ids": ["workspaceId", "executionId"],
@@ -755,6 +689,7 @@
         "kind": "json"
     },
     "putAttachmentChunk": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/attachment-uploads/{uploadId}",
         "method": "PUT",
         "ids": ["workspaceId", "uploadId"],
@@ -764,6 +699,7 @@
         "kind": "json"
     },
     "listTestDefects": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -817,6 +753,7 @@
         "kind": "json"
     },
     "createTestDefect": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -826,6 +763,7 @@
         "kind": "json"
     },
     "listTestDefectExecutionOptions": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/execution-options",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -861,6 +799,7 @@
         "kind": "json"
     },
     "downloadAgentAttachment": {
+        "channel": "download",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/attachments/{attachmentId}",
         "method": "GET",
         "ids": ["workspaceId", "sessionId", "turnId", "attachmentId"],
@@ -870,6 +809,7 @@
         "kind": "binary"
     },
     "downloadRequirementOriginal": {
+        "channel": "download",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/original",
         "method": "GET",
         "ids": ["workspaceId", "documentId"],
@@ -883,6 +823,7 @@
         "kind": "binary"
     },
     "downloadDefectAttachment": {
+        "channel": "download",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/attachments/{attachmentId}",
         "method": "GET",
         "ids": ["workspaceId", "defectId", "attachmentId"],
@@ -892,6 +833,7 @@
         "kind": "binary"
     },
     "getTestDefect": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}",
         "method": "GET",
         "ids": ["workspaceId", "defectId"],
@@ -901,6 +843,7 @@
         "kind": "json"
     },
     "updateTestDefect": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}",
         "method": "PATCH",
         "ids": ["workspaceId", "defectId"],
@@ -910,6 +853,7 @@
         "kind": "json"
     },
     "listRequirementDocuments": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -960,6 +904,7 @@
         "kind": "json"
     },
     "importRequirementDocument": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -969,6 +914,7 @@
         "kind": "json"
     },
     "getRequirementDocument": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}",
         "method": "GET",
         "ids": ["workspaceId", "documentId"],
@@ -978,6 +924,7 @@
         "kind": "json"
     },
     "editRequirementMarkdown": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}",
         "method": "PATCH",
         "ids": ["workspaceId", "documentId"],
@@ -986,16 +933,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "retryRequirementParsing": {
-        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/retry",
-        "method": "POST",
-        "ids": ["workspaceId", "documentId"],
-        "queries": {},
-        "request": "RequirementParsingRetry",
-        "idempotency": false,
-        "kind": "json"
-    },
     "listRequirementCaseLinks": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links",
         "method": "GET",
         "ids": ["workspaceId", "documentId"],
@@ -1027,6 +966,7 @@
         "kind": "json"
     },
     "createRequirementCaseLink": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links",
         "method": "POST",
         "ids": ["workspaceId", "documentId"],
@@ -1036,6 +976,7 @@
         "kind": "json"
     },
     "deleteRequirementCaseLink": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links/{linkId}",
         "method": "DELETE",
         "ids": ["workspaceId", "documentId", "linkId"],
@@ -1045,6 +986,7 @@
         "kind": "json"
     },
     "listAgentSessions": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1075,6 +1017,7 @@
         "kind": "json"
     },
     "createAgentSession": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -1084,6 +1027,7 @@
         "kind": "json"
     },
     "getAgentSession": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}",
         "method": "GET",
         "ids": ["workspaceId", "sessionId"],
@@ -1093,6 +1037,7 @@
         "kind": "json"
     },
     "archiveAgentSession": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}",
         "method": "DELETE",
         "ids": ["workspaceId", "sessionId"],
@@ -1102,6 +1047,7 @@
         "kind": "json"
     },
     "renameAgentSession": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}",
         "method": "PATCH",
         "ids": ["workspaceId", "sessionId"],
@@ -1111,6 +1057,7 @@
         "kind": "json"
     },
     "listAgentTurns": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns",
         "method": "GET",
         "ids": ["workspaceId", "sessionId"],
@@ -1137,6 +1084,7 @@
         "kind": "json"
     },
     "submitAgentTurn": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns",
         "method": "POST",
         "ids": ["workspaceId", "sessionId"],
@@ -1146,6 +1094,7 @@
         "kind": "json"
     },
     "listAgentTasks": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/tasks",
         "method": "GET",
         "ids": ["workspaceId", "sessionId"],
@@ -1179,6 +1128,7 @@
         "kind": "json"
     },
     "createAgentTask": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/tasks",
         "method": "POST",
         "ids": ["workspaceId", "sessionId"],
@@ -1188,6 +1138,7 @@
         "kind": "json"
     },
     "stopAgentTask": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/tasks/{taskId}/stop",
         "method": "POST",
         "ids": ["workspaceId", "sessionId", "taskId"],
@@ -1196,16 +1147,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "getAgentWorkspaceForm": {
-        "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/workspace-form",
-        "method": "GET",
-        "ids": ["workspaceId", "sessionId", "turnId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
     "streamAgentTurn": {
+        "channel": "stream",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/stream",
         "method": "POST",
         "ids": ["workspaceId", "sessionId"],
@@ -1215,6 +1158,7 @@
         "kind": "stream"
     },
     "confirmAgentTurn": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/confirm",
         "method": "POST",
         "ids": ["workspaceId", "sessionId", "turnId"],
@@ -1224,10 +1168,20 @@
         "kind": "json"
     },
     "listExecutionPlans": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans",
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "purpose": {
+                "type": "string",
+                "enum": ["TOKEN"]
+            },
+            "ids": {
+                "type": "string",
+                "maxLength": 1849,
+                "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,49}$"
+            },
             "sort": {
                 "type": "string",
                 "maxLength": 256,
@@ -1270,6 +1224,7 @@
         "kind": "json"
     },
     "createExecutionPlan": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -1279,6 +1234,7 @@
         "kind": "json"
     },
     "getExecutionPlan": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}",
         "method": "GET",
         "ids": ["workspaceId", "planId"],
@@ -1288,6 +1244,7 @@
         "kind": "json"
     },
     "updateExecutionPlan": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}",
         "method": "PUT",
         "ids": ["workspaceId", "planId"],
@@ -1297,6 +1254,7 @@
         "kind": "json"
     },
     "deleteExecutionPlan": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}",
         "method": "DELETE",
         "ids": ["workspaceId", "planId"],
@@ -1306,6 +1264,7 @@
         "kind": "json"
     },
     "listProviders": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1344,6 +1303,7 @@
         "kind": "json"
     },
     "createProvider": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -1354,6 +1314,7 @@
         "kind": "json"
     },
     "getProvider": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers/{providerId}",
         "method": "GET",
         "ids": ["workspaceId", "providerId"],
@@ -1363,6 +1324,7 @@
         "kind": "json"
     },
     "updateProvider": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers/{providerId}",
         "method": "PUT",
         "ids": ["workspaceId", "providerId"],
@@ -1373,6 +1335,7 @@
         "kind": "json"
     },
     "deleteProvider": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers/{providerId}",
         "method": "DELETE",
         "ids": ["workspaceId", "providerId"],
@@ -1383,6 +1346,7 @@
         "kind": "json"
     },
     "listServiceAccounts": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1420,6 +1384,7 @@
         "kind": "json"
     },
     "createServiceAccount": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -1430,6 +1395,7 @@
         "kind": "json"
     },
     "previewExecutionPlanMatrix": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/matrix-preview",
         "method": "GET",
         "ids": ["workspaceId", "planId"],
@@ -1461,6 +1427,7 @@
         "kind": "json"
     },
     "triggerExecutionPlan": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/trigger",
         "method": "POST",
         "ids": ["workspaceId", "planId"],
@@ -1470,6 +1437,7 @@
         "kind": "json"
     },
     "listRuns": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1528,16 +1496,18 @@
         "idempotency": false,
         "kind": "json"
     },
-    "createRun": {
-        "path": "/api/v1/workspaces/{workspaceId}/runs",
+    "createDraftTrial": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/draft-trials",
         "method": "POST",
         "ids": ["workspaceId"],
         "queries": {},
-        "request": "RunCreate",
+        "request": "DraftTrial",
         "idempotency": true,
         "kind": "json"
     },
     "getRun": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -1547,6 +1517,7 @@
         "kind": "json"
     },
     "cancelRun": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/cancel",
         "method": "POST",
         "ids": ["workspaceId", "runId"],
@@ -1556,6 +1527,7 @@
         "kind": "json"
     },
     "getRunReport": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -1565,6 +1537,7 @@
         "kind": "json"
     },
     "getCIJUnit": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/junit",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -1574,6 +1547,7 @@
         "kind": "binary"
     },
     "getJob": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/jobs/{jobId}",
         "method": "GET",
         "ids": ["workspaceId", "jobId"],
@@ -1583,10 +1557,21 @@
         "kind": "json"
     },
     "listRuntimes": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes",
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "purpose": {
+                "type": "string",
+                "enum": ["PLAN"]
+            },
+            "ids": {
+                "type": "string",
+                "maxLength": 739,
+                "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,19}$"
+            },
             "sort": {
                 "type": "string",
                 "maxLength": 256,
@@ -1618,7 +1603,9 @@
         "kind": "json"
     },
     "getRuntime": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}",
         "method": "GET",
         "ids": ["workspaceId", "runtimeId"],
         "queries": {},
@@ -1627,7 +1614,9 @@
         "kind": "json"
     },
     "updateRuntimeGrants": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/grants",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/grants",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/grants",
         "method": "PUT",
         "ids": ["workspaceId", "runtimeId"],
         "queries": {},
@@ -1637,7 +1626,9 @@
         "kind": "json"
     },
     "updateRuntimeTrust": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/trust",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/trust",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/trust",
         "method": "PUT",
         "ids": ["workspaceId", "runtimeId"],
         "queries": {},
@@ -1647,7 +1638,9 @@
         "kind": "json"
     },
     "revokeRuntime": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/revoke",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/revoke",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/revoke",
         "method": "POST",
         "ids": ["workspaceId", "runtimeId"],
         "queries": {},
@@ -1657,6 +1650,8 @@
         "kind": "json"
     },
     "approveEnrollment": {
+        "channel": "local",
+        "handler": "approve_device",
         "path": "/api/v1/runtime/enrollments/{enrollmentId}/approve",
         "method": "POST",
         "ids": ["enrollmentId"],
@@ -1666,42 +1661,8 @@
         "agentForm": true,
         "kind": "json"
     },
-    "listBundles": {
-        "path": "/api/v1/workspaces/{workspaceId}/bundles",
-        "method": "GET",
-        "ids": ["workspaceId"],
-        "queries": {
-            "page": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991,
-                "default": 1
-            },
-            "size": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100,
-                "default": 25
-            },
-            "q": {
-                "type": "string",
-                "maxLength": 254
-            }
-        },
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
-    "getBundle": {
-        "path": "/api/v1/workspaces/{workspaceId}/bundles/{bundleId}",
-        "method": "GET",
-        "ids": ["workspaceId", "bundleId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
     "testProvider": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers/{providerId}/connection-tests",
         "method": "POST",
         "ids": ["workspaceId", "providerId"],
@@ -1711,6 +1672,7 @@
         "kind": "json"
     },
     "generateDraft": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -1720,6 +1682,7 @@
         "kind": "json"
     },
     "listGenerations": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1793,6 +1756,7 @@
         "kind": "json"
     },
     "getGenerationUsage": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations/usage",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1849,6 +1813,7 @@
         "kind": "json"
     },
     "getGeneration": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}",
         "method": "GET",
         "ids": ["workspaceId", "generationId"],
@@ -1858,6 +1823,7 @@
         "kind": "json"
     },
     "reviewGeneration": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}/review",
         "method": "POST",
         "ids": ["workspaceId", "generationId"],
@@ -1867,6 +1833,7 @@
         "kind": "json"
     },
     "getWorkspaceRolePolicy": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/role-policy",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1876,6 +1843,7 @@
         "kind": "json"
     },
     "putWorkspaceRolePolicy": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/role-policy",
         "method": "PUT",
         "ids": ["workspaceId"],
@@ -1885,6 +1853,7 @@
         "kind": "json"
     },
     "getWorkspaceAuditOptions": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/audit/options",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1915,6 +1884,7 @@
         "kind": "json"
     },
     "getWorkspaceAudit": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/audit",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -1994,6 +1964,7 @@
         "kind": "json"
     },
     "issueServiceToken": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}/tokens",
         "method": "POST",
         "ids": ["workspaceId", "serviceAccountId"],
@@ -2004,6 +1975,7 @@
         "kind": "json"
     },
     "listServiceTokens": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}/tokens",
         "method": "GET",
         "ids": ["workspaceId", "serviceAccountId"],
@@ -2043,6 +2015,7 @@
         "kind": "json"
     },
     "getValidationReceipt": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/jobs/{jobId}/validation-receipt",
         "method": "GET",
         "ids": ["workspaceId", "jobId"],
@@ -2052,6 +2025,7 @@
         "kind": "json"
     },
     "listNotifications": {
+        "channel": "cloud",
         "path": "/api/v1/notifications",
         "method": "GET",
         "ids": [],
@@ -2099,6 +2073,7 @@
         "kind": "json"
     },
     "markAllNotificationsRead": {
+        "channel": "cloud",
         "path": "/api/v1/notifications/read-all",
         "method": "POST",
         "ids": [],
@@ -2108,6 +2083,7 @@
         "kind": "json"
     },
     "acknowledgeNotificationAgentReply": {
+        "channel": "cloud",
         "path": "/api/v1/notifications/agent-seen",
         "method": "POST",
         "ids": [],
@@ -2117,6 +2093,7 @@
         "kind": "json"
     },
     "subscribeNotificationInbox": {
+        "channel": "stream",
         "path": "/api/v1/notifications/stream",
         "method": "POST",
         "ids": [],
@@ -2126,6 +2103,7 @@
         "kind": "stream"
     },
     "getNotification": {
+        "channel": "cloud",
         "path": "/api/v1/notifications/{notificationId}",
         "method": "GET",
         "ids": ["notificationId"],
@@ -2135,6 +2113,7 @@
         "kind": "json"
     },
     "markNotificationRead": {
+        "channel": "cloud",
         "path": "/api/v1/notifications/{notificationId}/read",
         "method": "POST",
         "ids": ["notificationId"],
@@ -2145,6 +2124,7 @@
         "kind": "json"
     },
     "acceptNotificationInvitation": {
+        "channel": "cloud",
         "path": "/api/v1/notifications/{notificationId}/accept",
         "method": "POST",
         "ids": ["notificationId"],
@@ -2155,6 +2135,8 @@
         "kind": "json"
     },
     "getAccount": {
+        "channel": "local",
+        "handler": "account",
         "path": "/api/v1/account",
         "method": "GET",
         "ids": [],
@@ -2164,6 +2146,8 @@
         "kind": "json"
     },
     "getAccountPreferences": {
+        "channel": "local",
+        "handler": "preferences",
         "path": "/api/v1/account/preferences",
         "method": "GET",
         "ids": [],
@@ -2173,6 +2157,8 @@
         "kind": "json"
     },
     "updateAccountPreferences": {
+        "channel": "local",
+        "handler": "preferences",
         "path": "/api/v1/account/preferences",
         "method": "PATCH",
         "ids": [],
@@ -2182,6 +2168,7 @@
         "kind": "json"
     },
     "changePassword": {
+        "channel": "cloud",
         "path": "/api/v1/account/password",
         "method": "POST",
         "ids": [],
@@ -2191,6 +2178,7 @@
         "kind": "json"
     },
     "listAccountSessions": {
+        "channel": "cloud",
         "path": "/api/v1/account/sessions",
         "method": "GET",
         "ids": [],
@@ -2222,6 +2210,7 @@
         "kind": "json"
     },
     "revokeAccountSessions": {
+        "channel": "cloud",
         "path": "/api/v1/account/sessions/revoke",
         "method": "POST",
         "ids": [],
@@ -2231,6 +2220,7 @@
         "kind": "json"
     },
     "revokeAccountSession": {
+        "channel": "cloud",
         "path": "/api/v1/account/sessions/{sessionId}",
         "method": "DELETE",
         "ids": ["sessionId"],
@@ -2240,6 +2230,7 @@
         "kind": "json"
     },
     "getSystemAuditOptions": {
+        "channel": "cloud",
         "path": "/api/v1/admin/audit/options",
         "method": "GET",
         "ids": [],
@@ -2273,6 +2264,7 @@
         "kind": "json"
     },
     "getSystemAudit": {
+        "channel": "cloud",
         "path": "/api/v1/admin/audit",
         "method": "GET",
         "ids": [],
@@ -2355,6 +2347,7 @@
         "kind": "json"
     },
     "submitUiAudit": {
+        "channel": "cloud",
         "path": "/api/v1/audit/ui-events",
         "method": "POST",
         "ids": [],
@@ -2364,6 +2357,7 @@
         "kind": "json"
     },
     "listGlobalUsers": {
+        "channel": "cloud",
         "path": "/api/v1/admin/users",
         "method": "GET",
         "ids": [],
@@ -2421,6 +2415,7 @@
         "kind": "json"
     },
     "createGlobalUser": {
+        "channel": "cloud",
         "path": "/api/v1/admin/users",
         "method": "POST",
         "ids": [],
@@ -2430,6 +2425,7 @@
         "kind": "json"
     },
     "updateGlobalUser": {
+        "channel": "cloud",
         "path": "/api/v1/admin/users/{userId}",
         "method": "PATCH",
         "ids": ["userId"],
@@ -2439,6 +2435,7 @@
         "kind": "json"
     },
     "issueUserResetLink": {
+        "channel": "cloud",
         "path": "/api/v1/admin/users/{userId}/reset-link",
         "method": "POST",
         "ids": ["userId"],
@@ -2448,6 +2445,7 @@
         "kind": "json"
     },
     "revokeUserSessions": {
+        "channel": "cloud",
         "path": "/api/v1/admin/users/{userId}/sessions/revoke",
         "method": "POST",
         "ids": ["userId"],
@@ -2457,6 +2455,7 @@
         "kind": "json"
     },
     "revokeInvitation": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/invitations/{invitationId}",
         "method": "DELETE",
         "ids": ["workspaceId", "invitationId"],
@@ -2467,6 +2466,7 @@
         "kind": "json"
     },
     "previewResourceValidation": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/validation-preview",
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
@@ -2476,6 +2476,7 @@
         "kind": "json"
     },
     "listCredentials": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/credentials",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -2524,6 +2525,7 @@
         "kind": "json"
     },
     "createCredential": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/credentials",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -2534,6 +2536,7 @@
         "kind": "json"
     },
     "rotateCredential": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/credentials/{secretRef}/versions",
         "method": "POST",
         "ids": ["workspaceId", "secretRef"],
@@ -2544,6 +2547,7 @@
         "kind": "json"
     },
     "revokeCredential": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/credentials/{secretRef}/versions/{versionId}/revoke",
         "method": "POST",
         "ids": ["workspaceId", "secretRef", "versionId"],
@@ -2554,6 +2558,7 @@
         "kind": "json"
     },
     "listAuthAdapters": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/auth-adapters",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -2595,6 +2600,7 @@
         "kind": "json"
     },
     "createAuthAdapter": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/auth-adapters",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -2605,6 +2611,7 @@
         "kind": "json"
     },
     "revokeAuthAdapter": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/auth-adapters/{versionId}/revoke",
         "method": "POST",
         "ids": ["workspaceId", "versionId"],
@@ -2614,16 +2621,8 @@
         "agentForm": true,
         "kind": "json"
     },
-    "inspectEnrollment": {
-        "path": "/api/v1/runtime/enrollments/inspect",
-        "method": "POST",
-        "ids": [],
-        "queries": {},
-        "request": "EnrollmentInspect",
-        "idempotency": false,
-        "kind": "json"
-    },
     "disableServiceAccount": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}/disable",
         "method": "POST",
         "ids": ["workspaceId", "serviceAccountId"],
@@ -2634,6 +2633,7 @@
         "kind": "json"
     },
     "revokeServiceToken": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}/tokens/{tokenId}/revoke",
         "method": "POST",
         "ids": ["workspaceId", "serviceAccountId", "tokenId"],
@@ -2644,7 +2644,9 @@
         "kind": "json"
     },
     "updateRuntimeCredentialDelivery": {
-        "path": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/credential-delivery",
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/credential-delivery",
+        "adapterPath": "/api/v1/workspaces/{workspaceId}/runtimes/{runtimeId}/credential-delivery",
         "method": "PUT",
         "ids": ["workspaceId", "runtimeId"],
         "queries": {},
@@ -2653,16 +2655,8 @@
         "agentForm": true,
         "kind": "json"
     },
-    "auditReconcileAttempt": {
-        "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/reconcile",
-        "method": "POST",
-        "ids": ["attemptId", "workspaceId"],
-        "queries": {},
-        "request": "AdminReconcileRequest",
-        "idempotency": false,
-        "kind": "json"
-    },
     "getPublishedCompiledSource": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source",
         "method": "GET",
         "ids": ["workspaceId", "resourceId", "versionId"],
@@ -2676,6 +2670,7 @@
         "kind": "source"
     },
     "streamRunReport": {
+        "channel": "stream",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/events/stream",
         "method": "POST",
         "ids": ["workspaceId", "runId"],
@@ -2685,6 +2680,7 @@
         "kind": "stream"
     },
     "getAttemptHistory": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/history",
         "method": "GET",
         "ids": ["workspaceId", "attemptId"],
@@ -2700,6 +2696,7 @@
         "kind": "json"
     },
     "getAttemptArtifacts": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts",
         "method": "GET",
         "ids": ["workspaceId", "attemptId"],
@@ -2730,16 +2727,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "downloadAttemptArtifact": {
-        "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts/{artifactId}",
-        "method": "GET",
-        "ids": ["workspaceId", "attemptId", "artifactId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "binary"
-    },
     "getReportDisplay": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/attempts/{attemptId}/display",
         "method": "GET",
         "ids": ["workspaceId", "runId", "attemptId"],
@@ -2749,6 +2738,7 @@
         "kind": "json"
     },
     "previewAiContext": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/context",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -2758,6 +2748,7 @@
         "kind": "json"
     },
     "cancelGeneration": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}/cancel",
         "method": "POST",
         "ids": ["workspaceId", "generationId"],
@@ -2767,6 +2758,7 @@
         "kind": "json"
     },
     "getCIReport": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/ci-report",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -2775,25 +2767,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "getWorkspaceOperationsMetrics": {
-        "path": "/api/v1/workspaces/{workspaceId}/operations/metrics",
-        "method": "GET",
-        "ids": ["workspaceId"],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
-    "getSampleWorkspacePackage": {
-        "path": "/api/v1/examples/sample-workspace",
-        "method": "GET",
-        "ids": [],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
     "createTableQuery": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/table-queries",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -2803,6 +2778,7 @@
         "kind": "json"
     },
     "queryTableRows": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
         "method": "GET",
         "ids": ["workspaceId", "queryId"],
@@ -2868,6 +2844,7 @@
         "kind": "json"
     },
     "replaceTableQuery": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
         "method": "PUT",
         "ids": ["workspaceId", "queryId"],
@@ -2877,6 +2854,7 @@
         "kind": "json"
     },
     "closeTableQuery": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
         "method": "DELETE",
         "ids": ["workspaceId", "queryId"],
@@ -2886,6 +2864,8 @@
         "kind": "json"
     },
     "listResourceVersionOptions": {
+        "channel": "local",
+        "handler": "recording",
         "path": "/api/v1/workspaces/{workspaceId}/resource-version-options",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -2921,6 +2901,8 @@
         "kind": "json"
     },
     "getResourceVersionOption": {
+        "channel": "local",
+        "handler": "recording",
         "path": "/api/v1/workspaces/{workspaceId}/resource-version-options/{versionId}",
         "method": "GET",
         "ids": ["workspaceId", "versionId"],
@@ -2930,6 +2912,7 @@
         "kind": "json"
     },
     "getAgentTurn": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}",
         "method": "GET",
         "ids": ["workspaceId", "sessionId", "turnId"],
@@ -2939,6 +2922,7 @@
         "kind": "json"
     },
     "previewTableImport": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/table-queries/import-preview",
         "method": "POST",
         "ids": ["workspaceId"],
@@ -2948,6 +2932,7 @@
         "kind": "json"
     },
     "listRunReportArtifacts": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/artifacts",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -2993,6 +2978,7 @@
         "kind": "json"
     },
     "listRunReportCases": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -3055,6 +3041,7 @@
         "kind": "json"
     },
     "listCompiledSourceFiles": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source/files",
         "method": "GET",
         "ids": ["workspaceId", "resourceId", "versionId"],
@@ -3090,16 +3077,8 @@
         "idempotency": false,
         "kind": "json"
     },
-    "resolveExecutionPlan": {
-        "path": "/api/v1/workspaces/{workspaceId}/execution-plans/resolve",
-        "method": "POST",
-        "ids": ["workspaceId"],
-        "queries": {},
-        "request": "ExecutionPlanWrite",
-        "idempotency": false,
-        "kind": "json"
-    },
     "listRunDiagnostics": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/diagnostics",
         "method": "GET",
         "ids": ["workspaceId", "runId"],
@@ -3131,6 +3110,7 @@
         "kind": "json"
     },
     "getRunReportHeader": {
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/header",
         "method": "GET",
         "ids": ["workspaceId", "runId"],

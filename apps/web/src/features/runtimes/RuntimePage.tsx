@@ -1,3 +1,4 @@
+import { usesHostTransport } from "../../transport/api";
 import { BrowserMode } from "./BrowserMode";
 import { DeviceQuota } from "./DeviceQuota";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
@@ -80,6 +81,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
         [membersRequired, setMembersRequired] = useState(false);
     const inspectGeneration = useRef(0);
     const sharingId = useId();
+    const includeRevoked = usesHostTransport() ? undefined : true;
     const runtimes = useCollectionPage({
         sorting: {
             table: "runtimes",
@@ -90,11 +92,11 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 createdAt: tx("Created"),
             },
         },
-        queryKey: ["workspace", workspace.id, "runtimes", excludeStatus],
+        queryKey: ["workspace", workspace.id, "runtimes", excludeStatus, includeRevoked],
         queryFn: ({ pageParam, signal: querySignal }) =>
             runtimeApi.list(
                 workspace.id,
-                { ...pageParam, excludeStatus, includeRevoked: true },
+                { ...pageParam, excludeStatus, includeRevoked },
                 signal ? AbortSignal.any([signal, querySignal]) : querySignal,
             ),
     });
@@ -348,6 +350,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                         )}
                     </header>
                 )}
+                {!includeRevoked && <p>{tx("Revoked devices are excluded in the desktop app.")}</p>}
                 {runtimes.error && <Notice error={runtimes.error.message} />}
                 {form ? (
                     <>

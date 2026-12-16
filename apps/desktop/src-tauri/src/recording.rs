@@ -54,6 +54,9 @@ pub enum Request {
         capture: Uuid,
         query: PreviewQuery,
     },
+    Prepare {
+        id: String,
+    },
     Poll {
         id: String,
     },
@@ -394,6 +397,7 @@ pub async fn recording(
             id.to_string(),
             json!({"op":"capture","capture":capture,"query":query}),
         ),
+        Request::Prepare { id } => (id, json!({"op":"prepare"})),
         Request::Poll { id } => (id, json!({"op":"poll"})),
         Request::Close { id } => (id, json!({"op":"close"})),
         _ => return Err(DENIED),

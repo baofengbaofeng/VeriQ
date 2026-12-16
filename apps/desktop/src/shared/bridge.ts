@@ -2,7 +2,7 @@ import type { PlatformComponents } from "@veriq/contracts";
 import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
 import type { CredentialIssue } from "./credential-status";
 import type { AnnotationAction, RecordingBounds, RecordingEvent, RecordingMode, RecordingOpen } from "./recording";
-import type { CloudOperation } from "./operations.generated";
+import type { RequestOperation, DownloadOperation, StreamOperation } from "./operations.generated";
 type S = PlatformComponents["schemas"];
 
 /**
@@ -56,6 +56,7 @@ export interface AgentState {
     browser: { available: boolean; version?: string; source: string };
 }
 export type HistoryRow = {
+    phaseAllowsCancel?: boolean;
     id: string;
     createdAt: string;
     state: string;
@@ -155,6 +156,7 @@ export interface DesktopBridge {
     recordingAnnotationAction(sessionId: string, targetId: string, action: AnnotationAction): Promise<void>;
     recordingBounds(sessionId: string, bounds: RecordingBounds | null): Promise<void>;
     recordingNavigate(sessionId: string, target: string): Promise<void>;
+    recordingPrepare(sessionId: string): Promise<void>;
     recordingClose(sessionId: string): Promise<void>;
     recordingEvents(listener: (event: RecordingEvent) => void): () => void;
     /**
@@ -198,12 +200,12 @@ export interface DesktopBridge {
      * name, parameters, payload, and workspace. Returning unknown forces consumers to use the corresponding business
      * DTO; the type declaration itself makes no promise that unchecked data is trusted.
      */
-    cloud(operation: CloudOperation): Promise<unknown>;
+    cloud(operation: RequestOperation): Promise<unknown>;
     /**
-     * Only permits the host to natively save authorized CI XML; callers cannot specify the target file path or obtain
+     * The host saves an authorized requirement, defect or Agent attachment. Callers cannot set the target path or obtain
      * the raw network response and authentication information.
      */
-    saveDownload(operation: CloudOperation): Promise<void>;
+    saveDownload(operation: DownloadOperation): Promise<void>;
     /**
      * Sends a limited local business command through the Rust host, and resources are referenced by registered
      * identifiers with ownership checked again; this entry does not expose host-only raw evidence commands and does not
@@ -224,7 +226,7 @@ export interface DesktopBridge {
      * connections and open streams; the returned identifier is only for subsequent pulls and close, and cannot be used
      * to establish a network connection to another address.
      */
-    streamOpen(operation: CloudOperation, handle?: string): Promise<string>;
+    streamOpen(operation: StreamOperation, handle?: string): Promise<string>;
     /**
      * Reads the next bounded chunk from an already held stream and explicitly reports completion, with backpressure
      * driven by the page's pull cadence; after a session switch or close the old identifier becomes invalid at

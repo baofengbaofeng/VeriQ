@@ -878,6 +878,7 @@ function Thread({
                             </AgentUserMessage>
                             <div className="vq-agent-msg-actions vq-agent-msg-actions-user">
                                 <button
+                                    data-vq-icon-only=""
                                     type="button"
                                     aria-label={tx("Copy message")}
                                     disabled={!turn.text || turn.attachmentOnly}
@@ -914,6 +915,7 @@ function Thread({
                                 </button>
                                 {modelConfigured && (
                                     <button
+                                        data-vq-icon-only=""
                                         type="button"
                                         aria-label={tx("Edit message")}
                                         onClick={() => editMessage(turn)}
@@ -1006,6 +1008,7 @@ function Thread({
                                     {(turn.reply || turn.errorCode || (plan && turn.status === "FAILED")) && (
                                         <div className="vq-agent-msg-actions vq-agent-msg-actions-agent">
                                             <button
+                                                data-vq-icon-only=""
                                                 type="button"
                                                 aria-label={tx("Copy message")}
                                                 onClick={() =>
@@ -1059,6 +1062,7 @@ function Thread({
                                             </button>
                                             {modelConfigured && turn.reply && (
                                                 <button
+                                                    data-vq-icon-only=""
                                                     type="button"
                                                     aria-label={tx("Regenerate message")}
                                                     disabled={busy}
@@ -1090,6 +1094,7 @@ function Thread({
                                             )}
                                             {plan && turn.status === "FAILED" && (
                                                 <button
+                                                    data-vq-icon-only=""
                                                     type="button"
                                                     aria-label={tx("Retry message")}
                                                     disabled={busy}

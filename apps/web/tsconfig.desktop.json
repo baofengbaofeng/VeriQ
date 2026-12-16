@@ -7,6 +7,6 @@
         "rootDir": "src",
         "outDir": "dist-desktop/types"
     },
-    "files": ["src/desktop.ts"],
+    "files": ["src/desktop.ts", "src/desktop-adapters.ts", "src/transport/control.ts"],
     "include": []
 }

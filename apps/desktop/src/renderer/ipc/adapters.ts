@@ -7,7 +7,7 @@ import {
     CloudAiAdapter,
     CloudAgentAdapter,
     type ReportAdapter,
-} from "@veriq/web/desktop";
+} from "@veriq/web/adapters";
 import type { PlatformComponents } from "@veriq/contracts";
 import { readLocal } from "./local-query";
 export { localResources } from "./local-query";
@@ -19,7 +19,7 @@ type S = PlatformComponents["schemas"];
 const bridge = window.veriq;
 
 export async function saveOriginal(path: string) {
-    const command = operation(path, "GET");
+    const command = operation(path, "GET", undefined, undefined, "download");
     if (command.operation !== "downloadRequirementOriginal" && command.operation !== "downloadDefectAttachment")
         throw new Error("IPC_OPERATION_DENIED");
     await bridge.saveDownload(command);
@@ -61,7 +61,8 @@ export function installDesktopTransport(): void {
             if (!(value instanceof Uint8Array)) throw new Error("INVALID_SOURCE_BYTES");
             return new Response(new Uint8Array(value));
         },
-        stream: (path, data, signal) => openDesktopStream(bridge, operation(path, "POST", data), signal),
+        stream: (path, data, signal) =>
+            openDesktopStream(bridge, operation(path, "POST", data, undefined, "stream"), signal),
     });
 }
 
@@ -94,18 +95,12 @@ export function cloudAdapters(workspaceId: string) {
  */
 export class DesktopLocalReports implements ReportAdapter {
     readonly readOnly = true;
-    private attempts = new Map<string, string>();
     /**
      * The local report adapter is fixed to an already selected workspace, and every subsequent read still compares the
      * actual workspace in the Agent snapshot; public read-only properties only control the shared view's interaction
      * and cannot replace Node's authorization of raw evidence.
      */
     constructor(readonly workspaceId: string) {}
-    private run(attemptId: string) {
-        const run = this.attempts.get(attemptId);
-        if (!run) throw new Error("ATTEMPT_NOT_FOUND");
-        return run;
-    }
     list: ReportAdapter["list"] = (query, signal) =>
         readLocal({ operation: "runPage", workspaceId: this.workspaceId, query }, signal);
     cases: ReportAdapter["cases"] = async (runId, query, signal) => {
@@ -113,7 +108,6 @@ export class DesktopLocalReports implements ReportAdapter {
             { operation: "casesPage", workspaceId: this.workspaceId, runId, query },
             signal,
         );
-        for (const row of page.items) for (const attempt of row.attempts) this.attempts.set(attempt.id, runId);
         return page;
     };
     header: ReportAdapter["header"] = (runId, signal) =>
@@ -124,22 +118,19 @@ export class DesktopLocalReports implements ReportAdapter {
     };
     display: ReportAdapter["display"] = (runId, attemptId, signal) =>
         readLocal({ operation: "reportDisplay", workspaceId: this.workspaceId, runId, attemptId }, signal);
-    history: ReportAdapter["history"] = (attemptId, afterSequence, signal) =>
+    history: ReportAdapter["history"] = ({ runId, attemptId }, afterSequence, signal) =>
         readLocal(
             {
                 operation: "reportEvents",
                 workspaceId: this.workspaceId,
-                runId: this.run(attemptId),
+                runId,
                 attemptId,
                 afterSequence,
             },
             signal,
         );
-    artifacts: ReportAdapter["artifacts"] = (attemptId, query, signal) =>
-        readLocal(
-            { operation: "artifactPage", workspaceId: this.workspaceId, runId: this.run(attemptId), attemptId, query },
-            signal,
-        );
+    artifacts: ReportAdapter["artifacts"] = ({ runId, attemptId }, query, signal) =>
+        readLocal({ operation: "artifactPage", workspaceId: this.workspaceId, runId, attemptId, query }, signal);
     /**
      * The shared Web Blob download interface is explicitly rejected in the local adapter, and raw evidence must go
      * through main's confirmation and native view/save flow; a caller cannot bypass host authorization to obtain file
@@ -155,13 +146,12 @@ export class DesktopLocalReports implements ReportAdapter {
     audit: ReportAdapter["audit"] = (query, signal) =>
         readLocal({ operation: "auditPage", workspaceId: this.workspaceId, query }, signal);
     /**
-     * Native evidence actions carry the fixed local flag and registered Run association to the host, and save, Trace,
+     * Native evidence actions carry the fixed local flag and explicit Run association to the host, and save, Trace,
      * and screenshot form a limited action set; callers cannot add a path or custom program, nor change an existing
      * Attempt's ownership.
      */
     nativeArtifact: NonNullable<ReportAdapter["nativeArtifact"]> = async (
-        attemptId,
-        artifactId,
+        { runId, attemptId, artifactId },
         action,
         signal,
         preferences,
@@ -169,7 +159,7 @@ export class DesktopLocalReports implements ReportAdapter {
         signal?.throwIfAborted();
         await bridge.artifact({
             local: true,
-            runId: this.run(attemptId),
+            runId,
             attemptId,
             artifactId,
             action,

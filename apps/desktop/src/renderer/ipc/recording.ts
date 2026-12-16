@@ -3,27 +3,14 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge } from "../../shared/bridge";
 import type { RecordingEvent } from "../../shared/recording";
 
-let active: string | undefined;
+import { recordingSession } from "./recording-session";
+
+let active: ReturnType<typeof recordingSession> | undefined;
 const observers = new Set<(event: RecordingEvent) => void>();
 
 function send<T>(request: object) {
     return invoke<T>("recording", { request });
 }
-async function poll(id: string) {
-    if (active !== id) return;
-    try {
-        const reply = await send<{ events: RecordingEvent[] }>({ op: "poll", id });
-        if (active !== id) return;
-        for (const payload of reply.events) for (const listener of observers) listener({ ...payload, sessionId: id });
-        setTimeout(() => void poll(id), 500);
-    } catch {
-        if (active !== id) return;
-        active = undefined;
-        for (const listener of observers)
-            listener({ sessionId: id, id: crypto.randomUUID(), navigation: 0, type: "notice", code: "VIEW_CLOSED" });
-    }
-}
-
 export const recordingBridge: Partial<DesktopBridge> = {
     recordingOpen: async (input) => {
         const result = await send<{ sessionId: string }>({
@@ -33,8 +20,9 @@ export const recordingBridge: Partial<DesktopBridge> = {
             version: input.versionId,
             path: input.target || "/",
         });
-        active = result.sessionId;
-        setTimeout(() => void poll(result.sessionId), 0);
+        active = recordingSession(result.sessionId, send, (event) => {
+            for (const listener of observers) listener(event);
+        });
         return result;
     },
     recordingAnnotationAction: (id, target, action) => send({ op: "choose", id, target, action }),
@@ -42,9 +30,13 @@ export const recordingBridge: Partial<DesktopBridge> = {
     recordingPreview: (id, capture, query) => send({ op: "preview", id, capture, query }),
     recordingMode: (id, mode) => send({ op: "mode", id, mode }),
     recordingNavigate: (id, path) => send({ op: "navigate", id, path }),
+    recordingPrepare: async (id) => {
+        if (active?.id !== id) throw new Error("VIEW_CLOSED");
+        await active.prepare();
+    },
     recordingClose: async (id) => {
-        if (active === id) active = undefined;
-        await send({ op: "close", id });
+        if (active?.id !== id) throw new Error("VIEW_CLOSED");
+        await active.close();
     },
     recordingEvents: (listener) => {
         observers.add(listener);

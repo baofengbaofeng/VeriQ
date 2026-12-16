@@ -178,3 +178,75 @@ for (const language of ["en", "zh"]) {
         ).toBeVisible();
     });
 }
+
+test("recording exit waits for the latest write and a conflict can be copied after a failed save", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?recording");
+    const title = page.getByTestId("recording-title");
+    await title.fill("One");
+    await title.fill("Two");
+    const leave = page.getByRole("button", { name: "Leave", exact: true });
+    await leave.click();
+    await expect(page.getByTestId("recording-error")).toContainText("DRAFT_CONFLICT");
+    const copy = page.getByRole("button", { name: /Copy as new draft/ });
+    await copy.click();
+    await expect(page.getByTestId("recording-error")).toContainText("DRAFT_SAVE_FAILED");
+    await expect(title).toHaveValue("Two");
+    await copy.click();
+    await expect(page.getByTestId("recording-status")).toContainText("Original draft retained");
+    await leave.click();
+    await expect(page.getByText("Exited")).toBeVisible();
+    const writes = await page.evaluate(
+        () => (window as unknown as { recording: { writes: { id: string; title: string }[] } }).recording.writes,
+    );
+    expect(writes.map((w) => w.title)).toEqual(["One", "Two", "Two", "Two"]);
+    expect(writes[0]?.id).toEqual(writes[1]?.id);
+    expect(writes[0]?.id).not.toEqual(writes[3]?.id);
+});
+
+test("expired recording columns require a new reader and manual confirmation", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?columns");
+    const column = page.getByTestId("recording-bind-column");
+    await column.selectOption("city");
+    const apply = page.getByTestId("recording-bind-apply");
+    await apply.click();
+    const retry = page.getByRole("button", { name: /Retry columns/ });
+    await expect(retry).toBeVisible();
+    await expect(apply).toBeDisabled();
+    await retry.click();
+    await expect(page.getByText(/Column choices reloaded/)).toBeVisible();
+    expect(await page.evaluate(() => window.rendererControl.calls)).toBe(0);
+    await apply.click();
+    await expect.poll(() => page.evaluate(() => window.rendererControl.calls)).toBe(1);
+});
+
+test("history only shows cancellation for eligible running rows and legacy running rows", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?history");
+    await page.getByRole("heading", { name: /Historical runs/ }).waitFor();
+    await expect(page.getByRole("button", { name: "Cancel run" })).toHaveCount(2);
+    for (const i of [0, 1, 2, 3]) {
+        const row = page.getByRole("row").filter({ hasText: "run-" + i });
+        await expect(row).toBeVisible();
+        await expect(row.getByRole("button", { name: "Cancel run" })).toHaveCount(i < 2 ? 1 : 0);
+    }
+});
+
+test("recording navigation waits until a pending save succeeds", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?recording&delay");
+    const title = page.getByTestId("recording-title");
+    await title.fill("Pending");
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect(title).toBeDisabled();
+    await expect(page.getByText("Exited")).toHaveCount(0);
+    await page.evaluate(() => window.rendererControl.finish());
+    await expect(page.getByText("Exited")).toBeVisible();
+});
+
+test("recording query renewal preserves the requested search and page", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?columns&pages");
+    const nav = page.getByRole("navigation", { name: /Option value column/ });
+    await page.getByRole("searchbox", { name: /Option value column/ }).fill("city");
+    await nav.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: /重试 \/ Retry$/ }).click();
+    await page.getByTestId("recording-bind-column").selectOption("city-2");
+    await expect(nav.getByRole("button", { name: "2" })).toHaveAttribute("aria-current", "page");
+});

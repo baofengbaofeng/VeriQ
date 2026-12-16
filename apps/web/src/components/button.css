@@ -82,12 +82,7 @@
     .vq-operation-close,
     .vq-agent-send,
     .vq-agent-attach,
-    .vq-agent-rename,
-    .vq-agent-msg-actions button,
-    .vq-agent-attachment > button,
-    .vq-workspace-picker > button,
-    .vq-dataset-import-column-editor button,
-    .vq-audit-calendar header > button
+    .vq-agent-rename
 ) {
     border: 0 !important;
     box-shadow: none !important;

@@ -131,7 +131,7 @@ export function AnnotationDataPanel({
     const count = event.preview?.count ?? 0;
     async function applyColumn() {
         const reader = context.reader;
-        if (!reader || !version || !column || checkingColumn || reader.key === expiredReader) return;
+        if (!reader?.key || !version || !column || checkingColumn || reader.key === expiredReader) return;
         setCheckingColumn(true);
         setSelectionError("");
         try {
@@ -208,7 +208,7 @@ export function AnnotationDataPanel({
                             <select
                                 data-testid="recording-bind-column"
                                 required
-                                disabled={!context.reader}
+                                disabled={!context.reader?.key}
                                 value={column}
                                 onChange={(e) => {
                                     setColumn(e.target.value);
@@ -232,12 +232,12 @@ export function AnnotationDataPanel({
                                 重试列查询 / Retry columns
                             </button>
                         )}
-                        {expiredReader && context.reader && context.reader.key !== expiredReader && (
+                        {expiredReader && context.reader?.key && context.reader.key !== expiredReader && (
                             <p role="status">
                                 列已重新载入，请再次添加 / Column choices reloaded. Add the selection again.
                             </p>
                         )}
-                        {expiredReader && context.reader?.key === expiredReader && !context.error && (
+                        {expiredReader && !context.reader?.key && !context.error && (
                             <Spinner
                                 size="compact"
                                 label={
@@ -251,7 +251,7 @@ export function AnnotationDataPanel({
                         <div className="header-actions">
                             <Button
                                 data-testid="recording-bind-apply"
-                                disabled={!context.reader || !column || context.reader.key === expiredReader}
+                                disabled={!context.reader?.key || !column || context.reader.key === expiredReader}
                                 onClick={() => void applyColumn()}
                             >
                                 添加选择步骤 / Add selection step

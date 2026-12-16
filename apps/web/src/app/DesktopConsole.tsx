@@ -1,3 +1,4 @@
+import { clearRequestIntents } from "../lib/request-intent";
 import { requirePresent } from "@veriq/contracts/required";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -165,7 +166,11 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
             </Button>
         </div>
     );
-    const logout = () => void host.logout().catch(() => showFailure(tx("Unable to sign out. Please retry.")));
+    const logout = () =>
+        void host
+            .logout()
+            .then(clearRequestIntents)
+            .catch(() => showFailure(tx("Unable to sign out. Please retry.")));
     const Guide = host.guide;
     if (selected && selected !== bound)
         return failed === retry ? (

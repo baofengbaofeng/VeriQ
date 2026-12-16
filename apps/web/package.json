@@ -66,14 +66,23 @@
         "test:e2e": "pnpm test:unit && playwright test",
         "build:desktop": "pnpm build:desktop:types && vite build --config vite.desktop.config.ts",
         "build:desktop:types": "tsc -p tsconfig.desktop.json",
-        "test:unit": "node --import tsx --test --test-concurrency=1 tests/unit/*/*.ts"
+        "test:unit": "node --import tsx --test --test-concurrency=1 tests/unit/*/*.ts",
+        "test:control": "node --import tsx --test tests/unit/transport/control.test.ts",
+        "check:types": "tsc --noEmit"
     },
     "exports": {
         "./desktop": {
             "types": "./dist-desktop/types/desktop.d.ts",
             "import": "./dist-desktop/index.js"
         },
-        "./control": "./src/transport/control.ts",
-        "./desktop.css": "./dist-desktop/web.css"
+        "./control": {
+            "types": "./dist-desktop/types/transport/control.d.ts",
+            "import": "./dist-desktop/control.js"
+        },
+        "./desktop.css": "./dist-desktop/web.css",
+        "./adapters": {
+            "types": "./dist-desktop/types/desktop-adapters.d.ts",
+            "import": "./dist-desktop/adapters.js"
+        }
     }
 }

@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
  */
 export default defineConfig({
     plugins: [react()],
-    resolve: { alias: { "@veriq/web/desktop": fileURLToPath(new URL("../../web/src/desktop.ts", import.meta.url)) } },
+    resolve: {
+        alias: {
+            "@veriq/web/desktop": fileURLToPath(new URL("../../web/src/desktop.ts", import.meta.url)),
+            "@veriq/web/adapters": fileURLToPath(new URL("../../web/src/desktop-adapters.ts", import.meta.url)),
+            "@veriq/web/control": fileURLToPath(new URL("../../web/src/transport/control.ts", import.meta.url)),
+        },
+    },
     server: { host: "127.0.0.1", port: 5278, strictPort: true },
 });

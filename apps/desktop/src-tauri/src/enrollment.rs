@@ -41,13 +41,9 @@ struct Binding {
 }
 
 pub(super) fn engine() -> Result<&'static str> {
-    match (env::consts::OS, env::consts::ARCH) {
-        ("linux", "x86_64") => Ok("node24-playwright1.65.0-chromium1254-linux-x64"),
-        ("macos", "x86_64") => Ok("node24-playwright1.65.0-chromium1254-darwin-x64"),
-        ("macos", "aarch64") => Ok("node24-playwright1.65.0-chromium1254-darwin-arm64"),
-        ("windows", "x86_64") => Ok("node24-playwright1.65.0-chromium1254-win32-x64"),
-        _ => Err(DENIED),
-    }
+    veriq_worker_contract::engine::lookup(env::consts::OS, env::consts::ARCH)
+        .map(|engine| engine.id)
+        .ok_or(DENIED)
 }
 
 fn save_private(path: &Path, bytes: &[u8]) -> Result<()> {

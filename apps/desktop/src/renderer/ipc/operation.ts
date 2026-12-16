@@ -1,5 +1,5 @@
 import { requirePresent } from "@veriq/contracts/required";
-import type { CloudOperation } from "../../shared/operations.generated";
+import type { RequestOperation, DownloadOperation, StreamOperation } from "../../shared/operations.generated";
 import catalog from "../../shared/operations.generated.json";
 
 /**
@@ -7,20 +7,26 @@ import catalog from "../../shared/operations.generated.json";
  * structured parameters, and IPC messages carry no paths or headers; this matching only provides compatibility for old
  * views, and the host independently re-checks all authorization and input.
  */
-export function operation(
+type Channels = { cloud: RequestOperation; download: DownloadOperation; stream: StreamOperation };
+export function operation<C extends keyof Channels = "cloud">(
     path: string,
     method: string,
     data?: unknown,
     headers?: Record<string, string>,
-): CloudOperation {
+    channel?: C,
+): Channels[C] {
     const url = new URL("/api/v1" + path, "https://veriq.invalid");
     for (const [name, rule] of Object.entries(catalog)) {
-        if (rule.method !== method) continue;
+        if (rule.method !== method || (rule.channel === "local" ? "cloud" : rule.channel) !== (channel ?? "cloud"))
+            continue;
         const names: string[] = [];
-        const pattern = rule.path.replace(/\{([^}]+)\}/g, (_all, name: string) => {
-            names.push(name);
-            return "([^/]+)";
-        });
+        const pattern = ("adapterPath" in rule ? rule.adapterPath : rule.path).replace(
+            /\{([^}]+)\}/g,
+            (_all, name: string) => {
+                names.push(name);
+                return "([^/]+)";
+            },
+        );
         const match = new RegExp("^" + pattern + "$").exec(url.pathname);
         if (!match) continue;
         const params = Object.fromEntries(
@@ -52,7 +58,7 @@ export function operation(
             ...(data === undefined ? {} : { data }),
             ...(turn === undefined ? {} : { agentFormTurnId: turn }),
             ...(headers?.["Idempotency-Key"] ? { idempotencyKey: headers["Idempotency-Key"] } : {}),
-        } as CloudOperation;
+        } as Channels[C];
     }
     throw new Error("HOST_OPERATION_UNAVAILABLE");
 }

@@ -1,0 +1,505 @@
+{
+    "acceptNotificationInvitation": {
+        "channel": "cloud"
+    },
+    "acknowledgeNotificationAgentReply": {
+        "channel": "cloud"
+    },
+    "approveEnrollment": {
+        "channel": "local",
+        "handler": "approve_device"
+    },
+    "archiveAgentSession": {
+        "channel": "cloud"
+    },
+    "assignManualExecution": {
+        "channel": "cloud"
+    },
+    "cancelGeneration": {
+        "channel": "cloud"
+    },
+    "cancelRun": {
+        "channel": "cloud"
+    },
+    "changePassword": {
+        "channel": "cloud"
+    },
+    "checkEvidenceConnection": {
+        "channel": "cloud"
+    },
+    "closeTableQuery": {
+        "channel": "cloud"
+    },
+    "completeManualExecution": {
+        "channel": "cloud"
+    },
+    "confirmAgentTurn": {
+        "channel": "cloud"
+    },
+    "copyDataset": {
+        "channel": "cloud"
+    },
+    "createAgentSession": {
+        "channel": "cloud"
+    },
+    "createAgentTask": {
+        "channel": "cloud"
+    },
+    "createAuthAdapter": {
+        "channel": "cloud"
+    },
+    "createCredential": {
+        "channel": "cloud"
+    },
+    "createDraftTrial": {
+        "channel": "cloud",
+        "operation": "createRun",
+        "path": "/api/v1/workspaces/{workspaceId}/draft-trials",
+        "request": "DraftTrial",
+        "bodyRoute": "/api/v1/workspaces/{wid}/draft-trials"
+    },
+    "createEvidenceConnection": {
+        "channel": "cloud"
+    },
+    "createExecutionPlan": {
+        "channel": "cloud"
+    },
+    "createGlobalUser": {
+        "channel": "cloud"
+    },
+    "createProvider": {
+        "channel": "cloud"
+    },
+    "createRequirementCaseLink": {
+        "channel": "cloud"
+    },
+    "createResource": {
+        "channel": "cloud"
+    },
+    "createServiceAccount": {
+        "channel": "cloud"
+    },
+    "createTableQuery": {
+        "channel": "cloud"
+    },
+    "createTestDefect": {
+        "channel": "cloud"
+    },
+    "createWorkspace": {
+        "channel": "cloud"
+    },
+    "deleteExecutionPlan": {
+        "channel": "cloud"
+    },
+    "deleteProvider": {
+        "channel": "cloud"
+    },
+    "deleteRequirementCaseLink": {
+        "channel": "cloud"
+    },
+    "disableServiceAccount": {
+        "channel": "cloud"
+    },
+    "downloadAgentAttachment": {
+        "channel": "download"
+    },
+    "downloadDefectAttachment": {
+        "channel": "download"
+    },
+    "downloadRequirementOriginal": {
+        "channel": "download"
+    },
+    "editRequirementMarkdown": {
+        "channel": "cloud"
+    },
+    "generateDraft": {
+        "channel": "cloud"
+    },
+    "getAccount": {
+        "channel": "local",
+        "handler": "account"
+    },
+    "getAccountPreferences": {
+        "channel": "local",
+        "handler": "preferences"
+    },
+    "getAgentSession": {
+        "channel": "cloud"
+    },
+    "getAgentSettings": {
+        "channel": "cloud"
+    },
+    "getAgentTurn": {
+        "channel": "cloud"
+    },
+    "getAttemptArtifacts": {
+        "channel": "cloud"
+    },
+    "getAttemptHistory": {
+        "channel": "cloud"
+    },
+    "getCIJUnit": {
+        "channel": "cloud"
+    },
+    "getCIReport": {
+        "channel": "cloud"
+    },
+    "getDefectRepairContext": {
+        "channel": "cloud"
+    },
+    "getDraft": {
+        "channel": "cloud"
+    },
+    "getExecutionPlan": {
+        "channel": "cloud"
+    },
+    "getGeneration": {
+        "channel": "cloud"
+    },
+    "getGenerationUsage": {
+        "channel": "cloud"
+    },
+    "getJob": {
+        "channel": "cloud"
+    },
+    "getManualExecution": {
+        "channel": "cloud"
+    },
+    "getNotification": {
+        "channel": "cloud"
+    },
+    "getProvider": {
+        "channel": "cloud"
+    },
+    "getPublishedCompiledSource": {
+        "channel": "cloud"
+    },
+    "getQualityDashboard": {
+        "channel": "cloud"
+    },
+    "getReportDisplay": {
+        "channel": "cloud"
+    },
+    "getRequirementDocument": {
+        "channel": "cloud"
+    },
+    "getResource": {
+        "channel": "cloud"
+    },
+    "getResourceVersionOption": {
+        "channel": "local",
+        "handler": "recording"
+    },
+    "getRun": {
+        "channel": "cloud"
+    },
+    "getRunDatabaseEvidence": {
+        "channel": "cloud"
+    },
+    "getRunReport": {
+        "channel": "cloud"
+    },
+    "getRunReportHeader": {
+        "channel": "cloud"
+    },
+    "getRuntime": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}"
+    },
+    "getSystemAudit": {
+        "channel": "cloud"
+    },
+    "getSystemAuditOptions": {
+        "channel": "cloud"
+    },
+    "getTestDefect": {
+        "channel": "cloud"
+    },
+    "getValidationReceipt": {
+        "channel": "cloud"
+    },
+    "getVersion": {
+        "channel": "cloud"
+    },
+    "getWorkspace": {
+        "channel": "local",
+        "handler": "workspace_detail"
+    },
+    "getWorkspaceAudit": {
+        "channel": "cloud"
+    },
+    "getWorkspaceAuditOptions": {
+        "channel": "cloud"
+    },
+    "getWorkspaceRolePolicy": {
+        "channel": "cloud"
+    },
+    "importRequirementDocument": {
+        "channel": "cloud"
+    },
+    "inviteMember": {
+        "channel": "cloud"
+    },
+    "issueServiceToken": {
+        "channel": "cloud"
+    },
+    "issueUserResetLink": {
+        "channel": "cloud"
+    },
+    "listAccountSessions": {
+        "channel": "cloud"
+    },
+    "listAgentSessions": {
+        "channel": "cloud"
+    },
+    "listAgentTasks": {
+        "channel": "cloud"
+    },
+    "listAgentTurns": {
+        "channel": "cloud"
+    },
+    "listAuthAdapters": {
+        "channel": "cloud"
+    },
+    "listCompiledSourceFiles": {
+        "channel": "cloud"
+    },
+    "listCredentials": {
+        "channel": "cloud"
+    },
+    "listDatasetCopySources": {
+        "channel": "cloud"
+    },
+    "listDependents": {
+        "channel": "cloud"
+    },
+    "listEvidenceConnections": {
+        "channel": "cloud"
+    },
+    "listExecutionPlans": {
+        "channel": "cloud"
+    },
+    "listGenerations": {
+        "channel": "cloud"
+    },
+    "listGlobalUsers": {
+        "channel": "cloud"
+    },
+    "listInvitations": {
+        "channel": "cloud"
+    },
+    "listManualExecutions": {
+        "channel": "cloud"
+    },
+    "listMembers": {
+        "channel": "cloud"
+    },
+    "listNotifications": {
+        "channel": "cloud"
+    },
+    "listProviders": {
+        "channel": "cloud"
+    },
+    "listRequirementCaseLinks": {
+        "channel": "cloud"
+    },
+    "listRequirementDocuments": {
+        "channel": "cloud"
+    },
+    "listResourceVersionOptions": {
+        "channel": "local",
+        "handler": "recording"
+    },
+    "listResources": {
+        "channel": "cloud"
+    },
+    "listRunDiagnostics": {
+        "channel": "cloud"
+    },
+    "listRunReportArtifacts": {
+        "channel": "cloud"
+    },
+    "listRunReportCases": {
+        "channel": "cloud"
+    },
+    "listRuns": {
+        "channel": "cloud"
+    },
+    "listRuntimes": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices"
+    },
+    "listServiceAccounts": {
+        "channel": "cloud"
+    },
+    "listServiceTokens": {
+        "channel": "cloud"
+    },
+    "listTestDefectExecutionOptions": {
+        "channel": "cloud"
+    },
+    "listTestDefects": {
+        "channel": "cloud"
+    },
+    "listVersions": {
+        "channel": "cloud"
+    },
+    "listWorkspaces": {
+        "channel": "local",
+        "handler": "workspaces"
+    },
+    "markAllNotificationsRead": {
+        "channel": "cloud"
+    },
+    "markNotificationRead": {
+        "channel": "cloud"
+    },
+    "previewAiContext": {
+        "channel": "cloud"
+    },
+    "previewExecutionPlanMatrix": {
+        "channel": "cloud"
+    },
+    "previewHttpDataset": {
+        "channel": "cloud"
+    },
+    "previewResourceValidation": {
+        "channel": "cloud"
+    },
+    "previewTableImport": {
+        "channel": "cloud"
+    },
+    "publishResource": {
+        "channel": "cloud"
+    },
+    "putAttachmentChunk": {
+        "channel": "cloud"
+    },
+    "putWorkspaceRolePolicy": {
+        "channel": "cloud"
+    },
+    "queryTableRows": {
+        "channel": "cloud"
+    },
+    "recordManualStep": {
+        "channel": "cloud"
+    },
+    "removeMember": {
+        "channel": "cloud",
+        "request": "MemberRemoval",
+        "bodyRoute": "/api/v1/workspaces/{wid}/members/{id}"
+    },
+    "renameAgentSession": {
+        "channel": "cloud"
+    },
+    "renameWorkspace": {
+        "channel": "cloud"
+    },
+    "replaceTableQuery": {
+        "channel": "cloud"
+    },
+    "reviewGeneration": {
+        "channel": "cloud"
+    },
+    "revokeAccountSession": {
+        "channel": "cloud"
+    },
+    "revokeAccountSessions": {
+        "channel": "cloud"
+    },
+    "revokeAuthAdapter": {
+        "channel": "cloud"
+    },
+    "revokeCredential": {
+        "channel": "cloud"
+    },
+    "revokeInvitation": {
+        "channel": "cloud"
+    },
+    "revokeRuntime": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/revoke"
+    },
+    "revokeServiceToken": {
+        "channel": "cloud"
+    },
+    "revokeUserSessions": {
+        "channel": "cloud"
+    },
+    "rotateCredential": {
+        "channel": "cloud"
+    },
+    "stopAgentTask": {
+        "channel": "cloud"
+    },
+    "streamAgentTurn": {
+        "channel": "stream"
+    },
+    "streamRunReport": {
+        "channel": "stream"
+    },
+    "submitAgentTurn": {
+        "channel": "cloud"
+    },
+    "submitUiAudit": {
+        "channel": "cloud"
+    },
+    "subscribeNotificationInbox": {
+        "channel": "stream"
+    },
+    "testProvider": {
+        "channel": "cloud"
+    },
+    "triggerExecutionPlan": {
+        "channel": "cloud"
+    },
+    "updateAccountPreferences": {
+        "channel": "local",
+        "handler": "preferences"
+    },
+    "updateAgentSettings": {
+        "channel": "cloud"
+    },
+    "updateDraft": {
+        "channel": "cloud"
+    },
+    "updateEvidenceConnection": {
+        "channel": "cloud"
+    },
+    "updateExecutionPlan": {
+        "channel": "cloud"
+    },
+    "updateGlobalUser": {
+        "channel": "cloud"
+    },
+    "updateMember": {
+        "channel": "cloud"
+    },
+    "updateProvider": {
+        "channel": "cloud"
+    },
+    "updateResource": {
+        "channel": "cloud"
+    },
+    "updateRuntimeCredentialDelivery": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/credential-delivery"
+    },
+    "updateRuntimeGrants": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/grants"
+    },
+    "updateRuntimeTrust": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}/trust"
+    },
+    "updateTestDefect": {
+        "channel": "cloud"
+    },
+    "validateResource": {
+        "channel": "cloud"
+    },
+    "verifyRunDatabaseEvidenceV2": {
+        "channel": "cloud"
+    }
+}

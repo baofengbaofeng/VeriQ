@@ -64,14 +64,16 @@ export async function start(origin, headless = false, trustedFixture = false) {
         const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
         const page = await context.newPage();
         let navigation = 0;
+        let frozen = false;
         const events = [],
             steps = [];
         function emit(payload) {
+            if (frozen) return;
             if (events.length >= 500) throw Error("QUEUE_LIMIT");
             events.push({ ...payload, id: randomUUID(), navigation });
         }
         function step(body, payload) {
-            if (steps.length >= 500 || events.length >= 500) return;
+            if (frozen || steps.length >= 500 || events.length >= 500) return;
             steps.push(body);
             emit(payload);
         }
@@ -104,7 +106,7 @@ export async function start(origin, headless = false, trustedFixture = false) {
             origin,
             observe,
             (event) => {
-                if (events.length >= 500) return;
+                if (frozen || events.length >= 500) return;
                 if (event.type === "annotation-action" && ["click", "fill"].includes(event.action)) {
                     const css = event.candidates.find((c) => c.locator.by === "css" && c.matches === 1);
                     if (css && steps.length < 500) steps.push({ action: event.action, selector: css.locator.value });
@@ -153,12 +155,16 @@ export async function start(origin, headless = false, trustedFixture = false) {
         };
         return {
             page,
-            navigate,
+            prepare() {
+                frozen = true;
+            },
+            navigate: async (path) => (frozen ? { denied: true } : navigate(path)),
             close: () => browser.close(),
             poll: () => events.splice(0, 16),
-            choose: observer.choose,
+            choose: async (...args) => (frozen ? { denied: true } : observer.choose(...args)),
             get: observer.get,
             async mode(next) {
+                if (frozen) return { denied: true };
                 if (!["paused", "annotate", "record"].includes(next)) throw Error("MODE_DENIED");
                 await observer.mode(next);
                 const location = steps.findLast((item) => item.action === "goto");

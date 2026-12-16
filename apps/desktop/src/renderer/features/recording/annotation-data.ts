@@ -1,5 +1,5 @@
 import { requirePresent } from "@veriq/contracts/required";
-import type { ResourceDocumentV1 } from "@veriq/contracts";
+import { writableDatasetField, type ResourceDocumentV1 } from "@veriq/contracts";
 import type { RecordingCandidate, RecordingTable } from "../../../shared/recording";
 import type { RecordingDraft } from "./draft-model";
 import type { PublishedVersion } from "./workspace-data";
@@ -32,12 +32,20 @@ export function tableColumnKeys(columns: string[]): string[] {
     const keys = new Set<string>();
     return columns.map((header, index) => {
         const text = header.trim();
+        const fallback = `column_${index + 1}`;
         const base =
-            /^[A-Za-z_][A-Za-z0-9_]{0,140}$/.test(text) && !Object.hasOwn(Object.prototype, text)
+            /^\w+$/.test(text) && !Object.hasOwn(Object.prototype, text) && writableDatasetField(text)
                 ? text
-                : `column_${index + 1}`;
+                : fallback;
         let key = base;
-        for (let suffix = 2; keys.has(key); suffix++) key = `${base}_${suffix}`;
+        for (let suffix = 2; keys.has(key); suffix++) {
+            key = `${base}_${suffix}`;
+            if (!writableDatasetField(key)) {
+                key = fallback;
+                for (let n = 2; keys.has(key); n++) key = `${fallback}_${n}`;
+                break;
+            }
+        }
         keys.add(key);
         return key;
     });

@@ -36,10 +36,15 @@ test("separate Chromium masks all fills and generates a replayable draft", async
             ["navigation", "location", "fill-pending", "click"],
         );
         const replay = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
-        await recorder.mode("paused");
+        recorder.prepare();
+        recorder.prepare();
+        assert.deepEqual(await recorder.mode("record"), { denied: true });
+        assert.deepEqual(await recorder.navigate("/"), { denied: true });
+        assert.deepEqual(await recorder.choose("id", "click"), { denied: true });
         await replay.default({ page: recorder.page, data: { input1: "bound-value" } });
         assert.equal(await recorder.page.locator("button").textContent(), "bound-value");
         assert.deepEqual(recorder.poll(), []);
+        assert.equal(recorder.source(), source);
     } finally {
         await recorder?.close();
         server.close();

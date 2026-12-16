@@ -2125,6 +2125,7 @@ test("AI usage and history share period controls while pagination changes only t
         expect(reads.at(-1)?.get("page")).toBe("1");
         expect(usageReads.at(-1)?.has("page")).toBe(false);
         expect(usageReads.at(-1)?.has("size")).toBe(false);
+        if (filter === "24H") await expect(usage).toContainText("24 UTC hourly intervals including the current hour");
     }
     await expect(table.getByText("History caller", { exact: true })).toHaveCount(0);
     await page.locator(".vq-data-table").getByRole("button", { name: "All", exact: true }).click();
@@ -2764,3 +2765,156 @@ test("AI unresolved progress is dismissed when its workspace view leaves", async
     await expect(page).toHaveURL(/\/account$/);
     await expect(result).toHaveCount(0);
 });
+
+test("plan triggers retry an ambiguous receipt after another plan and reload", async ({ page }) => {
+    await consoleFixture(page, "en", "EXECUTOR");
+    const plans = ["alpha", "beta"].map((name) => ({
+        id: crypto.randomUUID(),
+        name,
+        overlapPolicy: "QUEUE",
+        revision: 1,
+        archived: false,
+    }));
+    await page.route("**/execution-plans?*", (route) => route.fulfill({ json: pageData(plans) }));
+    const keys: string[] = [];
+    const runs = new Map<string, string>();
+    await page.route("**/execution-plans/*/trigger", (route) => {
+        const key = route.request().headers()["idempotency-key"];
+        expect(key).toBeTruthy();
+        keys.push(key);
+        if (!runs.has(key)) runs.set(key, crypto.randomUUID());
+        if (keys.length === 1) return route.abort();
+        return route.fulfill({ json: { runId: runs.get(key), decision: "ENQUEUED" } });
+    });
+    await page.route("**/api/v1/workspaces/*/runs/*", (route) =>
+        route.fulfill({ json: { state: "FINISHED", source: "MANUAL" } }),
+    );
+    await page.goto("/execution-plans");
+    const action = (name: string, button = "Trigger") =>
+        page.getByRole("row").filter({ hasText: name }).getByRole("button", { name: button, exact: true });
+    await action("alpha").click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Create plan", exact: true })).toHaveCount(0);
+    await action("beta").click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Trigger status" })).toBeVisible();
+    plans[0].revision++;
+    await page.reload();
+    await action("alpha", "Retry this trigger").click();
+    await expect(page.getByText(/This plan has changed/)).toBeVisible();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Trigger status" })).toContainText(requirePresent(runs.get(keys[0])));
+    expect(keys[2]).toBe(keys[0]);
+    expect(runs.size).toBe(2);
+    await page.keyboard.press("Escape");
+    await action("alpha").click();
+    await expect.poll(() => runs.size).toBe(3);
+});
+
+test("plan choices request one eligible device page and retain selected IDs on jumps", async ({ page }) => {
+    await consoleFixture(page);
+    const reads: URLSearchParams[] = [];
+    const pageOne = crypto.randomUUID(),
+        pageLast = crypto.randomUUID();
+    await page.route("**/devices?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params);
+        const number = Number(params.get("page"));
+        const row = number === 1 ? { runtimeId: pageOne, name: "First" } : { runtimeId: pageLast, name: "Last" };
+        return route.fulfill({
+            json: {
+                page: number,
+                size: 10,
+                total: params.get("ids") ? 1 : 1001,
+                items: [{ ...row, trustStatus: "MANAGED" }],
+            },
+        });
+    });
+    await page.goto("/execution-plans");
+    await page.getByRole("button", { name: "Create plan", exact: true }).click();
+    const plan = page.getByRole("dialog", { name: "Create plan" });
+    await plan.getByRole("checkbox", { name: "Select execution device First" }).check();
+    expect(reads).toHaveLength(1);
+    await plan.getByRole("button", { name: "Last page", exact: true }).click();
+    await plan.getByRole("checkbox", { name: "Select execution device Last" }).check();
+    await expect(plan.getByRole("checkbox", { name: "Remove First" })).toBeChecked();
+    expect(reads.filter((p) => !p.has("ids")).map((p) => p.get("page"))).toEqual(["1", "101"]);
+    expect(reads.every((p) => p.get("purpose") === "PLAN")).toBe(true);
+    expect(reads.filter((p) => p.has("ids")).map((p) => p.get("ids"))).toEqual([pageOne]);
+    await plan.getByRole("checkbox", { name: "Remove First" }).click();
+    await expect(plan.getByRole("checkbox", { name: "Select execution device Last" })).toBeChecked();
+});
+
+test("token history resolves visible plans in bounded batches across accounts' tokens", async ({ page }) => {
+    await consoleFixture(page);
+    const account = { id: crypto.randomUUID(), name: "QA", disabled: false };
+    const ids = Array.from({ length: 102 }, () => crypto.randomUUID()).sort();
+    const tokens = [ids.slice(0, 100), ids.slice(99)].map((planIds) => ({
+        id: crypto.randomUUID(),
+        purpose: "EXECUTION",
+        operations: [],
+        planIds,
+        expiresAt: "2099-02-01T00:00:00Z",
+        consumed: false,
+        revoked: false,
+    }));
+    const batches: string[][] = [];
+    await page.route("**/service-accounts?*", (route) => route.fulfill({ json: pageData([account]) }));
+    await page.route("**/tokens?*", (route) => route.fulfill({ json: pageData(tokens) }));
+    await page.route("**/execution-plans?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const batch = params.get("ids")?.split(",");
+        if (!batch) return route.fulfill({ json: pageData() });
+        expect(params.has("purpose")).toBe(false);
+        expect(Number(params.get("size"))).toBe(batch.length);
+        batches.push(batch);
+        return route.fulfill({
+            json: pageData(
+                batch
+                    .filter((id) => id !== ids[1])
+                    .map((id) => ({ id, name: "History " + ids.indexOf(id), archived: true })),
+            ),
+        });
+    });
+    await page.goto("/execution-plans");
+    await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
+    await page.getByRole("button", { name: "Manage service tokens", exact: true }).click();
+    await expect(page.getByText("History 101", { exact: true })).toBeVisible();
+    await expect(page.getByText("History 1", { exact: true })).toHaveCount(0);
+    expect(batches.map((batch) => batch.length)).toEqual([50, 50, 2]);
+    expect(batches.flat()).toEqual(ids);
+});
+
+for (const theme of ["light", "dark"]) {
+    test(`workspace dialog buttons retain focus, form behavior and retry keys (${theme})`, async ({ page }) => {
+        await consoleFixture(page);
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
+        const keys: string[] = [];
+        await page.route("**/api/v1/workspaces", (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            keys.push(route.request().postDataJSON().requestId);
+            return route.abort();
+        });
+        await page.goto("/account");
+        const trigger = page.getByRole("button", { name: "Add workspace", exact: true });
+        await expect(trigger).toHaveAttribute("type", "button");
+        await trigger.press("Enter");
+        const form = page.getByRole("dialog", { name: "Add workspace", exact: true });
+        const submit = form.getByRole("button", { name: "Create Workspace", exact: true });
+        await expect(submit).toHaveAttribute("type", "submit");
+        await expect(submit).not.toHaveAttribute("data-vq-icon-only");
+        await form.getByRole("textbox", { name: "Key", exact: true }).fill("demo");
+        for (const name of ["First", "First", "Second"]) {
+            await form.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+            await submit.press("Enter");
+            await page.getByRole("button", { name: "OK", exact: true }).click();
+        }
+        expect(keys).toHaveLength(3);
+        expect(keys[0]).toBeTruthy();
+        expect(keys[0]).toBe(keys[1]);
+        expect(keys[0]).not.toBe(keys[2]);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+    });
+}

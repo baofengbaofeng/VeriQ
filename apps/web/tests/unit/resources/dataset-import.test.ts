@@ -6,6 +6,7 @@ import {
     formJson,
     parseDatasetImport,
     parseDatasetSpreadsheet,
+    renameDatasetImportField,
 } from "../../../src/features/resources/datasets/dataset-import";
 
 const dataset: DatasetV2 = {
@@ -843,4 +844,37 @@ test("form snapshots copy ordinary values and retain safe reserved-key fields", 
     assert.equal(Object.hasOwn(safe.nested, "__proto__"), true);
     assert.equal(Object.getOwnPropertyDescriptor(safe.nested, "__proto__")?.value.label, "kept");
     assert.equal(Object.getPrototypeOf(source.nested), Object.prototype);
+});
+
+test("field writes reject overlong columns at the source while keeping 160-character row keys", () => {
+    const field = "a".repeat(100);
+    const key = "b".repeat(160);
+    const empty: DatasetV2 = { ...dataset, fields: {} };
+    const valid = parseDatasetImport("JSON", JSON.stringify([{ key, values: { [field]: "ok" } }]), empty);
+    assert.deepEqual(valid.issues, []);
+    assert.equal(valid.rows[0]?.key, key);
+    const long = field + "z";
+    for (const result of [
+        parseDatasetSpreadsheet([[long], ["bad"]], empty),
+        parseDatasetImport("CSV", long + "\nbad", empty),
+        parseDatasetImport("JSON", JSON.stringify([{ [long]: 1 }]), empty),
+        parseDatasetImport("JSON", JSON.stringify([{ key, values: { [long]: 1 } }]), empty),
+    ]) {
+        assert.deepEqual(result.issues[0], { row: 1, field: long, code: "FIELD_NAME_TOO_LONG" });
+        assert.deepEqual(result.rows, []);
+    }
+});
+
+test("renaming a mapped field checks the destination before rewriting values", () => {
+    const initial: DatasetV2 = { ...dataset, fields: {} };
+    const result = parseDatasetImport("CSV", "label\nvalue", initial);
+    assert.deepEqual(result.issues, []);
+    const before = structuredClone(result);
+    const field = "a".repeat(100);
+    assert.equal(renameDatasetImportField(result, {}, "label", field + "z"), undefined);
+    assert.deepEqual(result, before);
+    const renamed = renameDatasetImportField(result, {}, "label", field);
+    assert.deepEqual(renamed?.rows[0]?.values, { [field]: "value" });
+    assert.deepEqual(renamed?.plan?.columns[0], { header: "label", field, type: "string" });
+    assert.deepEqual(result, before);
 });

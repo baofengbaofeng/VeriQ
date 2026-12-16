@@ -77,6 +77,9 @@ export interface HostTransport {
     binary(path: string, signal?: AbortSignal): Promise<Response>;
 }
 let hostTransport: HostTransport | undefined;
+export function usesHostTransport() {
+    return !!hostTransport;
+}
 const streamOwners = new WeakMap<Response, { owner: number; signal: AbortSignal }>();
 /**
  * Host transport for shared views may be initialized only once; the desktop build entry installs the

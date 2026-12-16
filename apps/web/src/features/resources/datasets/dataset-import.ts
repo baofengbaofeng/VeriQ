@@ -1,5 +1,7 @@
 import {
     canonicalBytes,
+    datasetFieldNameLimit,
+    writableDatasetField,
     validateSchema,
     validateDataset,
     valueType,
@@ -57,7 +59,7 @@ export function renameDatasetImportField(
     previous: string,
     name: string,
 ): DatasetImportResult | undefined {
-    if (result.issues.length || validateSchema("Key", name).length) return;
+    if (result.issues.length || !writableDatasetField(name)) return;
     const fields = result.plan?.fields ?? existingFields;
     const columns = datasetImportColumns(result.plan, fields);
     if (!Object.hasOwn(fields, previous) || !columns.some(({ field }) => field === previous)) return;
@@ -199,9 +201,11 @@ function mapColumns(names: readonly ExcelCell[], metadata: string[], issues: Dat
         const qualified = name.startsWith("values.");
         const raw = meta ? name : name.replace(/^values\./u, "");
         const normalized = raw.trim().replace(/\s+/gu, "_");
-        const field = validateSchema("Key", normalized).length ? `column_${index + 1}` : normalized;
+        const field = writableDatasetField(normalized) ? normalized : `column_${index + 1}`;
         const seen = meta ? metaSeen : fieldsSeen;
         if (!raw.trim()) issues.push({ row, field: header || field, code: "INVALID_COLUMN_NAME" });
+        else if (normalized.length > datasetFieldNameLimit)
+            issues.push({ row, field: header, code: "FIELD_NAME_TOO_LONG" });
         else if (headersSeen.has(name) || seen.has(field)) issues.push({ row, field, code: "DUPLICATE_COLUMN" });
         headersSeen.add(name);
         seen.add(field);
@@ -580,9 +584,11 @@ function jsonAlias(value: unknown) {
  * the contract-required row structure from explicit or inferred metadata.
  */
 function flatJsonRows(rows: unknown[], shape: DatasetV2["shape"], issues: DatasetImportIssue[]) {
-    const headers = new Set<string>();
-    for (const row of rows) if (isJsonRecord(row)) for (const key of Object.keys(row)) headers.add(key);
-    const columns = mapColumns([...headers], rowMetadata[shape], issues);
+    const headers = new Map<string, number>();
+    for (const [i, row] of rows.entries())
+        if (isJsonRecord(row)) for (const key of Object.keys(row)) if (!headers.has(key)) headers.set(key, i + 1);
+    const columns = mapColumns([...headers.keys()], rowMetadata[shape], issues);
+    for (const issue of issues) issue.row = headers.get(issue.field) ?? issue.row;
     const keyColumn = columns[keySource(columns)];
     const parentColumn = shape === "TREE" ? columns[parentSource(columns)] : undefined;
     const orderColumn = columns.find(({ meta, field }) => meta && field === "order");
@@ -623,7 +629,7 @@ function flatJsonRows(rows: unknown[], shape: DatasetV2["shape"], issues: Datase
     return { rows: normalized, business, rowKey, tree };
 }
 
-type JsonFieldEvidence = { type?: DataFieldV2["type"]; present: number; nullable: boolean };
+type JsonFieldEvidence = { row: number; type?: DataFieldV2["type"]; present: number; nullable: boolean };
 
 /**
  * Count only actually provided properties to identify required and nullable fields; type conflicts fall back to
@@ -631,10 +637,10 @@ type JsonFieldEvidence = { type?: DataFieldV2["type"]; present: number; nullable
  */
 function jsonFieldEvidence(rows: unknown[]) {
     const observed = new Map<string, JsonFieldEvidence>();
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
         if (!isJsonRecord(row) || !isJsonRecord(row.values)) continue;
         for (const [key, value] of Object.entries(row.values)) {
-            const evidence = observed.get(key) ?? { present: 0, nullable: false };
+            const evidence = observed.get(key) ?? { row: index + 1, present: 0, nullable: false };
             evidence.present++;
             const type = valueType(value);
             if (type === "null") evidence.nullable = true;
@@ -684,9 +690,14 @@ function jsonRows(rows: unknown, dataset: DatasetV2, issues: DatasetImportIssue[
     const observed = jsonFieldEvidence(normalized);
     const fields = { ...dataset.fields };
     const inferred = new Map<string, DataFieldV2>();
-    for (const [key, { type, nullable, present }] of observed)
-        if (!Object.hasOwn(fields, key) && !validateSchema("Key", key).length)
+    for (const [key, { row, type, nullable, present }] of observed) {
+        if (key.length > datasetFieldNameLimit) {
+            issues.push({ row, field: key, code: "FIELD_NAME_TOO_LONG" });
+            if (issues.length >= issueLimit) break;
+        } else if (!Object.hasOwn(fields, key) && writableDatasetField(key))
             inferred.set(key, { type: type ?? "string", required: present === rows.length, nullable });
+    }
+    if (issues.length) return { rows: [] };
     if (!flat && !inferred.size) return { rows };
 
     const removedStarter = isBlankStarter(dataset) && inferred.size > 0 && !observed.has("name");

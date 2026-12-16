@@ -25,13 +25,13 @@ const ALLOWED: &[&str] = &[
     "createAgentTask",
     "createAuthAdapter",
     "createCredential",
+    "createDraftTrial",
     "createEvidenceConnection",
     "createExecutionPlan",
     "createGlobalUser",
     "createProvider",
     "createRequirementCaseLink",
     "createResource",
-    "createRun",
     "createServiceAccount",
     "createTableQuery",
     "createTestDefect",
@@ -163,6 +163,7 @@ const ALLOWED: &[&str] = &[
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Rule {
+    channel: String,
     method: String,
     path: String,
     kind: String,
@@ -180,11 +181,20 @@ struct Rules {
 fn rules() -> Option<Rules> {
     let mut catalog: BTreeMap<String, Rule> =
         serde_json::from_str(include_str!("../../src/shared/operations.generated.json")).ok()?;
-    // The recorder may submit a validated trial. The publication endpoint
-    // has a different request type and is not exposed through this command.
-    catalog.get_mut("createRun")?.path = "/api/v1/workspaces/{workspaceId}/draft-trials".into();
-    catalog.retain(|op, _| ALLOWED.binary_search(&op.as_str()).is_ok());
-    if catalog.len() != ALLOWED.len() {
+    catalog.retain(|_, rule| matches!(rule.channel.as_str(), "cloud" | "stream"));
+    if catalog.len() != ALLOWED.len()
+        || catalog
+            .keys()
+            .any(|name| ALLOWED.binary_search(&name.as_str()).is_err())
+    {
+        return None;
+    }
+    let trial = catalog.get("createDraftTrial")?;
+    if trial.path != "/api/v1/workspaces/{workspaceId}/draft-trials"
+        || trial.request.as_deref() != Some("DraftTrial")
+        || trial.method != "POST"
+        || !trial.idempotency
+    {
         return None;
     }
     let mut schema: Value =
@@ -225,10 +235,9 @@ fn rules() -> Option<Rules> {
             props["data"] = json!({"$ref":format!("#/$defs/api_{name}")});
         }
         let workspace_route = match op.as_str() {
-            "createRun" => Some("/api/v1/workspaces/{wid}/draft-trials"),
             "createWorkspace" => Some("/api/v1/workspaces"),
             "renameWorkspace" => Some("/api/v1/workspaces/{wid}"),
-            "updateMember" | "removeMember" => Some("/api/v1/workspaces/{wid}/members/{id}"),
+            "updateMember" => Some("/api/v1/workspaces/{wid}/members/{id}"),
             _ => None,
         };
         if let Some(route) = workspace_route {
@@ -392,7 +401,17 @@ impl Operation {
     }
     fn validate(&mut self, stream: bool) -> Result<Validated> {
         let rules = RULES.as_ref().ok_or("HOST_SCHEMA_UNAVAILABLE")?;
+        if self.operation == "createRun" {
+            self.operation = "createDraftTrial".into();
+        }
         let rule = rules.catalog.get(&self.operation).ok_or(DENIED)?;
+        let requires_stream = matches!(
+            self.operation.as_str(),
+            "streamAgentTurn" | "streamRunReport" | "subscribeNotificationInbox"
+        );
+        if requires_stream != stream || rule.channel != if stream { "stream" } else { "cloud" } {
+            return Err(DENIED);
+        }
         let kind = match (stream, self.operation.as_str()) {
             (true, _) => "stream",
             (false, "getPublishedCompiledSource") => "source",
@@ -403,7 +422,7 @@ impl Operation {
             return Err(DENIED);
         }
         if rule.ids.len() != self.params.len()
-            || (rule.request.is_some() || self.operation == "removeMember") != self.data.is_some()
+            || rule.request.is_some() != self.data.is_some()
             || rule.idempotency != self.idempotency_key.is_some()
         {
             return Err(INVALID);
@@ -421,7 +440,7 @@ impl Operation {
                 return Err(INVALID);
             }
         }
-        let mut path = rule.path.replace("/runtimes", "/devices");
+        let mut path = rule.path.clone();
         for key in &rule.ids {
             let v = path_key(key, self.params.get(key).ok_or(INVALID)?)?;
             path = path.replace(&format!("{{{key}}}"), v);
@@ -471,7 +490,7 @@ impl Operation {
         {
             return Err(INVALID);
         }
-        if self.operation == "createRun" {
+        if self.operation == "createDraftTrial" {
             uuid(self.idempotency_key.as_deref().ok_or(INVALID)?)?;
         }
         if let Some(id) = &self.agent_form_turn_id {
@@ -618,7 +637,7 @@ mod tests {
         let rules = RULES.as_ref().unwrap();
         assert_eq!(rules.catalog.len(), 150);
         for (name, rule) in &rules.catalog {
-            let path = rule.path.replace("/runtimes", "/devices");
+            let path = rule.path.clone();
             assert!(path.starts_with("/api/v1/"));
             assert_eq!(path.matches('{').count(), rule.ids.len());
             for key in &rule.ids {
@@ -706,6 +725,34 @@ mod tests {
         }
     }
     #[test]
+    fn requirement_locations_and_mixed_attachments_follow_host_validation() {
+        let t = target();
+        let mut link = json!({"operation":"createRequirementCaseLink","params":{"workspaceId":t.selected,"documentId":key()},
+            "data":{"caseVersionId":key(),"location":{"line":25001}}});
+        assert!(build(&t, link.clone(), false).is_ok());
+        for n in [json!(0), json!(-1), json!(1.5)] {
+            link["data"]["location"]["line"] = n;
+            assert!(build(&t, link.clone(), false).is_err());
+        }
+        let mut import = json!({"operation":"importRequirementDocument","params":{"workspaceId":t.selected},
+            "data":{"requestId":key(),"title":"Rules","key":"RULE","files":[
+            {"name":"rules.md","mediaType":"text/markdown","dataBase64":"eA=="},
+            {"name":"extra.md","mediaType":"text/markdown","uploadId":key(),"sha256":"a".repeat(64)}]}});
+        for n in [180, 181, 255, 256] {
+            import["data"]["files"][1]["name"] = json!(format!("{}.md", "界".repeat(n - 3)));
+            assert_eq!(build(&t, import.clone(), false).is_ok(), n <= 255);
+        }
+        import["data"]["files"][1]["name"] = json!("extra.md");
+        for (field, value) in [("title", " "), ("key", "lower")] {
+            let mut invalid = import.clone();
+            invalid["data"][field] = json!(value);
+            assert!(build(&t, invalid, false).is_err());
+        }
+        import["data"]["files"][1]["dataBase64"] = json!("eA==");
+        assert!(build(&t, import, false).is_err());
+    }
+
+    #[test]
     fn recorder_can_only_submit_validated_trials() {
         let t = target();
         let mut command = json!({"operation":"createRun","params":{"workspaceId":t.selected},"data":{
@@ -715,6 +762,30 @@ mod tests {
         command["idempotencyKey"] = json!(key());
         let req = build(&t, command.clone(), false).unwrap();
         assert!(req.url().path().ends_with("/draft-trials"));
+        command["operation"] = json!("createDraftTrial");
+        assert!(
+            build(&t, command.clone(), false)
+                .unwrap()
+                .url()
+                .path()
+                .ends_with("/draft-trials")
+        );
+        for (field, value) in [
+            ("browsers", json!(["firefox"])),
+            ("dataRowKeys", json!(["a", "a"])),
+            ("dataRowKeys", json!([])),
+            (
+                "dataRowKeys",
+                json!((0..101).map(|i| format!("row{i}")).collect::<Vec<_>>()),
+            ),
+        ] {
+            let mut invalid = command.clone();
+            invalid["data"][field] = value;
+            assert!(build(&t, invalid, false).is_err());
+        }
+        let mut invalid = command.clone();
+        invalid["idempotencyKey"] = json!("invalid");
+        assert!(build(&t, invalid, false).is_err());
         command["data"]["publicationId"] = json!(key());
         assert!(build(&t, command, false).is_err());
     }

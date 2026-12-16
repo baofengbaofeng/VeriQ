@@ -7,7 +7,7 @@ import { Button as HoverTrigger, Tooltip as HoverPanel, TooltipTrigger } from "r
 import { Navigate, useNavigate } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
-import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
+import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
 import { Button, Field, FileInput, Input, Tooltip } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { IconButton } from "../../components/Button";
@@ -563,7 +563,8 @@ function selectionError(files: File[]) {
     if (files.length > attachmentBatchCount) return "Select at most 10 requirement files.";
     if (files.some((file) => !file.size || file.size > attachmentFileBytes))
         return "Each file must be nonempty and no larger than 10 MiB.";
-    if (files.some((file) => [...file.name].length > 180)) return "Use filenames of at most 180 characters.";
+    if (files.some((file) => [...file.name].length > attachmentNameCharacters))
+        return "Use filenames of at most 255 characters.";
     if (files.some((file) => !fileType(file.name))) return "Select Markdown, Excel, Word or XMind files.";
     return "";
 }

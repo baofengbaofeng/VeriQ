@@ -14,7 +14,12 @@ export type Runtime = Schemas["RuntimeDTO"];
 
 async function listRuntimes(
     ws: string,
-    options?: PageQuery & { excludeStatus?: Runtime["status"]; includeRevoked?: boolean },
+    options?: PageQuery & {
+        excludeStatus?: Runtime["status"];
+        includeRevoked?: boolean;
+        purpose?: "PLAN";
+        ids?: string;
+    },
     signal?: AbortSignal,
 ) {
     return request<Schemas["RuntimeDTOPageEnvelope"]["data"]>(
@@ -46,18 +51,6 @@ export const runtimeApi = {
             signal,
         ),
     list: listRuntimes,
-    listAll: async (ws: string, signal: AbortSignal) => {
-        const devices: Runtime[] = [];
-        let page = 1;
-        let totalPages: number;
-        do {
-            const result = await listRuntimes(ws, { page, size: 100 }, signal);
-            devices.push(...result.items);
-            totalPages = result.totalPages;
-            page += 1;
-        } while (page <= totalPages);
-        return devices;
-    },
     inspect: (userCode: string, signal?: AbortSignal) =>
         request<Schemas["EnrollmentPreview"]>("/runtime/enrollments/inspect", "POST", { userCode }, signal),
     approve: (id: string, data: Schemas["EnrollmentApprove"], signal?: AbortSignal) =>

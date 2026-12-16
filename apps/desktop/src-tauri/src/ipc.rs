@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use uuid::Uuid;
+use veriq_desktop_contract::agent_reply;
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
 #[serde(deny_unknown_fields)]
@@ -166,7 +167,7 @@ async fn roundtrip(socket: &mut tokio::io::BufReader<Socket>, line: &[u8]) -> Re
         .map_err(|_| "AGENT_OFFLINE")?;
     let mut bytes = Vec::new();
     socket
-        .take(65536)
+        .take(agent_reply::MAX_FRAME as u64)
         .read_until(b'\n', &mut bytes)
         .await
         .map_err(|_| "AGENT_OFFLINE")?;
@@ -176,7 +177,7 @@ async fn roundtrip(socket: &mut tokio::io::BufReader<Socket>, line: &[u8]) -> Re
     if bytes.last() != Some(&b'\n') || !socket.buffer().is_empty() {
         return Err("AGENT_INVALID");
     }
-    serde_json::from_slice(&bytes).map_err(|_| "AGENT_INVALID")
+    agent_reply::frame(&bytes).map_err(|error| error.code())
 }
 // This command is intentionally absent from the renderer-facing Command enum.
 // A successful IPC reply alone does not establish that the profile is idle.
@@ -250,19 +251,12 @@ async fn shutdown(
             "user":scope.user,"device":scope.device,"workspace":scope.workspace}))
         .map_err(|_| FAILED)?;
         line.push(b'\n');
-        if line.len() > 65536 {
+        if line.len() > agent_reply::MAX_FRAME {
             return Err(FAILED);
         }
-        let reply = roundtrip(&mut socket, &line).await?;
-        let data = &reply["data"];
-        if reply["v"] != 1
-            || reply["id"] != id
-            || reply["ok"] != true
-            || data["stopped"] != true
-            || data["user"] != scope.user
-            || data["workspace"] != scope.workspace
-            || data["device"] != scope.device
-        {
+        let reply = roundtrip(&mut socket, &line).await.map_err(|_| FAILED)?;
+        let data = verified_data(reply, &id, scope).map_err(|_| FAILED)?;
+        if data["stopped"] != true {
             return Err(FAILED);
         }
         let backup = if maintenance {
@@ -308,6 +302,7 @@ async fn exchange(
     id: &str,
     mut payload: Value,
     expected: Option<&str>,
+    sending: &mut bool,
 ) -> Result<Value> {
     let status = payload["op"] == "status";
     let nonce = read_nonce(root)?;
@@ -320,7 +315,7 @@ async fn exchange(
     }
     let mut line = serde_json::to_vec(&payload).map_err(|_| "AGENT_INVALID")?;
     line.push(b'\n');
-    if line.len() > 65536 {
+    if line.len() > agent_reply::MAX_FRAME {
         return Err("AGENT_INVALID");
     }
     let idle = if status {
@@ -341,46 +336,27 @@ async fn exchange(
         Some(idle) => (idle.socket, true),
         None => (connect(root, &nonce).await?, false),
     };
+    *sending = true;
     let reply = match roundtrip(&mut socket, &line).await {
         Err("AGENT_OFFLINE") if reused => {
             // Retry only an idempotent read, never a cancellation or mutation.
             socket = connect(root, &nonce).await?;
             roundtrip(&mut socket, &line).await?
         }
+        Err("AGENT_OFFLINE") if !status && payload["op"] != "report" => {
+            return Err("AGENT_RESULT_UNKNOWN");
+        }
         result => result?,
     };
     let keep = status && reply["keepAlive"] == true;
-    if payload["op"] == "report" || payload["op"] == "prune" {
-        let value = if payload["op"] == "prune" {
-            "outcome"
-        } else {
-            "report"
-        };
-        if value == "outcome" && (reply["v"] != 1 || reply["id"] != id || reply["ok"] != true) {
-            return Err("AGENT_RESULT_UNKNOWN");
+    let data = match payload["op"].as_str() {
+        Some("report") => field(reply, id, scope, "report")?,
+        Some("prune") => field(reply, id, scope, "outcome")?,
+        Some("runpackage" | "cancelpackage" | "cancelstartup" | "uploadpackage") => {
+            field(reply, id, scope, "execution")?
         }
-        if reply["v"] != 1 || reply["id"] != id || reply["ok"] != true {
-            return Err("AGENT_REJECTED");
-        }
-        let mut body = reply;
-        let data = &mut body["data"];
-        if data["user"] != scope.user
-            || data["workspace"] != scope.workspace
-            || data["device"] != scope.device
-            || !data[value].is_object()
-        {
-            return Err("AGENT_SCOPE_DENIED");
-        }
-        return Ok(data[value].take());
-    }
-    if matches!(
-        payload["op"].as_str(),
-        Some("runpackage" | "cancelpackage" | "cancelstartup" | "uploadpackage")
-    ) {
-        let mut data = verified_data(reply, id, scope)?;
-        return Ok(data["execution"].take());
-    }
-    let data = verify(reply, id, scope)?;
+        _ => verify(reply, id, scope)?,
+    };
     if keep {
         *pool.0.lock().map_err(|_| "AGENT_OFFLINE")? = Some(Idle {
             root: root.into(),
@@ -393,31 +369,23 @@ async fn exchange(
     Ok(data)
 }
 
-fn verified_data(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
-    if reply["v"] != 1 || reply["id"] != id {
+fn verified_data(reply: Value, id: &str, scope: &Scope) -> Result<Value> {
+    agent_reply::decode(reply, id, &scope.user, &scope.workspace, &scope.device)
+        .map_err(|error| error.code())
+}
+
+fn field(reply: Value, id: &str, scope: &Scope, name: &str) -> Result<Value> {
+    let mut data = verified_data(reply, id, scope)?;
+    if !data[name].is_object() {
         return Err("AGENT_INVALID");
     }
-    if reply["ok"] != true {
-        return Err(match reply["error"].as_str() {
-            Some("BUSY") => "AGENT_BUSY",
-            Some("RESULT_UNKNOWN") => "AGENT_RESULT_UNKNOWN",
-            _ => "AGENT_REJECTED",
-        });
-    }
-    let data = reply["data"].take();
-    if data["user"] != scope.user
-        || data["workspace"] != scope.workspace
-        || data["device"] != scope.device
-    {
-        return Err("AGENT_SCOPE_DENIED");
-    }
-    Ok(data)
+    Ok(data[name].take())
 }
 
 fn verify(reply: Value, id: &str, scope: &Scope) -> Result<Value> {
     let data = verified_data(reply, id, scope)?;
     if !data["slots"].is_array() || !data["settings"].is_object() {
-        return Err("AGENT_SCOPE_DENIED");
+        return Err("AGENT_INVALID");
     }
     Ok(data)
 }
@@ -441,6 +409,7 @@ pub(super) async fn execute(host: &crate::Host, operation: &Execution) -> Result
         .extend(json!(operation).as_object().ok_or("AGENT_INVALID")?.clone());
     payload["id"] = json!(id);
     payload["v"] = json!(1);
+    let mut sending = false;
     tokio::time::timeout(
         std::time::Duration::from_secs(4),
         exchange(
@@ -450,10 +419,17 @@ pub(super) async fn execute(host: &crate::Host, operation: &Execution) -> Result
             &id,
             payload,
             None,
+            &mut sending,
         ),
     )
     .await
-    .map_err(|_| "AGENT_RESULT_UNKNOWN")?
+    .map_err(|_| {
+        if sending {
+            "AGENT_RESULT_UNKNOWN"
+        } else {
+            "AGENT_OFFLINE"
+        }
+    })?
 }
 
 pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> Result<Value> {
@@ -486,13 +462,16 @@ pub(super) async fn send_bound(
     fields.extend(json!(command).as_object().ok_or("AGENT_INVALID")?.clone());
     payload["id"] = json!(id);
     payload["v"] = json!(1);
+    let mut sending = false;
     tokio::time::timeout(
         std::time::Duration::from_secs(wait),
-        exchange(pool, root, scope, &id, payload, expected),
+        exchange(pool, root, scope, &id, payload, expected, &mut sending),
     )
     .await
     .map_err(|_| {
-        if read_only {
+        if !sending {
+            "AGENT_OFFLINE"
+        } else if read_only {
             "AGENT_BUSY"
         } else {
             "AGENT_RESULT_UNKNOWN"
@@ -540,7 +519,27 @@ mod tests {
         assert!(verify(receipt.clone(), "first", &scope).is_ok());
         assert!(verify(receipt.clone(), "second", &scope).is_err());
         receipt["data"]["workspace"] = json!("two");
-        assert!(verify(receipt, "first", &scope).is_err());
+        assert_eq!(
+            verify(receipt.clone(), "first", &scope),
+            Err("AGENT_SCOPE_DENIED")
+        );
+        for name in ["report", "outcome", "execution"] {
+            assert_eq!(
+                field(receipt.clone(), "first", &scope, name),
+                Err("AGENT_SCOPE_DENIED")
+            );
+            for (code, expected) in [
+                ("BUSY", "AGENT_BUSY"),
+                ("REJECTED", "AGENT_REJECTED"),
+                ("RESULT_UNKNOWN", "AGENT_RESULT_UNKNOWN"),
+            ] {
+                let mut error = json!({"v":1,"ok":false,"id":"first","error":code});
+                assert_eq!(verify(error.clone(), "first", &scope), Err(expected));
+                assert_eq!(field(error.clone(), "first", &scope, name), Err(expected));
+                error["v"] = json!(2);
+                assert_eq!(field(error, "first", &scope, name), Err("AGENT_INVALID"));
+            }
+        }
     }
 }
 

@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
+import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
 import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
@@ -127,7 +127,8 @@ export function stageAgentAttachments(
     const next = files.map((file) => {
         if (file.size > attachmentFileBytes) throw new Error("AGENT_ATTACHMENT_LIMIT");
         const mediaType = agentAttachmentMediaType(file.name);
-        if (!mediaType || !file.size || [...file.name].length > 180) throw new Error("AGENT_ATTACHMENT_INVALID");
+        if ([...file.name].length > attachmentNameCharacters) throw new Error("AGENT_ATTACHMENT_NAME_LIMIT");
+        if (!mediaType || !file.size) throw new Error("AGENT_ATTACHMENT_INVALID");
         if (!supportsImages && mediaType.startsWith("image/")) throw new Error("AGENT_IMAGE_UNSUPPORTED");
         return { id: crypto.randomUUID(), file, name: file.name, sizeBytes: file.size, mediaType };
     });
@@ -231,6 +232,7 @@ export function AgentAttachmentList({
                         {unavailable && <small>{tx("Unsupported attachment format")}</small>}
                         {selectionId && remove && (
                             <button
+                                data-vq-icon-only=""
                                 type="button"
                                 disabled={disabled}
                                 aria-label={tx("Remove {{name}}", { name: attachment.name })}

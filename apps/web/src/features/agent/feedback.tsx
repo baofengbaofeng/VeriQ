@@ -17,6 +17,7 @@ const messages: Record<string, string> = {
     AGENT_TASK_UNAVAILABLE: "This task can no longer follow the run.",
     AGENT_TURN_BUSY: "The current turn is still processing.",
     AGENT_CALL_EXPIRED: "The model request expired.",
+    AGENT_ATTACHMENT_NAME_LIMIT: "Use filenames of at most 255 characters.",
     AGENT_ATTACHMENT_INVALID: "Select a valid TXT, Markdown, CSV, PNG or JPEG file.",
     REQUIREMENT_DOCUMENT_NOT_FOUND: "The selected requirement revision is unavailable.",
     AGENT_ATTACHMENT_LIMIT: "Attachment size or count exceeds the limit.",

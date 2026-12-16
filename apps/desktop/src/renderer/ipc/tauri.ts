@@ -2,6 +2,7 @@ import { controlInput, controlView } from "@veriq/web/control";
 import { recordingBridge } from "./recording";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
+import catalog from "../../shared/operations.generated.json";
 import type { Snapshot } from "../../shared/concurrency";
 
 function denied(): never {
@@ -10,7 +11,10 @@ function denied(): never {
 
 const api: Partial<DesktopBridge> = {
     artifact: (input) => invoke("artifact", { input }),
-    saveDownload: (command) => invoke("save_download", { command }),
+    saveDownload: async (command) => {
+        if (catalog[command.operation]?.channel !== "download") return denied();
+        await invoke("save_download", { command });
+    },
     configure: (origin, proxy) => invoke("configure", { origin, proxy }),
     directory: () => invoke("directory"),
     installUpdate: () => invoke("prepare_update"),
@@ -20,6 +24,8 @@ const api: Partial<DesktopBridge> = {
     select: (workspace) => invoke("select_workspace", { workspace }),
     workspaces: (query) => invoke("workspaces", { query: query ?? {} }),
     cloud: async (command) => {
+        const rule = catalog[command.operation];
+        if (rule?.channel !== "cloud" && rule?.channel !== "local") return denied();
         switch (command.operation) {
             case "getCIJUnit":
             case "getPublishedCompiledSource": {
@@ -74,12 +80,12 @@ const api: Partial<DesktopBridge> = {
                 return controlView(path, "GET", await invoke("cloud_request", { command }));
             }
             default:
+                if (rule.channel !== "cloud") return denied();
                 return invoke("cloud_request", { command });
         }
     },
     streamOpen: async (command, id = crypto.randomUUID()) => {
-        if (!["streamAgentTurn", "streamRunReport", "subscribeNotificationInbox"].includes(command.operation))
-            return denied();
+        if (catalog[command.operation]?.channel !== "stream") return denied();
         return invoke<string>("cloud_open", { command, id });
     },
     streamPull: async (id) => {

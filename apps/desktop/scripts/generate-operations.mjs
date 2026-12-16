@@ -22,22 +22,30 @@ async function writeGenerated(name, content) {
 }
 
 /**
- * Cloud business operations callable by the desktop are explicitly listed here; the generator only reads the existing
+ * Cloud business operations callable by the desktop are listed in src-tauri/operations.json. Read the existing
  * OpenAPI to avoid duplicating routes and payload types, and newly added server endpoints do not automatically become
  * new permissions for the renderer process.
  */
-const document = JSON.parse(await readFile(new URL("../../../packages/contracts/openapi/platform.yaml", import.meta.url)));
+const document = JSON.parse(
+    await readFile(new URL("../../../packages/contracts/openapi/platform.yaml", import.meta.url)),
+);
+const approval = JSON.parse(await readFile(new URL("../src-tauri/operations.json", import.meta.url)));
+const mappings = new Map(Object.entries(approval).map(([name, rule]) => [rule.operation ?? name, { name, ...rule }]));
 const catalog = {};
-const types = [];
+const types = { cloud: [], local: [], download: [], stream: [] };
 for (const [path, item] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(item)) {
-        const name = operation.operationId;
+        const mapping = mappings.get(operation.operationId);
+        if (!mapping) continue;
+        const { name, channel, handler } = mapping;
+        if (!Object.hasOwn(types, channel) || (channel === "local") !== !!handler) throw Error(name);
         if (!operation.security?.some((security) => Object.hasOwn(security, "EmployeeOAuth"))) continue;
         if (operation["x-veriq-host-only"]) continue;
         const parameters = (operation.parameters ?? []).map((parameter) =>
             parameter.$ref ? document.components.parameters[parameter.$ref.split("/").at(-1)] : parameter,
         );
-        const request = operation.requestBody?.content?.["application/json"]?.schema?.$ref?.split("/").at(-1);
+        const request =
+            mapping.request ?? operation.requestBody?.content?.["application/json"]?.schema?.$ref?.split("/").at(-1);
         const ids = parameters.filter((parameter) => parameter.in === "path").map((parameter) => parameter.name);
         const queries = Object.fromEntries(
             parameters
@@ -55,7 +63,10 @@ for (const [path, item] of Object.entries(document.paths)) {
         );
         const binary = Object.hasOwn(operation.responses?.["200"]?.content ?? {}, "application/octet-stream");
         catalog[name] = {
-            path,
+            channel,
+            ...(handler ? { handler } : {}),
+            path: mapping.path ?? path,
+            ...(mapping.path && !mapping.operation ? { adapterPath: path } : {}),
             method: method.toUpperCase(),
             ids,
             queries,
@@ -63,7 +74,7 @@ for (const [path, item] of Object.entries(document.paths)) {
             idempotency,
             ...(agentForm ? { agentForm: true } : {}),
             kind:
-                name === "streamRunReport" || name === "streamAgentTurn" || name === "subscribeNotificationInbox"
+                channel === "stream"
                     ? "stream"
                     : binary || name === "getCIJUnit"
                       ? "binary"
@@ -72,7 +83,15 @@ for (const [path, item] of Object.entries(document.paths)) {
                         : "json",
         };
         const multi = Object.values(queries).some((query) => query.type === "array");
-        types.push(
+        const body =
+            request === "DraftTrial"
+                ? "DraftTrial"
+                : request === "MemberRemoval"
+                  ? "{expectedRevision:number}"
+                  : request === "MemberWrite" && name === "updateMember"
+                    ? 'S["MemberWrite"] & {expectedRevision:number}'
+                    : `S[${JSON.stringify(request)}]`;
+        types[channel].push(
             [
                 "    | {",
                 `        operation: ${JSON.stringify(name)};`,
@@ -82,7 +101,7 @@ for (const [path, item] of Object.entries(document.paths)) {
                 ...(Object.keys(queries).length
                     ? [`        query?: Record<string, string | number | boolean${multi ? " | string[]" : ""}>;`]
                     : []),
-                ...(request ? [`        data: S[${JSON.stringify(request)}];`] : []),
+                ...(request ? [`        data: ${body};`] : []),
                 ...(agentForm ? ["        agentFormTurnId?: string;"] : []),
                 ...(idempotency ? ["        idempotencyKey: string;"] : []),
                 "    }",
@@ -90,6 +109,8 @@ for (const [path, item] of Object.entries(document.paths)) {
         );
     }
 }
+if (Object.keys(catalog).length !== Object.keys(approval).length)
+    throw Error("Missing or ineligible desktop operation");
 await writeGenerated("operations.generated.json", JSON.stringify(catalog, null, 4) + "\n");
 await writeGenerated(
     "operations.generated.ts",
@@ -101,14 +122,26 @@ await writeGenerated(
         " */",
         'import type { PlatformComponents } from "@veriq/contracts";',
         'type S = PlatformComponents["schemas"];',
-        `export type CloudOperation =\n${types.join("\n")};\n`,
+        `export type DraftTrial = {
+            draftValidationJobId: string;
+            environmentVersionId: string;
+            roleKeys: [string];
+            browsers: ["chromium"];
+            runtimeIds: [string];
+            variables: Record<string, unknown>;
+            dataRowKeys?: string[];
+        };`,
+        ...Object.entries(types).map(
+            ([kind, rows]) => `export type ${kind[0].toUpperCase() + kind.slice(1)}Operation =\n${rows.join("\n")};\n`,
+        ),
+        "export type RequestOperation = CloudOperation | LocalOperation;",
     ].join("\n"),
 );
 
 /**
  * Payloads such as the OpenAPI login body are not part of the platform DSL definition set, so the generation stage
  * keeps the namespaces of both definitions and rewrites references; the host then checks the complete payload with
- * the same established Ajv instance, avoiding a hand-written protocol parser.
+ * its JSON Schema validator.
  */
 const platform = JSON.parse(
     await readFile(new URL("../../../packages/contracts/schemas/platform-v1.schema.json", import.meta.url)),
@@ -119,6 +152,15 @@ for (const [name, schema] of Object.entries(document.components.schemas)) {
         .replaceAll("#/components/schemas/", "#/$defs/api_")
         .replaceAll("../schemas/platform-v1.schema.json#/$defs/", "#/$defs/");
     definitions["api_" + name] = JSON.parse(normalized);
+}
+// Request types specific to the Rust control API are not present in the platform DSL.
+const control = JSON.parse(await readFile(new URL("../../../contracts/openapi/v1/openapi.yaml", import.meta.url)));
+for (const [name, { bodyRoute }] of Object.entries(approval)) {
+    if (!bodyRoute) continue;
+    const { request, method } = catalog[name];
+    const body = control.paths[bodyRoute][method.toLowerCase()].requestBody.content["application/json"].schema;
+    if (body.additionalProperties !== false || !request) throw Error(name);
+    definitions["api_" + request] = body;
 }
 await writeGenerated(
     "validation.generated.json",

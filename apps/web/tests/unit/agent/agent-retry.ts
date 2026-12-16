@@ -193,3 +193,22 @@ test("removing a requirement original changes the retry identity and submitted s
     assert.notEqual(empty.requestId, reduced.requestId);
     assert.equal(empty.requirementDocumentId, requirementDocumentId);
 });
+
+test("inherited, explicitly empty and selected skill lists have distinct retry identities", async (context) => {
+    sessionFixture(context);
+    const signal = new AbortController().signal;
+    const send = (skillVersionIds?: string[]) =>
+        agentSubmission("veriq.agent.retry/skills", "Analyze", { confirmation: false, skillVersionIds }, signal);
+    const inherited = await send();
+    assert.ok(!Object.hasOwn(inherited, "skillVersionIds"));
+    const empty = await send([]);
+    assert.deepEqual(empty.skillVersionIds, []);
+    assert.notEqual(inherited.requestId, empty.requestId);
+    assert.deepEqual(await send([]), empty);
+    const ids = [crypto.randomUUID()];
+    const selected = await send(ids);
+    assert.deepEqual(selected.skillVersionIds, ids);
+    assert.notEqual(empty.requestId, selected.requestId);
+    assert.deepEqual(await send(ids), selected);
+    assert.ok(!Object.hasOwn(await send(), "skillVersionIds"));
+});

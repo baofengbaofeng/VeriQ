@@ -1,3 +1,5 @@
+import { Auth } from "../accounts/auth-context";
+import { workspaceRequest } from "../../lib/request-intent";
 import { Tooltip } from "../../components/Tooltip";
 /**
  * The top bar provides the member-space menu and a centered create dialog. Creation is bound to the current
@@ -5,7 +7,7 @@ import { Tooltip } from "../../components/Tooltip";
  * interrupt the request.
  */
 import { DialogActions } from "@veriq/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { workspaceApi } from "./adapters";
@@ -22,6 +24,7 @@ import "./workspace-management.css";
  * successful response provides the new entity without relying on it appearing on the first page.
  */
 export function WorkspaceControls({ visible, canCreate = false }: { visible: boolean; canCreate?: boolean }) {
+    const { user } = useContext(Auth);
     const { created } = useWorkspaceDirectory();
     const action = useAction();
     const [lifetime] = useState(() => new AbortController());
@@ -36,15 +39,17 @@ export function WorkspaceControls({ visible, canCreate = false }: { visible: boo
     const busy = action.busy;
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (busy || signal.aborted) return;
+        if (!user || busy || signal.aborted) return;
         const values = new FormData(event.currentTarget);
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         await action.submit(
             async (complete) => {
-                const result = await workspaceApi.createWorkspace(
-                    { key: String(values.get("key")), name: String(values.get("name")) },
-                    signal,
-                );
+                const key = String(values.get("key")),
+                    name = String(values.get("name"));
+                const intent = await workspaceRequest(user.id, ["create", key, name]);
+                if (signal.aborted) return;
+                const result = await workspaceApi.createWorkspace({ key, name, requestId: intent.key }, signal);
+                intent.finish();
                 if (signal.aborted) return;
                 complete("Workspace created", () => {
                     setOpen(false);

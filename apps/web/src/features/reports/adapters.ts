@@ -117,7 +117,9 @@ export type ReportDisplay = S["ReportDisplayDTO"];
  * Report view contract: list/report/display/history/artifacts/download/audit/subscribe plus a readOnly flag.
  * Cloud can write and subscribe; Local is read-only and download relies on the host's readRaw.
  */
+type AttemptContext = Readonly<{ runId: string; attemptId: string }>;
 export interface ReportAdapter {
+    readonly cloudWorkspaceId?: string;
     readonly readOnly: boolean;
     /**
      * Desktop raw evidence is authorized, verified, and saved or viewed locally by the host; this optional entry
@@ -125,8 +127,7 @@ export interface ReportAdapter {
      * existing Blob download behavior.
      */
     nativeArtifact?(
-        attemptId: string,
-        artifactId: string,
+        context: AttemptContext & { readonly artifactId: string },
         action: "save" | "trace" | "preview",
         signal?: AbortSignal,
         preferences?: TraceViewerPreferences,
@@ -144,9 +145,9 @@ export interface ReportAdapter {
     subscribeHeader(runId: string, receive: (header: ReportHeader) => void, signal: AbortSignal): Promise<void>;
     report(runId: string, signal?: AbortSignal): Promise<RunReport>;
     display(runId: string, attemptId: string, signal?: AbortSignal): Promise<ReportDisplay>;
-    history(attemptId: string, after: number, signal?: AbortSignal): Promise<S["ReportHistoryDTO"]>;
+    history(context: AttemptContext, after: number, signal?: AbortSignal): Promise<S["ReportHistoryDTO"]>;
     artifacts(
-        attemptId: string,
+        context: AttemptContext,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts">,
         signal?: AbortSignal,
     ): Promise<S["ReportArtifactsDTO"]>;
@@ -168,6 +169,9 @@ export interface ReportAdapter {
  */
 export class CloudReportAdapter implements ReportAdapter {
     readonly readOnly = false;
+    get cloudWorkspaceId() {
+        return this.workspaceId;
+    }
     constructor(readonly workspaceId: string) {}
     private base = () => `/workspaces/${this.workspaceId}`;
     list = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs">, signal?: AbortSignal) =>
@@ -196,7 +200,7 @@ export class CloudReportAdapter implements ReportAdapter {
         request<RunReport>(this.base() + `/runs/${id}/report`, "GET", undefined, signal);
     display = (runId: string, attemptId: string, signal?: AbortSignal) =>
         request<ReportDisplay>(this.base() + `/runs/${runId}/attempts/${attemptId}/display`, "GET", undefined, signal);
-    history = (id: string, after: number, signal?: AbortSignal) =>
+    history = ({ attemptId: id }: AttemptContext, after: number, signal?: AbortSignal) =>
         request<S["ReportHistoryDTO"]>(
             this.base() + `/attempts/${id}/history?after=${after}`,
             "GET",
@@ -204,7 +208,7 @@ export class CloudReportAdapter implements ReportAdapter {
             signal,
         );
     artifacts = (
-        id: string,
+        { attemptId: id }: AttemptContext,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts">,
         signal?: AbortSignal,
     ) =>
