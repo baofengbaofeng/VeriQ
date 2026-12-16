@@ -69,7 +69,7 @@ Recommended types:
 fix(runtime): isolate unknown Workers on lease expiry instead of releasing capacity
 
 If the stop proof for an expired Attempt is uncertain, keep the isolated occupancy.
-Verification: the related lease cases in pnpm --filter @veriq/runtime test.
+Verification: the related lease cases in cargo test --locked -p veriq-agent.
 ```
 
 ## 4. Amend, Hooks, Signing and Force Push

@@ -36,7 +36,7 @@ Dependency changes follow the repository's approval and ADR rules.
 - **Display identifiers in lists.** In repeating record columns, dropdown options, their selected labels and vertical record lists, show only the final 12-character UUID group in monospace. Show the complete identifier in horizontal field/value details, receipts and expanded values. Reveal the original UUID in a shared tooltip on hover or focus. Keep adjacent names, versions and separators. Other ID cells use monospace and retain their original value. Options, searches, exports, copy actions and submissions use full identifiers. Reuse `UuidText` from `@veriq/ui`.
 - When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
 - Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
-- **Display system tables.** Web, Electron, and shared views all reuse `DataTable`, adopting Data Table 3's table
+- **Display system tables.** Web, Tauri, and shared views all reuse `DataTable`, adopting Data Table 3's table
   body, record range, pagination, and current-page download. Organize toolbars into groups according to Basic Table 5
   for search, filtering, and operations. Unpaginated simple tables reuse the `DataTable` frame and themed surface.
   Use semantic `table` to preserve business columns and row operations. Center
@@ -58,7 +58,7 @@ Dependency changes follow the repository's approval and ADR rules.
 - Use the shared Web `AnalyticsChart` for audit activity, model usage and quality trends. The page supplies
   authorized series, bucket granularity, applied period and its query action. The chart provides the five-button
   period selector, summary-only header, 250px gradient area plot, explicit empty state and single-point markers.
-  [Component source](../../../../web/src/components/AnalyticsChart.tsx) · [TailAdmin Analytics](https://react-demo.tailadmin.com/analytics)
+  [Component source](../../../../apps/web/src/components/AnalyticsChart.tsx) · [TailAdmin Analytics](https://react-demo.tailadmin.com/analytics)
   · Component preview `/component-preview#VQ-C019`.
 
 ## Confirmation, Feedback, and Editing
@@ -110,11 +110,11 @@ Dependency changes follow the repository's approval and ADR rules.
 - **Show initial page loading.** Use VQ-C020. The shared Web card follows TailAdmin Blank with a themed border and
   rounded corners, centered in the available content area below the breadcrumb. Report pages use the quiet variant.
   Subsequent pagination and filtering use the table’s inline state.
-  [Component source](../../../../web/src/components/PageLoading.tsx) · [TailAdmin Blank](https://react-demo.tailadmin.com/blank)
+  [Component source](../../../../apps/web/src/components/PageLoading.tsx) · [TailAdmin Blank](https://react-demo.tailadmin.com/blank)
   · Component preview `/component-preview#VQ-C020`.
 - **Show an operation in progress.** Use VQ-C021. Center the TailAdmin Spinner 1 indicator on both axes in its
   waiting region. Keep the accessible status name and any operation-specific instructions. Respect reduced motion.
-  [Component source](../../../../web/src/components/Spinner.tsx) · [TailAdmin Spinners](https://react-demo.tailadmin.com/spinners)
+  [Component source](../../../../apps/web/src/components/Spinner.tsx) · [TailAdmin Spinners](https://react-demo.tailadmin.com/spinners)
   · Component preview `/component-preview#VQ-C021`.
 - **Locate pages within the console.** Upstream `AppLayout`, header, `Sidebar`, and `PageBreadcrumb` provide visual
   and structural references. Compose VeriQ's `AppShell`, `PageBreadcrumb`, and existing sidebar groups; see the
@@ -139,36 +139,36 @@ Dependency changes follow the repository's approval and ADR rules.
   [Upstream CalendarPage][u-calendar]
 
 [official]: https://tailadmin.com/docs/components/react
-[notices]: ../../../../THIRD_PARTY_NOTICES.md#tailadmin-react-free-界面来源
-[ADR]: ../../../../docs/decisions/0024-网页界面依赖.md
+[notices]: ../../../../THIRD_PARTY_NOTICES.md#tailadmin-react-free-interface-source
+[ADR]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-024
 [standards]: ui-standards.md
 [data-tables]: ui-standards.md#data-tables
-[select]: ../../../../web/src/components/Select.tsx
-[tooltip]: ../../../../web/src/components/Tooltip.tsx
-[sheet]: ../../../../web/src/components/Sheet.tsx
-[field]: ../../../../web/src/components/Field.tsx
-[input]: ../../../../web/src/components/Input.tsx
-[button]: ../../../../web/src/components/Button.tsx
-[avatar]: ../../../../web/src/components/Avatar.tsx
-[table-view]: ../../../../web/src/components/table-view.tsx
-[locale-ui]: ../../../../web/src/i18n/locale-ui.tsx
+[select]: ../../../../apps/web/src/components/Select.tsx
+[tooltip]: ../../../../apps/web/src/components/Tooltip.tsx
+[sheet]: ../../../../apps/web/src/components/Sheet.tsx
+[field]: ../../../../apps/web/src/components/Field.tsx
+[input]: ../../../../apps/web/src/components/Input.tsx
+[button]: ../../../../apps/web/src/components/Button.tsx
+[avatar]: ../../../../apps/web/src/components/Avatar.tsx
+[table-view]: ../../../../apps/web/src/components/table-view.tsx
+[locale-ui]: ../../../../apps/web/src/i18n/locale-ui.tsx
 [shared-ui]: ../../../../packages/ui/src/index.tsx
-[ui]: ../../../../web/src/components/ui.tsx
-[feedback]: ../../../../web/src/components/operation-feedback.tsx
-[layout]: ../../../../web/src/app/layout.tsx
-[auth-layout]: ../../../../web/src/app/auth-layout.tsx
-[routes]: ../../../../web/src/app/ConsoleApp.tsx
-[account]: ../../../../web/src/features/accounts/account.tsx
-[users]: ../../../../web/src/features/accounts/users.tsx
-[Agent]: ../../../../web/src/features/agent/AgentWorkspaceView.tsx
-[resources]: ../../../../web/src/features/resources/ResourcePage.tsx
-[execution-plans]: ../../../../web/src/features/runs/ExecutionPlansPage.tsx
-[admin-styles]: ../../../../web/src/styles/admin.css
-[workspace]: ../../../../web/src/features/workspaces/WorkspacePage.tsx
-[workspace-menu]: ../../../../web/src/features/workspaces/WorkspaceControls.tsx
-[tabs]: ../../../../web/src/features/workspaces/SettingsTabs.tsx
-[providers]: ../../../../web/src/features/ai/ProviderControls.tsx
-[reports]: ../../../../web/src/features/reports/ReportPage.tsx
+[ui]: ../../../../apps/web/src/components/ui.tsx
+[feedback]: ../../../../apps/web/src/components/operation-feedback.tsx
+[layout]: ../../../../apps/web/src/app/layout.tsx
+[auth-layout]: ../../../../apps/web/src/app/auth-layout.tsx
+[routes]: ../../../../apps/web/src/app/ConsoleApp.tsx
+[account]: ../../../../apps/web/src/features/accounts/account.tsx
+[users]: ../../../../apps/web/src/features/accounts/users.tsx
+[Agent]: ../../../../apps/web/src/features/agent/AgentWorkspaceView.tsx
+[resources]: ../../../../apps/web/src/features/resources/ResourcePage.tsx
+[execution-plans]: ../../../../apps/web/src/features/runs/ExecutionPlansPage.tsx
+[admin-styles]: ../../../../apps/web/src/styles/admin.css
+[workspace]: ../../../../apps/web/src/features/workspaces/WorkspacePage.tsx
+[workspace-menu]: ../../../../apps/web/src/features/workspaces/WorkspaceControls.tsx
+[tabs]: ../../../../apps/web/src/features/workspaces/SettingsTabs.tsx
+[providers]: ../../../../apps/web/src/features/ai/ProviderControls.tsx
+[reports]: ../../../../apps/web/src/features/reports/ReportPage.tsx
 [upstream-package]:
     https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/blob/486ed748b21e032a4432effeca4ef3684fa223d3/package.json
 [MIT]:

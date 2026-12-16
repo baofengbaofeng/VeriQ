@@ -52,7 +52,7 @@ count, and JavaScript UTF-16 length.
 - Applies to code, comments, docstrings, import statements and generated source; overruns cannot be hidden by disabling
   checks or escaping wide characters.
 
-Run `python3 scripts/line_width.py` or `pnpm lint:width` to check all repository source.
+Run `python3 scripts/line_width.py` for supported source types. Rust formatting uses rustfmt.
 The scope includes tests, fixtures, build scripts, native code and installation scripts; generated source must be fixed in
 the generator and regenerated. Markdown bodies, data schemas, dependency lockfiles and third-party dependencies are not
 part of this source scan. Source examples inside those files must still follow the same column measure when written and
@@ -80,10 +80,7 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
   (consistent with the PY guide).
 - TypeScript: follow the naming conventions in the TS guide; exported symbols must be coverable by public API comments and
   contract generation.
-- Project database tables use the `veriq_` prefix; the project version table is `veriq_schema_version`; the Django
-  framework registry table is `django_migrations`.
-- Process names: `veriq` / `veriq_agent` / `veriq_runner` (the CLI may be `veriq_cli`) must correspond to the real OS
-  process names.
+- Use the versioned SQL under `database/` and the binary names in `distribution/products.json`.
 
 ## 3. Comments (English)
 
@@ -103,18 +100,15 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
 - Mechanical checks: `scripts/comment_audit.py` (body/coverage), `scripts/comment_blocks.py` (block layout) and
   `scripts/line_width.py` (display columns). An automatic pass does not replace human quality review.
 
-Run the following at the repository root:
-`uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json`.
-The comment audit is independent of `pnpm lint`. The report must cover all countable source, comment coverage must be
-strictly greater than 40%, and the body checks must pass.
+Check Rust documentation with the selected Cargo features. Use the Python comment tools only on the source types their parsers support.
 
 Fixed tokens whose context is confirmed by a mature parser and that have actual tool behavior evidence are counted as
 functional code, contributing `C=0`, with their original text retained on non-empty physical code lines `K`. Tokens and
 ordinary same-line explanations must both satisfy the display-column width; ordinary explanations continue to be counted
 and body-checked independently. Pragma prefixes preserved by formatters have no counting effect. For supported tokens
-and eligibility conditions see the [Tool Syntax Accounting ADR](../../docs/decisions/0028-工具语法计量.md), the
-[End-of-Line Type Checking Directive Accounting ADR](../../docs/decisions/0030-行尾类型检查指令计量.md) and the
-[Trusted Comment Parser ADR](../../docs/decisions/0026-可信注释解析器.md).
+and eligibility conditions see the [Tool Syntax Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028), the
+[End-of-Line Type Checking Directive Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030) and the
+[Trusted Comment Parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-026).
 
 ### 3.1 Fixed Shape of Standalone Block Comments
 
@@ -179,7 +173,7 @@ separately; do not inflate coverage with added delimiter blank lines.
   be manually edited and committed as source (unless the task is explicitly to adjust the generator and regenerate).
 - Contract-generated files (such as `*.generated.ts`) may be updated only through the formal generate flow and must be
   committed together with the Schema/OpenAPI/samples.
-- Frontend production static resources are staged into `srv/static/dist`; never embed secrets in frontend artifacts.
+- Ship the Web build under the verified Server package web directory.
 
 ## 7. Dependencies and Reuse
 
@@ -233,7 +227,7 @@ Runtime execution engine → system under test and its fixture services
 
 - The control plane validates shared Schemas in Python and does not depend on the frontend or execution packages to run.
   HTTP callers and the server interact according to the contract.
-- The control plane **must not** depend on Playwright, Chrome, Electron or desktop native modules to start or complete core
+- The control plane **must not** depend on Playwright, Chrome, Tauri or desktop native modules to start or complete core
   APIs.
 - Web/Desktop UI **must not** connect directly to the database or read server-side private key stores.
 - `packages/contracts` stays free of business side effects; generated types may be depended on by all ends, but the
@@ -245,9 +239,9 @@ Runtime execution engine → system under test and its fixture services
 
 | Module | Should Do | Should Not Do |
 | --- | --- | --- |
-| `srv` | Authentication, Workspace, queues, contract validation, static hosting, approved HTTP data source reads | Run browser tests, embed a Node execution engine |
-| `runtime` | Claim tasks, compile and execute, local persistence, stop proof | Implement a second result protocol or bypass fencing |
-| `desktop` | GUI, allowlisted IPC, local packaged resources and historical report reads | Replace the local GUI with a remote web page, or use Electron's Node as the test engine |
+| `crates/server` | Authentication, authorization, queues and publication | Browser execution |
+| `crates/runtime/agent` | Intake, evidence and reconciliation | Bypass the Supervisor |
+| `apps/desktop` | GUI, allowlisted IPC, local packaged resources and historical report reads | Replace the local GUI with a remote web page, or use Tauri's Node as the test engine |
 | `packages/compiler` | DSL → immutable TS | Execute tests or access user keys |
 | `packages/runner-sdk` | Deterministic execution and events | Product-level retry policy (retries belong to VeriQ) |
 
@@ -290,7 +284,7 @@ The first release delivers online execution only. F12 offline tasks, product del
 offline result import and their acceptance leave the MVP. Production entry points provide only online execution,
 historical offline package metadata and historical report reads; old protocols and persisted data are retained for
 compatibility. Datasets have no offline export exception or administrator switch. For the applicable boundary see the
-[contract note](../../docs/公共契约.md#联网静态数据传输).
+[contract note](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ### 10.1 Sources and Artifacts
 
@@ -315,7 +309,7 @@ compatibility. Datasets have no offline export exception or administrator switch
   an immutable draft candidate verified by a trusted Runtime, and an executable manifest is generated only after
   successful verification. A verification failure ends with the real final state; do not fall back to the mutable draft or
   the workspace's latest files. For details see
-  [Unified Queue and Verification Boundary](../../docs/decisions/0010-统一队列与围栏执行.md).
+  [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010).
 - Playwright product paths use `retries=0`. Whole-case retries and aggregated results follow
   [retry rules](#126-retry).
 - Assertion truth comes from versioned expectations; never write the current actual value back and pass it off as the
@@ -327,10 +321,10 @@ compatibility. Datasets have no offline export exception or administrator switch
   check signatures, manifests, exact closures and file digests, and the trust root must be established independently.
   Historical verification does not open new issuance, download, import or execution entry points for the first release.
   For details see
-  [Trust Boundary of Historical Offline Packages](../../docs/decisions/0016-离线资源包边界.md).
+  [Trust Boundary of Historical Offline Packages](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-016).
 - Engine candidate and promotion identities must not be overwritten; desktop upgrades must not silently replace the test
   engine.
-- The Node 24 execution engine is separate from the Electron embedded runtime.
+- The Node 24 execution engine is separate from the system WebView.
 
 ### 10.5 Fixture and Data
 
@@ -345,7 +339,7 @@ compatibility. Datasets have no offline export exception or administrator switch
   Normal completion, failure, cancellation, lease expiry and crash recovery must all verify cleanup and process state.
   Historical compiled packages containing bodies must be re-verified from the original frozen dependencies as compatible
   online artifacts before execution. For details see the
-  [Online Static Data Transfer Contract](../../docs/公共契约.md#联网静态数据传输).
+  [Online Static Data Transfer Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ### 10.6 Checklist
 
@@ -453,7 +447,7 @@ tests.
   effects may begin, only after explicit activation is confirmed. When recovering a not-yet-activated claim with the same
   `clientRequestId`, rotate the token and fencing so the old proof is immediately invalid, while preserving the original
   deadline. An already-activated claim returns a conflict and does not grant execution rights again. See
-  [Unified Fenced Execution Decision](../../docs/decisions/0010-统一队列与围栏执行.md#adr-0010--unified-queue-and-verified-execution-boundaries).
+  [Unified Fenced Execution Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010).
 - When device identity and the lease/fencing proof are valid but the requester has lost authorization, the heartbeat
   returns `cancelRequested` and does not renew the lease. When the device identity or the lease/fencing proof is invalid,
   the heartbeat must fail closed.
@@ -486,7 +480,7 @@ tests.
   alert; do not silently drop critical evidence while reporting `PASSED`. Raw evidence that expires later with
   authorization does not rewrite historical results or integrity. Retention maintenance must continue to protect pinned
   references and security fences; see
-  [Report Evidence Retention Decision](../../docs/decisions/0014-报告与证据存储.md).
+  [Report Evidence Retention Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-014).
 - When reaching the cap causes browser-context creation to fail, return an explicit error; do not stall the claim loop.
 
 ### 12.6 Retry
@@ -502,7 +496,7 @@ tests.
   the declared fixtures (`cleanupSnapshotSha256`, cleanup state `SUCCEEDED`), or both trusted
   `hasPotentialWrites:false` and `READ_ONLY_OBSERVED`. When evidence is insufficient, keep the original final state and
   record `RETRY_SAFETY_UNCONFIRMED`. For specific admission see the
-  [Online Execution Contract](../../docs/公共契约.md#t10--online-node-agent-and-physical-execution).
+  [Online Execution Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 - When side effects are unknown, or stop state after a timeout is unknown, blind retries are prohibited to avoid duplicate
   external writes.
 - After a timeout, distinguish retryable transient failures, non-retryable failures, and unknown stop or side effects. When
@@ -518,8 +512,8 @@ tests.
   should be reserved for teardown. The online lease is a separate authorization window renewed by valid heartbeats, not
   the Attempt's total time limit. The Runtime uses a monotonic-clock watchdog to stop and clean up after lease expiry or
   cancellation. Inner operations must have their own limits and cleanup paths and must not rely solely on lease
-  interruption. See [Unified Queue and Verification Boundary](../../docs/decisions/0010-统一队列与围栏执行.md) and
-  [Agent Supervision](../../docs/decisions/0011-执行代理监督.md).
+  interruption. See [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010) and
+  [Agent Supervision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-011).
 
 ### 12.8 Timeout Budget Categories
 
@@ -579,13 +573,12 @@ If performance tests are used as a gate, fix the environment and version; never 
 
 ## 13. Database and Migrations
 
-Constrain the MySQL schema, Django installation migrations and data integrity so that production and tests use the same
+Constrain the MySQL schema, SQL installation migrations and data integrity so that production and tests use the same
 frozen structure.
 
 ### 13.1 Naming and Storage Conventions
 
-- Project tables start with `veriq_`; `veriq_schema_version` and Django's migration records must both match the release
-  migration head.
+- Use the migration inventory and compare the physical schema in the target database before startup.
 - Externally visible platform business identifiers use stable UUIDs. MySQL project tables (including the project version
   table) use an `id BIGINT NOT NULL AUTO_INCREMENT` primary key. UUIDs, composite domain keys, workspace and digest, and
   installation singleton keys use `unq_` unique indexes. Ordinary indexes use `idx_`, including foreign-key support
@@ -622,7 +615,7 @@ frozen structure.
 
 ### 13.3 Migration Discipline
 
-- Change physical structure through independently registered Django migrations, executed by the maintenance process under
+- Change physical structure through independently registered SQL migrations, executed by the maintenance process under
   the current database's named lock.
 - Verify empty-database installation, re-running the same version, and resuming after interruption; stop on unknown tables
   or existing definitions that deviate. Production business processes map only migrated tables.
@@ -672,7 +665,7 @@ chain and compliance risk.
 - Product dependencies must not use `latest` or floating major versions without an upper bound; keep exact pins.
 - JavaScript uses a pnpm workspace. The root `package.json` pins pnpm **11.25.0**, and `pnpm-workspace.yaml` preserves
   `saveExact`, strict engine/peer and the approved installation policy. CI and releases install from frozen lockfiles.
-- Python: declare control-plane dependencies only in `srv/pyproject.toml`, resolved through the corresponding lockfile.
+- Cargo manifests and lockfiles own production Rust dependencies. Python tools and demo fixtures are separate.
 
 ### 14.2 License Compatibility
 
@@ -701,10 +694,10 @@ in advance.
 
 Moving the following families requires user/coordinator approval and an ADR update:
 
-- Python 3.12, Django 5.2, DRF, mysqlclient, Uvicorn, MySQL 8.4
+- Rust 1.93.1, Axum, SQLx, MySQL 8.4
 - React 18, Vite 6, Tailwind 3, react-router-dom 7.18.5
 - Node 24, exact pnpm 11.25.0, Playwright engine identity
-- Electron and the desktop packaging toolchain
+- Tauri and the desktop packaging toolchain
 
 Patch-level updates also require an ADR recorded in advance, running the relevant tests, and stating the motivation
 (security fix or defect correction) in the commit description. Updates touching the locked baseline additionally require
@@ -723,7 +716,7 @@ explicit approval.
 
 - Forking an entire third-party application's code to pad the repository
 - Treating unlocked system-global packages as product dependencies
-- Passing off Electron's embedded Node as the independent Node 24 execution engine identity
+- Mixing the operating system WebView with the independently pinned Node and Chromium engine
 - Bundling undeclared third-party binaries in frontend artifacts or offline packages
 
 ### 14.7 Checklist
@@ -745,10 +738,10 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 | Layer | Purpose | Change Rules |
 | --- | --- | --- |
 | `AGENTS` / this rule set | Long-term constraints and collaboration | Change carefully; requires coordinator/user confirmation |
-| `docs/公共契约.md` | External contracts and product behavior | Update the corresponding contract or ADR before implementing behavior changes |
-| `docs/decisions/*` | ADRs: technology selection and baseline | Dependency/architecture lock changes must have an ADR |
-| `docs/validation/*` | Acceptance and handoff | Does not replace contracts or ADRs; not written into AGENTS |
-| `docs/*.md` operational docs | Development, release, offline, AI and similar | Synchronized with code; stale commands must not be passed off as current |
+| `contracts/openapi/v1/openapi.yaml` | External contracts and product behavior | Update the corresponding contract or ADR before implementing behavior changes |
+| `VeriQ-Knowledge/架构设计与决策记录` | ADRs: technology selection and baseline | Dependency/architecture lock changes must have an ADR |
+| `VeriQ-Knowledge/质量验证与发布验收` | Acceptance and handoff | Does not replace contracts or ADRs; not written into AGENTS |
+| `VeriQ-Knowledge/部署发布与运维恢复` operational docs | Development, release, offline, AI and similar | Synchronized with code; stale commands must not be passed off as current |
 | `packages/contracts` | Schema / OpenAPI / generated types / samples | Single source of truth; manually edited generated artifacts are prohibited |
 
 ### 15.2 Naming and Documentation Honesty
@@ -765,11 +758,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 
 ### 15.3 Source Contracts and Generation Flow
 
-- External contracts are governed by the canonical JSON Schema and OpenAPI in `packages/contracts`. Shared transport
-  definitions use the canonical Schema as the source; HTTP routing, authentication and API transport conventions use
-  OpenAPI as the source. Device-internal protocols (claim / heartbeat / events / artifact-upload / finish) and the
-  historical result import compatibility protocol are also part of the controlled contract surface. The latter does not
-  mean the first release provides an import entry point.
+- Use `contracts/openapi/v1/openapi.yaml` for registered HTTP operations and `contracts/` for wire schemas. Check the shared UI models in `packages/contracts` separately.
 - Do not hand-write "temporary fields" in handlers or clients that drift from the contract, and do not change only one
   side's hand-written types or only the implementation without updating the contract.
 - APIs are defined by business resource and operation. For the same business semantics, prefer reusing existing
@@ -789,7 +778,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 3. Synchronize shared positive and negative samples plus Python/TS validation and compatibility tests. The Python wheel
    packages and loads the shared Schema for runtime validation. The existing generation commands generate only the above
    artifacts; samples and Python types or validation code are maintained in sync with the change.
-4. Update `docs/公共契约.md` or the specification section that references the contract.
+4. Update `contracts/openapi/v1/openapi.yaml` or the specification section that references the contract.
 
 ### 15.4 Versions and Compatibility Levels
 
@@ -811,7 +800,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
   old consumers would reject it, keep the old transport compatible through explicit version or capability negotiation, or
   treat it as a breaking change. Removing an enum value or changing its meaning is a breaking change.
 - Samples and compatibility tests must cover unknown fields, unknown enum values, union discriminants and cross-language
-  validation consistency. See [Contract and Generation Decision](../../docs/decisions/0003-工程基线.md#contractsource-and-packaging-decision).
+  validation consistency. See [Contract and Generation Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-003).
 
 ### 15.5 Authentication and Scope
 
@@ -830,7 +819,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
   the backend. This applies to business lists, draft fields and data rows, import mappings, message tables, recording
   capture previews, recording draft directories and dynamic selectors, and desktop local history; temporary data and small
   data volumes do not constitute an exception for frontend processing.
-- Cloud data and Web temporary queries are handled by the server; desktop local data is handled by the Electron main
+- Cloud data and Web temporary queries are handled by the server; desktop local data is handled by the Tauri native
   process or a controlled local service. The frontend and renderer only maintain input, query state and the current page
   display; fetching everything and then using local filtering, slicing or a table library's client-side row model instead
   of backend queries is prohibited.
@@ -867,7 +856,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 
 ### 15.7 IPC and Local Protocols
 
-- The Electron preload API is treated as a public contract. New channels must be typed, validate parameters and sender, and
+- The Tauri command API is treated as a public contract. New channels must be typed, validate parameters and sender, and
   have negative tests.
 - Local protocol changes must not require undocumented simultaneous hot changes on both ends; they should detect version
   mismatches and fail closed.
@@ -876,7 +865,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 
 The following changes must add or update an ADR:
 
-- Locked dependency families or critical pinned versions (Django, Router, Playwright, Electron, Node, etc.)
+- Locked dependency families or critical pinned versions (Rust, Router, Playwright, Tauri, Node, etc.)
 - Security mechanisms (signing, credential storage, IPC model)
 - Platform stop semantics or process model
 - Release pipeline and static resource ingestion method
@@ -938,7 +927,7 @@ Improve fault diagnosability and fail-closed consistency, avoiding silent failur
 - The control plane provides separate liveness and readiness. `/health/live` reports only that the process is alive and does
   not depend on the database. `/health/ready` checks key dependencies included in readiness conditions and returns `503` /
   `degraded` on database failure without exposing exceptions or connection strings. See
-  [Production Static Hosting and Health Check Decision](../../docs/decisions/0019-生产静态资源清单.md).
+  [Production Static Hosting and Health Check Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-019).
 - Queues, lease reaping and maintenance tasks should expose processing volume, `hasMore` and failure counts; do not rely
   solely on manually reading logs to detect a backlog.
 - Desktop/Agent diagnostic information may be exported, but must be redacted and must not automatically upload secrets.
@@ -987,7 +976,7 @@ For any new capability that strongly depends on an external system, state:
   address, using the approved domain for TLS verification and setting the Host. Enterprise private-network exceptions cover
   only explicitly approved RFC1918 or ULA targets. Redirects and environment proxies are disabled; only an explicit
   `retry_reads` allows one retry after a GET connection failure. For connection scope, credentials and read budget see the
-  [HTTP Data Source Contract](../../docs/公共契约.md#http-数据集定义与预览).
+  [HTTP Data Source Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ### 17.3 AI and Third-Party Providers
 
@@ -1006,8 +995,8 @@ For any new capability that strongly depends on an external system, state:
   judgment only. Only explicit human acceptance may create or update a CASE draft through the resource service, with
   permissions, revision and references re-checked. Asset publication still follows the existing authorization, Runtime
   verification and receipt flow; automatic application, automatic publication or rewriting assertion truth at execution
-  time is prohibited. See [AI Provider Boundary](../../docs/decisions/0015-模型服务接入边界.md) and the
-  [AI Usage Guide](../../docs/模型辅助使用指南.md).
+  time is prohibited. See [AI Provider Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-015) and the
+  [AI Usage Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md).
 - Provider SDKs are integrated through adapters; do not scatter bare SDK calls and hardcoded keys in the business layer.
 
 ### 17.4 Object Storage and Artifacts
@@ -1020,7 +1009,7 @@ For any new capability that strongly depends on an external system, state:
   pulling frozen execution artifacts must also verify a valid Attempt lease, fencing and closure membership. Use the
   corresponding authorization mechanism and applicable short-lived grants per the contract, and do not expose raw storage
   keys or bypass authorized transfer paths. See
-  [Artifact Transfer and Authorization](../../docs/公共契约.md).
+  [Artifact Transfer and Authorization](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ### 17.5 External Scheduling and Webhooks
 

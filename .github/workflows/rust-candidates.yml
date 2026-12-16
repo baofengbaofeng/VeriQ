@@ -49,6 +49,7 @@ jobs:
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/test.pem"
           openssl pkey -in "$RUNNER_TEMP/test.pem" -pubout -out "$RUNNER_TEMP/packages/test.pub"
           distribution/build-linux.sh all "$RUNNER_TEMP/packages" "$RUNNER_TEMP/test.pem"
+          node tools/verify-guides.mjs
           cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
           xvfb-run -a tests/contracts/logging/native.sh --release
           for archive in "$RUNNER_TEMP"/packages/*.tar.gz; do

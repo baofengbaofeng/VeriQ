@@ -1,6 +1,6 @@
 # Web 页面与 E2E 覆盖
 
-路由以 `web/src/main.tsx`、`web/src/app/ConsoleApp.tsx` 和各资源的路由定义为准。下表的旧文件名记录迁移前的对应关系。参数化资源详情单独计为页面。设置页签、右推窗、报告详情和 Agent 窗口归属其所在页面或跨页流程。
+路由以 `apps/web/src/main.tsx`、`apps/web/src/app/ConsoleApp.tsx` 和各资源的路由定义为准。下表的旧文件名记录迁移前的对应关系。参数化资源详情单独计为页面。设置页签、右推窗、报告详情和 Agent 窗口归属其所在页面或跨页流程。
 
 用例详情还由 `journeys/case-publish.spec.ts` 跨页验证。更换命名数据集时暂停版本详情响应，确认不能提前保存，恢复后核对新版本和断言参数。
 
@@ -56,7 +56,7 @@
 
 1. 保留迁移前业务配置、组件配置、桌面配置和桌面 OAuth 配置发现的用例标题及用途。
 2. Web 主业务的逐页用例放在 `browser/pages`，跨页操作及兼容边界放在 `browser/journeys`。可控拦截、共享交互和故障注入场景放在 `browser/components`。桌面测试和各自的 Playwright 配置独立运行。
-3. 用真实浏览器、Django 和隔离 MySQL 验证页面操作与持久化。组件配置单独运行，记录模拟数据的边界。
+3. 用真实浏览器、Rust 和隔离 MySQL 验证页面操作与持久化。组件配置单独运行，记录模拟数据的边界。
 4. 变更页面功能、路由、表单校验或授权呈现时，同一个 PR 更新对应的页面用例和本表。跨页业务变化同步更新流程用例。
 
 页面帮助沿用本表的入口，在 `guides/browser/catalog.json` 注册双语文章。跨页用例 `browser/journeys/page-guides.spec.ts` 核对访客入口、资源列表和详情、语言主题继承，以及独立目录的选中页。

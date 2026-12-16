@@ -1,9 +1,9 @@
 ---
 name: veriq-frontend-workflow
 description: >-
-    Use when planning, adjusting, implementing, or optimizing VeriQ's Web console, Electron renderer, or shared UI,
+    Use when planning, adjusting, implementing, or optimizing VeriQ's Web console, Tauri renderer, or shared UI,
     including the frontend portion of mixed tasks.
-    Applies to the design, adjustment, implementation, and optimization of the VeriQ web console, Electron renderer,
+    Applies to the design, adjustment, implementation, and optimization of the VeriQ web console, Tauri renderer,
     and shared UI.
 ---
 
@@ -51,7 +51,7 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   permissions. [UI standards][standards]
 - No badge shows a leading dot, and no badge reserves space or extra spacing for the dot; badges such as status and
   role follow the same rule. Use text, text color, and background color to convey status, consistently across Web,
-  Electron, and shared views. [UI standards][standards]
+  Tauri, and shared views. [UI standards][standards]
 - When implementing forms, mark a red asterisk to the left of the label text according to the field's required rule;
   required fields that already have default values are marked the same way. Place input hints below the control and inherit the shared 12px typography.
   [Field standards][fields]
@@ -59,7 +59,7 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   matches adjacent text. [Field standards][fields]
 - Dropdown menu width adjusts to the trigger control and option content, and single-line options are the same height
   as the collapsed trigger control. Use a subtle background tint on mouse hover. [Dropdown standards][fields]
-- Web, Electron, and shared views all reuse `DataTable`, with the table body and footer following Data Table 3. This
+- Web, Tauri, and shared views all reuse `DataTable`, with the table body and footer following Data Table 3. This
   applies to tables on pages, details, dialogs, editing drawers, and messages, using the shared 12px typography and preserving the
   empty state and business columns. [Data table standards][tables]
 - Organize table toolbars according to Basic Table 5: page size on the left, then always-visible search, filter, see
@@ -67,7 +67,7 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   business filters omit that button. [Table toolbar standards][tables]
 - All dialogs must have equal left and right padding in the content area; the title, body, form, and action area
   follow symmetric horizontal boundaries. Reserve equal space on both sides for the vertical scrollbar so one side is
-  not wider than the other; Web, Electron, and shared dialogs are consistent. [Dialog padding][standards]
+  not wider than the other; Web, Tauri, and shared dialogs are consistent. [Dialog padding][standards]
 - Use a blue button to submit and a red button to delete. Operations initiated by the user that require waiting show
   progress and the final result in the same shared Dialog, keeping the background layout stable.
   [Operation standards][operations]
@@ -77,7 +77,7 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   existing approach covers it, check the VeriQ source for that entry and this invocation. Only when a new adaptation
   is needed or there is doubt should you open the corresponding TailAdmin React Free pinned-commit source file and
   license. [Component index][components]
-- When planning acceptance or preparing a delivery, choose Web, component, or Electron verification according to the
+- When planning acceptance or preparing a delivery, choose Web, component, or Tauri verification according to the
   actual entry points affected. [Verification guide][verification]
 
 Explain to the user the scope of changes, page layout, reusable components and their sources, key interactions, files
@@ -95,7 +95,7 @@ language, viewport, states, and interactions, and note items that could not be v
 fixtures.
 
 [rules]: ../../policy/README.md
-[docs]: ../../../docs/README.md
+[docs]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/README.md
 [standards]: references/ui-standards.md
 [fields]: references/ui-standards.md#fields-keyboard-and-localization
 [tables]: references/ui-standards.md#data-tables

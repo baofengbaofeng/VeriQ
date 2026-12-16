@@ -2,6 +2,16 @@
 
 VeriQ follows the AGPL-3.0 project license. Third-party code continues to be governed by its respective licenses.
 
+## Candidate distribution
+
+The release builder writes a CycloneDX inventory, license notices and a file manifest for each product. Check the inventory of the exact archive being distributed. Cargo.lock and pnpm-lock.yaml also include build and development dependencies. The desktop host has its own Cargo.lock. Preserve the original [SQLx license and patch information](third_party/sqlx-sqlite-0.8.6/) and the [UI credits](apps/web/vendor/README.md). Node, Playwright, Chromium and system WebViews have separate distribution terms. Oracle Instant Client is operator supplied.
+
+See the [dependency register](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/依赖清单与合规审计) for per-product inventories and pending risk review.
+
+## Historical notices and retained attributions
+
+The following notices describe the source baseline at [49dd5d4b](https://github.com/baofengbaofeng/VeriQ/tree/49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d). They preserve credits, license text and earlier dependency choices. Use the current package inventory for inclusion decisions.
+
 The `mysqlclient` wheel for the Linux server uses `GPL-2.0-or-later`; MariaDB Connector/C 3.4.8, which bundles the MySQL authentication plugin, comes from LGPL 2.1 upstream source. The build places the licenses or copyright notices of Connector/C, OpenSSL, and zlib into the wheel. Build recipes and locked input digests are stored in the source and release manifests and can be used to obtain and rebuild the corresponding libraries. [mysqlclient](https://pypi.org/project/mysqlclient/) · [MariaDB Connector/C 3.4.8 corresponding source](https://github.com/mariadb-corporation/mariadb-connector-c/tree/v3.4.8)
 
 Database evidence connections use pg8000 1.31.8 (BSD-3-Clause), python-oracledb 3.4.2 (Apache-2.0 chosen), and PyMongo 4.20.2 (Apache-2.0). Newly resolved transitive dependencies are scramp 1.5.0 (MIT-0), asn1crypto 1.5.1 (MIT), and dnspython 2.9.2 (ISC). The release wheelhouse must retain the upstream license texts and notices distributed with these wheels. [pg8000](https://pypi.org/project/pg8000/1.31.8/) · [python-oracledb](https://pypi.org/project/oracledb/3.4.2/) · [PyMongo](https://pypi.org/project/pymongo/4.20.2/)

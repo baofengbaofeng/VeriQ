@@ -89,6 +89,10 @@
                 execution require the installed Runtime. Closing or quitting the UI leaves the Agent running. Use the
                 separate online-worker and Agent stop controls when needed.
             </p>
+            <h2>Monitor a task without stopping its neighbours</h2>
+            <p>Open Concurrency in device management. Check the workspace, device, last refresh and admission reason before taking action. A stale or offline view cannot confirm a stop.</p>
+            <p>Find the slot by number. Open View details to check the attempt and generation. Cancel task targets this attempt only. If the slot changed, reload and check its new owner before confirming.</p>
+            <p>A stopping, reconciling or quarantined slot may still own processes. Keep its directory intact. If the heartbeat stays stale, collect diagnostics before recovery.</p>
         </article>
         <article lang="zh-CN">
             <h1>工作台</h1>
@@ -155,6 +159,10 @@
                 连接和登录。设备注册和本机执行需要安装版
                 Runtime。关闭窗口或退出界面时后台继续运行，需要时使用单独的停止在线领取或停止后台入口。
             </p>
+            <h2>在并发面板查看单个任务</h2>
+            <p>在设备管理中打开「并发」，先核对工作区、设备、最近刷新时间和接单受限原因。数据过期或设备离线时，无法据此确认任务已停止。</p>
+            <p>按槽号找到任务，展开「查看详情」核对尝试和代次。「取消任务」只针对当前尝试。如果提示槽位已变化，刷新并重新核对后再操作。</p>
+            <p>停止中、对账中或隔离的槽位可能仍有进程，保留其目录。心跳持续过期时先导出诊断，再执行恢复。</p>
         </article>
     </body>
 </html>

@@ -1,21 +1,8 @@
-# Python Coding Standard
+# Python tools and demo fixtures
 
-The following VeriQ adaptation is normative; where it disagrees with the Google original, this
-document prevails. This style guide lists the practices Python programs must follow and must avoid.
+These rules apply to supporting scripts and Python demo fixtures. Use their own environment for testing.
 
-- Code blocks use 4-space indentation. Tabs are forbidden. Docstring hanging indentation is 4 spaces.
-- Code, import statements, and comments must all comply with the
-  [display column width requirement](../coding-standard.md#11-unified-display-column-width-calculation).
-- Comments, including docstrings and inline explanations, must be written in English. The product
-  name VeriQ and technical identifiers may remain as-is.
-- Comments must comply with the
-  [body length requirement](../coding-standard.md#12-comment-body-length). Explain what the code is doing;
-  do not pad length with slogans.
-- Static checks must use pylint together with `srv/pylintrc`. Normal releases also check Ruff, strict
-  mypy, Black, and Ruff formatting. Commands and check scope are defined by the
-  [release entry point](../../../scripts/build_release.py); tool settings are in `srv/pyproject.toml`
-  and `srv/pylintrc`.
-
+Use four spaces for indentation and English comments. Follow the [display column limits](../coding-standard.md#11-unified-display-column-width-calculation).
 ## 1. Background
 
 Python programs must obey the mandatory items in this document and must not do the forbidden items.
@@ -30,7 +17,7 @@ Code must be checked with pylint using pylintrc.
 After confirming a false positive or an external interface requirement, prefer the narrowest
 possible pylint suppression and explain the specific reason next to it. pylint directives continue
 to count as ordinary comments; layout-preserving directives get no measurement exemption. See the
-[end-of-line type-check directive measurement ADR](../../../docs/decisions/0030-行尾类型检查指令计量.md)
+[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030)
 for the approved Python fixed tool tokens and their eligibility.
 
 ```
@@ -670,7 +657,7 @@ these entry points in the repository to keep the Python 3.12 environment. For Py
 really must be executed directly by the operating system, first define an approved measurement
 scheme for the shebang. Python shebangs still go through ordinary comment checks. An approved shell
 shebang counts as a code line per the
-[trusted comment parser ADR](../../../docs/decisions/0026-可信注释解析器.md).
+[trusted comment parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-026).
 
 ### 3.8 Comments and Docstrings
 
@@ -1501,7 +1488,7 @@ as functional code, when they meet the exact token and end-of-line position cond
 directives accepted by mypy continue to be treated as ordinary comments. Same-line and adjacent
 ordinary explanations must still follow the general rules. Eligibility and measurement are described
 in the
-[end-of-line type-check directive measurement ADR](../../../docs/decisions/0030-行尾类型检查指令计量.md).
+[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030).
 
 
 #### 3.18.8 Annotating Variables

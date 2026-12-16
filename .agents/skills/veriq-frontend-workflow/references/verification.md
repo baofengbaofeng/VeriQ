@@ -18,12 +18,12 @@ requested by the user. Web and desktop GUI tests are discovered independently fr
   component interactions actually tested. Persistence, permissions, business receipts, and real routes are verified
   with the full business suite.
   [Component test config][component-config] · [Component interaction cases][component-interactions]
-- When a shared view affects desktop, or the Electron renderer is changed, walk the affected interactions from a real
-  desktop window. `@veriq/web/desktop` exposes shared views, and the Electron renderer entry uses
+- When a shared view affects desktop, or the Tauri renderer is changed, walk the affected interactions from a real
+  desktop window. `@veriq/web/desktop` exposes shared views, and the Tauri renderer entry uses
   `AppLocaleProvider`, which mounts the shared result dialog. Check the actual window's default and minimum sizes,
   host focus, closing, and shared feedback. When production workflows are involved, prepare fixtures such as the
   matching engine and browser according to the desktop guide.
-  [Web shared entry][shared] · [Electron renderer entry][renderer] · [Window sizes][window] · [Desktop guide][desktop]
+  [Web shared entry][shared] · [Tauri renderer entry][renderer] · [Window sizes][window] · [Desktop guide][desktop]
 
 ## Browser Evidence
 
@@ -110,7 +110,7 @@ full suite. The following uses the resource menu as an example; component cases 
 
 ```sh
 pnpm --filter @veriq/web check
-pnpm --filter @veriq/web exec playwright test tests/console/resource-menus.spec.ts
+pnpm --filter @veriq/web exec playwright test --config playwright.interactions.config.ts resource-menus.spec.ts
 pnpm --filter @veriq/web exec playwright test --config playwright.interactions.config.ts
 pnpm --filter @veriq/web test:e2e
 ```
@@ -132,17 +132,17 @@ are missing, state the affected acceptance items. Keep redacted evidence when se
 [standards]: ui-standards.md
 [fields]: ui-standards.md#fields-keyboard-and-localization
 [data-tables]: ui-standards.md#data-tables
-[development]: ../../../../docs/开发指南.md#测试与夹具环境
-[desktop]: ../../../../docs/桌面工作台指南.md
+[development]: ../../../../README.md#quickstart
+[desktop]: ../../../../guides/desktop/overview.html
 [testing-standard]: ../../../policy/testing-standard.md
-[routes]: ../../../../web/src/app/ConsoleApp.tsx
-[shared]: ../../../../web/src/desktop.ts
-[renderer]: ../../../../desktop/src/renderer/src.tsx
-[window]: ../../../../desktop/src/main/index.ts
-[web-package]: ../../../../web/package.json
-[desktop-package]: ../../../../desktop/package.json
-[business-config]: ../../../../web/playwright.config.ts
-[component-config]: ../../../../web/playwright.interactions.config.ts
+[routes]: ../../../../apps/web/src/app/ConsoleApp.tsx
+[shared]: ../../../../apps/web/src/desktop.ts
+[renderer]: ../../../../apps/desktop/src/renderer/src.tsx
+[window]: ../../../../apps/desktop/src-tauri/src/main.rs
+[web-package]: ../../../../apps/web/package.json
+[desktop-package]: ../../../../apps/desktop/package.json
+[business-config]: ../../../../apps/web/playwright.config.ts
+[component-config]: ../../../../apps/web/playwright.interactions.config.ts
 [component-interactions]: ../../../../tests/e2e/browser/components/interactions.spec.ts
 [layout]: ../../../../tests/e2e/browser/components/admin-layout.spec.ts
 [resource-menus]: ../../../../tests/e2e/browser/components/resource-menus.spec.ts

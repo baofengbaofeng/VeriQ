@@ -1,6 +1,6 @@
 interface:
     display_name: "VeriQ Frontend Workflow"
-    short_description: "Plan and verify the VeriQ web console, Electron renderer, and shared UI"
+    short_description: "Plan and verify the VeriQ web console, Tauri renderer, and shared UI"
     default_prompt: "Use $veriq-frontend-workflow to draft an adjustment plan for VeriQ's resource editing drawer."
 policy:
     allow_implicit_invocation: true

@@ -15,10 +15,10 @@ Define test layers, the TDD process, assertion honesty, coverage and platform-re
 
 | Layer | Typical Location | Requirements |
 | --- | --- | --- |
-| Contract/unit | `srv/tests`, `packages/*/tests`, each package's `*.test.ts` | Fast and stable; covers pure logic, validation, reduction and authorization decisions |
+| Contract/unit | `tests/integration/server`, `packages/*/tests`, each package's `*.test.ts` | Fast and stable; covers pure logic, validation, reduction and authorization decisions |
 | Component/integration | Services + MySQL, Runtime and native fixtures | Uses real protocols and fail-closed paths; avoid over-mocking security boundaries |
 | Web E2E | `tests/e2e/browser`, Web Playwright | Real browser, isolated MySQL and key behaviors for each registered Web page |
-| Desktop E2E | `tests/e2e/desktop`, desktop Playwright | Actual Electron workflow and platform-specific behavior |
+| Desktop E2E | `tests/e2e/desktop`, desktop Playwright | Actual Tauri workflow and platform-specific behavior |
 | Acceptance/platform | `tests/acceptance`, target OS CI | Installation, process names, stop scope, vaults and similar must be proven on the real target |
 
 Do not infer higher-level acceptance from lower-level "green".
@@ -65,9 +65,9 @@ Do not infer higher-level acceptance from lower-level "green".
 - Signature failure, revocation state
 - When touching the historical offline result import protocol or compatibility fixtures, cover duplicate-import
   idempotency. Offline result import has left the MVP; for scope see
-  [Production Route Scope](../../docs/公共契约.md#联网任务的证据与恢复).
+  [Production Route Scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 - Unauthenticated trigger/maintenance interfaces
-- Electron non-allowlisted IPC/wrong sender
+- Tauri non-allowlisted IPC/wrong sender
 
 ### 5.1 Pagination, Search and Filtering Behavior
 
@@ -156,19 +156,15 @@ the valid authorized operation through the same entry point. Include the fronten
 pnpm test
 pnpm check
 
-# Server tests (example)
-uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests -q
-
-# Comment coverage gate (finish the frozen full-set Python dependency sync first)
-uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json
+pnpm format:check
+pnpm check:boundaries
+pnpm --filter @veriq/web build
+pnpm --filter @veriq/desktop build:renderer
+pnpm desktop:test
+node tests/acceptance/rust/check.mjs
 ```
 
-The root `pnpm test` runs contract, compiler, Runner SDK and Runtime tests. The root `pnpm check` runs TypeScript checks
-for those packages and the desktop, and verifies that generated contract files are synchronized. Server tests, standalone
-Web checks, and Web and desktop end-to-end tests must be run with their respective commands.
-
-Dependency synchronization, filter arguments, package filters and CI task names are described in the
-[repository README](../../README.md) and the [Development Guide](../../docs/开发指南.md).
+Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-control.yml) with the required service dependencies. Measure the real platform separately from the renderer snapshots.
 
 ## 9. Checklist
 

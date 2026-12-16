@@ -20,7 +20,7 @@ compliance risk.
   Workspace's data. Provider keys are used only to authenticate to approved endpoints. Sent content is bounded by budgets
   and review. A conversational Agent's sessions are open only to the owner who is currently authorized, and private
   conversations must not enter the Workspace-shared AI history. See
-  [AI Provider ADR](../../docs/decisions/0015-模型服务接入边界.md) and
+  [AI Provider ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-015) and
   [Workspace Authorization](./security-standard.md#3-workspace-authorization).
 - The frontend and desktop must not cache plaintext secrets in copyable, locally unprotected storage.
 - During online execution, static row bodies and HTTP mapping values enter controlled execution-process memory only
@@ -28,20 +28,20 @@ compliance risk.
   directory, IPC persistent caches, SQLite, logs or local reports. Screenshots, Traces or other evidence that may echo
   this data and cannot be reliably redacted must be prohibited from collection for the task. Download permission does
   not authorize such collection. See
-  [Evidence and Recovery for Online Tasks](../../docs/公共契约.md#联网任务的证据与恢复).
+  [Evidence and Recovery for Online Tasks](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ## 3. Access Control
 
 - Downloads of evidence and raw artifacts must verify current Workspace membership and the corresponding permission. Raw
   Attempt evidence additionally requires separate verification of `MANAGE_ENVIRONMENT` and the Attempt association.
   Never bypass authorization via URL. See
-  [Raw Evidence ADR](../../docs/decisions/0014-报告与证据存储.md).
+  [Raw Evidence ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-014).
 - Service account tokens are scoped to the minimum; do not impersonate an automation identity with a personal session.
 - Unauthorized cross-space access and direct cross-space references must be rejected and audited. Explicitly authorized
   cross-space operations may be performed only under an approved specification. When copying a published dataset, verify
   the current source Workspace download permission and the target Workspace edit permission, and produce an independent
   target draft. See
-  [Resource Documents and DSL Contract](../../docs/公共契约.md#resource-documents-and-dsl).
+  [Resource Documents and DSL Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 
 ## 4. Retention and Deletion
 
@@ -49,10 +49,10 @@ compliance risk.
   through authenticated maintenance interfaces. Operational logs must have a retention policy, and minimum audit records
   are retained under the existing operations protocol. Active tasks, shared or pinned references, and data that does not
   meet cleanup conditions must not be blindly deleted by age. See
-  [Server Operations](../../deploy/OPERATIONS.md).
+  [Server Operations](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/部署发布与运维恢复/README.md).
 - Local evidence and caches use bounded local maintenance. Preserve the scene when there is active or isolated occupancy,
   an unknown stop, a pending upload, or unknown reference relationships. See
-  [Local Persistence and Maintenance](../../docs/validation/tasks/本机运行持久化验收.md).
+  [Local Persistence and Maintenance](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/质量验证与发布验收/README.md).
 - Cleanup failures must be observable; never disguise a cleanup failure as a business `PASSED`.
 - After user/space deactivation or revocation: block new access; already-downloaded offline copies cannot be guaranteed to
   be remotely erased, and product copy and specifications must state this truthfully.
@@ -66,8 +66,8 @@ compliance risk.
 - Historical offline export packages must not contain passwords, Cookies, device tokens or other secrets. Authentication
   data may include only public adapter metadata and exact credential version references. This rule only constrains the
   historical compatibility scope; see
-  [Production Route Scope](../../docs/公共契约.md#联网任务的证据与恢复) and
-  [Offline Package ADR](../../docs/decisions/0016-离线资源包边界.md).
+  [Production Route Scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md) and
+  [Offline Package ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-016).
 - Report display must avoid putting full authentication headers or Cookies into readable fields.
 
 ## 6. Checklist

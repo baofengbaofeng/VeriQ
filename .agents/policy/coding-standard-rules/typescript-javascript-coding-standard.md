@@ -29,7 +29,7 @@ These rules are normative and take precedence where they differ from the origina
   [display width](../coding-standard.md#11-unified-display-column-width-calculation) requirements.
 - The product name VeriQ and technical identifiers may remain as-is in English comments.
 - Fixed tool tokens must use the spelling and AST position confirmed by the
-  [tool syntax measurement ADR](../../../docs/decisions/0028-工具语法计量.md). A qualifying token contributes
+  [tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028). A qualifying token contributes
   `C=0`, its non-empty physical line remains in `K`, and display width and same-line ordinary explanations are
   still checked.
 
@@ -1349,7 +1349,7 @@ Non-standard ECMAScript or Web platform features are forbidden. This includes de
 features, new ECMAScript features that are not yet standardized, current TC39 working drafts or features still
 in the proposal process, unfinished WHATWG proposals, and non-standard language extensions. Only ECMAScript
 features defined in the current ECMA-262 specification are allowed. Projects targeting a specific JavaScript
-runtime (latest Chrome only, Chrome extensions, Node.js, Electron) may use those APIs. Proprietary APIs
+runtime (latest Chrome only, Chrome extensions, Node.js, Tauri) may use those APIs. Proprietary APIs
 implemented in only some browsers must first be confirmed to have a public library that abstracts them;
 otherwise they are forbidden.
 
@@ -1765,7 +1765,7 @@ Whether a tool directive is recognized by the compiler or formatter is judged se
 comment audit counts it as functional code. Current TypeScript/JavaScript measurement supports only
 `/* @vite-ignore */` that meets the dynamic import position and spelling requirements; other real comments
 continue to be handled by the ordinary rules. See the
-[tool syntax measurement ADR](../../../docs/decisions/0028-工具语法计量.md).
+[tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028).
 
 ## 9. Comments and documentation
 

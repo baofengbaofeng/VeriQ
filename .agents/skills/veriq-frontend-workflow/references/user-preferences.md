@@ -25,7 +25,7 @@ the user's own words.
   bilingual support, and focus standards; see ui-standards.md for details.
 - Expand each filter menu to fit its widest row, with submenu arrows aligned in one trailing column. Reposition a
   wide submenu to keep its text visible. Wrap text only when its full width exceeds the viewport limit.
-- Use the standard VQ-C021 Spinner for loading throughout Web and Electron. Center it on both axes of the region being
+- Use the standard VQ-C021 Spinner for loading throughout Web and Tauri. Center it on both axes of the region being
   loaded and provide the loading label to assistive technology.
 - Place contextual help to the right of the account name in the Web sidebar footer. Truncate the name as space requires.
   Highlight both controls as one row with equal side spacing, and match the account menu to its full width in the

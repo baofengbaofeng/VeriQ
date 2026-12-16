@@ -48,7 +48,7 @@
             es: "README.es.md",
         };
         for (const link of document.querySelectorAll("[data-setup]")) {
-            link.href = `https://github.com/baofengbaofeng/VeriQ/blob/master/${readme[lang]}#quickstart`;
+            link.href = `https://github.com/baofengbaofeng/VeriQ/blob/dev/${readme[lang]}#quickstart`;
         }
         dashboard.alt = large.alt = copy.alt;
         updatePreview();

@@ -12,8 +12,8 @@
   navigation state, and clarify the scope of primary actions and row actions. [Component index][components]
 - The outer Web page content container is transparent and has zero padding, no border, and no shadow in either
   theme. Nested tables, cards, dialogs, and form controls keep their own component styles.
-- Shared views must also be verified at Electron's existing standalone window sizes, preserving host window size
-  rules. [Electron window]
+- Shared views must also be verified at Tauri's existing standalone window sizes, preserving host window size
+  rules. [Tauri window]
 
 ## Data Tables
 
@@ -22,7 +22,7 @@
 - Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
 
 - All tables reuse VeriQ's `DataTable`, with Data Table 3 as the default body and footer. This applies to Web and
-  Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
+  Tauri shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
   actually rendered in messages. Use shared typography and preserve themes and control styles.
   [TailAdmin React example][Data Table 3] · [Shared table][DataTable]
 - Device sharing uses the Basic Table 2 member-selection presentation in the shared table shell. Put the select-all
@@ -78,7 +78,7 @@
 
 ## Loading and Progress
 
-- Use VQ-C021 Spinner 1 throughout Web, Electron, and shared views. Center it on both axes of the affected region,
+- Use VQ-C021 Spinner 1 throughout Web, Tauri, and shared views. Center it on both axes of the affected region,
   including tables, dropdowns, charts, dialogs, previews, and standalone screens. Provide a localized accessible status
   and render just the spinner for generic loading. Use the standard blue fill of the primary button for the arc.
   Honor reduced motion and retain any operation-specific instructions.
@@ -94,7 +94,7 @@
   Center one rendered line and align multiple lines to the start.
 - Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
   for other buttons according to their operation purpose.
-- In Web and Electron Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
+- In Web and Tauri Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
   navigation, background tasks, proposal confirmation, workspace form entry, and message table actions. Align action
   groups to the right and wrap long groups within the message. Keep report navigation as a link in Web. Composer
   submission and dialog actions use their respective component styles.
@@ -123,7 +123,7 @@
 - Shared borderless detail tables use 36px rows for single-line values. Field names use semibold and values use regular weight.
 - Place one brief, localized sentence immediately below each visible dialog title. Explain the purpose or a dialog-wide instruction. Keep ordinary introductions left-aligned and associate them with the dialog for assistive technology. Reuse the specific consequence in confirmations and the actual outcome in feedback. Field guidance stays with its control.
 - All dialogs (form, confirmation, operation feedback, and detail dialogs) must have equal left and right padding in
-  the content area, consistent across Web, Electron, and shared components.
+  the content area, consistent across Web, Tauri, and shared components.
 - Use the same horizontal padding value; the title, body, form, and bottom action area follow the same left and right
   content boundaries; inner forms must not add an extra one-sided margin or a one-sided patch for alignment.
 - Dialogs and drawers with vertical scrolling use `scrollbar-gutter: stable both-edges` or an equivalent symmetric
@@ -138,7 +138,7 @@
   dot before the text.
 - Remove the dot before the text, including pseudo-elements, standalone elements, dot characters, and the placeholder
   and extra spacing left after removing the dot.
-- This requirement covers all badges in Web, Electron, and shared views.
+- This requirement covers all badges in Web, Tauri, and shared views.
 
 ## Fields, Keyboard, and Localization
 
@@ -185,10 +185,10 @@
   page or list.
 - All product copy is provided in Simplified Chinese and English, including menus, help, operation feedback,
   accessible names, display names of enums and states, type and dictionary labels, dropdown options, and error copy.
-  Reuse `tx`, `useAppLocale`, and existing i18n dictionaries in Web and shared views. The Electron renderer follows
+  Reuse `tx`, `useAppLocale`, and existing i18n dictionaries in Web and shared views. The Tauri renderer follows
   the existing bilingual entry. Clear domain terms, identifiers, and raw user data may be kept according to business
   meaning. Product enum values should be mapped to the current language at the display layer.
-  [Web localization] · [Electron copy]
+  [Web localization] · [Tauri copy]
 
 ## Form Selection Controls
 
@@ -213,18 +213,18 @@
   while the sidebar keeps its width. [Drawer entry][Sheet]
 
 [components]: component-catalog.md
-[Field]: ../../../../web/src/components/Field.tsx
-[member-toolbar]: ../../../../web/src/features/workspaces/WorkspacePage.tsx
+[Field]: ../../../../apps/web/src/components/Field.tsx
+[member-toolbar]: ../../../../apps/web/src/features/workspaces/WorkspacePage.tsx
 [Data Table 3]: https://react-demo.tailadmin.com/data-tables
 [Basic Table 5]: https://react-demo.tailadmin.com/basic-tables
-[DataTable]: ../../../../web/src/components/table-view.tsx
-[Sheet]: ../../../../web/src/components/Sheet.tsx
-[web-styles]: ../../../../web/src/styles/admin.css
-[desktop-styles]: ../../../../desktop/src/renderer/style.css
-[Web localization]: ../../../../web/src/i18n/locale.ts
-[Electron copy]: ../../../../desktop/src/renderer/app/App.tsx
-[Electron window]: ../../../../desktop/src/main/index.ts
-[Public contracts]: ../../../../docs/公共契约.md
+[DataTable]: ../../../../apps/web/src/components/table-view.tsx
+[Sheet]: ../../../../apps/web/src/components/Sheet.tsx
+[web-styles]: ../../../../apps/web/src/styles/admin.css
+[desktop-styles]: ../../../../apps/desktop/src/renderer/style.css
+[Web localization]: ../../../../apps/web/src/i18n/locale.ts
+[Tauri copy]: ../../../../apps/desktop/src/renderer/app/App.tsx
+[Tauri window]: ../../../../apps/desktop/src-tauri/src/main.rs
+[Public contracts]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md
 
 ## Analytics charts
 

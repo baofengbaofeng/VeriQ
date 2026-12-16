@@ -34,8 +34,8 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
   `workspace_id` and the corresponding authorization. Employee entry points check the current membership state and
   permissions; service and device entry points verify the current account, token purpose and scope, and when a device is
   involved also verify the device binding and related owner authorization. See
-  [Runtime Enrollment ADR](../../docs/decisions/0009-运行时登记与授权.md) and
-  [External Plan Trigger ADR](../../docs/decisions/0018-执行计划的外部触发.md).
+  [Runtime Enrollment ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-009) and
+  [External Plan Trigger ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-018).
 - A system administrator is not an implicit space member and does not implicitly have the right to dispatch work to
   someone's private device.
 - A personal Runtime is private by default; sharing requires explicit owner authorization. After revocation, subsequent
@@ -57,18 +57,18 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 - The configuration UI may create/update/revoke credential references, and saved secrets must not be read back in
   plaintext. An authorized issuance flow delivers a new token to the operator only at issuance time. The interface holds
   the delivered value temporarily and must not write it to persistent client storage, history or logs. Later queries
-  return metadata only. See [External Scheduling Integration](../../docs/integration/外部调度接入.md).
+  return metadata only. See [External Scheduling Integration](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 - Logs, traces and error responses must be redacted; never print Authorization headers, Cookies or connection-string
   passwords.
 - Local credentials are protected by the system vault by default, and large payloads use an approved encryption envelope
   with the key stored in the vault. When the vault is locked, unavailable or failing, fail closed; plaintext fallback is
   prohibited. The only shipped-service exception is the
-  [explicit managed file mode](../../docs/本机凭据管理.md#显式服务文件模式--explicit-managed-file-mode); the applicable
+  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md); the applicable
   identity, directory, volume and protection boundaries are in
   [Release Standard](./release-standard.md#2-native-and-cross-platform-requirements).
 - AI Provider keys are used only to authenticate to approved endpoints; Provider keys, business credentials and other
   secrets must not enter the model context, history, audit or ordinary errors. See
-  [AI Provider ADR](../../docs/decisions/0015-模型服务接入边界.md).
+  [AI Provider ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-015).
 - Test fixtures use fake data or dedicated test keys; never commit real production credentials.
 
 ## 5. Control Plane and Execution Plane
@@ -79,10 +79,9 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 - Maintenance and trigger interfaces: restricted identity, bounded batches, idempotent; no unauthenticated internal
   backdoor routes.
 
-## 6. Electron and Local IPC
+## 6. Tauri and Local IPC
 
-- Enable `contextIsolation`; disable renderer Node integration; enable sandbox where applicable.
-- Preload exposes only allowlisted, typed, parameter-validated IPC; validate the sender.
+- Restrict Tauri capabilities and CSP. Check caller, command, scope and parameters in the native host.
 - Prohibited: renderers spawning directly, arbitrary disk reads, access to device tokens/master keys, or opening an
   unauthenticated local HTTP control port.
 - A UI crash must not allow the unattended Agent permission model to be bypassed; closing a window and stopping the Agent
@@ -91,8 +90,8 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 ## 7. Signatures, Offline and Stop Proof
 
 - MVP releases provide online execution only. Compatibility checks for existing offline packages and results follow the
-  [offline contract](../../docs/公共契约.md#offline-contracts) and the
-  [production route scope](../../docs/公共契约.md#联网任务的证据与恢复).
+  [offline contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md) and the
+  [production route scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
 - Historical offline packages must be verified with the issuer public key supplied by an independent trusted source.
   Failed verification or a known-revoked key must be rejected. When offline and unable to fetch the latest revocation
   state, mark it `UNKNOWN`; do not mark `CURRENT` or pass the formal gate on that basis. Expired packages may enter
@@ -125,7 +124,7 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 
 - [ ] Workspace/role checks cover all new entry points
 - [ ] No secrets enter the repository, logs, frontend artifacts or offline packages
-- [ ] Electron IPC remains allowlisted with complete parameter validation
+- [ ] Tauri IPC remains allowlisted with complete parameter validation
 - [ ] Failure paths fail closed; an unknown stop stays isolated; offline package signature failure or known revocation is
   rejected; an unknown historical offline revocation state does not count as `CURRENT` and does not pass the formal gate
 - [ ] Dependencies and licenses are evaluated per the standard
@@ -150,7 +149,7 @@ classification does not obscure them.
 
 ### 11.1 Injection
 
-Corresponds to A05. Business queries use Django ORM expressions, and direct SQL binds values through the Django cursor.
+Corresponds to A05. Business queries use SQLx parameter binding, and direct SQL binds values through the Rust cursor.
 Dynamic ordering or field names are chosen from validated fixed mappings, and release migrations execute frozen
 statements.
 
@@ -186,7 +185,7 @@ responses keep the existing `Content-Security-Policy`: `sandbox`; reports and re
 ### 11.5 CSRF
 
 The 2025 edition records CSRF under A01. The `Origin` of browser write requests must match the configured `public_url`,
-and `X-CSRF-Token` must pass the Django control plane's session forgery check. Session Cookies use `SameSite=Strict`.
+and `X-CSRF-Token` must pass the Rust control plane's session forgery check. Session Cookies use `SameSite=Strict`.
 
 If device-token or service-token entry points do not use browser CSRF in their existing handlers, they must instead use
 the corresponding token authentication and must not substitute `veriq_session`. The sample import client's write requests
@@ -210,7 +209,7 @@ Corresponds to A02. Production session Cookies must be `Secure`. Do not disable 
 production. Control-plane JSON responses keep `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
 `Referrer-Policy: no-referrer`.
 
-Electron windows keep `contextIsolation`, disable renderer Node integration, and enable sandbox where applicable. Release
+Tauri windows restrict remote origins and native commands. Release
 builds must not enable renderer Node or an unauthenticated local HTTP control port for debugging. The control service
 runtime does not embed Node or Chrome. Enabled SMTP TLS or STARTTLS uses platform default certificate verification and
 must not be replaced with a context that skips certificate validation. Do not relax the above checks on the grounds of

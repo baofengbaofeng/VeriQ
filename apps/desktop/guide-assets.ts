@@ -4,7 +4,7 @@ import type { Plugin } from "vite";
 import { desktopGuideAssets, desktopCatalog, guideSource } from "./src/shared/help-guides";
 
 /**
- * Place offline help in the renderer output that the installer already includes in app.asar.
+ * Place offline help in the renderer output embedded by the Tauri host.
  */
 export function guideAssets(): Plugin {
     const root = new URL("../../guides/", import.meta.url);

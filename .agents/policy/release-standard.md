@@ -24,7 +24,7 @@ of erroneous releases and failed rollbacks.
   separate process.
 - Desktop upgrades and rollbacks are started manually by the user with a verified installer, must verify signatures and
   must be compatible with the database, local logs and the old engine. Do not force-cancel business execution through an
-  update. See [Runtime Distribution ADR](../../docs/decisions/0021-运行时发行与原生边界.md).
+  update. See [Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-021).
 - Upgrades, rollbacks and uninstalls treat a `startupId` being prepared, an executing task, an online Worker, and an
   unknown or isolated process as busy. Obtain a real stop proof for the same operation before replacing or uninstalling
   files. Process-name scanning is only for discovering cases that should be rejected and does not constitute a stop proof;
@@ -83,15 +83,15 @@ single-platform assumption from masquerading as cross-platform correctness.
 Build and accept each platform separately; never "claim B is supported because A is green".
 
 The business Playwright browser enables the applicable sandbox in the target environment by default, and acceptance must
-provide evidence of actual launch, headed and headless runs, and stop proof for the same Attempt. Electron UI sandbox
+provide evidence of actual launch, headed and headless runs, and stop proof for the same Attempt. Tauri UI sandbox
 evidence cannot replace business browser evidence. When the host lacks the necessary authorization, doctor must state it
 explicitly and must not relax the global sandbox policy. See
-[Runtime Distribution ADR](../../docs/decisions/0021-运行时发行与原生边界.md).
+[Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-021).
 
 ### 2.2 Process Naming and Supervision
 
 - Real OS process names: `veriq` / `veriq_agent` / `veriq_runner` (and Windows `.exe`).
-- Electron embedded Node ≠ the pinned Node 24 execution engine; test browser ≠ desktop UI Chromium.
+- WebView ≠ the pinned Node 24 execution engine; test browser ≠ desktop UI Chromium.
 - Linux/Windows: full-descendant stop scope `FULL_DESCENDANT_TREE` (subreaper / Job and similar verified mechanisms).
 - macOS: `CONTROLLED_WORKER_BROWSER`; when uncertain, isolate; never write it as a `DRAINED` whole-tree proof.
 - On each platform, `NO_PROCESS_SPAWNED` may be used in a stop receipt only when that Attempt's persistent state proves it
@@ -109,7 +109,7 @@ explicitly and must not relax the global sandbox policy. See
   that it provides no encryption at rest. Use a dedicated non-root UID and an external persistent volume, and verify the
   volume and owner, the `0700` private directory and the `0600` key files. The desktop has no such entry point, and a vault
   failure must not trigger a switch. This mode does not grant the device `MANAGED` trust. See
-  [explicit managed file mode](../../docs/本机凭据管理.md#显式服务文件模式--explicit-managed-file-mode).
+  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md).
 - On platforms such as Darwin, consider threats beyond simple `0600`, such as extended ACLs.
 - Cookie/key file permissions and owner checks must be verified on the target OS; do not assume the POSIX permission model
   holds everywhere.
@@ -135,5 +135,5 @@ explicitly and must not relax the global sandbox policy. See
 - [ ] Credentials and private files have no plaintext fallback
 - [ ] If `restricted-file` is used, explicit confirmation, a dedicated UID, an external persistent volume and private file
   protection are verified, and the lack of encryption at rest is stated
-- [ ] Business browser sandbox evidence covers the target platform and is independent of Electron UI sandbox evidence
+- [ ] Business browser sandbox evidence covers the target platform and is independent of Tauri UI sandbox evidence
 - [ ] Cross-platform assumptions do not hide path/permission/process differences

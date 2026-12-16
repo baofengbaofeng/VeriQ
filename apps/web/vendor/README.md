@@ -4,10 +4,10 @@
 
 | 来源 | 新增业务组件的使用范围 | 样例 |
 | --- | --- | --- |
-| [TailAdmin React 486ed74](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed74/src/components/ui) · [MIT](catalog/LICENSE-tailadmin.md) | 浏览器端。禁止通过共享组件或桌面导出转入 Electron。 | 网页端 VQ-C072–092 |
+| [TailAdmin React 486ed74](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed74/src/components/ui) · [MIT](catalog/LICENSE-tailadmin.md) | 浏览器端。禁止通过共享组件或桌面导出转入 Tauri。 | 网页端 VQ-C072–092 |
 | [assistant-ui b4097e788](https://github.com/assistant-ui/assistant-ui/tree/b4097e788/apps/registry/src/registry.ts) · [MIT](catalog/LICENSE-assistant-ui.md) | 桌面端 Agent 模式。普通桌面页面和 Web 页面不新增依赖。已有网页端无样式会话适配保留。 | 桌面端 VQ-C093–194 |
 
-`/component-preview` 可以演示两者。示例使用本地回调，不接入模型、私有会话或 Electron 宿主。业务入口不能导入预览目录、演示数据和示例主题。组件和数据由各自的调用方装配，第三方展示代码不引用业务模块。用 `pnpm check:boundaries` 检查直接依赖及桌面入口的间接依赖。
+`/component-preview` 可以演示两者。示例使用本地回调，不接入模型、私有会话或 Tauri 宿主。业务入口不能导入预览目录、演示数据和示例主题。组件和数据由各自的调用方装配，第三方展示代码不引用业务模块。用 `pnpm check:boundaries` 检查直接依赖及桌面入口的间接依赖。
 
 ## 上游控件与本地实现
 

@@ -25,9 +25,9 @@ installed native systems.
 
 ## Reusable Entry Points
 
-- Short forms: `web/src/components/FormDialog.tsx`.
-- Shared operation receipts: `web/src/components/operation-feedback.tsx` and `ui.tsx`.
-- Resource routes: `web/src/features/resources/resource-routes.ts`; the same mapping is used by the main router,
+- Short forms: `apps/web/src/components/FormDialog.tsx`.
+- Shared operation receipts: `apps/web/src/components/operation-feedback.tsx` and `ui.tsx`.
+- Resource routes: `apps/web/src/features/resources/resource-routes.ts`; the same mapping is used by the main router,
   breadcrumbs, and workspace selection.
 - Tabs: existing `SettingsTabList`/`SettingsPanel`; tables: existing `DataTable`.
 
@@ -55,5 +55,5 @@ round.
   Node, browser sandbox, and control-plane network checks all passed. Native admission conditions were not relaxed,
   and no Runtime/server/contract code was changed.
 - Browser coverage mainly used 1280×800 in Chinese and English, plus existing narrow-screen, dark-mode, and
-  forced-colors cases. Browser rendering fixtures were not equated with acceptance on installed Electron or native
+  forced-colors cases. Browser rendering fixtures were not equated with acceptance on installed Tauri or native
   Windows/Linux releases; no real paid models or mail services were connected.

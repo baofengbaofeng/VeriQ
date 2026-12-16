@@ -37,7 +37,7 @@ independent review opinion.
 - [ ] Every changed submission path validates syntax and format on the service and enforces current business rules
   before side effects. Negative tests call the server without client checks and verify unchanged business state.
 - [ ] No secrets, tokens or plaintext credentials enter the repository or logs
-- [ ] Electron IPC/upload paths/maintenance interfaces introduce no back door
+- [ ] Tauri IPC/upload paths/maintenance interfaces introduce no back door
 
 ### 3.3 Test Honesty
 
