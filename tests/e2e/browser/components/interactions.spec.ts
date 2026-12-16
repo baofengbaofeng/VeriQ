@@ -2,7 +2,7 @@ import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
 import { serveFormPages } from "../support/form-pages";
 import { chooseLanguage, chooseWorkspace, signOut } from "../support/console-controls";
-import { consoleFixture, pageData, workspace } from "../support/mock-console";
+import { consoleFixture, membership, pageData, workspace } from "../support/mock-console";
 /**
  * The drawer regression is split by pointer level, nested keyboard dismissal, original focus, and long hints,
  * ensuring one defect does not mask diagnostic results for other independent behaviors.
@@ -19,7 +19,7 @@ test.describe("browser language without a saved preference", () => {
 
     test("the title omits an unavailable workspace and uses the Chinese tagline", async ({ page }) => {
         await consoleFixture(page, "");
-        await page.route("**/api/v1/workspaces?*", (route) => route.fulfill({ json: { data: pageData() } }));
+        await page.route("**/api/v1/workspaces?*", (route) => route.fulfill({ json: pageData() }));
         await page.goto("/account");
         await expect(page.locator(".vq-user-trigger")).toBeVisible();
         await expect(page).toHaveTitle("VeriQ · 用可复现的验证，支撑软件质量。");
@@ -34,7 +34,7 @@ test("tab titles follow each authorized workspace and the shared sign-in languag
     const second = { ...workspace, id: randomUUID(), key: "second", name: "研发 & QA <2>" };
     await consoleFixture(context);
     await context.route("**/api/v1/workspaces?*", (route) =>
-        route.fulfill({ json: { data: pageData([workspace, second]) } }),
+        route.fulfill({ json: pageData([workspace, second].map(membership)) }),
     );
     await page.goto("/account");
     await expect(page).toHaveTitle(`VeriQ · ${workspace.name} · ${en}`);
@@ -47,7 +47,7 @@ test("tab titles follow each authorized workspace and the shared sign-in languag
     await expect(page).toHaveTitle(`VeriQ · ${workspace.name} · ${zh}`);
     await expect(other).toHaveTitle(`VeriQ · ${second.name} · ${zh}`);
     await chooseLanguage(page, "en");
-    await page.route("**/api/v1/auth/session", (route) =>
+    await page.route("**/api/v1/me", (route) =>
         route.fulfill({ status: 401, json: { code: "AUTHENTICATION_REQUIRED" } }),
     );
     await signOut(page);

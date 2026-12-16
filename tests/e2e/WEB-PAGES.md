@@ -73,6 +73,26 @@
 Agent 消息操作的透明样式和右对齐由 `browser/components/interactions.spec.ts`、`browser/components/agent-workspace-forms.spec.ts` 和 `browser/journeys/agent-domain-entry.spec.ts` 覆盖。核对运行状态、提议确认、工作区表单入口及完整报告链接。报告与缺陷上下文展开后，字段值使用常规字重。
 `components/interactions.spec.ts` 核对附件上传说明仅通过悬停和键盘聚焦显示，并验证中英文提示、文件选择、双方消息的头像边界和运行状态的「VeriQ 系统」署名。
 
+## 核对认证请求
+
+页面清单列出用例归属。发现用例只能确认入口有效。当前仍有测试直接请求旧认证地址、拦截旧响应，或按旧格式读取返回值。完整业务回归尚待逐项复验。
+
+浏览器向 Rust 服务发出的请求以 [HTTP 契约](../../contracts/openapi/v1/openapi.yaml) 和 [服务端路由](../../crates/server/control/src/routes.rs) 为准。
+[界面适配器](../../apps/web/src/transport/control.ts) 在发出请求前转换操作名。直接使用 Playwright 请求、网络拦截或响应监听时，需要匹配转换后的地址。
+
+| 核对位置 | 当前行为 | 检查重点 |
+| --- | --- | --- |
+| [登录和退出](browser/journeys/00-auth.spec.ts) | `POST /api/v1/login`、`POST /api/v1/logout` | 直接请求、等待响应和暂停请求应命中同一地址 |
+| [编辑器准备](browser/support/editor-fixture.ts) | `GET /api/v1/me` | 从响应顶层读取 `accountId`。写请求按当前会话取得 CSRF，避免复用旧会话信息 |
+| [共享模拟服务](browser/support/mock-console.ts) | 身份和工作区列表直接返回对象 | 成员关系使用 `workspaceId`，不要额外包一层 `data` |
+| [管理员恢复](browser/support/restore-test-admin.ts) | 独立客户端建立新会话 | 同时核对 [单元测试夹具](../../apps/web/tests/unit/support/restore-test-admin.ts)、重定向拒绝和清理逻辑 |
+
+在仓库根目录列出仍需复核的旧路径。每个匹配行可能对应多条用例，也可能只是监听条件。
+
+```sh
+git grep -nE '/auth/(session|login|logout)\b' -- tests/e2e/browser apps/web/tests/unit/support
+```
+
 ## 执行入口
 
 先为 Rust 服务准备独立的测试数据库，在本机启动测试 API，并确认 `/ready` 返回 200。通过 `VERIQ_TEST_API_PORT` 指定端口，默认 8888。服务端 `VERIQ_ORIGIN` 应匹配浏览器地址，默认测试地址为 `http://127.0.0.1:5173`。完整业务配置先验证安装，再执行页面、跨页流程和相应的界面交互。组件交互配置可单独运行。
