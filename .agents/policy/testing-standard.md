@@ -165,11 +165,11 @@ node --test tests/contracts/control/*.test.mjs
 
 Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-control.yml) with the required service dependencies. Measure the real platform separately from the renderer snapshots.
 
-For the Python tool and fixture suite, install the locked development and parser groups with
+For the Python repository tools, install the locked development and parser groups with
 `uv sync --project fixtures --frozen --group tools`. Prepare the pinned PowerShell parser using
 `python3 -B scripts/prepare_comment_tools.py --help` and the verified archive for the current platform.
-Run `uv run --project fixtures --frozen --group tools python -B -m pytest tests/acceptance fixtures/demo-app/test_sso.py`.
-The SDK's demo launcher uses an isolated environment with only its runtime dependencies.
+Run `uv run --project fixtures --frozen --group tools python -B -m pytest tests/acceptance`.
+Run the demo and SSO checks with `node --test fixtures/demo-app/*.test.mjs` on Node.js 24 with OpenSSL available for test certificates. The SDK starts the isolated demo using its own Node.js executable.
 
 ## 9. Checklist
 

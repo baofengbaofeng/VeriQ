@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The Java integration endpoints follow the same fixture request envelope as the Python example; inputs restrict
+ * The Java integration endpoints follow the same fixture request envelope as the Node.js example; inputs restrict
  * fields and types item by item, and employee reads and writes accept only the ordinary editor identity, so
  * fixture-service permissions cannot be used to impersonate an employee and complete normal business assertions.
  * Pages and scripts reuse the static source under fixtures/demo-app instead of copying another UI.
@@ -196,7 +196,7 @@ public class FixtureController {
 
     /**
      * The page reads only the fixed index.html in the explicitly configured shared static root and accepts no arbitrary
-     * path parameters; it reuses the Python example UI's source so one directory and DSL can cover both backend HTTP
+     * path parameters; it reuses the Node.js example UI's source so one directory and DSL can cover both backend HTTP
      * implementations.
      */
     @GetMapping(value="/", produces="text/html;charset=UTF-8")
@@ -211,7 +211,7 @@ public class FixtureController {
     public String script() throws IOException { return asset("demo.js"); }
 
     /**
-     * OpenAPI is packaged with the actual endpoints of this Java example in the independent jar, removing Python-only
+     * OpenAPI is packaged with the actual endpoints of this Java example in the independent jar, removing Node.js-only
      * session sign-in capability while keeping the exact fixture envelope; consumers should pin this contract rather
      * than guess interface fields or success states.
      */

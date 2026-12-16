@@ -9,32 +9,15 @@ export async function startDemo() {
     const businessToken = randomBytes(24).toString("hex"),
         fixtureToken = randomBytes(24).toString("hex"),
         maintenanceToken = randomBytes(24).toString("hex");
-    const child = spawn(
-        "uv",
-        [
-            "run",
-            "--frozen",
-            "--no-dev",
-            "--project",
-            fileURLToPath(new URL("../", import.meta.url)),
-            "python",
-            "-B",
-            fileURLToPath(new URL("server.py", import.meta.url)),
-        ],
-        {
-            env: {
-                ...process.env,
-                UV_PROJECT_ENVIRONMENT:
-                    process.env.UV_PROJECT_ENVIRONMENT ??
-                    fileURLToPath(new URL("../../work/fixture-env", import.meta.url)),
-                VERIQ_DEMO_DATABASE: join(dir, "demo.sqlite"),
-                VERIQ_DEMO_BUSINESS_TOKEN: businessToken,
-                VERIQ_DEMO_FIXTURE_TOKEN: fixtureToken,
-                VERIQ_DEMO_MAINTENANCE_TOKEN: maintenanceToken,
-            },
-            stdio: ["ignore", "pipe", "pipe"],
+    const child = spawn(process.execPath, [fileURLToPath(new URL("server.mjs", import.meta.url))], {
+        env: {
+            VERIQ_DEMO_DATABASE: join(dir, "demo.sqlite"),
+            VERIQ_DEMO_BUSINESS_TOKEN: businessToken,
+            VERIQ_DEMO_FIXTURE_TOKEN: fixtureToken,
+            VERIQ_DEMO_MAINTENANCE_TOKEN: maintenanceToken,
         },
-    );
+        stdio: ["ignore", "pipe", "pipe"],
+    });
     const port = await new Promise<string>((resolve, reject) => {
         child.stdout.once("data", (b) => resolve(String(b).trim()));
         child.once("error", reject);
@@ -62,8 +45,11 @@ export async function startDemo() {
         expire: (namespace: string) => post("/test/expire", { namespace }),
         reconcile: () => post("/maintenance"),
         close: async () => {
-            child.kill("SIGTERM");
-            await new Promise<void>((r) => child.once("exit", () => r()));
+            if (child.exitCode === null && child.signalCode === null) {
+                const stopped = new Promise<void>((r) => child.once("exit", () => r()));
+                child.kill("SIGTERM");
+                await stopped;
+            }
             await rm(dir, { recursive: true, force: true });
         },
     };
