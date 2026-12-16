@@ -28,10 +28,14 @@ pub(super) fn preview(body: &Value) -> Result<Preview> {
             .iter()
             .filter_map(|(key, text)| key.strip_prefix(&prefix).map(|loc| (key, loc, text)))
             .collect::<Vec<_>>();
-        rows.sort_by_cached_key(|(_, s, _)| {
-            s.split(|c: char| !c.is_ascii_digit())
+        // SQL JSON and serde feature sets can return keys in different orders.
+        // Break numeric ties with the original lexical anchor order.
+        rows.sort_by_cached_key(|(key, s, _)| {
+            let numbers = s
+                .split(|c: char| !c.is_ascii_digit())
                 .filter_map(|n| n.parse::<u32>().ok())
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (numbers, *key)
         });
         // Preserve the last number assigned by the original prefix scan,
         // including the gaps from duplicate candidates in earlier files.
@@ -259,6 +263,33 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlapping_filenames_keep_line_numbers_across_json_key_orders() {
+        let short = "a.md#line:1";
+        let long = "a.md#b.md#line:1";
+        for keys in [[short, long], [long, short]] {
+            let anchors = json!({(keys[0]):keys[0],(keys[1]):keys[1],"z.md#line:1":"last"});
+            for names in [["a.md", "a.md#b.md"], ["a.md#b.md", "a.md"]] {
+                let body = json!({
+                    "sources":[{"name":names[0]},{"name":names[1]},{"name":"z.md"}],
+                    "anchors":anchors
+                });
+                let result = preview(&body).unwrap();
+                for (index, name) in names.iter().enumerate() {
+                    let key = format!("{name}#line:1");
+                    let line = index + 2;
+                    assert_eq!(result.locations[&key], json!({"line":line}));
+                    assert_eq!(
+                        result.source["lines"][index],
+                        json!({"line":line,"text":format!("{name} line:1  {key}")})
+                    );
+                }
+                assert_eq!(result.locations["z.md#line:1"], json!({"line":4}));
+                assert_eq!(result.source["lines"].as_array().unwrap().len(), 3);
+            }
+        }
+    }
 
     #[test]
     fn ambiguous_worksheet_path_retains_the_historical_position() {

@@ -21,28 +21,31 @@ try {
         timeout: 12000,
     });
     await page.goto("/resources/requirements");
-    const key = "ORDER_" + randomUUID().toUpperCase();
-    const title = "Order acceptance";
-    await button(page, /^(?:导入需求|Import requirement)$/).click();
-    const dialog = page.getByRole("dialog", { name: /^(?:导入需求|Import requirement)$/ });
-    await dialog.locator('input[name="key"]').fill(key);
-    await dialog.locator('input[name="title"]').fill(title);
-    const name = "a".repeat(178) + ".md";
-    const content = Buffer.from("# Approval" + "\n".repeat(25000) + "Every order needs approval.");
-    await dialog.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/markdown", buffer: content });
-    const imported = page.waitForResponse(
-        (r) => r.request().method() === "POST" && r.url().endsWith("/requirement-documents"),
-    );
-    await dialog.locator('button[type="submit"]').click();
-    const response = await imported;
-    assert.equal(response.status(), 200);
-    assert.equal((await response.json()).source.lines[1].line, 25001);
-    await button(page, /^(?:OK|确定)$/).click();
-    const open = async () => {
+    const upload = async (key, files) => {
+        await button(page, /^(?:导入需求|Import requirement)$/).click();
+        const dialog = page.getByRole("dialog", { name: /^(?:导入需求|Import requirement)$/ });
+        await dialog.locator('input[name="key"]').fill(key);
+        await dialog.locator('input[name="title"]').fill("Order acceptance");
+        await dialog.locator('input[type="file"]').setInputFiles(files);
+        const imported = page.waitForResponse(
+            (r) => r.request().method() === "POST" && r.url().endsWith("/requirement-documents"),
+        );
+        await dialog.locator('button[type="submit"]').click();
+        const response = await imported;
+        assert.equal(response.status(), 200);
+        await button(page, /^(?:OK|确定)$/).click();
+        return response.json();
+    };
+    const open = async (key) => {
         const row = page.getByRole("row").filter({ hasText: key });
         await row.locator("button[aria-label]").last().click();
     };
-    await open();
+    const key = "ORDER_" + randomUUID().toUpperCase();
+    const name = "a".repeat(178) + ".md";
+    const content = Buffer.from("# Approval" + "\n".repeat(25000) + "Every order needs approval.");
+    const single = await upload(key, { name, mimeType: "text/markdown", buffer: content });
+    assert.equal(single.source.lines[1].line, 25001);
+    await open(key);
     const detail = page.locator(".vq-requirement-detail");
     await expect(detail).toContainText("Every order needs approval.");
     const downloaded = page.waitForEvent("download");
@@ -64,12 +67,39 @@ try {
     assert.equal((await updated).status(), 200);
     await button(page, /^(?:OK|确定)$/).click();
     await page.reload();
-    await open();
+    await open(key);
     await expect(detail).toContainText("Reviewed order text");
     const original = page.waitForEvent("download");
     await detail.locator("a[download]").click();
     assert.deepEqual(await readFile(await (await original).path()), content);
     console.log("PASS React requirement upload, download, Monaco correction and immutable original after reload");
+
+    await page.reload();
+    const multiKey = "MULTI_" + randomUUID().toUpperCase();
+    const files = ["a.md", "a.md#b.md", "z.md"].map((name, index) => ({
+        name,
+        mimeType: "text/markdown",
+        buffer: Buffer.from(["short", "long", "last"][index]),
+    }));
+    const multi = await upload(multiKey, files);
+    const expected = [
+        { line: 2, text: "a.md line:1  short" },
+        { line: 3, text: "a.md#b.md line:1  long" },
+        { line: 4, text: "z.md line:1  last" },
+    ];
+    assert.deepEqual(multi.source.lines, expected);
+    await page.reload();
+    const persisted = page.waitForResponse((r) => r.url().endsWith("/requirement-documents/" + multi.documentId));
+    await open(multiKey);
+    assert.deepEqual((await (await persisted).json()).source.lines, expected);
+    await button(detail, /^(?:关联用例版本|Link case version)$/).click();
+    await page.locator(".vq-requirement-source summary").click();
+    const lines = page.locator(".vq-requirement-source .view-line");
+    await expect(lines).toHaveText(
+        expected.map(({ line, text }) => `${line}  ${text}`),
+        { timeout: 20000 },
+    );
+    console.log("PASS React requirement preserves multi-file source positions through reload and link preview");
 } finally {
     await browser.close();
 }

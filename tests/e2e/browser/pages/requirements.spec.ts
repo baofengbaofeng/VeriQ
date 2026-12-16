@@ -359,10 +359,11 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     expect(originalReads).toBe(0);
 });
 
-for (const excel of [false, true]) {
-    test(`links a published case in a dialog and refreshes the open drawer (${excel ? "Excel" : "Markdown"})`, async ({
-        page,
-    }) => {
+for (const format of ["Markdown", "Excel", "multiple files"]) {
+    const excel = format === "Excel";
+    const multiple = format === "multiple files";
+    const firstLine = multiple ? 2 : 25001;
+    test(`links a published case in a dialog and refreshes the open drawer (${format})`, async ({ page }) => {
         await consoleFixture(page, excel ? "zh" : "en");
         const root = `/api/v1/workspaces/${workspace.id}`;
         const documentId = "11111111-2222-4333-8444-555555555561";
@@ -373,17 +374,21 @@ for (const excel of [false, true]) {
             key: "REFUND",
             revision: 1,
             parseStatus: "PARSED",
-            sourceName: excel ? "refund.xlsx" : "refund.md",
+            sourceName: excel ? "refund.xlsx" : multiple ? "a.md" : "refund.md",
             sourceFormat: excel ? "XLSX" : "MARKDOWN",
-            attachmentCount: 1,
+            attachmentCount: multiple ? 2 : 1,
             sha256: "0".repeat(64),
             createdAt: "2026-12-04T10:00:00Z",
         };
         const longText = `Seven days ${"Refund policy ".repeat(20)}end`;
-        const source = excel
-            ? { worksheets: [{ sheet: "Rules", rows: [{ B2: longText }] }] }
-            : { lines: Array.from({ length: 40 }, (_, i) => ({ line: i + 25001, text: longText })) };
-        const location = excel ? { sheet: "Rules", cell: "B2" } : { line: 25001 };
+        const lines = multiple
+            ? [
+                  { line: 2, text: `a.md line:1  ${longText}` },
+                  { line: 3, text: "a.md#b.md line:1  Seven days" },
+              ]
+            : Array.from({ length: 40 }, (_, i) => ({ line: firstLine + i, text: longText }));
+        const source = excel ? { worksheets: [{ sheet: "Rules", rows: [{ B2: longText }] }] } : { lines };
+        const location = excel ? { sheet: "Rules", cell: "B2" } : { line: firstLine };
         const version = {
             id: "11111111-2222-4333-8444-555555555562",
             kind: "CASE",
@@ -448,7 +453,8 @@ for (const excel of [false, true]) {
         await summary.click();
         const preview = dialog.locator(".vq-requirement-source .monaco-editor");
         const line = preview.locator(".view-line").nth(excel ? 1 : 0);
-        await expect(line).toHaveText(`${excel ? "B2" : "25001"}  ${longText}`, { timeout: 15000 });
+        await expect(line).toHaveText(excel ? `B2  ${longText}` : `${firstLine}  ${lines[0].text}`, { timeout: 15000 });
+        if (multiple) await expect(preview.locator(".view-line").nth(1)).toHaveText("3  a.md#b.md line:1  Seven days");
         await expect(hint).toBeVisible();
         expect(
             await hint.evaluate((element) => {
@@ -462,7 +468,7 @@ for (const excel of [false, true]) {
             limit: Math.min(innerHeight / 4, 16 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
         }));
         expect(bounds.height).toBeLessThanOrEqual(bounds.limit);
-        if (excel) expect(bounds.height).toBeLessThan(100);
+        if (excel || multiple) expect(bounds.height).toBeLessThan(100);
         else expect(bounds.height).toBeGreaterThanOrEqual(bounds.limit - 3);
         const lineLeft = () => line.evaluate((element) => element.getBoundingClientRect().left);
         const before = await lineLeft();
@@ -477,7 +483,7 @@ for (const excel of [false, true]) {
             await dialog.getByRole("textbox", { name: "工作表" }).fill("Rules");
             await dialog.getByRole("textbox", { name: "单元格" }).fill("b2");
         } else {
-            await dialog.getByRole("spinbutton", { name: "Line number" }).fill("25001");
+            await dialog.getByRole("spinbutton", { name: "Line number" }).fill(String(firstLine));
         }
         await picker.click();
         await dialog.getByRole("option", { name: /Refund boundary/ }).click();
@@ -491,7 +497,7 @@ for (const excel of [false, true]) {
         await expect(dialog).toBeHidden();
         await expect(search).toHaveValue("");
         await expect(drawer.getByRole("table")).toContainText("Refund boundary · v3");
-        await expect(drawer.getByRole("table")).toContainText(excel ? "Rules!B2" : "L25001");
+        await expect(drawer.getByRole("table")).toContainText(excel ? "Rules!B2" : `L${firstLine}`);
         await drawer.getByRole("button", { name: excel ? "关闭" : "Close", exact: true }).click();
         await expect(listing.locator("tbody .vq-requirement-count").last()).toHaveText("1");
         expect(writes).toBe(2);
