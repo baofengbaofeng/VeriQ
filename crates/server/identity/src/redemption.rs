@@ -250,24 +250,14 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
     if changed.rows_affected() != 1 {
         return Err(DENIED);
     }
-    let event = query(
-        "INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key)
-        VALUES (UUID(),?,?,?,?,UUID())",
+    veriq_audit::record(
+        db,
+        w,
+        &uid.to_string(),
+        operation,
+        &public,
+        veriq_audit::Keys::Database,
     )
-    .bind(w)
-    .bind(uid.to_string())
-    .bind(operation)
-    .bind(&public)
-    .execute(&mut *db)
-    .await?
-    .last_insert_id();
-    query(
-        "INSERT INTO outbox(workspace_id,event_id,topic,state,next_at)
-        VALUES (?,?,'workspace','PENDING',UTC_TIMESTAMP(6))",
-    )
-    .bind(w)
-    .bind(event)
-    .execute(db)
     .await?;
     Ok(json!({"accountId":public}))
 }

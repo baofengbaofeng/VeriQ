@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-audit = { version = "=0.1.0", path = "../audit" }
 anyhow.workspace = true
 time.workspace = true
 sqlx-mysql.workspace = true

@@ -54,6 +54,16 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
         403
     );
     let plan = dispatch(&mut tx, w, uid, "create", definition.clone()).await?;
+    let paired: i64 = query_scalar(
+        "SELECT COUNT(*) FROM audit_events e JOIN outbox o ON e.id=o.event_id AND e.workspace_id=o.workspace_id
+        WHERE e.workspace_id=? AND e.operation='plan.create' AND e.target=? AND e.request_key=e.target
+        AND o.topic='workspace' AND o.state='PENDING'",
+    )
+    .bind(w)
+    .bind(plan["planId"].as_str().unwrap())
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(paired, 1);
     let list = dispatch(&mut tx, w, uid, "list", json!({})).await?;
     assert_eq!(list["total"], 1);
     assert_eq!(list["items"][0]["at"], "02:30");

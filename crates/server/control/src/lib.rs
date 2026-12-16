@@ -532,8 +532,7 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
     }
 }
 async fn audit(db: &mut Db, w: i64, actor: &str, op: &str, target: &str, rid: &str) -> Result<()> {
-    let event=query("INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key) VALUES(?,?,?,?,?,?)").bind(id()).bind(w).bind(actor).bind(op).bind(target).bind(rid).execute(&mut *db).await?.last_insert_id();
-    query("INSERT INTO outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))").bind(w).bind(event).execute(db).await?;
+    veriq_audit::record(db, w, actor, op, target, veriq_audit::Keys::Request(rid)).await?;
     Ok(())
 }
 

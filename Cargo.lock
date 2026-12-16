@@ -4015,6 +4015,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "veriq-audit"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "veriq-clock"
 version = "0.1.0"
 dependencies = [
@@ -4054,6 +4063,7 @@ dependencies = [
  "tracing",
  "uuid",
  "veriq-assets",
+ "veriq-audit",
  "veriq-clock",
  "veriq-crypto",
  "veriq-delivery",
@@ -4128,6 +4138,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+ "veriq-audit",
 ]
 
 [[package]]
@@ -4177,6 +4188,7 @@ dependencies = [
  "tokio",
  "uuid",
  "veriq-assets",
+ "veriq-audit",
  "veriq-clock",
  "veriq-crypto",
 ]

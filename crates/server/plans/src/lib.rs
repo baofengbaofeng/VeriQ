@@ -175,10 +175,15 @@ async fn authorized(db: &mut Db, w: i64, uid: i64) -> Result<bool> {
         .bind(w).bind(uid).fetch_optional(db).await?.is_some())
 }
 async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str) -> Result<()> {
-    let event=query("INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key) VALUES(?,?,?,?,?,?)")
-        .bind(id()).bind(w).bind(uid.to_string()).bind(op).bind(target).bind(key).execute(&mut *db).await?.last_insert_id();
-    query("INSERT INTO outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))")
-        .bind(w).bind(event).execute(db).await?;
+    veriq_audit::record(
+        db,
+        w,
+        &uid.to_string(),
+        op,
+        target,
+        veriq_audit::Keys::Request(key),
+    )
+    .await?;
     Ok(())
 }
 async fn locked(db: &mut Db, w: i64, key: Uuid, revision: i64) -> Result<MySqlRow> {

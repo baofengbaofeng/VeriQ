@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-audit = { version = "=0.1.0", path = "../audit" }
 veriq-worker-contract = { version = "=0.1.0", path = "../../contracts/worker" }
 anyhow.workspace = true
 axum.workspace = true
