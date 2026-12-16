@@ -208,23 +208,23 @@ control-plane/execution-plane separation.
 The main source dependency direction is as follows.
 
 ```text
-web, desktop → packages/ui, packages/contracts
-desktop → web, runtime
-desktop → packages/compiler, packages/runner-sdk
-runtime → packages/compiler, packages/runner-sdk, packages/contracts
+apps/web → packages/ui, packages/contracts
+apps/desktop renderer → apps/web (public exports), packages/ui, packages/contracts
+apps/desktop Tauri host → Rust Agent (local protocol)
+packages/runner-worker → packages/runner-sdk
 packages/compiler, packages/runner-sdk → packages/contracts
 ```
 
 The HTTP call direction is as follows.
 
 ```text
-Web, desktop host → srv (platform API)
-Cloud Runtime, desktop Agent → srv (claim, heartbeat, report)
-srv → approved HTTP data sources
-Runtime execution engine → system under test and its fixture services
+Web, Tauri host → Rust server (platform API)
+Rust Agent → Rust server (claim, heartbeat, report)
+Rust server → approved HTTP data sources
+Node Worker → system under test and its fixture services
 ```
 
-- The control plane validates shared Schemas in Python and does not depend on the frontend or execution packages to run.
+- The control plane validates requests in Rust and does not depend on the frontend or execution packages to run.
   HTTP callers and the server interact according to the contract.
 - The control plane **must not** depend on Playwright, Chrome, Tauri or desktop native modules to start or complete core
   APIs.
@@ -232,7 +232,7 @@ Runtime execution engine → system under test and its fixture services
 - `packages/contracts` stays free of business side effects; generated types may be depended on by all ends, but the
   contract package must not reverse-depend on apps.
 - Do not introduce circular dependencies for convenience (for example, a mutable singleton shared between runtime and
-  srv).
+  server).
 
 ### 9.2 Responsibility Boundaries
 
@@ -240,7 +240,7 @@ Runtime execution engine → system under test and its fixture services
 | --- | --- | --- |
 | `crates/server` | Authentication, authorization, queues and publication | Browser execution |
 | `crates/runtime/agent` | Intake, evidence and reconciliation | Bypass the Supervisor |
-| `apps/desktop` | GUI, allowlisted IPC, local packaged resources and historical report reads | Replace the local GUI with a remote web page, or use Tauri's Node as the test engine |
+| `apps/desktop` | GUI, allowlisted IPC, local packaged resources and historical report reads | Replace the local GUI with a remote web page, or run the test engine in the WebView |
 | `packages/compiler` | DSL → immutable TS | Execute tests or access user keys |
 | `packages/runner-sdk` | Deterministic execution and events | Product-level retry policy (retries belong to VeriQ) |
 
@@ -528,7 +528,7 @@ value source stated.
 | Queue/maintenance | lease reap, cleanup, expire | Bounded batch size; return `hasMore` |
 | Runtime local | Compilation, dependency installation, browser launch | Terminate on timeout and enter the stop/isolation state machine |
 | Browser/case | Navigation, assertions, fixtures | Use Playwright conditional waits; no unbounded waits |
-| Desktop IPC | preload calls | Renderer waits have timeouts; failures are displayable and do not freeze the UI |
+| Desktop IPC | Tauri commands | Renderer waits have timeouts; failures are displayable and do not freeze the UI |
 | Stop teardown | Worker/Chrome exit observation | Has a deadline; observation timeout is treated as an unconfirmed stop |
 
 ### 12.9 Concurrency-Safe Implementation Requirements
@@ -621,7 +621,7 @@ frozen structure.
 - Long locks, full-table rewrites and online rollout of large tables without indexes must be explicitly flagged as risks in
   review.
 - The doctor/migration entry rejects old MySQL versions that do not support queue prerequisites such as `SKIP LOCKED`.
-- Migrations stay consistent with ORM models and the persisted field descriptions in contracts.
+- Migrations stay consistent with SQLx queries and the persisted field descriptions in contracts.
 
 ### 13.4 Transactions and Concurrency
 
@@ -709,7 +709,7 @@ explicit approval.
    change; obtain approval per the above for locked baselines or licenses requiring special approval.
 3. Write the exact version; update the lockfile.
 4. Synchronize the locked-baseline record and affected `THIRD_PARTY_NOTICES` / SBOM process inputs.
-5. Run the relevant `check`/`test`; state whether the Runtime closure or wheelhouse is affected.
+5. Run the relevant `check`/`test`; state whether the execution engine or server archive is affected.
 
 ### 14.6 Prohibited Practices
 
@@ -771,12 +771,11 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
 1. First change the Schema / OpenAPI source (and necessary normative prose).
 2. Run `pnpm contracts:generate` to update `packages/contracts/src/types.generated.ts` and
    `packages/contracts/src/api.generated.ts`. When desktop-allowed operations or their validation references are involved,
-   also use `node desktop/scripts/generate-operations.mjs` to synchronize `operations.generated.json`,
+   also use `node apps/desktop/scripts/generate-operations.mjs` to synchronize `operations.generated.json`,
    `operations.generated.ts` and `validation.generated.json`. Keep the explicit allowlist; new server endpoints are not
    automatically opened to the desktop.
-3. Synchronize shared positive and negative samples plus Python/TS validation and compatibility tests. The Python wheel
-   packages and loads the shared Schema for runtime validation. The existing generation commands generate only the above
-   artifacts; samples and Python types or validation code are maintained in sync with the change.
+3. Synchronize shared positive and negative samples with Rust and TypeScript validation and compatibility tests.
+   Check the generated diff against the source contracts and keep the server route matrix in sync.
 4. Update `contracts/openapi/v1/openapi.yaml` or the specification section that references the contract.
 
 ### 15.4 Versions and Compatibility Levels
@@ -904,7 +903,7 @@ Improve fault diagnosability and fail-closed consistency, avoiding silent failur
   local paths or secrets.
 - Internal domains: distinguish retryable transient errors from non-retryable logic errors; blind replay is prohibited when
   business side effects are unknown.
-- Cross-language (Python ↔ TS ↔ contracts) error codes and result enums keep the same source of truth; do not invent
+- Cross-language (Rust ↔ TS ↔ contracts) error codes and result enums keep the same source of truth; do not invent
   synonymous but differently coded values on each end.
 - HTTP: unknown APIs return a real 404; authentication failure and insufficient permission semantics are separated;
   maintenance interfaces must not pretend "no work to do" for unauthorized calls.
@@ -955,7 +954,7 @@ leakage and uncontrolled retry storms.
 
 For any new capability that strongly depends on an external system, state:
 
-- Caller (srv / runtime / desktop)
+- Caller (server / runtime / desktop)
 - Target type (AI Provider, object storage, system under test, update source, email, etc.)
 - Where authentication material is stored
 - Timeout, retry, idempotency and fail-closed behavior

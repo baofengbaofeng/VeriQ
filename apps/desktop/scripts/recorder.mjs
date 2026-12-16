@@ -1,4 +1,4 @@
-// Compile only the DOM observer and session policy. Neither bundle needs Electron or a renderer.
+// Compile only the DOM observer and session policy. The recorder runs outside the desktop WebView.
 import { build } from "vite";
 import { resolve } from "node:path";
 import { writeFile } from "node:fs/promises";

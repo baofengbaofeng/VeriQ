@@ -10,13 +10,13 @@ of erroneous releases and failed rollbacks.
 
 ### 1.1 Build Integrity
 
-- Production server: Web check/build → secure stage into `static/dist` → wheel; fail if `index.html` or the manifest is
-  missing.
+- Build the Web application in `apps/web/dist`. Package it under `web/` with the Rust server roles and MySQL
+  migrations using `distribution/release.mjs`. Verify the entry page, archive manifest, checksums and signature.
 - Formal artifacts must contain migrations, version data, and the inputs needed for checksums/SBOM/NOTICE; never manually
   stuff unknown files into the release directory.
 - Full tests by default; skipping tests must carry a reason and the result must not be labeled a verified formal release.
 - Frozen-lockfile installation; differences between the build host and target ABI/OS must be handled explicitly
-  (wheelhouse, native binaries built per target).
+  (native binaries built per target).
 
 ### 1.2 Identity and Promotion
 
@@ -75,10 +75,10 @@ single-platform assumption from masquerading as cross-platform correctness.
 
 | Target | Requirements |
 | --- | --- |
-| macOS 15+ x64 / arm64 | Highest priority; host-native Chrome; real-architecture acceptance; Rosetta cannot replace a conclusion for the other architecture |
+| macOS 15+ x64 / arm64 | Highest priority; pinned Chromium on the host; real-architecture acceptance; Rosetta cannot replace a conclusion for the other architecture |
 | Windows 11 x64 | Must be delivered; Server verification is not automatically equivalent to Win11 installation acceptance |
 | Ubuntu 24.04 x64 | Must be delivered |
-| Server Linux x64 | Control plane has no Node/Chrome runtime dependency |
+| Server Linux x64 | Rust API runs separately from the Node compiler and browser workers |
 
 Build and accept each platform separately; never "claim B is supported because A is green".
 
@@ -90,8 +90,9 @@ explicitly and must not relax the global sandbox policy. See
 
 ### 2.2 Process Naming and Supervision
 
-- Real OS process names: `veriq` / `veriq_agent` / `veriq_runner` (and Windows `.exe`).
-- WebView ≠ the pinned Node 24 execution engine; test browser ≠ desktop UI Chromium.
+- Check native roles against `distribution/products.json`, including `veriq-desktop`, `veriq-agent`,
+  `veriq-supervisor` and the `veriq` CLI (with `.exe` on Windows).
+- The Tauri WebView, Node 24 Worker and Playwright Chromium run separately.
 - Linux/Windows: full-descendant stop scope `FULL_DESCENDANT_TREE` (subreaper / Job and similar verified mechanisms).
 - macOS: `CONTROLLED_WORKER_BROWSER`; when uncertain, isolate; never write it as a `DRAINED` whole-tree proof.
 - On each platform, `NO_PROCESS_SPAWNED` may be used in a stop receipt only when that Attempt's persistent state proves it

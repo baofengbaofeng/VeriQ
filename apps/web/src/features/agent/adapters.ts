@@ -148,8 +148,8 @@ export class CloudAgentAdapter {
 }
 
 /**
- * Web provides the Problem code directly, while Electron places the same code in the IPC exception message; extract
- * only the constrained identifier and preserve unified display capability.
+ * Web provides the Problem code directly. For IPC errors, extract only the constrained identifier at the end
+ * of the message so both views can display the same localized explanation.
  */
 export function agentErrorCode(error: unknown): string | undefined {
     if (error instanceof ApiError) return error.code;

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openDesktopStream } from "../src/renderer/ipc/stream.ts";
 
-test("closing the conversation while Electron opens a stream releases the late handle", async () => {
+test("closing the conversation while the host opens a stream releases the late handle", async () => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
     const runId = "00000000-0000-4000-8000-000000000002";
     const opening = Promise.withResolvers<string>();

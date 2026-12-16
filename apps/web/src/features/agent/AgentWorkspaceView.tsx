@@ -7,7 +7,7 @@ import { useSessionPages } from "./sessions/useSessionPages";
 import { AgentCombobox } from "./sessions/AgentCombobox";
 import { TemporaryTableScope } from "../temporary-tables/temporary-table";
 /**
- * * Web and Electron both use the same workspace conversation view; the current employee's session list and model
+ * Web and desktop share the workspace conversation view. The current employee's session list and model
  * status share existing server authorization with standalone run reports.
  */
 import {

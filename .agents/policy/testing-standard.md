@@ -18,7 +18,8 @@ Define test layers, the TDD process, assertion honesty, coverage and platform-re
 | Contract/unit | `tests/integration/server`, `packages/*/tests`, each package's `*.test.ts` | Fast and stable; covers pure logic, validation, reduction and authorization decisions |
 | Component/integration | Services + MySQL, Runtime and native fixtures | Uses real protocols and fail-closed paths; avoid over-mocking security boundaries |
 | Web E2E | `tests/e2e/browser`, Web Playwright | Real browser, isolated MySQL and key behaviors for each registered Web page |
-| Desktop E2E | `tests/e2e/desktop`, desktop Playwright | Actual Tauri workflow and platform-specific behavior |
+| Desktop renderer | `tests/e2e/desktop`, desktop Playwright | Component behavior with controlled IPC responses |
+| Native desktop | `tests/integration/desktop`, Tauri on the target OS | Actual host workflows and platform-specific behavior |
 | Acceptance/platform | `tests/acceptance`, target OS CI | Installation, process names, stop scope, vaults and similar must be proven on the real target |
 
 Do not infer higher-level acceptance from lower-level "green".
@@ -55,7 +56,7 @@ Do not infer higher-level acceptance from lower-level "green".
 - Mocking away the UI/report that should be tested and still claiming end-to-end passing
 - Forging reports, stop receipts or successful signature verification
 - Silently skipping when MySQL/browsers/native toolchains are missing while claiming the gate passed
-- Using a Linux VM browser instead of the macOS host's native Chrome to "pass" Mac test requirements
+- Using a Linux VM browser instead of the pinned Chromium build on macOS to "pass" Mac test requirements
 
 ## 5. Negative-Case Categories That Must Be Covered (By Change Surface)
 
@@ -140,7 +141,7 @@ the valid authorized operation through the same entry point. Include the fronten
 
 ## 7. Platforms and Fixtures
 
-- macOS: minimum 15; tests use the host's native Chrome; prove each architecture separately and never use Rosetta
+- macOS: minimum 15; tests use pinned Chromium on the host; prove each architecture separately and never use Rosetta
   alone in place of an arm64/x64 conclusion.
 - Linux/Windows: full-descendant stop proof and Job/process-group semantics are verified per the specification; do not
   impersonate them with the Mac controlled scope.

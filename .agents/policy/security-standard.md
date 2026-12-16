@@ -184,7 +184,7 @@ responses keep the existing `Content-Security-Policy`: `sandbox`; reports and re
 
 ### 11.5 CSRF
 
-The 2025 edition records CSRF under A01. The `Origin` of browser write requests must match the configured `public_url`,
+The 2025 edition records CSRF under A01. The `Origin` of browser write requests must match the configured `VERIQ_ORIGIN`,
 and `X-CSRF-Token` must pass the Rust control plane's session forgery check. Session Cookies use `SameSite=Strict`.
 
 If device-token or service-token entry points do not use browser CSRF in their existing handlers, they must instead use

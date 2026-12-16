@@ -120,7 +120,7 @@ export type LocalOperation =
     | { operation: "cancel" | "upload"; runId: string }
     | { operation: "cancel"; startupId: string };
 /**
- * DesktopBridge is the sole public capability set exposed by preload; cloud streams are pulled chunk by chunk and
+ * DesktopBridge is the sole public capability set exposed to the WebView; cloud streams are pulled chunk by chunk and
  * can be cancelled. Raw evidence can only be saved or viewed after the host confirms, and the renderer never touches
  * Cookies, device tokens, or plaintext vault contents.
  */
@@ -197,7 +197,7 @@ export interface DesktopBridge {
      */
     select(workspaceId: string): Promise<S["WorkspaceDTO"]>;
     /**
-     * Sends a limited cloud business operation from the generated allowlist, and the main process re-validates the
+     * Sends a limited cloud business operation from the generated allowlist, and the Tauri host re-validates the
      * name, parameters, payload, and workspace. Returning unknown forces consumers to use the corresponding business
      * DTO; the type declaration itself makes no promise that unchecked data is trusted.
      */
@@ -208,7 +208,7 @@ export interface DesktopBridge {
      */
     saveDownload(operation: CloudOperation): Promise<void>;
     /**
-     * Sends a limited local business command to the standalone Node Agent, and resources are referenced by registered
+     * Sends a limited local business command through the Rust host, and resources are referenced by registered
      * identifiers with ownership checked again; this entry does not expose host-only raw evidence commands and does not
      * accept arbitrary file paths or executable arguments.
      */
@@ -241,7 +241,7 @@ export interface DesktopBridge {
      */
     streamClose(id: string): Promise<void>;
     /**
-     * Requests native save or view for the specified Run, Attempt, and artifact, with the main process first completing
+     * Requests native save or view for the specified Run, Attempt, and artifact, with the Tauri host first completing
      * local confirmation and the current ownership check; the page expresses only a fixed action and cannot choose a
      * read path, and raw bytes are not leaked through the call return value.
      */

@@ -263,7 +263,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await acknowledgeOperation(page, "Generation review saved");
         await expect(page.getByRole("heading", { name: "Reviewed AI case", level: 1 })).toBeVisible();
         await page.screenshot({
-            path: "../.superpowers/sdd/veriq-1/evidence/t13/ai-reviewed.png",
+            path: test.info().outputPath("ai-reviewed.png"),
             fullPage: true,
         });
         await expect(page.getByRole("article")).toBeVisible();

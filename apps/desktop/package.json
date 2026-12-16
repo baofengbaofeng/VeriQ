@@ -36,7 +36,7 @@
         "build": "pnpm build:tauri",
         "dev": "pnpm dev:tauri",
         "check": "node scripts/generate-operations.mjs --check && pnpm --filter @veriq/web build:desktop:types && tsc -p tsconfig.host.json && tsc -p tsconfig.renderer.json",
-        "test:renderer": "node --import tsx --test tests/build/standalone.test.ts && playwright test --config tests/renderer-feedback.config.ts",
+        "test:renderer": "node --import tsx --test tests/build/standalone.test.ts && playwright test --config playwright.config.ts",
         "test:unit": "node --import tsx --test \"tests/*.test.ts\""
     }
 }

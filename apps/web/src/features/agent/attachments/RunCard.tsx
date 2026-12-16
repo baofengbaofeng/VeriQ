@@ -25,7 +25,7 @@ export interface RunReference {
 }
 
 /**
- * The workspace report entry can be rendered as a link by Web or switch a local page in Electron, and appears only
+ * The workspace report entry can be rendered as a link by Web or open a desktop view, and appears only
  * after an authorized real report is obtained.
  */
 export type ReportNavigation = (runId: string) => React.ReactNode;

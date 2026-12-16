@@ -73,8 +73,7 @@ const unsafeText = [
 /**
  * Reads only static text nodes and never touches form value. When whole-tree counting cannot be completed safely, the
  * 10001 sentinel is retained, forbidding a false report of a unique match.
- * Text normalization, innermost matching, and label precedence match the pinned Playwright version and are validated
- * against real Electron.
+ * Text normalization, innermost matching, and label precedence follow the pinned Playwright version in Chromium.
  */
 export function recordingCandidates(
     event: Event,

@@ -63,7 +63,7 @@ export const credentialGuidance = {
 } as const satisfies Record<CredentialIssue, string>;
 
 /**
- * Before the main process switches the control source, it must confirm that the standalone Agent has neither execution
+ * Before the Tauri host switches the control source, it must confirm that the standalone Agent has neither execution
  * ownership nor a registered device, and unreadable credentials also prevent confirming a safe switch; the existing
  * stable error code is reused so the failure occurs before ordinary session invalidation, settings writes, and Agent
  * shutdown.

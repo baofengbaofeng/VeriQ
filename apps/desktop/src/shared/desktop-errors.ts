@@ -179,7 +179,7 @@ const guidance: Record<string, readonly [string, string]> = {
 };
 
 /**
- * A desktop exception may carry a stable error code directly or be wrapped by Electron; extraction accepts only the
+ * A desktop exception may carry a stable error code directly or include an Error prefix. Extraction accepts only the
  * agreed fixed trailing format.
  */
 export function desktopErrorCode(failure: unknown): string {

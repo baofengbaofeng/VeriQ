@@ -7,7 +7,7 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 
-const root = fileURLToPath(new URL("../../../../web/", import.meta.url));
+const root = fileURLToPath(new URL("../../../../apps/web/", import.meta.url));
 const preparedBuild = process.env.VERIQ_TEST_REPORT_WEB_DIST;
 if (preparedBuild && !isAbsolute(preparedBuild)) throw new Error("Expected an absolute Web build path");
 const outDir = preparedBuild || (await mkdtemp(join(tmpdir(), "veriq-physical-report-")));
@@ -85,9 +85,7 @@ try {
     await expect(result).toContainText("Evidence download started");
     await result.getByRole("button", { name: "OK", exact: true }).click();
     await detail.screenshot({
-        path: fileURLToPath(
-            new URL("../../../../.superpowers/sdd/veriq-1/evidence/t12/populated-report-1280.png", import.meta.url),
-        ),
+        path: join(root, "test-results", "physical-report", "populated-report-1280.png"),
         fullPage: true,
     });
     if (failures.length) throw new Error(failures.join("\n"));

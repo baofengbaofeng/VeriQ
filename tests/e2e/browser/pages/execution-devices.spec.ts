@@ -227,7 +227,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         await settings.getByRole("button", { name: "Close", exact: true }).click();
         await expect(settings).toHaveCount(0);
         await page.screenshot({
-            path: "../.superpowers/sdd/veriq-1/evidence/t08/runtime-managed.png",
+            path: test.info().outputPath("runtime-managed.png"),
             fullPage: true,
         });
         await row.getByRole("button", { name: "Manage device", exact: true }).click();

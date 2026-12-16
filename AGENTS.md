@@ -35,7 +35,7 @@ as exact integers. Verify delayed replies, reconnects and restored visibility in
 Keep up to three alerts visible. Queue remaining deliveries until dismissal or timeout, recheck unread access
 across pages and advance the watermark only after a complete read. Restart when deliveryRevision changes,
 even if the unread count and deliveryThrough are unchanged. Exercise renderer query conversion through
-the host policy. Reject duplicate scalars and preserve all declared array values. Check the three contracts with node desktop/scripts/generate-operations.mjs --check.
+the host policy. Reject duplicate scalars and preserve all declared array values. Check the three contracts with node apps/desktop/scripts/generate-operations.mjs --check.
 ## Shared UI
 
 The Web console supports viewports of 1280 × 800 CSS pixels and larger. Below 1280 pixels wide, the document retains a 1280-pixel desktop layout and scrolls horizontally as a page. Use the supported viewport range for Web feature work and tests. Verify the whole-page fallback separately and exercise constrained component widths inside a supported viewport.

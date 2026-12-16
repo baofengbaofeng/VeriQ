@@ -15,8 +15,8 @@ export default defineConfig({
     testMatch: "interactions.spec.ts",
     workers: 1,
     retries: 0,
-    outputDir: "../.superpowers/cache/r02-web-components/results",
-    reporter: [["list"], ["junit", { outputFile: "../.superpowers/cache/r02-web-components/junit.xml" }]],
+    outputDir: "test-results/components",
+    reporter: [["list"], ["junit", { outputFile: "test-results/components/junit.xml" }]],
     use: {
         baseURL: origin,
         launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM },

@@ -1,7 +1,7 @@
 import { Tooltip } from "../../../components/Tooltip";
 /**
  * ARIA roles are projected from the fixed contract into a temporary query, with Chinese/English search executed by
- * the Web server or the desktop main process; selection returns only the raw role value.
+ * the Web server or the desktop host; selection returns only the raw role value.
  */
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {

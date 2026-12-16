@@ -1,7 +1,7 @@
 import type { TableCommand } from "../../shared/local-query";
 
 /**
- * After an in-flight creation succeeds, the identifier returned by the main process is retained for the shared control
+ * After an in-flight creation succeeds, the identifier returned by the Tauri host is retained for the shared control
  * to compensate with a close; other read-only receipts still follow the original call's cancellation state.
  */
 export async function submitLocalTable<T>(

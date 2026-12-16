@@ -20,7 +20,7 @@ const labels = { success: "Succeeded", failure: "Failed", denied: "Denied", abor
 
 /**
  * The local audit list is isolated by the current platform and signed-in account, and the query is mounted only after
- * expansion, requesting the current page from the main process.
+ * expansion, requesting the current page from the Tauri host.
  */
 export function LocalOperationAudit({ identity, signal }: { identity: string; signal: AbortSignal }) {
     useAppLocale();

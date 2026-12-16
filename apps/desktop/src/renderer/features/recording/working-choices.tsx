@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { CollectionControls, TemporaryTableStatus, useTemporaryTable } from "@veriq/web/desktop";
 
 /**
- * The editor submits identifiers, selectable state, and display columns of the local working copy, and the main process
+ * The editor submits identifiers, selectable state, and display columns of the local working copy, and the Tauri host
  * determines search hits, stable row order, and page boundaries under the same version.
  */
 const itemId = (item: { id: string }) => item.id;
