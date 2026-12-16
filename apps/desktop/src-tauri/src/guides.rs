@@ -25,6 +25,16 @@ pub fn guide(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Respo
         && resolver.iter().any(|(path, _)| path == key)
         && let Some(asset) = resolver.get(key)
     {
+        #[cfg(all(test, feature = "log-probe"))]
+        {
+            use tauri::Manager;
+            println!("GUIDE {path}");
+            if path == "/desktop/settings-diagnostics.html"
+                && let Some(window) = ctx.app_handle().get_webview_window("main")
+            {
+                let _ = window.eval("window.dispatchEvent(new Event('guide-probe-ready'))");
+            }
+        }
         return Response::builder()
             .header("Content-Type",asset.mime_type())
             .header("X-Content-Type-Options","nosniff")

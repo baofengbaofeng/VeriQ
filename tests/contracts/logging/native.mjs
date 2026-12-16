@@ -56,6 +56,12 @@ try {
     const [code, signal] = await once(child, "close");
     assert.ok(!out.includes(token) && !err.includes(token), "Session in diagnostic output");
     assert.equal(code, 0, signal ?? err.slice(-900));
+    const guides = out.split("\n").filter((s) => s.startsWith("GUIDE "));
+    for (const path of ["/desktop/index.html", "/guide.css", "/guide.js", "/index.js", "/desktop/catalog.json",
+        "/desktop/settings-diagnostics.html"]) {
+        assert.ok(guides.includes("GUIDE " + path), "Missing " + path + " in " + guides.join(", "));
+    }
+    console.log("PASS native offline guide index, assets, catalog and nested article");
     const rows = err.split("\n").filter((s) => s.startsWith("["));
     assert.ok(
         rows.some(
