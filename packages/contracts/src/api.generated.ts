@@ -7385,7 +7385,7 @@ export interface components {
              * @description Browser family inferred at sign-in. Omitted when unavailable.
              * @enum {string}
              */
-            browser?: "CHROME" | "CHROMIUM" | "EDGE" | "FIREFOX" | "SAFARI" | "OPERA" | "ELECTRON" | "OTHER";
+            browser?: "CHROME" | "CHROMIUM" | "EDGE" | "FIREFOX" | "SAFARI" | "OPERA" | "OTHER";
             /**
              * @description Operating system family inferred at sign-in. Omitted when unavailable.
              * @enum {string}

@@ -22,7 +22,7 @@ stays reviewable, revertible and traceable.
 **Must not be committed:**
 
 - Secrets, `.env`, credential files, device tokens, private keys, plaintext Cookie stores
-- Local machine state: `.venv`, `node_modules`, local `build/` outputs, IDE private caches, OS junk files
+- Local machine state: `target/`, `node_modules/`, local renderer outputs, IDE private caches, OS junk files
 - Unrelated whole-repository reformatting or refactoring driven by something other than this task
 - Binary distribution packages, browser download caches, unapproved large files
 

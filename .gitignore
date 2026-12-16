@@ -11,13 +11,10 @@
 /deploy/cluster/storage/s3.toml
 .cargo/credentials
 .cargo/credentials.toml
-.pypirc
 *.pem
 *.key
 *.p12
 *.pfx
-*.jks
-*.keystore
 *.keychain-db
 *.mobileprovision
 id_rsa
@@ -51,10 +48,6 @@ nonce
 *.sqlite-wal
 *.sqlite-shm
 *.sqlite-journal
-*.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
-*.sqlite3-journal
 *.pid
 *.log
 
@@ -64,7 +57,7 @@ node_modules/
 .pnpm-store/
 *.tsbuildinfo
 .vite/
-dist/
+/apps/web/dist/
 /apps/web/dist-desktop/
 /apps/desktop/out/
 /_site/
@@ -79,7 +72,7 @@ veriq-*.tar.gz.sig
 # Playwright installations, browser state and ephemeral test results
 .veriq-browsers/
 ms-playwright/
-playwright/.auth/
+**/playwright/.auth/
 test-results/
 playwright-report/
 blob-report/
@@ -88,26 +81,7 @@ coverage/
 *.profraw
 *.profdata
 
-# Python fixtures and repository checks
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.coverage
-.coverage.*
-coverage.xml
-htmlcov/
-
-# Local tools, planning notes and editors
-.cache/
-.superpowers/
-.claude/
-/docs/plans/
-/docs/specs/
-/docs/superpowers/
+# Editors and OS metadata
 .idea/
 .vscode/
 .DS_Store

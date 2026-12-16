@@ -123,7 +123,7 @@ def cache_directory() -> Path:
     through a cache entry.
     """
     root = Path(__file__).resolve().parents[1]
-    cache = root / ".superpowers" / "cache" / "powershell-parser" / VERSION
+    cache = root / "work" / "cache" / "powershell-parser" / VERSION
     for directory in (cache, *cache.parents):
         if directory.is_symlink():
             raise ValueError("POWERSHELL_CACHE_LINK_FORBIDDEN")

@@ -440,7 +440,7 @@ def audit(root: Path) -> dict[str, Any]:
     entries = [
         entry
         for entry in source_inventory.inventory(root)
-        if not entry["generated"] and not entry["path"].as_posix().startswith(".superpowers/")
+        if not entry["generated"] and not entry["path"].as_posix().startswith("work/")
     ]
     unsupported = [
         {

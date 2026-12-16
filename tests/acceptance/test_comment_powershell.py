@@ -334,7 +334,7 @@ def test_powershell_tool_discovery_preserves_explicit_and_cache_priority(
     path_tool.parent.mkdir()
     path_tool.touch()
     monkeypatch.setattr(adapter.shutil, "which", lambda _name: str(path_tool))
-    cache_tool = tmp_path / ".superpowers/cache/powershell-parser/7.6.6/linux-x64/pwsh"
+    cache_tool = tmp_path / "work/cache/powershell-parser/7.6.6/linux-x64/pwsh"
     cache_tool.parent.mkdir(parents=True)
     cache_tool.touch()
     monkeypatch.delenv("VERIQ_POWERSHELL_PATH", raising=False)

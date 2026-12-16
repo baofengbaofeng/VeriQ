@@ -176,7 +176,7 @@ Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-
 
 ## 10. Source Display-Column Width Check
 
-Run `python3 scripts/line_width.py`, covering tests, fixtures and generated source.
+Run `python3 -B scripts/line_width.py`, covering tests, fixtures and generated source.
 The boundary acceptance for the display-column-width tool lives in `tests/acceptance/test_line_width.py`.
 Check actual physical lines according to
 [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation).

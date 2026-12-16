@@ -87,7 +87,7 @@ def runtime_path() -> str:
     if machine and system:
         cache = (
             Path(__file__).resolve().parents[1]
-            / ".superpowers/cache/powershell-parser"
+            / "work/cache/powershell-parser"
             / VERSION
             / f"{system}-{machine}"
             / name

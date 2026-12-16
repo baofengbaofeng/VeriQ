@@ -316,7 +316,7 @@ def test_owned_git_scope_keeps_tests_old_files_and_only_explicit_exclusions(
         "packages/contracts/src/api.generated.ts",
         "packages/contracts/src/types.generated.ts",
     ]
-    for name in [*generated, ".superpowers/private.ts", "ignored.txt"]:
+    for name in [*generated, "work/private.ts", "ignored.txt"]:
         _write(repository, name, "//short\n")
     subprocess.run(["git", "add", "--force", "--", *generated], cwd=repository, check=True)
     report = _audit(repository)

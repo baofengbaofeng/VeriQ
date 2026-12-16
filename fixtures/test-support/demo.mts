@@ -18,11 +18,15 @@ export async function startDemo() {
             "--project",
             fileURLToPath(new URL("../", import.meta.url)),
             "python",
+            "-B",
             fileURLToPath(new URL("server.py", import.meta.url)),
         ],
         {
             env: {
                 ...process.env,
+                UV_PROJECT_ENVIRONMENT:
+                    process.env.UV_PROJECT_ENVIRONMENT ??
+                    fileURLToPath(new URL("../../work/fixture-env", import.meta.url)),
                 VERIQ_DEMO_DATABASE: join(dir, "demo.sqlite"),
                 VERIQ_DEMO_BUSINESS_TOKEN: businessToken,
                 VERIQ_DEMO_FIXTURE_TOKEN: fixtureToken,

@@ -52,7 +52,7 @@ count, and JavaScript UTF-16 length.
 - Applies to code, comments, docstrings, import statements and generated source; overruns cannot be hidden by disabling
   checks or escaping wide characters.
 
-Run `python3 scripts/line_width.py` for supported source types. Rust formatting uses rustfmt.
+Run `python3 -B scripts/line_width.py` for supported source types. Rust formatting uses rustfmt.
 The scope includes tests, fixtures, build scripts, native code and installation scripts; generated source must be fixed in
 the generator and regenerated. Markdown bodies, data schemas, dependency lockfiles and third-party dependencies are not
 part of this source scan. Source examples inside those files must still follow the same column measure when written and

@@ -21218,7 +21218,7 @@
                     },
                     "browser": {
                         "type": "string",
-                        "enum": ["CHROME", "CHROMIUM", "EDGE", "FIREFOX", "SAFARI", "OPERA", "ELECTRON", "OTHER"],
+                        "enum": ["CHROME", "CHROMIUM", "EDGE", "FIREFOX", "SAFARI", "OPERA", "OTHER"],
                         "description": "Browser family inferred at sign-in. Omitted when unavailable."
                     },
                     "operatingSystem": {

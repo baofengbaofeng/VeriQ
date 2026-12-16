@@ -33,7 +33,6 @@ const browserNames: Record<NonNullable<AccountSession["browser"]>, string> = {
     FIREFOX: "Firefox",
     SAFARI: "Safari",
     OPERA: "Opera",
-    ELECTRON: "Electron",
     OTHER: "Other browser",
 };
 const systemNames: Record<NonNullable<AccountSession["operatingSystem"]>, string> = {
