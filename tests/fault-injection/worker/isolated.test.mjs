@@ -154,7 +154,7 @@ test("F04 Chromium A crashes while B keeps executing and delivers verified evide
     assert.equal(passed.outcome, "PASSED");
     assert.deepEqual(
         passed.artifacts.map((x) => x.name),
-        ["screenshot.png", "trace.zip"],
+        ["trace.zip", "screenshot.png"],
     );
 });
 
