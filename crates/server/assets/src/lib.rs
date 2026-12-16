@@ -10,9 +10,9 @@ pub use datasets::{
     public_field,
 };
 mod import;
-pub use import::{File as Attachment, selected_text};
+pub use import::{File as Attachment, matches_location, selected_text};
 pub use quality::{Attachments, open_defect, select_retest};
-pub use requirements::attachment;
+pub use requirements::{attachment, requirement_source};
 
 pub fn valid_resource_key(key: &str) -> bool {
     (1..=160).contains(&key.len())

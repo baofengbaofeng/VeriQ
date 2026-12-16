@@ -1,10 +1,11 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Preview {
     pub source: Value,
     pub markdown: String,
     locations: BTreeMap<String, Value>,
+    ambiguous: BTreeSet<String>,
 }
 
 // A line displayed to the user always resolves to the same immutable anchor.
@@ -16,13 +17,13 @@ pub(super) fn preview(body: &Value) -> Result<Preview> {
     let mut content = String::new();
     let files = body["sources"].as_array().ok_or(BUSY)?;
     let anchors = body["anchors"].as_object().ok_or(BUSY)?;
+    let mut groups = vec![];
+    let mut candidates = BTreeMap::<&str, Vec<(&str, &str)>>::new();
+    let mut ordinal = 0;
     for f in files {
         let name = f["name"].as_str().ok_or(BUSY)?;
         let kind = media(name)?.0;
         let prefix = format!("{name}#");
-        if files.len() > 1 {
-            content.push_str(&format!("\n\n## {name}\n\n"));
-        }
         let mut rows = anchors
             .iter()
             .filter_map(|(key, text)| key.strip_prefix(&prefix).map(|loc| (key, loc, text)))
@@ -32,9 +33,46 @@ pub(super) fn preview(body: &Value) -> Result<Preview> {
                 .filter_map(|n| n.parse::<u32>().ok())
                 .collect::<Vec<_>>()
         });
+        // Preserve the last number assigned by the original prefix scan,
+        // including the gaps from duplicate candidates in earlier files.
+        if files.len() > 1 {
+            for &(key, loc, _) in &rows {
+                ordinal += 1;
+                locations.insert(key.clone(), json!({"line":ordinal}));
+                candidates.entry(key).or_default().push((name, loc));
+            }
+        }
+        groups.push((name, kind, rows));
+    }
+    let mut ambiguous = BTreeSet::new();
+    let mut owners = BTreeMap::new();
+    for (key, possible) in candidates {
+        if possible.len() > 1 {
+            let mut matches = possible
+                .iter()
+                .filter(|(name, loc)| veriq_assets::matches_location(name, loc));
+            let first = matches.next();
+            if first.is_none() || matches.next().is_some() {
+                ambiguous.insert(key.to_owned());
+            }
+            owners.insert(key, first.unwrap_or(&possible[0]).0);
+        }
+    }
+    for (name, kind, rows) in groups {
+        if files.len() > 1 {
+            content.push_str(&format!("\n\n## {name}\n\n"));
+        }
         let mut previous = 0;
         for (key, loc, text) in rows {
+            if owners.get(key.as_str()).is_some_and(|owner| *owner != name) {
+                continue;
+            }
             let text = text.as_str().ok_or(BUSY)?;
+            let warning = if ambiguous.contains(key) {
+                "[Ambiguous location] "
+            } else {
+                ""
+            };
             let position = if kind == "XLSX" && files.len() == 1 {
                 let (sheet, cell) = loc.rsplit_once('!').ok_or(BUSY)?;
                 sheets
@@ -48,22 +86,25 @@ pub(super) fn preview(body: &Value) -> Result<Preview> {
                     loc.strip_prefix("line:")
                         .and_then(|s| s.parse::<usize>().ok())
                         .ok_or(BUSY)?
+                } else if files.len() > 1 {
+                    locations[key]["line"].as_u64().ok_or(BUSY)? as usize
                 } else {
                     lines.len() + 1
                 };
-                if n > previous + 1 && kind == "MARKDOWN" {
+                if files.len() == 1 && n > previous + 1 && kind == "MARKDOWN" {
                     content.push('\n');
                 }
                 previous = n;
                 let label = if files.len() == 1 {
                     text.to_owned()
                 } else {
-                    format!("{name} {loc}  {text}")
+                    format!("{warning}{name} {loc}  {text}")
                 };
                 lines.push(json!({"line":n,"text":label}));
                 json!({"line":n})
             };
             locations.insert(key.clone(), position);
+            content.push_str(warning);
             content.push_str(text);
             content.push('\n');
         }
@@ -77,6 +118,7 @@ pub(super) fn preview(body: &Value) -> Result<Preview> {
         source,
         markdown: content,
         locations,
+        ambiguous,
     })
 }
 
@@ -178,11 +220,13 @@ pub(super) async fn handle(
         ("POST", []) => {
             let data: Link = parse(r.body)?;
             let body = document(db, a, did).await?.2;
-            let (anchor, _) = preview(&body)?
+            let preview = preview(&body)?;
+            let (anchor, _) = preview
                 .locations
                 .into_iter()
                 .find(|(_, pos)| pos == &data.location)
                 .ok_or(INVALID)?;
+            checked(!preview.ambiguous.contains(&anchor), INVALID)?;
             let result = veriq_assets::dispatch(
                 db,
                 a.w,
@@ -209,5 +253,22 @@ pub(super) async fn handle(
             Ok(response(result))
         }
         _ => Err(MISSING),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambiguous_worksheet_path_retains_the_historical_position() {
+        let key = "a.xlsx#b.xlsx#sheet.xml!A1";
+        let body = json!({"sources":[{"name":"a.xlsx"},{"name":"a.xlsx#b.xlsx"}],
+            "anchors":{(key):"value","a.xlsx#sheet.xml!A2":"other"}});
+        let result = preview(&body).unwrap();
+        assert_eq!(result.source["lines"].as_array().unwrap().len(), 2);
+        assert!(result.markdown.contains("[Ambiguous location]"));
+        assert_eq!(result.locations[key], json!({"line":3}));
+        assert_eq!(result.ambiguous, BTreeSet::from([key.to_owned()]));
     }
 }

@@ -52,6 +52,60 @@ fn differences(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -
     json!({"added":added,"removed":removed,"changed":changed})
 }
 
+/// Bytes stay private until the caller verifies the corresponding manifest entry.
+pub struct RequirementSource {
+    id: String,
+    name: String,
+    bytes: Vec<u8>,
+    entry: Value,
+}
+
+impl RequirementSource {
+    pub fn verify(self) -> Result<(String, String, Vec<u8>)> {
+        if self.entry["id"] != self.id
+            || self.entry["name"] != self.name
+            || self.entry["sha256"] != hex::encode(Sha256::digest(&self.bytes))
+        {
+            return Err(AssetError {
+                status: 410,
+                code: "EVIDENCE_CORRUPT",
+            });
+        }
+        Ok((self.id, self.name, self.bytes))
+    }
+}
+
+/// Only the document download may omit the ID to select the first original.
+pub async fn requirement_source(
+    db: &mut MySqlConnection,
+    workspace: i64,
+    version: &str,
+    source: Option<Uuid>,
+) -> Result<RequirementSource> {
+    let id = source.map(|v| v.to_string());
+    let row = sqlx::query(
+        "SELECT s.public_id,s.filename,s.content,s.position_index,JSON_EXTRACT(v.body,'$.sources') AS manifest
+         FROM requirement_sources s JOIN asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
+         WHERE s.workspace_id=? AND v.public_id=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND s.deleted=0
+         AND (? IS NULL OR s.public_id=?) ORDER BY s.position_index LIMIT 1",
+    )
+    .bind(workspace).bind(version).bind(&id).bind(&id)
+    .fetch_one(db).await?;
+    let mut manifest = row
+        .try_get::<Option<Value>, _>("manifest")?
+        .unwrap_or_default();
+    let position = row.try_get::<i32, _>("position_index")?;
+    Ok(RequirementSource {
+        id: row.try_get("public_id")?,
+        name: row.try_get("filename")?,
+        bytes: row.try_get("content")?,
+        entry: manifest
+            .get_mut(position as usize)
+            .map(Value::take)
+            .unwrap_or_default(),
+    })
+}
+
 impl Context<'_> {
     pub(super) async fn requirement(&mut self, prepared: Prepared) -> Result<Value> {
         let import::Import {
@@ -107,20 +161,27 @@ impl Context<'_> {
     }
 
     pub(super) async fn download(&mut self, request: Owned, is_source: bool) -> Result<Value> {
-        let (name, bytes) = self.file(request, is_source).await?;
+        let (name, bytes) = if is_source {
+            let (_, name, bytes) = requirement_source(
+                self.tx,
+                self.workspace,
+                &request.parent_id.to_string(),
+                Some(request.id),
+            )
+            .await?
+            .verify()?;
+            (name, bytes)
+        } else {
+            self.defect_attachment(request).await?
+        };
         Ok(json!({"name":name,"dataBase64":STANDARD.encode(bytes)}))
     }
-    async fn file(&mut self, request: Owned, is_source: bool) -> Result<(String, Vec<u8>)> {
-        let query = if is_source {
-            "SELECT s.filename,s.content,NULL AS expected FROM requirement_sources s JOIN asset_versions v
-             ON v.workspace_id=s.workspace_id AND s.version_id=v.id
-             WHERE s.workspace_id=? AND s.public_id=? AND v.public_id=? AND s.deleted=0 AND v.deleted=0"
-        } else {
+    async fn defect_attachment(&mut self, request: Owned) -> Result<(String, Vec<u8>)> {
+        let query =
             "SELECT s.filename,s.content,r.content_hash FROM defect_attachments s JOIN defects d
              ON d.workspace_id=s.workspace_id AND s.defect_id=d.id
              LEFT JOIN source_receipts r ON r.workspace_id=s.workspace_id AND r.attachment_id=s.id
-             WHERE s.workspace_id=? AND s.public_id=? AND d.public_id=? AND s.deleted=0 AND d.deleted=0"
-        };
+             WHERE s.workspace_id=? AND s.public_id=? AND d.public_id=? AND s.deleted=0 AND d.deleted=0";
         let (name, bytes, expected): (String, Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(query)
             .bind(self.workspace)
             .bind(request.id.to_string())
@@ -145,7 +206,6 @@ impl Context<'_> {
                     code: "EVIDENCE_DENIED",
                 });
             }
-            use sha2::{Digest, Sha256};
             if Sha256::digest(&bytes).as_slice() != hash.as_slice() {
                 return Err(AssetError {
                     status: 410,
@@ -247,7 +307,8 @@ impl Context<'_> {
             .bind(self.workspace).bind(key).bind(revision).bind(request.size+1).bind(offset)
             .fetch_all(&mut *self.tx).await?;
         let more = links.len() > request.size as usize;
-        let mut items = Vec::new();
+        let mut items: Vec<Value> = Vec::new();
+        let mut first_link = BTreeMap::<i64, usize>::new();
         for link in links.into_iter().take(request.size as usize) {
             let anchor: String = link.try_get("anchor")?;
             let original: Value = link.try_get("original")?;
@@ -259,29 +320,43 @@ impl Context<'_> {
                 "RETEST_REQUIRED"
             };
             let pid: i64 = link.try_get("pid")?;
-            let executions:Vec<Value>=sqlx::query_scalar("SELECT JSON_OBJECT('attemptId',a.public_id,
+            let (automated, manual) = if let Some(&index) = first_link.get(&pid) {
+                let item = &items[index];
+                (item["automated"].clone(), item["manual"].clone())
+            } else {
+                first_link.insert(pid, items.len());
+                self.history(pid, request.history_size, history).await?
+            };
+            let mut item = json!({"id":link.try_get::<String,_>("public_id")?,"anchor":anchor,
+                "requirementId":link.try_get::<String,_>("source_id")?,"impact":status,
+                "publicationId":link.try_get::<String,_>("publication")?});
+            item["automated"] = automated;
+            item["manual"] = manual;
+            items.push(item);
+        }
+        Ok(json!({"items":items,"page":request.page,"size":request.size,"hasMore":more}))
+    }
+
+    async fn history(&mut self, pid: i64, size: i64, history: i64) -> Result<(Value, Value)> {
+        let executions:Vec<Value>=sqlx::query_scalar("SELECT JSON_OBJECT('attemptId',a.public_id,
                 'outcome',a.outcome,'evidence',a.evidence,'artifactId',f.public_id,'defectId',d.public_id)
                 FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id
                 LEFT JOIN artifacts f ON f.attempt_id=a.id AND f.deleted=0
                 LEFT JOIN defects d ON d.attempt_id=a.id AND d.deleted=0
                 WHERE j.workspace_id=? AND j.publication_id=? AND j.debug=0 ORDER BY a.id,f.id,d.id LIMIT ? OFFSET ?")
-                .bind(self.workspace).bind(pid).bind(request.history_size).bind(history)
+                .bind(self.workspace).bind(pid).bind(size).bind(history)
                 .fetch_all(&mut *self.tx).await?;
-            let manual: Vec<Value> = sqlx::query_scalar(
+        let manual: Vec<Value> = sqlx::query_scalar(
                 "SELECT JSON_OBJECT('manualId',m.public_id,
                 'outcome',m.outcome,'defectId',d.public_id)
                 FROM manual_tests m LEFT JOIN defects d ON d.manual_id=m.id AND d.deleted=0
                 WHERE m.workspace_id=? AND m.publication_id=? AND m.deleted=0 ORDER BY m.id,d.id LIMIT ? OFFSET ?",
             )
             .bind(self.workspace)
-            .bind(pid).bind(request.history_size).bind(history)
+            .bind(pid).bind(size).bind(history)
             .fetch_all(&mut *self.tx)
             .await?;
-            items.push(json!({"id":link.try_get::<String,_>("public_id")?,"anchor":anchor,
-                "requirementId":link.try_get::<String,_>("source_id")?,"impact":status,
-                "publicationId":link.try_get::<String,_>("publication")?,"automated":executions,"manual":manual}));
-        }
-        Ok(json!({"items":items,"page":request.page,"size":request.size,"hasMore":more}))
+        Ok((Value::Array(executions), Value::Array(manual)))
     }
 }
 
@@ -298,6 +373,36 @@ pub async fn attachment(
         workspace,
         actor,
     }
-    .file(Owned { parent_id, id }, false)
+    .defect_attachment(Owned { parent_id, id })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_requires_matching_identity_filename_and_content() {
+        let bytes = b"original";
+        let expected =
+            json!({"id":"source","name":"one.md","sha256":hex::encode(Sha256::digest(bytes))});
+        let check = |entry| {
+            RequirementSource {
+                id: "source".into(),
+                name: "one.md".into(),
+                bytes: bytes.to_vec(),
+                entry,
+            }
+            .verify()
+        };
+        assert_eq!(check(expected.clone()).unwrap().2, bytes);
+        for key in ["id", "name", "sha256"] {
+            let mut invalid = expected.clone();
+            invalid[key] = json!("other");
+            assert_eq!(check(invalid.clone()).unwrap_err().status, 410);
+            invalid.as_object_mut().unwrap().remove(key);
+            assert_eq!(check(invalid).unwrap_err().status, 410);
+        }
+        assert_eq!(check(Value::Null).unwrap_err().status, 410);
+    }
 }

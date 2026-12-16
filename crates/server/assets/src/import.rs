@@ -52,6 +52,7 @@ struct Extraction {
     remaining: usize,
     text_bytes: usize,
     locations: BTreeMap<String, String>,
+    order: Option<Vec<String>>,
     file: String,
 }
 
@@ -74,9 +75,16 @@ impl Extraction {
             return Err(LIMIT);
         }
         let key = format!("{}#{location}", self.file);
-        if key.chars().count() > 512 || self.locations.insert(key, text.to_owned()).is_some() {
+        if key.chars().count() > 512 {
             return Err(INVALID);
         }
+        let std::collections::btree_map::Entry::Vacant(entry) = self.locations.entry(key) else {
+            return Err(INVALID);
+        };
+        if let Some(order) = &mut self.order {
+            order.push(entry.key().clone());
+        }
+        entry.insert(text.to_owned());
         Ok(())
     }
 
@@ -191,13 +199,7 @@ impl Extraction {
             let doc = document(parts, name)?;
             for cell in doc.descendants().filter(|n| n.has_tag_name("c")) {
                 let address = cell.attribute("r").ok_or(INVALID)?;
-                let split = address.find(|c: char| c.is_ascii_digit()).ok_or(INVALID)?;
-                let (col, row) = address.split_at(split);
-                if !(1..=3).contains(&split)
-                    || !col.bytes().all(|b| b.is_ascii_uppercase())
-                    || (split == 3 && col > "XFD")
-                    || !matches!(row.parse::<u32>(), Ok(1..=1048576))
-                {
+                if !valid_cell(address) {
                     return Err(INVALID);
                 }
                 // Formulas only contribute their cached result. No formula evaluation occurs.
@@ -297,6 +299,47 @@ impl Extraction {
     }
 }
 
+fn valid_cell(address: &str) -> bool {
+    let Some(split) = address.find(|c: char| c.is_ascii_digit()) else {
+        return false;
+    };
+    let (col, row) = address.split_at(split);
+    (1..=3).contains(&split)
+        && col.bytes().all(|b| b.is_ascii_uppercase())
+        && (split < 3 || col <= "XFD")
+        && matches!(row.parse::<u32>(), Ok(1..=1048576))
+}
+
+/// A filename can contain '#'. Only worksheet paths can also contain it
+/// inside a location, so a longest-prefix match cannot determine ownership.
+pub fn matches_location(name: &str, location: &str) -> bool {
+    let Some((_, suffix)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let number = |s: &str| s.parse::<usize>().is_ok_and(|n| n > 0);
+    match suffix.to_ascii_lowercase().as_str() {
+        "txt" | "md" | "markdown" => location.strip_prefix("line:").is_some_and(number),
+        "docx" => match location.split(':').collect::<Vec<_>>().as_slice() {
+            ["paragraph", n] => number(n),
+            ["table", n, row, col] => number(n) && number(row) && number(col),
+            _ => false,
+        },
+        "xmind" => {
+            let path = location.strip_suffix(":notes").unwrap_or(location);
+            let Some(path) = path.strip_prefix("topic:") else {
+                return false;
+            };
+            let mut parts = path.split('/');
+            parts.next().is_some_and(number)
+                && parts.all(|p| number(p) || matches!(p, "attached" | "detached"))
+        }
+        "xlsx" => location
+            .rsplit_once('!')
+            .is_some_and(|(sheet, cell)| sheet.ends_with(".xml") && valid_cell(cell)),
+        _ => false,
+    }
+}
+
 fn document<'a>(parts: &'a BTreeMap<String, String>, name: &str) -> Result<Document<'a>> {
     Document::parse_with_options(
         parts.get(name).ok_or(INVALID)?,
@@ -329,6 +372,7 @@ pub(crate) fn prepare_import(input: Value) -> Result<Value> {
         remaining: 16 * MIB,
         text_bytes: 0,
         locations: BTreeMap::new(),
+        order: None,
         file: String::new(),
     };
     let mut names = std::collections::HashSet::new();
@@ -353,6 +397,7 @@ pub fn selected_text(name: String, bytes: &[u8]) -> Result<String> {
         remaining: 16 * MIB,
         text_bytes: 0,
         locations: BTreeMap::new(),
+        order: Some(Vec::new()),
         file: String::new(),
     };
     extraction.extract(&File {
@@ -362,12 +407,16 @@ pub fn selected_text(name: String, bytes: &[u8]) -> Result<String> {
     if extraction.locations.is_empty() {
         return Err(INVALID);
     }
-    Ok(extraction
-        .locations
-        .into_iter()
-        .map(|(key, value)| format!("{key}: {value}"))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    let mut text = String::new();
+    for key in extraction.order.ok_or(INVALID)? {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&key);
+        text.push_str(": ");
+        text.push_str(&extraction.locations[&key]);
+    }
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -382,6 +431,7 @@ mod tests {
             remaining: 16 * MIB,
             text_bytes: 0,
             locations: BTreeMap::new(),
+            order: None,
             file: "first.txt".into(),
         };
         extraction.cite("line:1".into(), "first").unwrap();

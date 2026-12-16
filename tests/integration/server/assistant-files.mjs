@@ -16,7 +16,10 @@ export function inspectMaterials(blocks, anthropic) {
     assert.equal(materials[0].content, "[WITHHELD]");
     assert.equal(materials[1].contentTruncated, true);
     assert.equal(materials[2].imageIndex, 0);
-    assert.match(materials[3].content, /selected-checkout.md#line:1: Checkout rules/);
+    assert.equal(
+        materials[3].content,
+        Array.from({ length: 12 }, (_, i) => `selected-checkout.md#line:${i + 1}: Checkout rules`).join("\n"),
+    );
     assert.equal(blocks[1].type, anthropic ? "image" : "image_url");
     const data = anthropic ? blocks[1].source.data : blocks[1].image_url.url.split(",")[1];
     const bytes = Buffer.from(data, "base64");
@@ -29,7 +32,7 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
     const session = await request(a, "sessions", { title: "Private uploads" }, 201);
     const other = await request(b, "sessions", { title: "Other session" }, 201);
     const route = "sessions/" + session.id + "/turns";
-    const source = file("selected-checkout.md", "text/markdown", "Checkout rules");
+    const source = file("selected-checkout.md", "text/markdown", "Checkout rules\n".repeat(12));
     const imported = await fetch(a + root.replace(/agent\/$/, "requirement-documents"), {
         method: "POST",
         headers,
@@ -37,7 +40,7 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
             requestId: randomUUID(),
             key: "SPEC_" + randomUUID().toUpperCase(),
             title: "Checkout rules",
-            files: [source, file("neighbor.md", "text/markdown", "neighbor-private")],
+            files: [file("neighbor.md", "text/markdown", "neighbor-private"), source],
         }),
     });
     assert.equal(imported.status, 200);
@@ -76,6 +79,7 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
     await request(a, route, { ...staged, attachments: [{ ...reference, sha256: "0".repeat(64) }] }, 409);
     await request(a, route, { ...staged, attachments: Array(10).fill(reference) }, 413);
     for (const bad of [
+        file("x".repeat(252) + ".txt", "text/plain", "x"),
         file("../notes.txt", "text/plain", "x"),
         file("notes.md", "text/plain", "x"),
         file("broken.png", "image/png", "x"),

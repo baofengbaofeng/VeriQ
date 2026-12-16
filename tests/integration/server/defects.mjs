@@ -11,7 +11,7 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
     await call(a, options + "source=bad", token, undefined, 422);
     const chunk = 512 * 1024;
     const bytes = Buffer.concat([Buffer.alloc(chunk, 19), Buffer.from([0, 17, 42, 255])]);
-    const file = { name: "review.bin", dataBase64: bytes.toString("base64") };
+    const file = { name: "审".repeat(251) + ".bin", dataBase64: bytes.toString("base64") };
     const data = {
         title: "Shipping",
         description: "No approval",
@@ -73,6 +73,7 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
         [{ state: "OPEN" }, 422],
         [{ caseExecutionId: randomUUID() }, 422],
         [{ attachments: [file, file] }, 400],
+        [{ attachments: [{ ...file, name: file.name + "a" }] }, 400],
         [{ attachments: [{ ...file, name: "../invalid" }] }, 400],
         [{ manualExecutionId: child.id }, 409],
     ]) {
@@ -90,6 +91,7 @@ export async function checkDefects({ call, root, a, b, token, actor, failed, chi
     const read = () => call(b, entry, token);
     assert.deepEqual(await read(), defect);
     assert.equal(defect.attachments[0].sizeBytes, bytes.length);
+    assert.equal(defect.attachments[0].name, file.name);
     const attachment = entry + "/attachments/" + defect.attachments[0].id;
     const response = await fetch(b + "/api/v1/" + attachment, { headers: { authorization: "Bearer " + token } });
     assert.equal(response.status, 200);

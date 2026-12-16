@@ -174,3 +174,41 @@ await checkQuality({ call, a, b, root, token, actor });
 if (process.env.VERIQ_TEST_LARGE_ATTACHMENTS === "1") {
     await checkLargeAttachments({ call, root, a, b, token, failed });
 }
+
+const existing = root + "test-defects/" + defect.id;
+const revise = (body, status = 200, who = token) => call(b, existing, who, body, status, "PATCH");
+for (const revision of [2, 3]) {
+    const issueKey = "APP-" + revision;
+    await revise({ revision, issueKey }, 403, actor.token);
+    const saved = await revise({ revision, issueKey });
+    assert.equal(saved.revision, revision + 1);
+    assert.equal(saved.retestExecutionId, child.id);
+    await revise({ revision, issueKey: "stale" }, 409);
+    assert.deepEqual(await call(a, existing, token), saved);
+    const page = await call(a, root + "test-defects?q=" + issueKey, token);
+    assert.equal(page.items[0].retestExecutionId, child.id);
+}
+assert.equal((await revise({ revision: 4, state: "OPEN" })).retestExecutionId, undefined);
+assert.equal((await revise({ revision: 5, issueKey: "APP-5" })).retestExecutionId, undefined);
+assert.deepEqual((await call(a, root + "assets/get-defect", token, { id: defect.id })).retests, history.retests);
+const retry = await call(a, route, token, { ...retest, requestId: randomUUID() });
+await save(a, route + "/" + retry.id, pass, 200, actor.token);
+await save(b, route + "/" + retry.id, fail, 200, actor.token, 2);
+await call(a, route + "/" + retry.id + "/complete", actor.token, { revision: 3 });
+const pending = await call(a, root + "assets/open-defect", token, { manualId: failed.id, title: "Still open" });
+const recorded = await call(a, root + "assets/record-retest", token, {
+    id: pending.id,
+    expectedRevision: 1,
+    manualId: retry.id,
+});
+assert.equal(recorded.state, "OPEN");
+const patched = await call(
+    b,
+    root + "test-defects/" + pending.id,
+    token,
+    { revision: 2, issueKey: "APP-6" },
+    200,
+    "PATCH",
+);
+assert.equal(patched.retestExecutionId, retry.id);
+console.log("PASS first issue-key edit retains manual retests and reopening clears the selection");

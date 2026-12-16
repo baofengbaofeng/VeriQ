@@ -192,25 +192,16 @@ async fn edit(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<Res
 async fn original(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<Response> {
     checked(a.download, FORBIDDEN)?;
     let filter: Download = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
-    let attachment = filter.attachment_id.map(|v| v.to_string());
-    let row=query("SELECT s.public_id,s.content,JSON_EXTRACT(v.body,CONCAT('$.sources[',s.position_index,'].sha256')) AS hash
-         FROM requirement_sources s JOIN asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
-         WHERE s.workspace_id=? AND v.public_id=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND s.deleted=0
-         AND (? IS NULL OR s.public_id=?) ORDER BY s.position_index LIMIT 1")
-         .bind(a.w).bind(did).bind(&attachment).bind(attachment.as_ref()).fetch_one(&mut *db).await?;
-    let bytes: Vec<u8> = row.try_get("content")?;
-    let hash: Value = row.try_get("hash")?;
-    let bytes =
-        tokio::task::spawn_blocking(move || (hash == hex::encode(digest(&bytes))).then_some(bytes))
-            .await
-            .map_err(|_| BUSY)?
-            .ok_or(Fault(410, "EVIDENCE_CORRUPT"))?;
+    let source = veriq_assets::requirement_source(db, a.w, did, filter.attachment_id).await?;
+    let (id, _, bytes) = tokio::task::spawn_blocking(move || source.verify())
+        .await
+        .map_err(|_| BUSY)??;
     audit(
         db,
         a.w,
         &a.uid.to_string(),
         "requirement.download",
-        row.try_get("public_id")?,
+        &id,
         r.rid,
     )
     .await?;

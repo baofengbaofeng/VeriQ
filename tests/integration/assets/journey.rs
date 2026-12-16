@@ -23,6 +23,30 @@ fn requirement(text: &str, revision: i64) -> Value {
         "files":[{"name":"spec.md","dataBase64":STANDARD.encode(text)}]})
 }
 
+#[test]
+fn selected_text_follows_source_order() {
+    let lines = (1..=12)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let expected = (1..=12)
+        .map(|i| format!("spec.md#line:{i}: line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        veriq_assets::selected_text("spec.md".into(), lines.as_bytes()).unwrap(),
+        expected
+    );
+    let word = archive(&[(
+        "word/document.xml",
+        "<document><body><p><t>a</t></p><tbl><tr><tc><t>b</t></tc></tr></tbl><p><t>c</t></p></body></document>",
+    )]);
+    assert_eq!(
+        veriq_assets::selected_text("w.docx".into(), &STANDARD.decode(word).unwrap()).unwrap(),
+        "w.docx#paragraph:1: a\nw.docx#table:1:1:1: b\nw.docx#paragraph:2: c"
+    );
+}
+
 #[tokio::test]
 async fn citations_preserve_locations_and_never_execute_formulas() {
     let mut request = requirement("heading\n\nitem", 0);
@@ -114,6 +138,11 @@ async fn fixture(tx: &mut MySqlConnection) -> (i64, i64, String, i64, String) {
         .execute(&mut *tx)
         .await
         .unwrap();
+    let (publication, public) = publication(tx, workspace, actor).await;
+    (workspace, actor, uid, publication, public)
+}
+
+async fn publication(tx: &mut MySqlConnection, workspace: i64, actor: i64) -> (i64, String) {
     let compilation = sqlx::query(
         "INSERT INTO compilations
         (workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
@@ -130,7 +159,75 @@ async fn fixture(tx: &mut MySqlConnection) -> (i64, i64, String, i64, String) {
         (workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine)
         VALUES (?,?,?,1,'checkout','script',UNHEX(SHA2('script',256)),JSON_OBJECT(),JSON_ARRAY(),1000,'test')")
         .bind(workspace).bind(&public).bind(compilation).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
-    (workspace, actor, uid, publication, public)
+    (publication, public)
+}
+
+async fn select_count(tx: &mut MySqlConnection) -> usize {
+    let (_, value): (String, String) = sqlx::query_as("SHOW SESSION STATUS LIKE 'Com_select'")
+        .fetch_one(tx)
+        .await
+        .unwrap();
+    value.parse().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "Requires a migrated disposable MySQL 8.4 database in VERIQ_TEST_DATABASE_URL"]
+async fn trace_queries_each_publication_once_per_page() {
+    let mut conn = MySqlConnection::connect(&std::env::var("VERIQ_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let (w, actor, _, _, shared) = fixture(&mut tx).await;
+    for unique in [false, true] {
+        let mut input = requirement(&"item\n".repeat(100), 0);
+        input["key"] = json!(if unique { "UNIQUE" } else { "SHARED" });
+        let prepared = prepare(w, "import-requirement", input).await.unwrap();
+        let doc = dispatch(&mut tx, w, actor, "import-requirement", prepared)
+            .await
+            .unwrap();
+        for n in 1..=100 {
+            let id = if unique {
+                publication(&mut tx, w, actor).await.1
+            } else {
+                shared.clone()
+            };
+            dispatch(
+                &mut tx,
+                w,
+                actor,
+                "link-case",
+                json!({"requirementId":doc["id"],
+                "publicationId":id,"anchor":format!("spec.md#line:{n}")}),
+            )
+            .await
+            .unwrap();
+        }
+        for (page, count) in [(1, 100), (2, 0)] {
+            let before = select_count(&mut tx).await;
+            let response = dispatch(
+                &mut tx,
+                w,
+                actor,
+                "get-trace",
+                json!({
+                    "id":doc["id"], "page":page,"size":100,"historyPage":2,"historySize":1
+                }),
+            )
+            .await
+            .unwrap();
+            let queries = select_count(&mut tx).await - before;
+            assert_eq!(queries, 2 + 2 * if unique { count } else { count.min(1) });
+            let rows = response["items"].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            assert_eq!(response["hasMore"], false);
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(row["anchor"], format!("spec.md#line:{}", i + 1));
+                assert_eq!(row["automated"], json!([]));
+                assert_eq!(row["manual"], json!([]));
+            }
+        }
+    }
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
@@ -185,6 +282,16 @@ async fn immutable_versions_editor_isolation_and_manual_retests() {
     )
     .unwrap();
     assert_eq!(original["dataBase64"], STANDARD.encode("original"));
+    let source = json!({"id":first["sources"][0]["id"],"parentId":old});
+    sqlx::query(
+        "UPDATE requirement_sources SET content='tampered' WHERE workspace_id=? AND public_id=?",
+    )
+    .bind(w)
+    .bind(source["id"].as_str().unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(call!("get-source", source).unwrap_err().status, 410);
     let unlink = json!({"parentId":old,"id":linked["id"]});
     call!("unlink-case", unlink.clone()).unwrap();
     assert_ne!(call!("link-case", link).unwrap(), linked);

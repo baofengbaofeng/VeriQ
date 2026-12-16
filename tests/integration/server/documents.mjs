@@ -46,6 +46,8 @@ for (const data of [
     { key: " " },
     { key: "lowercase" },
     { title: "" },
+    { title: undefined },
+    { title: " " },
     { requestId: "bad" },
     { extra: true },
     { files: null },
@@ -212,3 +214,161 @@ assert.equal(mixed.originals.length, 2);
 assert.equal(mixed.source.lines.length, 5);
 assert.match(mixed.source.lines[3].text, /C4.*42/);
 console.log("PASS read-only role denies original and changes, multi-file positions and spreadsheet coverage");
+
+const submit = (files, status = 200) =>
+    call(
+        a,
+        route,
+        token,
+        { requestId: randomUUID(), key: "TEST_" + randomUUID().toUpperCase(), title: "Example", files },
+        status,
+    );
+const short = upload("a.md", "short");
+const long = upload("a.md#b.md", "long");
+const last = upload("z.md", "last");
+await submit([short, short], 400);
+for (const order of [
+    [short, long],
+    [long, short],
+]) {
+    const item = await submit([...order, last]);
+    const endpoint = route + "/" + item.documentId;
+    const lines = item.source.lines;
+    assert.equal(lines.length, 3);
+    // b.md#line:1 sorts before line:1 in the original short-name scan.
+    const expected = [2, 3, 4];
+    assert.deepEqual(
+        lines.map((row) => row.line),
+        expected,
+    );
+    for (const [i, file] of [...order, last].entries()) {
+        assert.equal(lines[i].text, file.name + " line:1  " + Buffer.from(file.dataBase64, "base64"));
+    }
+    const bind = (line, status) => call(b, endpoint + "/case-links", token, { ...pin, location: { line } }, status);
+    await bind(1, 422);
+    for (const line of expected) assert.deepEqual((await bind(line)).location, { line });
+    const page = await call(b, endpoint + "/case-links", token);
+    assert.deepEqual(page.items.map((row) => row.location.line).sort(), expected);
+    const source = { id: item.originals[1].attachmentId, parentId: item.documentId };
+    assert.deepEqual(await call(a, root + "assets/get-source", token, source), {
+        name: order[1].name,
+        dataBase64: order[1].dataBase64,
+    });
+    await call(b, root + "assets/get-source", token, { ...source, parentId: doc.documentId }, 404);
+    await call(b, root + "assets/get-source", token, { ...source, id: randomUUID() }, 404);
+    await call(b, endpoint + "/original?attachmentId=" + randomUUID(), token, undefined, 404);
+    for (const index of [0, 1]) {
+        const suffix = index ? "?attachmentId=" + source.id : "";
+        const result = await fetch(b + "/api/v1/" + endpoint + "/original" + suffix, {
+            headers: { authorization: "Bearer " + token },
+        });
+        assert.equal(result.status, 200);
+        assert.equal(Buffer.from(await result.arrayBuffer()).toString("base64"), order[index].dataBase64);
+    }
+}
+const overlapping = await submit([sheet, { ...sheet, name: "prices.xlsx#prices.xlsx" }]);
+const collisionLinks = route + "/" + overlapping.documentId + "/case-links";
+const conflict = overlapping.source.lines.find(
+    (row) => row.text.startsWith("[Ambiguous location]") && row.text.includes("C4"),
+);
+assert.ok(conflict);
+assert.equal(overlapping.source.lines.length, 6);
+await call(a, collisionLinks, token, { ...pin, location: { line: conflict.line } }, 422);
+assert.equal((await call(b, collisionLinks, token)).total, 0);
+const exact = await call(b, root + "assets/link-case", token, {
+    requirementId: overlapping.documentId,
+    publicationId: pin.caseVersionId,
+    anchor: "prices.xlsx#prices.xlsx#sheet1.xml!C4",
+});
+const historical = (await call(b, collisionLinks, token)).items[0];
+assert.equal(historical.id, exact.id);
+assert.equal(historical.location.line, conflict.line);
+const sparse = await submit([upload("sparse.md", "\n".repeat(24998) + "first\nsecond\nthird")]);
+assert.deepEqual(
+    sparse.source.lines.map((row) => row.line),
+    [24999, 25000, 25001],
+);
+const sparseLinks = route + "/" + sparse.documentId + "/case-links";
+const linkLine = (line, status, who = token) => call(b, sparseLinks, who, { ...pin, location: { line } }, status);
+for (const n of [0, -1, 1.5, 24998, 25002]) await linkLine(n, 422);
+await linkLine(25001, 403, viewer);
+await call(a, links, token, { ...pin, location: { line: 25001 } }, 422);
+assert.equal((await call(a, sparseLinks, token)).total, 0);
+for (const n of [24999, 25000, 25001]) assert.deepEqual((await linkLine(n)).location, { line: n });
+await linkLine(25001);
+assert.equal((await call(a, sparseLinks, token)).total, 3);
+await submit([reference, reference], 422);
+await submit([{ ...reference, dataBase64: input.file.dataBase64 }], 422);
+await submit([{ ...reference, unknown: true }], 422);
+await submit([upload("a".repeat(253) + ".md", "x")], 400);
+const names = [180, 181, 255].map((n) => "界".repeat(n - 3) + ".md");
+const batch = await submit([{ ...reference, name: names[0] }, upload(names[1], "y"), upload(names[2], "z")]);
+assert.deepEqual(
+    batch.originals.map((row) => row.name),
+    names,
+);
+assert.equal(batch.sourceName, names[0]);
+
+// Isolate fault injection to this newly imported fixture in the disposable loopback database.
+if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
+    const { execFileSync } = await import("node:child_process");
+    const database = new URL(process.env.VERIQ_DATABASE_URL);
+    assert.equal(database.hostname, "127.0.0.1");
+    assert.match(database.pathname, /^\/veriq_[a-z0-9_]*test$/);
+    for (const origin of [a, b]) assert.equal(new URL(origin).hostname, "127.0.0.1");
+    const sql = (statement) =>
+        execFileSync(
+            "mysql",
+            [
+                "--defaults-extra-file=" + process.env.VERIQ_TEST_RETENTION_DEFAULTS,
+                "--protocol=TCP",
+                "--host=127.0.0.1",
+                "--port=" + (database.port || 3306),
+                "--database=" + database.pathname.slice(1),
+                "-N",
+                "-B",
+            ],
+            { input: statement + ";\n", encoding: "utf8" },
+        ).trim();
+    const session = await call(a, root + "agent/sessions", token, { title: "Verify original" }, 201);
+    const turns = root + "agent/sessions/" + session.id + "/turns";
+    const id = batch.originals[1].attachmentId;
+    const parentId = batch.documentId;
+    for (const value of [id, parentId, ws]) assert.match(value, /^[a-f0-9-]{36}$/);
+    const scope = `workspace_id=(SELECT id FROM workspaces WHERE public_id='${ws}') AND public_id='${id}'`;
+    const download = route + "/" + parentId + "/original?attachmentId=" + id;
+    const audits = () =>
+        sql(`SELECT COUNT(*) FROM audit_events WHERE operation='requirement.download' AND target='${id}'`);
+    const original = await fetch(b + "/api/v1/" + download, { headers: { authorization: "Bearer " + token } });
+    assert.equal(await original.text(), "y");
+    assert.equal(audits(), "1");
+    try {
+        for (const change of [
+            "content='wrong'",
+            "content='y',filename='wrong.md'",
+            `filename='${names[1]}',position_index=4`,
+        ]) {
+            sql(`UPDATE requirement_sources SET ${change} WHERE ${scope}`);
+            await call(a, download, token, undefined, 410);
+            await call(b, root + "assets/get-source", token, { id, parentId }, 410);
+            await call(
+                b,
+                turns,
+                token,
+                {
+                    requestId: randomUUID(),
+                    text: "Check document",
+                    requirementDocumentId: parentId,
+                    requirementAttachmentIds: [id],
+                },
+                410,
+            );
+            assert.equal(audits(), "1");
+        }
+    } finally {
+        sql(`UPDATE requirement_sources SET content='y',filename='${names[1]}',position_index=1 WHERE ${scope}`);
+    }
+}
+console.log(
+    "PASS reversible overlapping filenames, sparse source positions, mixed uploads and exact original selection",
+);

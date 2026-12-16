@@ -176,16 +176,10 @@ pub(super) async fn prepare(
         for id in ids {
             checked(a.download, FORBIDDEN)?;
             let document = document.ok_or(BAD)?;
-            let row=query("SELECT s.filename,s.content,JSON_EXTRACT(v.body,CONCAT('$.sources[',s.position_index,'].sha256')) AS hash
-                FROM requirement_sources s JOIN asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
-                WHERE s.workspace_id=? AND v.public_id=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND s.deleted=0 AND s.public_id=?")
-                .bind(w).bind(document.to_string()).bind(id.to_string()).fetch_one(&mut *db).await?;
-            originals.push((
-                *id,
-                row.try_get::<String, _>("filename")?,
-                row.try_get::<Vec<u8>, _>("content")?,
-                row.try_get::<Value, _>("hash")?,
-            ));
+            let source =
+                veriq_assets::requirement_source(&mut db, w, &document.to_string(), Some(*id))
+                    .await?;
+            originals.push((*id, source));
         }
     }
     let turn = tid.to_owned();
@@ -196,11 +190,8 @@ pub(super) async fn prepare(
             let data = STANDARD.decode(upload.data_base64).map_err(|_| BAD)?;
             materials.add(w, u, &turn, upload.name, data, None)?;
         }
-        for (id, name, bytes, hash) in originals {
-            checked(
-                hash == hex::encode(digest(&bytes)),
-                Fault(410, "EVIDENCE_CORRUPT"),
-            )?;
+        for (id, source) in originals {
+            let (_, name, bytes) = source.verify()?;
             materials.add(w, u, &turn, name, bytes, Some(id))?;
         }
         materials.bound();
@@ -228,4 +219,31 @@ pub(super) async fn download(
         .await
         .map_err(|_| BUSY)?
         .map_err(|_| Fault(410, "EVIDENCE_CORRUPT"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excerpt_budget_includes_labels_and_stops_before_partial_characters() {
+        let limit = 24 * 1024;
+        let mut materials = Materials::default();
+        let exact = "a".repeat(limit);
+        materials.excerpts.push(json!({"content":exact}));
+        materials.bound();
+        assert_eq!(materials.excerpts[0], json!({"content":exact}));
+        let short = "a.md#line:1: abcd";
+        let long =
+            veriq_assets::selected_text("b.md".into(), "正文\n".repeat(2000).as_bytes()).unwrap();
+        materials.excerpts = vec![json!({"content":long}), json!({"content":short})];
+        materials.bound();
+        let end = long.floor_char_boundary(limit - short.len());
+        assert!(end < limit - short.len());
+        assert_eq!(
+            materials.excerpts[0],
+            json!({"content":&long[..end],"contentTruncated":true})
+        );
+        assert_eq!(materials.excerpts[1], json!({"content":short}));
+    }
 }

@@ -194,9 +194,12 @@ async fn update(db: &mut Db, a: &Access, r: &Request<'_>, id: &str) -> Result<()
         None
     };
     // Defects from the Agent or the command API can predate the console receipt.
-    query("INSERT INTO defect_details(workspace_id,request_id,input_hash,defect_id,description,issue_key,created_by,updated_by)
-        VALUES(?,?,?,?,'','',?,?) ON DUPLICATE KEY UPDATE id=id")
-        .bind(a.w).bind(format!("initial-{id}")).bind(digest(id)).bind(pk).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    query("INSERT INTO defect_details(workspace_id,request_id,input_hash,defect_id,description,issue_key,
+        selected_retest,created_by,updated_by)
+        VALUES(?,?,?,?,'','',(SELECT MAX(id) FROM retests WHERE workspace_id=? AND defect_id=? AND deleted=0),?,?)
+        ON DUPLICATE KEY UPDATE id=id")
+        .bind(a.w).bind(format!("initial-{id}")).bind(digest(id)).bind(pk)
+        .bind(a.w).bind(pk).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     query("UPDATE defect_details SET issue_key=COALESCE(?,issue_key),selected_retest=IF(?,NULL,COALESCE(?,selected_retest)),updated_by=?
         WHERE workspace_id=? AND defect_id=?")
         .bind(data.issue_key).bind(next!=current&&matches!(next,"OPEN"|"IN_PROGRESS")).bind(selected)
