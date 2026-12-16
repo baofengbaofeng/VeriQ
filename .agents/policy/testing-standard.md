@@ -65,7 +65,7 @@ Do not infer higher-level acceptance from lower-level "green".
 - Signature failure, revocation state
 - When touching the historical offline result import protocol or compatibility fixtures, cover duplicate-import
   idempotency. Offline result import has left the MVP; for scope see
-  [Production Route Scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [Production Route Scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 - Unauthenticated trigger/maintenance interfaces
 - Tauri non-allowlisted IPC/wrong sender
 
@@ -177,7 +177,7 @@ Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-
 
 ## 10. Source Display-Column Width Check
 
-Run `python3 scripts/line_width.py` or `pnpm lint:width`, covering tests, fixtures and generated source.
+Run `python3 scripts/line_width.py`, covering tests, fixtures and generated source.
 The boundary acceptance for the display-column-width tool lives in `tests/acceptance/test_line_width.py`.
 Check actual physical lines according to
 [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation).

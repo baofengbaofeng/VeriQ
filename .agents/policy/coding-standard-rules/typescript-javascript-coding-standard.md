@@ -29,7 +29,7 @@ These rules are normative and take precedence where they differ from the origina
   [display width](../coding-standard.md#11-unified-display-column-width-calculation) requirements.
 - The product name VeriQ and technical identifiers may remain as-is in English comments.
 - Fixed tool tokens must use the spelling and AST position confirmed by the
-  [tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028). A qualifying token contributes
+  [tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-028). A qualifying token contributes
   `C=0`, its non-empty physical line remains in `K`, and display width and same-line ordinary explanations are
   still checked.
 
@@ -1765,7 +1765,7 @@ Whether a tool directive is recognized by the compiler or formatter is judged se
 comment audit counts it as functional code. Current TypeScript/JavaScript measurement supports only
 `/* @vite-ignore */` that meets the dynamic import position and spelling requirements; other real comments
 continue to be handled by the ordinary rules. See the
-[tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028).
+[tool syntax measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-028).
 
 ## 9. Comments and documentation
 

@@ -34,8 +34,8 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
   `workspace_id` and the corresponding authorization. Employee entry points check the current membership state and
   permissions; service and device entry points verify the current account, token purpose and scope, and when a device is
   involved also verify the device binding and related owner authorization. See
-  [Runtime Enrollment ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-009) and
-  [External Plan Trigger ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-018).
+  [Runtime Enrollment ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-009) and
+  [External Plan Trigger ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-018).
 - A system administrator is not an implicit space member and does not implicitly have the right to dispatch work to
   someone's private device.
 - A personal Runtime is private by default; sharing requires explicit owner authorization. After revocation, subsequent
@@ -57,18 +57,18 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 - The configuration UI may create/update/revoke credential references, and saved secrets must not be read back in
   plaintext. An authorized issuance flow delivers a new token to the operator only at issuance time. The interface holds
   the delivered value temporarily and must not write it to persistent client storage, history or logs. Later queries
-  return metadata only. See [External Scheduling Integration](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  return metadata only. See [External Scheduling Integration](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 - Logs, traces and error responses must be redacted; never print Authorization headers, Cookies or connection-string
   passwords.
 - Local credentials are protected by the system vault by default, and large payloads use an approved encryption envelope
   with the key stored in the vault. When the vault is locked, unavailable or failing, fail closed; plaintext fallback is
   prohibited. The only shipped-service exception is the
-  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md); the applicable
+  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/开发使用与接入指南/README.md); the applicable
   identity, directory, volume and protection boundaries are in
   [Release Standard](./release-standard.md#2-native-and-cross-platform-requirements).
 - AI Provider keys are used only to authenticate to approved endpoints; Provider keys, business credentials and other
   secrets must not enter the model context, history, audit or ordinary errors. See
-  [AI Provider ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-015).
+  [AI Provider ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-015).
 - Test fixtures use fake data or dedicated test keys; never commit real production credentials.
 
 ## 5. Control Plane and Execution Plane
@@ -90,8 +90,8 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 ## 7. Signatures, Offline and Stop Proof
 
 - MVP releases provide online execution only. Compatibility checks for existing offline packages and results follow the
-  [offline contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md) and the
-  [production route scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [offline contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md) and the
+  [production route scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 - Historical offline packages must be verified with the issuer public key supplied by an independent trusted source.
   Failed verification or a known-revoked key must be rejected. When offline and unable to fetch the latest revocation
   state, mark it `UNKNOWN`; do not mark `CURRENT` or pass the formal gate on that basis. Expired packages may enter

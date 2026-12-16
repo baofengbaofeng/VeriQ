@@ -224,7 +224,7 @@
 [Web localization]: ../../../../apps/web/src/i18n/locale.ts
 [Tauri copy]: ../../../../apps/desktop/src/renderer/app/App.tsx
 [Tauri window]: ../../../../apps/desktop/src-tauri/src/main.rs
-[Public contracts]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md
+[Public contracts]: https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md
 
 ## Analytics charts
 

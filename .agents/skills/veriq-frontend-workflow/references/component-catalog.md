@@ -140,7 +140,7 @@ Dependency changes follow the repository's approval and ADR rules.
 
 [official]: https://tailadmin.com/docs/components/react
 [notices]: ../../../../THIRD_PARTY_NOTICES.md#tailadmin-react-free-interface-source
-[ADR]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-024
+[ADR]: https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-024
 [standards]: ui-standards.md
 [data-tables]: ui-standards.md#data-tables
 [select]: ../../../../apps/web/src/components/Select.tsx

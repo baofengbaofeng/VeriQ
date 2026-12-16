@@ -17,7 +17,7 @@ Code must be checked with pylint using pylintrc.
 After confirming a false positive or an external interface requirement, prefer the narrowest
 possible pylint suppression and explain the specific reason next to it. pylint directives continue
 to count as ordinary comments; layout-preserving directives get no measurement exemption. See the
-[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030)
+[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-030)
 for the approved Python fixed tool tokens and their eligibility.
 
 ```
@@ -657,7 +657,7 @@ these entry points in the repository to keep the Python 3.12 environment. For Py
 really must be executed directly by the operating system, first define an approved measurement
 scheme for the shebang. Python shebangs still go through ordinary comment checks. An approved shell
 shebang counts as a code line per the
-[trusted comment parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-026).
+[trusted comment parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-026).
 
 ### 3.8 Comments and Docstrings
 
@@ -1488,7 +1488,7 @@ as functional code, when they meet the exact token and end-of-line position cond
 directives accepted by mypy continue to be treated as ordinary comments. Same-line and adjacent
 ordinary explanations must still follow the general rules. Eligibility and measurement are described
 in the
-[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030).
+[end-of-line type-check directive measurement ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-030).
 
 
 #### 3.18.8 Annotating Variables

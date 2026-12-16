@@ -24,7 +24,7 @@ of erroneous releases and failed rollbacks.
   separate process.
 - Desktop upgrades and rollbacks are started manually by the user with a verified installer, must verify signatures and
   must be compatible with the database, local logs and the old engine. Do not force-cancel business execution through an
-  update. See [Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-021).
+  update. See [Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-021).
 - Upgrades, rollbacks and uninstalls treat a `startupId` being prepared, an executing task, an online Worker, and an
   unknown or isolated process as busy. Obtain a real stop proof for the same operation before replacing or uninstalling
   files. Process-name scanning is only for discovering cases that should be rejected and does not constitute a stop proof;
@@ -86,7 +86,7 @@ The business Playwright browser enables the applicable sandbox in the target env
 provide evidence of actual launch, headed and headless runs, and stop proof for the same Attempt. Tauri UI sandbox
 evidence cannot replace business browser evidence. When the host lacks the necessary authorization, doctor must state it
 explicitly and must not relax the global sandbox policy. See
-[Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-021).
+[Runtime Distribution ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-021).
 
 ### 2.2 Process Naming and Supervision
 
@@ -109,7 +109,7 @@ explicitly and must not relax the global sandbox policy. See
   that it provides no encryption at rest. Use a dedicated non-root UID and an external persistent volume, and verify the
   volume and owner, the `0700` private directory and the `0600` key files. The desktop has no such entry point, and a vault
   failure must not trigger a switch. This mode does not grant the device `MANAGED` trust. See
-  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md).
+  [explicit managed file mode](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/开发使用与接入指南/README.md).
 - On platforms such as Darwin, consider threats beyond simple `0600`, such as extended ACLs.
 - Cookie/key file permissions and owner checks must be verified on the target OS; do not assume the POSIX permission model
   holds everywhere.

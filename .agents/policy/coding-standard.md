@@ -106,9 +106,9 @@ Fixed tokens whose context is confirmed by a mature parser and that have actual 
 functional code, contributing `C=0`, with their original text retained on non-empty physical code lines `K`. Tokens and
 ordinary same-line explanations must both satisfy the display-column width; ordinary explanations continue to be counted
 and body-checked independently. Pragma prefixes preserved by formatters have no counting effect. For supported tokens
-and eligibility conditions see the [Tool Syntax Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-028), the
-[End-of-Line Type Checking Directive Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-030) and the
-[Trusted Comment Parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-026).
+and eligibility conditions see the [Tool Syntax Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-028), the
+[End-of-Line Type Checking Directive Accounting ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-030) and the
+[Trusted Comment Parser ADR](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-026).
 
 ### 3.1 Fixed Shape of Standalone Block Comments
 
@@ -284,7 +284,7 @@ The first release delivers online execution only. F12 offline tasks, product del
 offline result import and their acceptance leave the MVP. Production entry points provide only online execution,
 historical offline package metadata and historical report reads; old protocols and persisted data are retained for
 compatibility. Datasets have no offline export exception or administrator switch. For the applicable boundary see the
-[contract note](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+[contract note](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 
 ### 10.1 Sources and Artifacts
 
@@ -309,7 +309,7 @@ compatibility. Datasets have no offline export exception or administrator switch
   an immutable draft candidate verified by a trusted Runtime, and an executable manifest is generated only after
   successful verification. A verification failure ends with the real final state; do not fall back to the mutable draft or
   the workspace's latest files. For details see
-  [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010).
+  [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-010).
 - Playwright product paths use `retries=0`. Whole-case retries and aggregated results follow
   [retry rules](#126-retry).
 - Assertion truth comes from versioned expectations; never write the current actual value back and pass it off as the
@@ -321,7 +321,7 @@ compatibility. Datasets have no offline export exception or administrator switch
   check signatures, manifests, exact closures and file digests, and the trust root must be established independently.
   Historical verification does not open new issuance, download, import or execution entry points for the first release.
   For details see
-  [Trust Boundary of Historical Offline Packages](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-016).
+  [Trust Boundary of Historical Offline Packages](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-016).
 - Engine candidate and promotion identities must not be overwritten; desktop upgrades must not silently replace the test
   engine.
 - The Node 24 execution engine is separate from the system WebView.
@@ -339,7 +339,7 @@ compatibility. Datasets have no offline export exception or administrator switch
   Normal completion, failure, cancellation, lease expiry and crash recovery must all verify cleanup and process state.
   Historical compiled packages containing bodies must be re-verified from the original frozen dependencies as compatible
   online artifacts before execution. For details see the
-  [Online Static Data Transfer Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [Online Static Data Transfer Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 
 ### 10.6 Checklist
 
@@ -447,7 +447,7 @@ tests.
   effects may begin, only after explicit activation is confirmed. When recovering a not-yet-activated claim with the same
   `clientRequestId`, rotate the token and fencing so the old proof is immediately invalid, while preserving the original
   deadline. An already-activated claim returns a conflict and does not grant execution rights again. See
-  [Unified Fenced Execution Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010).
+  [Unified Fenced Execution Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-010).
 - When device identity and the lease/fencing proof are valid but the requester has lost authorization, the heartbeat
   returns `cancelRequested` and does not renew the lease. When the device identity or the lease/fencing proof is invalid,
   the heartbeat must fail closed.
@@ -480,7 +480,7 @@ tests.
   alert; do not silently drop critical evidence while reporting `PASSED`. Raw evidence that expires later with
   authorization does not rewrite historical results or integrity. Retention maintenance must continue to protect pinned
   references and security fences; see
-  [Report Evidence Retention Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-014).
+  [Report Evidence Retention Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-014).
 - When reaching the cap causes browser-context creation to fail, return an explicit error; do not stall the claim loop.
 
 ### 12.6 Retry
@@ -496,7 +496,7 @@ tests.
   the declared fixtures (`cleanupSnapshotSha256`, cleanup state `SUCCEEDED`), or both trusted
   `hasPotentialWrites:false` and `READ_ONLY_OBSERVED`. When evidence is insufficient, keep the original final state and
   record `RETRY_SAFETY_UNCONFIRMED`. For specific admission see the
-  [Online Execution Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [Online Execution Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 - When side effects are unknown, or stop state after a timeout is unknown, blind retries are prohibited to avoid duplicate
   external writes.
 - After a timeout, distinguish retryable transient failures, non-retryable failures, and unknown stop or side effects. When
@@ -512,8 +512,8 @@ tests.
   should be reserved for teardown. The online lease is a separate authorization window renewed by valid heartbeats, not
   the Attempt's total time limit. The Runtime uses a monotonic-clock watchdog to stop and clean up after lease expiry or
   cancellation. Inner operations must have their own limits and cleanup paths and must not rely solely on lease
-  interruption. See [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-010) and
-  [Agent Supervision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-011).
+  interruption. See [Unified Queue and Verification Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-010) and
+  [Agent Supervision](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-011).
 
 ### 12.8 Timeout Budget Categories
 
@@ -800,7 +800,7 @@ change, ensuring clients, Runtime and external schedulers can evolve safely.
   old consumers would reject it, keep the old transport compatible through explicit version or capability negotiation, or
   treat it as a breaking change. Removing an enum value or changing its meaning is a breaking change.
 - Samples and compatibility tests must cover unknown fields, unknown enum values, union discriminants and cross-language
-  validation consistency. See [Contract and Generation Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-003).
+  validation consistency. See [Contract and Generation Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-003).
 
 ### 15.5 Authentication and Scope
 
@@ -927,7 +927,7 @@ Improve fault diagnosability and fail-closed consistency, avoiding silent failur
 - The control plane provides separate liveness and readiness. `/health/live` reports only that the process is alive and does
   not depend on the database. `/health/ready` checks key dependencies included in readiness conditions and returns `503` /
   `degraded` on database failure without exposing exceptions or connection strings. See
-  [Production Static Hosting and Health Check Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-019).
+  [Production Static Hosting and Health Check Decision](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-019).
 - Queues, lease reaping and maintenance tasks should expose processing volume, `hasMore` and failure counts; do not rely
   solely on manually reading logs to detect a backlog.
 - Desktop/Agent diagnostic information may be exported, but must be redacted and must not automatically upload secrets.
@@ -976,7 +976,7 @@ For any new capability that strongly depends on an external system, state:
   address, using the approved domain for TLS verification and setting the Host. Enterprise private-network exceptions cover
   only explicitly approved RFC1918 or ULA targets. Redirects and environment proxies are disabled; only an explicit
   `retry_reads` allows one retry after a GET connection failure. For connection scope, credentials and read budget see the
-  [HTTP Data Source Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [HTTP Data Source Contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 
 ### 17.3 AI and Third-Party Providers
 
@@ -995,8 +995,8 @@ For any new capability that strongly depends on an external system, state:
   judgment only. Only explicit human acceptance may create or update a CASE draft through the resource service, with
   permissions, revision and references re-checked. Asset publication still follows the existing authorization, Runtime
   verification and receipt flow; automatic application, automatic publication or rewriting assertion truth at execution
-  time is prohibited. See [AI Provider Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/架构设计与决策记录/README.md#adr-015) and the
-  [AI Usage Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/开发使用与接入指南/README.md).
+  time is prohibited. See [AI Provider Boundary](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/架构设计与决策记录/README.md#adr-015) and the
+  [AI Usage Guide](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/开发使用与接入指南/README.md).
 - Provider SDKs are integrated through adapters; do not scatter bare SDK calls and hardcoded keys in the business layer.
 
 ### 17.4 Object Storage and Artifacts
@@ -1009,7 +1009,7 @@ For any new capability that strongly depends on an external system, state:
   pulling frozen execution artifacts must also verify a valid Attempt lease, fencing and closure membership. Use the
   corresponding authorization mechanism and applicable short-lived grants per the contract, and do not expose raw storage
   keys or bypass authorized transfer paths. See
-  [Artifact Transfer and Authorization](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/对外接口与集成契约/README.md).
+  [Artifact Transfer and Authorization](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 
 ### 17.5 External Scheduling and Webhooks
 
