@@ -1140,9 +1140,9 @@ test("viewer sees provider directory without write controls", async ({ page }) =
 
 test("native sign-in constraints highlight the existing hints without submitting", async ({ page }) => {
     await consoleFixture(page);
-    await page.route("**/api/v1/account", (route) => route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
+    await page.route("**/api/v1/me", (route) => route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
     let attempts = 0;
-    await page.route("**/api/v1/auth/login", (route) => {
+    await page.route("**/api/v1/login", (route) => {
         attempts++;
         return route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } });
     });

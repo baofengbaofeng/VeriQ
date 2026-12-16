@@ -1,3 +1,4 @@
+import { installation, issuedCsrf } from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { origin as testOrigin } from "../support/editor-fixture";
 /**
@@ -22,7 +23,7 @@ let modelCalls = 0;
 let hold: { entered: () => void; released: Promise<void> } | undefined;
 
 test.beforeAll(async ({ request }) => {
-    const state = (await (await request.get("/api/v1/setup")).json()).data;
+    const state = await installation(await request.get("/api/v1/setup"));
     if (!state.initialized) {
         const response = await request.post("/api/v1/setup", {
             headers: { Origin: testOrigin, "X-CSRF-Token": state.csrfToken },
@@ -523,13 +524,12 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
     });
     expect(user.status(), await user.text()).toBe(201);
     const userId: string = (await user.json()).data.id;
-    const bootstrap = await member.request.get("/api/v1/setup");
-    const login = await member.request.post("/api/v1/auth/login", {
-        headers: { Origin: memberOrigin, "X-CSRF-Token": (await bootstrap.json()).data.csrfToken },
+    const login = await member.request.post("/api/v1/login", {
+        headers: { Origin: memberOrigin },
         data: { email, password },
     });
     expect(login.status(), await login.text()).toBe(200);
-    const headers = { Origin: memberOrigin, "X-CSRF-Token": (await login.json()).data.csrfToken };
+    const headers = { Origin: memberOrigin, "X-CSRF-Token": issuedCsrf(login) };
     const invite = await owner.request.post(`${workspace}/invitations`, {
         headers: scope.headers,
         data: { email, role },
@@ -680,9 +680,9 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     test.info().annotations.push({ type: "browser", description: browser.version() });
     const scope = await editorScope(page, `conversation-retry-r12-${crypto.randomUUID()}`);
     const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
-    const identity = await page.request.get("/api/v1/auth/session");
+    const identity = await page.request.get("/api/v1/me");
     expect(identity.status(), await identity.text()).toBe(200);
-    const { plan, savedPlan } = await queueableAgentPlan(page, scope, workspace, (await identity.json()).data.user.id);
+    const { plan, savedPlan } = await queueableAgentPlan(page, scope, workspace, (await identity.json()).accountId);
     const replacement = await page.request.post(`${workspace}/execution-plans`, {
         headers: scope.headers,
         data: { ...plan, name: "Replacement Agent plan", variables: {} },

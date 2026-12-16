@@ -61,14 +61,19 @@ test.afterEach(async () => {
         disabled: false,
     };
     const accountUser = { ...backupUser, systemAdmin: true, createdAt: "2026-11-17T00:00:00Z" };
-    const session = { user: backupUser, csrfToken: "authenticated-csrf", expiresAt: "2026-11-18T00:00:00Z" };
-    assert.equal(validator.getSchema(`${apiId}#/$defs/SessionDTO`)(session), true);
+    const identity = {
+        accountId: backupUser.id,
+        email: backupUser.email,
+        displayName: backupUser.displayName,
+        systemAdmin: true,
+        createdAt: accountUser.createdAt,
+        expiresAt: "2026-11-18T00:00:00Z",
+        workspaces: [],
+    };
     assert.equal(validator.getSchema(`${apiId}#/$defs/AdminUserDTO`)(accountUser), true);
     assert.equal(validator.getSchema(`${apiId}#/$defs/UserDTO`)({ ...backupUser, systemAdmin: true }), false);
     const password = `${randomUUID()}"\\`;
-    const anonymousCsrf = randomUUID();
     const authenticatedCsrf = randomUUID();
-    const anonymousCookie = randomUUID();
     const authenticatedCookie = randomUUID();
     const targetId = "11111111-1111-4111-8111-111111111111";
     let origin = "";
@@ -83,44 +88,38 @@ test.afterEach(async () => {
         outgoing.setHeader("Content-Type", "application/json");
         if (incoming.url === "/api/v1/setup" && incoming.method === "GET") {
             protocolValid &&= !incoming.headers.cookie;
-            outgoing.setHeader("Set-Cookie", `fixture=${anonymousCookie}; Path=/; HttpOnly`);
-            return void outgoing.end(JSON.stringify({ data: { initialized: true, csrfToken: anonymousCsrf } }));
+            return void outgoing.end(JSON.stringify({ initialized: true }));
         }
         protocolValid &&= incoming.headers.origin === origin;
-        if (incoming.url === "/api/v1/auth/login" && incoming.method === "POST") {
-            protocolValid &&= incoming.headers.cookie === `fixture=${anonymousCookie}`;
-            protocolValid &&= incoming.headers["x-csrf-token"] === anonymousCsrf;
+        if (incoming.url === "/api/v1/login" && incoming.method === "POST") {
+            protocolValid &&= !incoming.headers.cookie && !incoming.headers["x-csrf-token"];
             protocolValid &&= data.email === "backup@example.test" && data.password === password;
-            outgoing.setHeader("Set-Cookie", `fixture=${authenticatedCookie}; Path=/; HttpOnly`);
-            return void outgoing.end(
-                JSON.stringify({
-                    data: {
-                        ...session,
-                        csrfToken: authenticatedCsrf,
-                    },
-                }),
-            );
+            outgoing.setHeader("Set-Cookie", [
+                `veriq_session=${authenticatedCookie}; Path=/; HttpOnly`,
+                `veriq_csrf=${authenticatedCsrf}; Path=/`,
+            ]);
+            return void outgoing.end(JSON.stringify(identity));
         }
-        if (incoming.url === "/api/v1/account" && incoming.method === "GET") {
-            protocolValid &&= incoming.headers.cookie === `fixture=${authenticatedCookie}`;
-            return void outgoing.end(JSON.stringify({ data: accountUser }));
+        if (incoming.url === "/api/v1/me" && incoming.method === "GET") {
+            protocolValid &&=
+                incoming.headers.cookie === `veriq_session=${authenticatedCookie}; veriq_csrf=${authenticatedCsrf}`;
+            return void outgoing.end(JSON.stringify(identity));
         }
         if (incoming.url === `/api/v1/admin/users/${targetId}` && incoming.method === "PATCH") {
-            protocolValid &&= incoming.headers.cookie === `fixture=${authenticatedCookie}`;
+            protocolValid &&=
+                incoming.headers.cookie === `veriq_session=${authenticatedCookie}; veriq_csrf=${authenticatedCsrf}`;
             protocolValid &&= incoming.headers["x-csrf-token"] === authenticatedCsrf;
             protocolValid &&= JSON.stringify(data) === JSON.stringify({ systemAdmin: true });
             if (mode === "network-failure") return outgoing.destroy();
             patched = true;
             return void outgoing.end(
                 JSON.stringify({
-                    data: {
-                        id: targetId,
-                        email: "owner@example.test",
-                        displayName: "Recovery owner",
-                        disabled: false,
-                        systemAdmin: true,
-                        createdAt: "2026-11-16T00:00:00Z",
-                    },
+                    id: targetId,
+                    email: "owner@example.test",
+                    displayName: "Recovery owner",
+                    disabled: false,
+                    systemAdmin: true,
+                    createdAt: "2026-11-16T00:00:00Z",
                 }),
             );
         }
@@ -151,7 +150,7 @@ test.afterEach(async () => {
         await writeFile(
             join(directory, `${mode}.json`),
             JSON.stringify({
-                sentinels: [password, anonymousCsrf, authenticatedCsrf, anonymousCookie, authenticatedCookie],
+                sentinels: [password, authenticatedCsrf, authenticatedCookie],
                 recovered,
                 fixedFailure,
                 patched,

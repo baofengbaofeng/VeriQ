@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 /**
  * Verify session display and single-session revocation through real account routes without connecting a
  * development account. Synthetic network boundaries control the timing of confirmation, old sessions, and
@@ -70,7 +71,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
                 });
             await waitForRelease;
             failRefresh = true;
-            return route.fulfill({ json: { code: "OK", data: {} } });
+            return route.fulfill({ json: {} });
         }
         expect(request.method()).toBe("GET");
         if (pathname === "/api/v1/account/sessions" && failRefresh) {
@@ -87,8 +88,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
         const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
         const data: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "synthetic" },
-            "/api/v1/account": user,
+            "/api/v1/me": identityFixture(user),
             "/api/v1/account/sessions": {
                 items: matches,
                 page: 1,
@@ -97,7 +97,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
                 totalPages: matches.length ? 1 : 0,
             },
         };
-        return route.fulfill({ json: { code: "OK", data: data[pathname] ?? empty } });
+        return route.fulfill({ json: data[pathname] ?? empty });
     });
     await acknowledgeBrowserAudit(page);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -187,19 +187,15 @@ test("the account footer aligns its menu and opens theme, language, and searchab
     const stamp = "2026-01-01T12:00:00Z";
     const displayName = "Owner of the exceptionally long quality and verification workspace account";
     await consoleFixture(page);
-    await page.route("**/api/v1/account", (route) => route.fulfill({ json: { data: { ...user, displayName } } }));
+    await page.route("**/api/v1/me", (route) => route.fulfill({ json: identityFixture({ ...user, displayName }) }));
     await page.route("**/api/v1/account/sessions?*", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    items: [
-                        { id: randomUUID(), current: true, createdAt: stamp, expiresAt: stamp, lastActiveAt: stamp },
-                    ],
-                    page: 1,
-                    size: 10,
-                    total: 1,
-                    totalPages: 1,
-                },
+                items: [{ id: randomUUID(), current: true, createdAt: stamp, expiresAt: stamp, lastActiveAt: stamp }],
+                page: 1,
+                size: 10,
+                total: 1,
+                totalPages: 1,
             },
         }),
     );

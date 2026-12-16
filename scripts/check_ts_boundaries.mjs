@@ -11,18 +11,13 @@ import { isAbsolute, posix } from "node:path";
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("packages/contracts/package.json", root));
 const ts = require("typescript");
-// Apply the domain rules below to logical names, and resolve physical entry
-// points under apps/ without weakening cross-application import checks.
-const location = (path) => (/^(web|desktop)\//u.test(path) ? "apps/" + path : path);
-const domain = (path) => path.replace(/^apps\/(?=(web|desktop)\/)/u, "");
-const sourceRoots = ["web/src/", "web/vendor/catalog/", "desktop/src/", "packages/"];
-const workspaceRoots = ["web", "desktop", "packages"];
+const sourceRoots = ["apps/web/src/", "apps/web/vendor/catalog/", "apps/desktop/src/", "packages/"];
+const applications = new Set(["web", "desktop"]);
 const tracked = new Set(
     execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root })
         .toString("utf8")
         .split("\0")
-        .filter((file) => file && existsSync(new URL(file, root)))
-        .map(domain),
+        .filter((file) => file && existsSync(new URL(file, root))),
 );
 const failures = new Set();
 const edges = new Map();
@@ -80,21 +75,21 @@ function imports(source) {
  */
 function relativeTarget(file, specifier) {
     if (!specifier.startsWith(".") || isAbsolute(specifier)) return undefined;
-    const raw = domain(posix.normalize(posix.join(posix.dirname(location(file)), specifier.split("?", 1)[0])));
-    const exact = new URL(location(raw), root);
+    const raw = posix.normalize(posix.join(posix.dirname(file), specifier.split("?", 1)[0]));
+    const exact = new URL(raw, root);
     if (existsSync(exact) && lstatSync(exact).isFile()) return raw;
     const suffixes = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"];
     const base = raw.replace(/\.(m|c)?js$/u, "");
     const candidates = [...suffixes.map((ext) => base + ext), ...suffixes.map((ext) => posix.join(raw, "index" + ext))];
-    return candidates.find((candidate) => existsSync(new URL(location(candidate), root))) ?? raw;
+    return candidates.find((candidate) => existsSync(new URL(candidate, root))) ?? raw;
 }
 
 function packageTarget(specifier) {
     const match = /^@veriq\/([^/]+)(\/.*)?$/u.exec(specifier);
     if (!match) return undefined;
     const key = match[1];
-    const folder = workspaceRoots.includes(key) ? key : `packages/${key}`;
-    const manifest = new URL(location(`${folder}/package.json`), root);
+    const folder = applications.has(key) ? `apps/${key}` : `packages/${key}`;
+    const manifest = new URL(`${folder}/package.json`, root);
     if (!existsSync(manifest)) return undefined;
     const exports = JSON.parse(readFileSync(manifest, "utf8")).exports ?? {};
     const entry = match[2] ? "." + match[2] : ".";
@@ -111,27 +106,24 @@ function packageTarget(specifier) {
  * through public package entries, and desktop shared protocols cannot read process-private implementations.
  */
 function owner(file) {
-    return file
-        .split("/")
-        .slice(0, file.startsWith("packages/") ? 2 : 1)
-        .join("/");
+    return file.split("/").slice(0, 2).join("/");
 }
 
-const catalog = "web/vendor/catalog/";
-const preview = "web/src/app/component-preview/";
+const catalog = "apps/web/vendor/catalog/";
+const preview = "apps/web/src/app/component-preview/";
 const tailAdmin = catalog + "tailadmin/";
-const sharedConversation = "web/src/features/agent/conversation/AssistantUiPresentation.tsx";
-const desktopAgent = "web/src/app/agent-forms/DesktopAgentWorkspaceView.tsx";
+const sharedConversation = "apps/web/src/features/agent/conversation/AssistantUiPresentation.tsx";
+const desktopAgent = "apps/web/src/app/agent-forms/DesktopAgentWorkspaceView.tsx";
 
 function boundary(file, target, specifier) {
     // The gallery is a consumer of both libraries, never an entry point for a product view.
-    if (target.startsWith(preview) && !file.startsWith(preview) && file !== "web/src/main.tsx")
+    if (target.startsWith(preview) && !file.startsWith(preview) && file !== "apps/web/src/main.tsx")
         return "product code imports a preview example";
-    if (target === desktopAgent && file !== "web/src/desktop.ts")
+    if (target === desktopAgent && file !== "apps/web/src/desktop.ts")
         return "desktop Agent workspace must be reached through the desktop export";
     if (
         target === sharedConversation &&
-        file !== "web/src/features/agent/WebAgentWorkspaceView.tsx" &&
+        file !== "apps/web/src/features/agent/WebAgentWorkspaceView.tsx" &&
         !file.startsWith(preview)
     )
         return "existing Web Agent adapter is restricted to the conversation";
@@ -141,7 +133,7 @@ function boundary(file, target, specifier) {
                 return "TailAdmin and assistant-ui implementations must stay independent";
         } else if (!file.startsWith(preview)) {
             if (target.startsWith(tailAdmin)) {
-                if (!file.startsWith("web/src/app/") || file.startsWith("web/src/app/agent-forms/"))
+                if (!file.startsWith("apps/web/src/app/") || file.startsWith("apps/web/src/app/agent-forms/"))
                     return "TailAdmin additions belong to browser views";
             } else if (!target.startsWith(catalog + "assistant/") || file !== desktopAgent)
                 return "assistant-ui additions belong to desktop Agent mode";
@@ -149,32 +141,32 @@ function boundary(file, target, specifier) {
     }
     if (file.startsWith(catalog) && !target.startsWith(catalog))
         return "third-party presentation code must not load application code";
-    if (file.startsWith("packages/") && /^(desktop|runtime|web|srv)(?:\/|$)/u.test(target))
+    if (file.startsWith("packages/") && /^(apps|crates)(?:\/|$)/u.test(target))
         return "shared implementation imports an application";
-    if (file.startsWith("web/src/") && /^(desktop|runtime|srv)(?:\/|$)/u.test(target))
+    if (file.startsWith("apps/web/src/") && /^(apps\/(?!web\/)[^/]+|crates)(?:\/|$)/u.test(target))
         return "Web implementation imports another application";
     if (
-        file.startsWith("web/src/") &&
-        !file.startsWith("web/src/app/") &&
-        file !== "web/src/main.tsx" &&
-        file !== "web/src/desktop.ts" &&
-        target.startsWith("web/src/app/")
+        file.startsWith("apps/web/src/") &&
+        !file.startsWith("apps/web/src/app/") &&
+        file !== "apps/web/src/main.tsx" &&
+        file !== "apps/web/src/desktop.ts" &&
+        target.startsWith("apps/web/src/app/")
     )
         return "Web implementation imports application assembly";
     if (
-        /^(web|desktop|packages)\//u.test(file) &&
-        /^(web|desktop|packages)\//u.test(target) &&
+        /^(apps|packages)\//u.test(file) &&
+        /^(apps|packages)\//u.test(target) &&
         owner(file) !== owner(target) &&
         specifier.startsWith(".")
     )
         return "cross-package relative import bypasses package exports";
-    if (/^web\/src\/(components|transport|i18n)\//u.test(file) && target.startsWith("web/src/features/"))
+    if (/^apps\/web\/src\/(components|transport|i18n)\//u.test(file) && target.startsWith("apps/web/src/features/"))
         return "Web infrastructure depends on a feature";
-    if (file.startsWith("desktop/src/shared/") && /^desktop\/src\/(renderer|recording)\//u.test(target))
+    if (file.startsWith("apps/desktop/src/shared/") && /^apps\/desktop\/src\/(renderer|recording)\//u.test(target))
         return "desktop IPC contract depends on a process";
-    if (file.startsWith("desktop/src/renderer/") && target.startsWith("desktop/src/recording/"))
+    if (file.startsWith("apps/desktop/src/renderer/") && target.startsWith("apps/desktop/src/recording/"))
         return "renderer imports the isolated recorder";
-    if (file.startsWith("desktop/src/recording/") && target.startsWith("desktop/src/renderer/"))
+    if (file.startsWith("apps/desktop/src/recording/") && target.startsWith("apps/desktop/src/renderer/"))
         return "isolated recorder depends on the renderer";
     return undefined;
 }
@@ -205,16 +197,11 @@ function circularEdges(graph) {
 }
 
 for (const file of sources.sort()) {
-    const source = ts.createSourceFile(
-        file,
-        readFileSync(new URL(location(file), root), "utf8"),
-        ts.ScriptTarget.Latest,
-        true,
-    );
+    const source = ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true);
     for (const edge of imports(source)) {
         const location = source.getLineAndCharacterOfPosition(edge.position).line + 1;
         if (
-            /^desktop\/src\/(renderer|shared)\//u.test(file) &&
+            /^apps\/desktop\/src\/(renderer|shared)\//u.test(file) &&
             !edge.typeOnly &&
             (edge.name === "electron" || isBuiltin(edge.name))
         )
@@ -233,7 +220,7 @@ for (const file of sources.sort()) {
             !file.startsWith(preview) &&
             file !== sharedConversation &&
             file !== desktopAgent &&
-            !file.startsWith("desktop/src/renderer/features/agent/")
+            !file.startsWith("apps/desktop/src/renderer/features/agent/")
         )
             report("assistant-ui runtime outside the Agent presentation");
         if (!target) continue;
@@ -251,7 +238,7 @@ for (const file of sources.sort()) {
     }
 }
 // Catch indirect imports through otherwise allowed browser assembly modules, including lazy ones.
-const desktopReachable = new Set(["web/src/desktop.ts", "desktop/src/renderer/src.tsx"]);
+const desktopReachable = new Set(["apps/web/src/desktop.ts", "apps/desktop/src/renderer/src.tsx"]);
 for (const source of desktopReachable) {
     for (const target of edges.get(source) ?? []) {
         if (target.startsWith(tailAdmin) || target.startsWith(preview) || target.startsWith(catalog + "demo/")) {

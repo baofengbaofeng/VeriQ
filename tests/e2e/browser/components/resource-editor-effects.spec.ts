@@ -1,3 +1,4 @@
+import { currentSession, installation } from "../support/control-session";
 import { test } from "../support/editor-fixture";
 /**
  * The VeriQ resource regression establishes test preconditions only through real installation, sign-in, and
@@ -46,7 +47,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
 }) => {
     if (!baseURL) throw new Error("Missing Playwright base URL");
     const origin = new URL(baseURL).origin;
-    const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const setup = await installation(await page.request.get("/api/v1/setup"));
     if (!setup.initialized)
         expect(
             (
@@ -66,7 +67,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const ids: string[] = [];
     for (const name of ["Alpha", "Beta"]) {
         const response = await page.request.post("/api/v1/workspaces", {

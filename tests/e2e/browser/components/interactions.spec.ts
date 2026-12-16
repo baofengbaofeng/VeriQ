@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
 import { serveFormPages } from "../support/form-pages";
@@ -297,12 +298,10 @@ async function expectAgentPanelComposer(page: Page) {
         if (url.pathname === `${agentPath}/settings`) {
             return route.fulfill({
                 json: {
-                    data: {
-                        defaultProviderId: providerId,
-                        agentProviderId: null,
-                        resolvedProviderId: providerId,
-                        providerStatus: "READY",
-                    },
+                    defaultProviderId: providerId,
+                    agentProviderId: null,
+                    resolvedProviderId: providerId,
+                    providerStatus: "READY",
                 },
             });
         }
@@ -310,19 +309,16 @@ async function expectAgentPanelComposer(page: Page) {
             const archived = url.searchParams.get("archived") === "true";
             return route.fulfill({
                 json: {
-                    data: {
-                        items: archived ? [] : [session],
-                        page: 1,
-                        size: 25,
-                        total: archived ? 0 : 1,
-                        totalPages: archived ? 0 : 1,
-                    },
+                    items: archived ? [] : [session],
+                    page: 1,
+                    size: 25,
+                    total: archived ? 0 : 1,
+                    totalPages: archived ? 0 : 1,
                 },
             });
         }
-        if (url.pathname === `${agentPath}/sessions/${session.id}`) return route.fulfill({ json: { data: session } });
-        if (url.pathname === `${agentPath}/sessions/${session.id}/tasks`)
-            return route.fulfill({ json: { data: { items: [] } } });
+        if (url.pathname === `${agentPath}/sessions/${session.id}`) return route.fulfill({ json: session });
+        if (url.pathname === `${agentPath}/sessions/${session.id}/tasks`) return route.fulfill({ json: { items: [] } });
         if (url.pathname === `${agentPath}/sessions/${session.id}/turns`) {
             expect(url.searchParams.get("size")).toBe("100");
             expect(url.searchParams.has("q")).toBe(false);
@@ -337,13 +333,11 @@ async function expectAgentPanelComposer(page: Page) {
             }));
             return route.fulfill({
                 json: {
-                    data: {
-                        items: turns.slice((number - 1) * 100, number * 100),
-                        page: number,
-                        size: 100,
-                        total: turns.length,
-                        totalPages: Math.ceil(turns.length / 100),
-                    },
+                    items: turns.slice((number - 1) * 100, number * 100),
+                    page: number,
+                    size: 100,
+                    total: turns.length,
+                    totalPages: Math.ceil(turns.length / 100),
                 },
             });
         }
@@ -565,10 +559,9 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     let providerTotal = 102;
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
-        "/api/v1/account": user,
+        "/api/v1/me": identityFixture(user),
         "/api/v1/workspaces": {
-            items: [{ ...workspaceEntry, archived: false, createdAt }],
+            items: [{ ...workspaceEntry, workspaceId: workspaceEntry.id, archived: false, createdAt }],
             page: 1,
             size: 25,
             total: 1,
@@ -590,20 +583,16 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         if (url.pathname === settingsPath && request.method() === "GET") {
             return route.fulfill({
                 json: {
-                    data: {
-                        defaultProviderId: defaultProvider,
-                        agentProviderId: disabledProvider,
-                        resolvedProviderId: null,
-                        providerStatus: "UNAVAILABLE",
-                    },
+                    defaultProviderId: defaultProvider,
+                    agentProviderId: disabledProvider,
+                    resolvedProviderId: null,
+                    providerStatus: "UNAVAILABLE",
                 },
             });
         }
         if (url.pathname === settingsPath && request.method() === "PUT") {
             return route.fulfill({
-                json: {
-                    data: { ...request.postDataJSON(), resolvedProviderId: null, providerStatus: "UNCONFIGURED" },
-                },
+                json: { ...request.postDataJSON(), resolvedProviderId: null, providerStatus: "UNCONFIGURED" },
             });
         }
         if (url.pathname === `${workspacePath}/ai/providers` && request.method() === "GET") {
@@ -613,13 +602,11 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
                 expect(url.searchParams.get("page")).toBe("1");
                 return route.fulfill({
                     json: {
-                        data: {
-                            items: [{ id: "needle", name: "Needle provider", model: "remote-result", enabled: true }],
-                            page: 1,
-                            size: 100,
-                            total: 1,
-                            totalPages: 1,
-                        },
+                        items: [{ id: "needle", name: "Needle provider", model: "remote-result", enabled: true }],
+                        page: 1,
+                        size: 100,
+                        total: 1,
+                        totalPages: 1,
                     },
                 });
             }
@@ -646,24 +633,20 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
                   ];
             return route.fulfill({
                 json: {
-                    data: {
-                        items,
-                        page: next ? 2 : 1,
-                        size: 100,
-                        total: providerTotal,
-                        totalPages: Math.ceil(providerTotal / 100),
-                    },
+                    items,
+                    page: next ? 2 : 1,
+                    size: 100,
+                    total: providerTotal,
+                    totalPages: Math.ceil(providerTotal / 100),
                 },
             });
         }
         if (url.pathname === workspacePath + "/ai/providers/" + defaultProvider)
             return route.fulfill({
-                json: {
-                    data: { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
-                },
+                json: { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
             });
         const data = responses[url.pathname];
-        return data ? route.fulfill({ json: { data } }) : route.abort();
+        return data ? route.fulfill({ json: data }) : route.abort();
     });
     await page.goto("/notifications");
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
@@ -773,12 +756,11 @@ test("Conversation history loads batches of 100 and searches on the server", asy
     const last = session("last-session", "Conversation on second batch");
     const data: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
-        "/api/v1/account": user,
+        "/api/v1/me": identityFixture(user),
         "/api/v1/workspaces": {
             items: [
                 {
-                    id: workspaceId,
+                    workspaceId,
                     key: "combo",
                     name: "Combobox workspace",
                     role: "OWNER",
@@ -811,7 +793,7 @@ test("Conversation history loads batches of 100 and searches on the server", asy
             });
         if (url.pathname === `${base}/agent/sessions`) {
             if (url.searchParams.get("archived") === "true")
-                return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+                return route.fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } });
             expect(url.searchParams.get("size")).toBe("100");
             const number = Number(url.searchParams.get("page"));
             const q = url.searchParams.get("q");
@@ -827,17 +809,15 @@ test("Conversation history loads batches of 100 and searches on the server", asy
                   : Array.from({ length: 100 }, (_, i) => session(`session-${i}`, `Conversation ${i + 1}`));
             return route.fulfill({
                 json: {
-                    data: {
-                        items,
-                        page: number,
-                        size: 100,
-                        total: q ? 1 : total,
-                        totalPages: q ? 1 : Math.ceil(total / 100),
-                    },
+                    items,
+                    page: number,
+                    size: 100,
+                    total: q ? 1 : total,
+                    totalPages: q ? 1 : Math.ceil(total / 100),
                 },
             });
         }
-        return data[url.pathname] ? route.fulfill({ json: { data: data[url.pathname] } }) : route.abort();
+        return data[url.pathname] ? route.fulfill({ json: data[url.pathname] }) : route.abort();
     });
     await page.goto("/notifications");
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
@@ -891,18 +871,16 @@ test("Agent picker can browse archived sessions and still rename and archive an 
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/**", async (route) => {
         const url = new URL(route.request().url());
-        if (url.pathname === base + "/settings") return route.fulfill({ json: { data: { providerStatus: "READY" } } });
+        if (url.pathname === base + "/settings") return route.fulfill({ json: { providerStatus: "READY" } });
         if (route.request().method() === "DELETE" && url.pathname.startsWith(base + "/sessions/")) {
             archives.push(url.pathname);
-            return route.fulfill({ json: { data: {} } });
+            return route.fulfill({ json: {} });
         }
         if (url.pathname.endsWith("/turns") || url.pathname.endsWith("/tasks"))
-            return route.fulfill({ json: { data: { items: [], page: 1, size: 100, total: 0, totalPages: 0 } } });
+            return route.fulfill({ json: { items: [], page: 1, size: 100, total: 0, totalPages: 0 } });
         if (url.pathname.startsWith(base + "/sessions/"))
             return route.fulfill({
-                json: {
-                    data: { id: url.pathname.split("/").at(-1), title: "Active conversation 1", archived: false },
-                },
+                json: { id: url.pathname.split("/").at(-1), title: "Active conversation 1", archived: false },
             });
         if (url.pathname !== base + "/sessions") return route.abort();
         expect(url.searchParams.get("size")).toBe("100");
@@ -914,18 +892,16 @@ test("Agent picker can browse archived sessions and still rename and archive an 
         const count = q ? 0 : number === 1 ? 100 : 1;
         return route.fulfill({
             json: {
-                data: {
-                    items: Array.from({ length: count }, (_, index) => ({
-                        id: `${archived}-${number}-${index}`,
-                        title: `${archived ? "Archived" : "Active"} conversation ${(number - 1) * 100 + index + 1}`,
-                        archived,
-                        createdAt: "2026-01-01T00:00:00Z",
-                    })),
-                    page: number,
-                    size: 100,
-                    total: q ? 0 : 101,
-                    totalPages: q ? 0 : 2,
-                },
+                items: Array.from({ length: count }, (_, index) => ({
+                    id: `${archived}-${number}-${index}`,
+                    title: `${archived ? "Archived" : "Active"} conversation ${(number - 1) * 100 + index + 1}`,
+                    archived,
+                    createdAt: "2026-01-01T00:00:00Z",
+                })),
+                page: number,
+                size: 100,
+                total: q ? 0 : 101,
+                totalPages: q ? 0 : 2,
             },
         });
     });
@@ -1303,23 +1279,21 @@ test.beforeEach(async ({ page }) => {
             dataset: { schemaVersion: "2.0", source: { kind: "STATIC", rows: expect.any(Array) } },
             columns: expect.any(Array),
         });
-        return route.fulfill({ json: { data: { issues: [] } } });
+        return route.fulfill({ json: { issues: [] } });
     });
     await page.route("**/api/v1/workspaces/*/resource-version-options?*", (route) =>
-        route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } }),
+        route.fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } }),
     );
     await page.route("**/api/v1/workspaces/bindings/resource-version-options/original", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    id: "original",
-                    kind: "DATASET",
-                    resourceId: "original",
-                    resourceName: "Original dataset",
-                    resourceKey: "original",
-                    versionNo: 1,
-                    content: { kind: "DATASET", document: { schemaVersion: "1.0", columns: {}, rows: [] } },
-                },
+                id: "original",
+                kind: "DATASET",
+                resourceId: "original",
+                resourceName: "Original dataset",
+                resourceKey: "original",
+                versionNo: 1,
+                content: { kind: "DATASET", document: { schemaVersion: "1.0", columns: {}, rows: [] } },
             },
         }),
     );
@@ -1722,17 +1696,22 @@ test("dataset field deletion saves the reduced document and survives a page relo
     let saved: unknown;
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture" },
-        "/api/v1/account": user,
-        "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+        "/api/v1/me": identityFixture(user),
+        "/api/v1/workspaces": {
+            items: [{ ...workspace, workspaceId: workspace.id }],
+            page: 1,
+            size: 25,
+            total: 1,
+            totalPages: 1,
+        },
         "/api/v1/notifications": { items: [], unreadCount: 0 },
-        [base]: workspace,
+        [base]: { ...workspace, workspaceId: workspace.id },
         [`${base}/resources/${id}`]: resource,
     };
     await page.route("**/api/v1/**", async (route) => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
-        const reply = (data: unknown) => route.fulfill({ json: { data } });
+        const reply = (data: unknown) => route.fulfill({ json: data });
         if (path in responses) return reply(responses[path]);
         if (path.endsWith("/draft")) {
             if (request.method() === "PUT") {
@@ -2308,11 +2287,15 @@ test("the dataset import tab places Apply import next to Save draft", async ({ p
     const emptyPage = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture" },
-        "/api/v1/account": user,
-        "/api/v1/workspaces": { ...emptyPage, items: [workspace], total: 1, totalPages: 1 },
+        "/api/v1/me": identityFixture(user),
+        "/api/v1/workspaces": {
+            ...emptyPage,
+            items: [{ ...workspace, workspaceId: workspace.id }],
+            total: 1,
+            totalPages: 1,
+        },
         "/api/v1/notifications": { items: [], unreadCount: 0 },
-        [base]: workspace,
+        [base]: { ...workspace, workspaceId: workspace.id },
         [resourcePath]: { id, workspaceId, key: "data", name: "Import dataset", kind: "DATASET", status: "DRAFT" },
         [`${resourcePath}/draft`]: {
             resourceId: id,
@@ -2333,10 +2316,10 @@ test("the dataset import tab places Apply import next to Save draft", async ({ p
     };
     await page.route("**/api/v1/**", (route) => {
         const path = new URL(route.request().url()).pathname;
-        return path in responses ? route.fulfill({ json: { data: responses[path] } }) : route.abort();
+        return path in responses ? route.fulfill({ json: responses[path] }) : route.abort();
     });
     await serveFormPages(page, "**/table-queries**", { resourceId: id, revision: 1, rows });
-    await page.route("**/table-queries/import-preview", (route) => route.fulfill({ json: { data: { issues: [] } } }));
+    await page.route("**/table-queries/import-preview", (route) => route.fulfill({ json: { issues: [] } }));
     await page.goto(`/resources/datasets/${id}?workspaceId=${workspaceId}`);
     await page.getByRole("tab", { name: "Import", exact: true }).click();
     const panel = page.getByRole("tabpanel", { name: "Import", exact: true });
@@ -2941,7 +2924,7 @@ test("background following survives reopening and leaves the conversation and ru
     await page.route("**/api/v1/**", async (route) => {
         const request = route.request();
         const { pathname, searchParams } = new URL(request.url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         const rows = (items: unknown[]) =>
             data({ items, page: 1, size: 25, total: items.length, totalPages: items.length ? 1 : 0 });
         if (pathname === root + "/agent/settings") return data({ providerStatus: "READY" });
@@ -3166,17 +3149,22 @@ test("workspace administrators edit roles and membership status and confirm remo
     let removed = false;
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture" },
-        "/api/v1/account": user,
-        "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
-        [base]: workspace,
+        "/api/v1/me": identityFixture(user),
+        "/api/v1/workspaces": {
+            items: [{ ...workspace, workspaceId: workspace.id }],
+            page: 1,
+            size: 25,
+            total: 1,
+            totalPages: 1,
+        },
+        [base]: { ...workspace, workspaceId: workspace.id },
         [base + "/invitations"]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
         "/api/v1/notifications": { items: [], unreadCount: 0 },
     };
     await page.route("**/api/v1/**", async (route) => {
         const req = route.request();
         const path = new URL(req.url()).pathname;
-        const reply = (data: unknown) => route.fulfill({ json: { data } });
+        const reply = (data: unknown) => route.fulfill({ json: data });
         if (path === "/api/v1/admin/users") requests.push("system directory");
         if (path === base + "/members")
             return reply({
@@ -3265,7 +3253,7 @@ test("dataset version choices ignore an earlier response after reselection or re
         versionNo: 1,
     }));
     await page.route(root + "?*", (route) =>
-        route.fulfill({ json: { data: { items: versions, page: 1, size: 25, total: 3, totalPages: 1 } } }),
+        route.fulfill({ json: { items: versions, page: 1, size: 25, total: 3, totalPages: 1 } }),
     );
     const pause = () => Promise.withResolvers<void>();
     let delayed = pause();
@@ -3276,12 +3264,10 @@ test("dataset version choices ignore an earlier response after reselection or re
         await route
             .fulfill({
                 json: {
-                    data: {
-                        ...versions.find((row) => row.id === id),
-                        content: {
-                            kind: "DATASET",
-                            document: { schemaVersion: "1.0", columns: {} },
-                        },
+                    ...versions.find((row) => row.id === id),
+                    content: {
+                        kind: "DATASET",
+                        document: { schemaVersion: "1.0", columns: {} },
                     },
                 },
             })
@@ -3299,7 +3285,7 @@ test("dataset version choices ignore an earlier response after reselection or re
             expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
             const id = randomUUID();
             editors.set(id, 1);
-            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+            return route.fulfill({ json: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } });
         }
         const revision = editors.get(id);
         if (!revision) return route.fallback();
@@ -3313,11 +3299,11 @@ test("dataset version choices ignore an earlier response after reselection or re
             expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
             editors.set(id, revision + 1);
             return route.fulfill({
-                json: { data: { id, revision: revision + 1, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id, revision: revision + 1, expiresAt: "2099-01-01T00:00:00Z" },
             });
         }
         return route.fulfill({
-            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } },
+            json: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision },
         });
     });
     await serveFormPages(page);
@@ -3373,7 +3359,7 @@ test("a new streamed turn jumps directly to the final page of a long conversatio
     });
     await page.route("**/api/v1/**", async (route) => {
         const { pathname, searchParams } = new URL(route.request().url());
-        const response = (data: unknown) => route.fulfill({ json: { data } });
+        const response = (data: unknown) => route.fulfill({ json: data });
         if (pathname.endsWith("/settings")) return response({ providerStatus: "READY" });
         if (pathname.endsWith("/sessions"))
             return response(envelope(searchParams.get("archived") === "false" ? [session] : []));
@@ -3457,7 +3443,7 @@ test("case binding choices use one raw editor source and load more and recover a
             expect(declarations).toHaveLength(201);
             revision++;
             return route.fulfill({
-                json: { data: { id: "source-" + revision, revision, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id: "source-" + revision, revision, expiresAt: "2099-01-01T00:00:00Z" },
             });
         }
         const field = url.searchParams.get("choiceField"),
@@ -3475,14 +3461,12 @@ test("case binding choices use one raw editor source and load more and recover a
         const items = field === "bindings" ? declarations.filter((k) => !q || k.includes(q)) : [];
         return route.fulfill({
             json: {
-                data: {
-                    items: items.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: "{{vars." + k + "}}" })),
-                    total: items.length,
-                    totalPages: Math.ceil(items.length / size),
-                    page: n,
-                    size,
-                    revision,
-                },
+                items: items.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: "{{vars." + k + "}}" })),
+                total: items.length,
+                totalPages: Math.ceil(items.length / size),
+                page: n,
+                size,
+                revision,
             },
         });
     });
@@ -3519,7 +3503,7 @@ test("step selectors retain an off-page value and scope late edits to the latest
                 revision++;
             }
             return route.fulfill({
-                json: { data: { id: "step-editor", revision, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id: "step-editor", revision, expiresAt: "2099-01-01T00:00:00Z" },
             });
         }
         calls.push(url);
@@ -3540,14 +3524,12 @@ test("step selectors retain an off-page value and scope late edits to the latest
         const size = Number(url.searchParams.get("size"));
         return route.fulfill({
             json: {
-                data: {
-                    items: choices.slice(0, size).map((v) => ({ id: v, value: v })),
-                    total: choices.length,
-                    totalPages: Math.ceil(choices.length / size),
-                    page: 1,
-                    size,
-                    revision,
-                },
+                items: choices.slice(0, size).map((v) => ({ id: v, value: v })),
+                total: choices.length,
+                totalPages: Math.ceil(choices.length / size),
+                page: 1,
+                size,
+                revision,
             },
         });
     });
@@ -3615,7 +3597,7 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
             const owner = path + "/" + id;
             pending.push(owner);
             await release.promise;
-            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+            return route.fulfill({ json: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } });
         }
         if (req.method() === "DELETE") {
             closed.push(path);
@@ -3623,7 +3605,7 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
         }
         queries.push(path);
         return route.fulfill({
-            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } },
+            json: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 },
         });
     });
     await serveFormPages(page);
@@ -3662,7 +3644,7 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
             expect(steps).toHaveLength(60);
             tabs = steps[0].observers.map((o: { pageKey: string }) => o.pageKey);
             return route.fulfill({
-                json: { data: { id: "choice", revision: ++revision, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id: "choice", revision: ++revision, expiresAt: "2099-01-01T00:00:00Z" },
             });
         }
         reads.push(url);
@@ -3674,14 +3656,12 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
                 return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "network unavailable" } });
             return route.fulfill({
                 json: {
-                    data: {
-                        items: [{ id: "first", value: "from-backend" }],
-                        page: 1,
-                        size: 1,
-                        total: 1,
-                        totalPages: 1,
-                        revision,
-                    },
+                    items: [{ id: "first", value: "from-backend" }],
+                    page: 1,
+                    size: 1,
+                    total: 1,
+                    totalPages: 1,
+                    revision,
                 },
             });
         }
@@ -3692,18 +3672,16 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
             const available = exact ? tabs.filter((k) => k === exact) : tabs;
             return route.fulfill({
                 json: {
-                    data: {
-                        items: available.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: k })),
-                        page: n,
-                        size,
-                        total: available.length,
-                        totalPages: Math.ceil(available.length / size),
-                        revision,
-                    },
+                    items: available.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: k })),
+                    page: n,
+                    size,
+                    total: available.length,
+                    totalPages: Math.ceil(available.length / size),
+                    revision,
                 },
             });
         }
-        return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } } });
+        return route.fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } });
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
@@ -3833,7 +3811,7 @@ test("audit retains focus and report refresh loads only the selected case page",
             full++;
             return route.abort();
         }
-        if (u.pathname.endsWith("/report/header")) return route.fulfill({ json: { data: report } });
+        if (u.pathname.endsWith("/report/header")) return route.fulfill({ json: report });
         if (u.pathname.endsWith("/events/stream")) {
             expect(req.postDataJSON()).toEqual({ projection: "header" });
             return route.fulfill({
@@ -3848,7 +3826,7 @@ test("audit retains focus and report refresh loads only the selected case page",
             await new Promise((resolve) => setTimeout(resolve, 250));
         }
         if (u.pathname.endsWith("/report/cases")) pages.push(n);
-        return route.fulfill({ json: { data: { items: [], page: n, size, total: 61, totalPages: 3 } } });
+        return route.fulfill({ json: { items: [], page: n, size, total: 61, totalPages: 3 } });
     });
     await page.goto("/tests/interaction-fixture.html?review-report");
     const search = page.locator("details input[type=search]");
@@ -3872,11 +3850,11 @@ test("choice blur aborts its outstanding GET after the last shared observer leav
         if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
         if (route.request().method() === "POST")
             return route.fulfill({
-                json: { data: { id: "choice-" + ++creates, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id: "choice-" + ++creates, revision: 1, expiresAt: "2099-01-01T00:00:00Z" },
             });
         await pending.promise;
         return route
-            .fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } } })
+            .fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } })
             .catch(() => {});
     });
     await page.addInitScript(() => {
@@ -3926,7 +3904,7 @@ test("seventeen messages keep all thirty-four tables readable under the shared q
             stored.set(key, req.postDataJSON().rows);
             issued++;
             peak = Math.max(peak, stored.size);
-            return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+            return route.fulfill({ json: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } });
         }
         if (req.method() === "DELETE") {
             stored.delete(id);
@@ -3934,7 +3912,7 @@ test("seventeen messages keep all thirty-four tables readable under the shared q
         }
         const items = stored.get(id);
         if (!items) return route.fulfill({ status: 404, json: { code: "TABLE_QUERY_NOT_FOUND" } });
-        return route.fulfill({ json: { data: { items, page: 1, size: 25, total: 1, totalPages: 1, revision: 1 } } });
+        return route.fulfill({ json: { items, page: 1, size: 25, total: 1, totalPages: 1, revision: 1 } });
     });
     await page.goto("/tests/interaction-fixture.html?many-tables");
     await expect(page.getByRole("cell", { name: /^(first|second)-/ })).toHaveCount(34, { timeout: 25_000 });
@@ -3960,7 +3938,7 @@ test("table loading messages use the shared centered status style", async ({ pag
             "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/resources",
         );
         if (holdRead) await held;
-        await route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+        await route.fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } });
     });
     const loading = page.locator(".vq-data-table").getByRole("status");
     try {
@@ -4003,7 +3981,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
     const reads: { type: string; page: number; size: number; q: string; source: string | null }[] = [];
     await page.route("**/api/v1/**", async (route) => {
         const u = new URL(route.request().url());
-        const send = (data: unknown) => route.fulfill({ json: { data } });
+        const send = (data: unknown) => route.fulfill({ json: data });
         const list = <Row extends { name: string }>(rows: Row[], type: string) => {
             const page = Number(u.searchParams.get("page") ?? 1),
                 size = Number(u.searchParams.get("size") ?? 25),
@@ -4105,7 +4083,7 @@ test("version comparison reads only selected bodies and the selected version fil
     let full = 0;
     await page.route("**/workspaces/bindings/**", async (route) => {
         const u = new URL(route.request().url()),
-            send = (data: unknown) => route.fulfill({ json: { data } });
+            send = (data: unknown) => route.fulfill({ json: data });
         const headers = Array.from({ length: 4 }, (_, i) => ({
             id: requirePresent(versionIds[i]),
             versionNo: i + 1,
@@ -4390,7 +4368,7 @@ test("masked sample pages reuse one preview receipt and release it when closed",
     await page.route("**/workspaces/bindings/**", async (route) => {
         const req = route.request(),
             url = new URL(req.url()),
-            send = (data: unknown) => route.fulfill({ json: { data } });
+            send = (data: unknown) => route.fulfill({ json: data });
         if (url.pathname.endsWith("/http-preview")) {
             const body = req.postDataJSON(),
                 query = body.samplePage;
@@ -4533,7 +4511,7 @@ for (const [status, code] of [
         await page.route("**/workspaces/bindings/**", async (route) => {
             const req = route.request(),
                 url = new URL(req.url()),
-                send = (data: unknown) => route.fulfill({ json: { data } });
+                send = (data: unknown) => route.fulfill({ json: data });
             if (url.pathname.endsWith("/http-preview")) {
                 const { id } = req.postDataJSON().samplePage;
                 if (!id)
@@ -4593,13 +4571,11 @@ test("catalog creation matches the dataset button position and appearance", asyn
         const kind = new URL(route.request().url()).searchParams.get("kind") || "ELEMENT_CATALOG";
         return route.fulfill({
             json: {
-                data: {
-                    items: [{ id: "resource", key: "sample", name: "Sample resource", kind, status: "DRAFT" }],
-                    page: 1,
-                    size: 25,
-                    total: 1,
-                    totalPages: 1,
-                },
+                items: [{ id: "resource", key: "sample", name: "Sample resource", kind, status: "DRAFT" }],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
             },
         });
     });
@@ -4667,8 +4643,7 @@ test("plan dialog fills full-width fields and both columns symmetrically", async
             });
         const responses: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "synthetic" },
-            "/api/v1/account": user,
+            "/api/v1/me": identityFixture(user),
             "/api/v1/workspaces": {
                 items: [
                     {
@@ -4687,7 +4662,7 @@ test("plan dialog fills full-width fields and both columns symmetrically", async
             },
         };
         return route.fulfill({
-            json: { data: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 } },
+            json: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
         });
     });
     await page.goto("/execution-plans");
@@ -4790,11 +4765,16 @@ test.describe("element catalog upgrade", () => {
         };
         const responses: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "fixture" },
-            "/api/v1/account": user,
-            "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+            "/api/v1/me": identityFixture(user),
+            "/api/v1/workspaces": {
+                items: [{ ...workspace, workspaceId: workspace.id }],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+            },
             "/api/v1/notifications": { items: [], unreadCount: 0 },
-            [base]: workspace,
+            [base]: { ...workspace, workspaceId: workspace.id },
         };
         let denied = false;
         let holdHeader = false;
@@ -4806,7 +4786,7 @@ test.describe("element catalog upgrade", () => {
         });
         await page.route("**/api/v1/**", async (route) => {
             const path = new URL(route.request().url()).pathname;
-            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            const reply = (data: unknown) => route.fulfill({ json: data });
             const forbidden = () =>
                 route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Read rejected" } });
             if (path in responses) return reply(responses[path]);
@@ -4874,24 +4854,22 @@ test.describe("element catalog upgrade", () => {
             requests.push(number);
             await route.fulfill({
                 json: {
-                    data: {
-                        page: number,
-                        size: 25,
-                        total,
-                        totalPages: Math.ceil(total / 25),
-                        items:
-                            number === 1 || total === 26
-                                ? [
-                                      {
-                                          id: "catalog",
-                                          key: "key",
-                                          name: `Page ${number} catalog`,
-                                          kind: "ELEMENT_CATALOG",
-                                          status: "DRAFT",
-                                      },
-                                  ]
-                                : [],
-                    },
+                    page: number,
+                    size: 25,
+                    total,
+                    totalPages: Math.ceil(total / 25),
+                    items:
+                        number === 1 || total === 26
+                            ? [
+                                  {
+                                      id: "catalog",
+                                      key: "key",
+                                      name: `Page ${number} catalog`,
+                                      kind: "ELEMENT_CATALOG",
+                                      status: "DRAFT",
+                                  },
+                              ]
+                            : [],
                 },
             });
         });
@@ -4920,7 +4898,7 @@ test.describe("element catalog upgrade", () => {
                     return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Existing key" } });
                 }
                 queries.push(new URL(route.request().url()).searchParams.get("q") ?? "");
-                return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+                return route.fulfill({ json: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } });
             });
             const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
             await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
@@ -4982,28 +4960,26 @@ test.describe("element catalog upgrade", () => {
             }
             await route.fulfill({
                 json: {
-                    data: {
-                        page: number,
-                        size: 25,
-                        total: 26,
-                        totalPages: 2,
-                        items: [
-                            {
-                                id: `catalog-${number}`,
-                                key: `key-${number}`,
-                                name: search === "slow" ? "Stale catalog" : `=Current, "page ${number}"`,
-                                kind: "ELEMENT_CATALOG",
-                                status: "DRAFT",
-                                workspaceId: "hidden-workspace",
-                                catalogSummary: {
-                                    elementCount: 12,
-                                    referenceCount: 0,
-                                    lastModifiedBy: { id: "editor", displayName: "Catalog editor" },
-                                    lastSavedAt: "2026-12-01T02:30:00Z",
-                                },
+                    page: number,
+                    size: 25,
+                    total: 26,
+                    totalPages: 2,
+                    items: [
+                        {
+                            id: `catalog-${number}`,
+                            key: `key-${number}`,
+                            name: search === "slow" ? "Stale catalog" : `=Current, "page ${number}"`,
+                            kind: "ELEMENT_CATALOG",
+                            status: "DRAFT",
+                            workspaceId: "hidden-workspace",
+                            catalogSummary: {
+                                elementCount: 12,
+                                referenceCount: 0,
+                                lastModifiedBy: { id: "editor", displayName: "Catalog editor" },
+                                lastSavedAt: "2026-12-01T02:30:00Z",
                             },
-                        ],
-                    },
+                        },
+                    ],
                 },
             });
         });
@@ -5386,11 +5362,16 @@ test.describe("element catalog upgrade", () => {
             };
             const responses: Record<string, unknown> = {
                 "/api/v1/setup": { initialized: true },
-                "/api/v1/auth/session": { user, csrfToken: "fixture" },
-                "/api/v1/account": user,
-                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+                "/api/v1/me": identityFixture(user),
+                "/api/v1/workspaces": {
+                    items: [{ ...workspace, workspaceId: workspace.id }],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                },
                 "/api/v1/notifications": { items: [], unreadCount: 0 },
-                [base]: workspace,
+                [base]: { ...workspace, workspaceId: workspace.id },
                 [resourcePath]: resource,
                 [resourcePath + "/draft"]: revision,
                 [base + "/jobs/job"]: { id: "job", state: "FINISHED", outcome: "PASSED" },
@@ -5419,7 +5400,7 @@ test.describe("element catalog upgrade", () => {
             await page.route("**/api/v1/**", async (route) => {
                 const path = new URL(route.request().url()).pathname;
                 const method = route.request().method();
-                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                const reply = (data: unknown) => route.fulfill({ json: data });
                 if (path === resourcePath + "/draft" && method === "PUT") {
                     calls[0]++;
                     const document = route.request().postDataJSON().content.document;
@@ -5603,17 +5584,22 @@ test.describe("element catalog upgrade", () => {
         };
         const responses: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "fixture" },
-            "/api/v1/account": user,
-            "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+            "/api/v1/me": identityFixture(user),
+            "/api/v1/workspaces": {
+                items: [{ ...workspace, workspaceId: workspace.id }],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+            },
             "/api/v1/notifications": { items: [], unreadCount: 0 },
-            [base]: workspace,
+            [base]: { ...workspace, workspaceId: workspace.id },
         };
         const queries: URLSearchParams[] = [];
         await page.route("**/api/v1/**", async (route) => {
             const url = new URL(route.request().url());
             const path = url.pathname;
-            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            const reply = (data: unknown) => route.fulfill({ json: data });
             if (path in responses) return reply(responses[path]);
             if (path === base + "/resources") {
                 queries.push(url.searchParams);
@@ -5715,10 +5701,15 @@ test.describe("element catalog upgrade", () => {
             };
             const responses: Record<string, unknown> = {
                 "/api/v1/setup": { initialized: true },
-                "/api/v1/auth/session": { user, csrfToken: "fixture" },
-                "/api/v1/account": user,
-                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
-                [base]: workspace,
+                "/api/v1/me": identityFixture(user),
+                "/api/v1/workspaces": {
+                    items: [{ ...workspace, workspaceId: workspace.id }],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                },
+                [base]: { ...workspace, workspaceId: workspace.id },
                 "/api/v1/notifications": { items: [], unreadCount: 0 },
                 [base + "/resources/" + id]: resource,
                 [base + "/resources/" + id + "/draft"]: {
@@ -5740,7 +5731,7 @@ test.describe("element catalog upgrade", () => {
                 const request = route.request();
                 const url = new URL(request.url());
                 const path = url.pathname;
-                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                const reply = (data: unknown) => route.fulfill({ json: data });
                 if (path === base + "/resources/" + id && request.method() === "PATCH") {
                     const update = request.postDataJSON();
                     resourceUpdates.push(update);
@@ -6134,11 +6125,16 @@ test.describe("resource detail cache isolation", () => {
             };
             const responses: Record<string, unknown> = {
                 "/api/v1/setup": { initialized: true },
-                "/api/v1/auth/session": { user, csrfToken: "fixture" },
-                "/api/v1/account": user,
-                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+                "/api/v1/me": identityFixture(user),
+                "/api/v1/workspaces": {
+                    items: [{ ...workspace, workspaceId: workspace.id }],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                },
                 "/api/v1/notifications": { items: [], unreadCount: 0 },
-                [base]: workspace,
+                [base]: { ...workspace, workspaceId: workspace.id },
             };
             let wrongRoute = false;
             let release: () => void = () => {};
@@ -6149,7 +6145,7 @@ test.describe("resource detail cache isolation", () => {
             let draftReads = 0;
             await page.route("**/api/v1/**", async (route) => {
                 const path = new URL(route.request().url()).pathname;
-                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                const reply = (data: unknown) => route.fulfill({ json: data });
                 if (path in responses) return reply(responses[path]);
                 if (path === base + "/resources/" + id) {
                     if (wrongRoute) {

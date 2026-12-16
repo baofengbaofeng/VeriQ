@@ -1,3 +1,4 @@
+import { currentSession, installation } from "../support/control-session";
 import { test } from "../support/editor-fixture";
 import {
     chooseLanguage,
@@ -20,7 +21,7 @@ const modelBaseUrl = `http://127.0.0.1:${modelPort}/v1`;
 
 test.beforeAll(async ({ request }) => {
     const setup = await request.get("/api/v1/setup");
-    const state = (await setup.json()).data;
+    const state = await installation(setup);
     const headers = {
         Origin: new URL(setup.url()).origin,
         "X-CSRF-Token": state.csrfToken,
@@ -497,7 +498,7 @@ async function aiEffectScope(page: Page) {
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
     const workspaces: string[] = [];
     for (const name of ["Alpha", "Beta"]) {

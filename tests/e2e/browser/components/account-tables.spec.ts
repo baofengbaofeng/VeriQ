@@ -1,3 +1,4 @@
+import { currentSession, identityFixture } from "../support/control-session";
 /**
  * The admin page uses real accounts, sessions, and authorized workspace data to check page replacement,
  * filter-wide visible summaries, and empty-table layout, without forging server cursors.
@@ -42,10 +43,9 @@ test("password editing stays inside a centered modal on both viewport sizes", as
         const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
         const response: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "synthetic" },
-            "/api/v1/account": user,
+            "/api/v1/me": identityFixture(user),
         };
-        await route.fulfill({ json: { code: "OK", data: response[pathname] ?? empty } });
+        await route.fulfill({ json: response[pathname] ?? empty });
     });
     await acknowledgeBrowserAudit(page);
     await page.goto("/account");
@@ -113,7 +113,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await page.getByLabel("Password").fill(fixtureAdmin.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Personal information", exact: true })).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
     const displayName = `Directory user ${randomUUID()}`;
     const email = `user-drawer-${randomUUID()}@example.test`;
@@ -295,10 +295,9 @@ test("account sessions can be searched, paginated and revoked individually", asy
     const other = await browser.newContext({ baseURL, userAgent });
     try {
         const setup = await other.request.get("/api/v1/setup");
-        const response = await other.request.post("/api/v1/auth/login", {
+        const response = await other.request.post("/api/v1/login", {
             headers: {
                 Origin: new URL(setup.url()).origin,
-                "X-CSRF-Token": (await setup.json()).data.csrfToken,
                 "User-Agent": userAgent,
             },
             data: fixtureAdmin,
@@ -344,13 +343,13 @@ test("account sessions can be searched, paginated and revoked individually", asy
         await expect(revokeDialog).toContainText(device);
         await revokeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(revokeTarget).toBeFocused();
-        expect((await other.request.get("/api/v1/auth/session")).status()).toBe(200);
+        expect((await other.request.get("/api/v1/me")).status()).toBe(200);
         await revokeTarget.click();
         await revokeDialog.getByRole("button", { name: "Revoke session", exact: true }).click();
         await acknowledgeOperation(page, "Session revoked");
         await expect(target).toHaveCount(0);
-        expect((await other.request.get("/api/v1/auth/session")).status()).toBe(401);
-        expect((await page.request.get("/api/v1/auth/session")).status()).toBe(200);
+        expect((await other.request.get("/api/v1/me")).status()).toBe(401);
+        expect((await page.request.get("/api/v1/me")).status()).toBe(200);
         await search.fill("This session");
         await expect(rows.first()).toContainText("This session");
         await expect(page).toHaveURL("/account");

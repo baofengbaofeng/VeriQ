@@ -1,3 +1,4 @@
+import { currentSession, installation, issuedCsrf } from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { test } from "../support/editor-fixture";
 import { origin as testOrigin } from "../support/editor-fixture";
@@ -28,7 +29,7 @@ import {
     replaceEditorJson,
 } from "../support/editor-fixture";
 test.beforeEach(async ({ page }) => {
-    const state = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const state = await installation(await page.request.get("/api/v1/setup"));
     if (!state.initialized)
         expect(
             (
@@ -102,7 +103,7 @@ test("resource forms save a canonical case and publish only after server-side va
 }, testInfo) => {
     test.setTimeout(180_000);
     const origin = testOrigin;
-    const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const setup = await installation(await page.request.get("/api/v1/setup"));
     if (!setup.initialized) {
         const initialized = await page.request.post("/api/v1/setup", {
             headers: { Origin: origin, "X-CSRF-Token": setup.csrfToken },
@@ -120,7 +121,7 @@ test("resource forms save a canonical case and publish only after server-side va
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const response = await page.request.post("/api/v1/workspaces", {
         headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
         data: { key: `editor-browser-${randomUUID()}`, name: "Editor Browser" },
@@ -1130,7 +1131,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const scopeSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const scopeSession = await currentSession(page.request);
     const ownWorkspaceResponse = await page.request.post("/api/v1/workspaces", {
         headers: {
             Origin: testOrigin,
@@ -1205,7 +1206,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     const draft = (await (await saving).json()).data;
     expect(draft.content).toEqual(source);
     await acknowledgeOperation(page, "Saved");
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const base = `/api/v1/workspaces/${resource.workspaceId}/resources/${resource.id}`;
     const changed = await page.request.put(base + "/draft", {
         headers: {
@@ -1272,7 +1273,7 @@ test("fixture binding picker exposes declared initial variables without future o
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const response = await page.request.post("/api/v1/workspaces", {
         headers: {
             Origin: testOrigin,
@@ -2255,13 +2256,12 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
             data: { email, displayName: "Dataset member", password, systemAdmin: false },
         });
         expect(user.status()).toBe(201);
-        const setup = await member.request.get("/api/v1/setup");
-        const login = await member.request.post("/api/v1/auth/login", {
-            headers: { Origin: origin, "X-CSRF-Token": (await setup.json()).data.csrfToken },
+        const login = await member.request.post("/api/v1/login", {
+            headers: { Origin: origin },
             data: { email, password },
         });
         expect(login.status()).toBe(200);
-        const headers = { Origin: origin, "X-CSRF-Token": (await login.json()).data.csrfToken };
+        const headers = { Origin: origin, "X-CSRF-Token": issuedCsrf(login) };
         for (const [id, role] of [
             [sourceId, "VIEWER"],
             [target.workspaceId, "EDITOR"],

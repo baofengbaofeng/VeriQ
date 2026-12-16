@@ -1,3 +1,4 @@
+import { currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -12,8 +13,10 @@ test("browser navigation audit retains a lost receipt across reload and remains 
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: /^(Sign in|登录)$/ }).click();
     await expect(page).toHaveURL(/\/account$/);
-    const session = await page.request.get("/api/v1/auth/session");
-    const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": (await session.json()).data.csrfToken };
+    const headers = {
+        Origin: new URL(page.url()).origin,
+        "X-CSRF-Token": (await currentSession(page.request)).csrfToken,
+    };
     const email = `ui-audit-${randomUUID()}@example.test`;
     const password = "Browser audit password 123!";
     const created = await page.request.post("/api/v1/admin/users", {
@@ -21,8 +24,8 @@ test("browser navigation audit retains a lost receipt across reload and remains 
         data: { email, password, displayName: "Audit replay fixture", systemAdmin: true },
     });
     expect(created.status()).toBe(201);
-    const actorId = (await created.json()).data.id as string;
-    expect((await page.request.post("/api/v1/auth/logout", { headers, data: {} })).ok()).toBe(true);
+    const actorId = (await created.json()).id as string;
+    expect((await page.request.post("/api/v1/logout", { headers, data: {} })).ok()).toBe(true);
     await page.goto("/login");
     await page.getByRole("textbox", { name: /^(Email|邮箱)$/ }).fill(email);
     await page.locator('input[type="password"]').fill(password);

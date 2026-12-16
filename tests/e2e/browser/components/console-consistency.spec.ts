@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 /**
  * Non-dataset resources verify unified creation, details, tabs, and return position through actual page
  * routes, with transport using only the independent HTTP fixture.
@@ -37,14 +38,18 @@ for (const language of ["en", "zh"] as const) {
                 const req = route.request(),
                     url = new URL(req.url()),
                     current = url.pathname;
-                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                const reply = (data: unknown) => route.fulfill({ json: data });
                 const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
                 if (current === "/api/v1/setup") return reply({ initialized: true });
-                if (current === "/api/v1/auth/session") return reply({ user, csrfToken: "fixture" });
-                if (current === "/api/v1/account") return reply(user);
+                if (current === "/api/v1/me") return reply(identityFixture(user));
                 if (current === "/api/v1/workspaces")
-                    return reply({ ...empty, items: [workspace], total: 1, totalPages: 1 });
-                if (current === base) return reply(workspace);
+                    return reply({
+                        ...empty,
+                        items: [{ ...workspace, workspaceId: workspace.id }],
+                        total: 1,
+                        totalPages: 1,
+                    });
+                if (current === base) return reply({ ...workspace, workspaceId: workspace.id });
                 if (current === base + "/resources") {
                     if (req.method() === "POST") {
                         writes++;

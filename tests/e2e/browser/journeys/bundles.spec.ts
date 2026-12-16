@@ -1,10 +1,11 @@
+import { issuedCsrf } from "../support/control-session";
 import { origin as testOrigin } from "../support/editor-fixture";
 import { test, expect } from "@playwright/test";
 
 test("MVP exposes connected runtime only", async ({ page }) => {
     const state = await page.request.get("/api/v1/setup");
-    if (!(await state.json()).data.initialized) {
-        const csrfToken = (await state.json()).data.csrfToken;
+    if (!(await state.json()).initialized) {
+        const csrfToken = issuedCsrf(state);
         expect(
             (
                 await page.request.post("/api/v1/setup", {

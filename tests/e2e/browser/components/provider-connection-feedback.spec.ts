@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 import { test } from "../support/editor-fixture";
 /**
  * The normal settings route uses real Provider controls and the shared feedback layer; the browser interception
@@ -93,13 +94,12 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
         }
         const data: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
-            "/api/v1/auth/session": { user, csrfToken: "synthetic" },
-            "/api/v1/account": user,
+            "/api/v1/me": identityFixture(user),
             "/api/v1/workspaces": items([workspace]),
             [`/api/v1/workspaces/${workspaceId}`]: workspace,
             [`${base}/generations/${generationId}`]: generation("SUCCEEDED"),
         };
-        await route.fulfill({ json: { code: "OK", data: data[pathname] ?? items([]) } });
+        await route.fulfill({ json: data[pathname] ?? items([]) });
     });
     await acknowledgeBrowserAudit(page);
     await page.goto(`/workspaces?tab=ai-providers&workspaceId=${workspaceId}`);

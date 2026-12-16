@@ -1,13 +1,13 @@
+import { currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
 
 async function signIn(page: Page, baseURL?: string, email = "browser-admin@example.com") {
     const setup = await page.request.get("/api/v1/setup");
-    const login = await page.request.post("/api/v1/auth/login", {
+    const login = await page.request.post("/api/v1/login", {
         headers: {
             Origin: new URL(baseURL ?? setup.url()).origin,
-            "X-CSRF-Token": (await setup.json()).data.csrfToken,
         },
         data: { email, password: "Browser password 123!" },
     });
@@ -51,12 +51,12 @@ test("ordered preferences follow the employee into a fresh browser context", asy
 test("display preferences follow the employee without browser storage", async ({ page, baseURL, browser }) => {
     await installed(page, baseURL);
     await signIn(page, baseURL);
-    const session = await page.request.get("/api/v1/auth/session");
+    const session = await page.request.get("/api/v1/me");
     const email = "preferences-" + randomUUID() + "@example.test";
     const created = await page.request.post("/api/v1/admin/users", {
         headers: {
             Origin: new URL(baseURL ?? session.url()).origin,
-            "X-CSRF-Token": (await session.json()).data.csrfToken,
+            "X-CSRF-Token": (await currentSession(page.request)).csrfToken,
         },
         data: { email, displayName: "Preference owner", password: "Browser password 123!", systemAdmin: false },
     });

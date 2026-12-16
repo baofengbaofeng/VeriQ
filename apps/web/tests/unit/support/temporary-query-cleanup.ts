@@ -45,14 +45,14 @@ test(
                 });
                 records.add(owned);
                 response.writeHead(201, { "Content-Type": "application/json" });
-                response.write('{"data":');
+                response.write(" ");
                 committed();
                 await bodyReleased;
-                response.end(JSON.stringify({ id: owned, revision: 1, expiresAt: "2099-01-01T00:00:00Z" }) + "}");
+                response.end(JSON.stringify({ id: owned, revision: 1, expiresAt: "2099-01-01T00:00:00Z" }));
                 return;
             }
             if (request.method === "DELETE" && request.url?.startsWith(path + "/")) {
-                assert.equal(request.headers.cookie, "session=receipt-fixture");
+                assert.equal(request.headers.cookie, "veriq_session=receipt-fixture; veriq_csrf=receipt-csrf");
                 assert.equal(request.headers["x-csrf-token"], "receipt-csrf");
                 const id = request.url.slice(path.length + 1);
                 if (denyCleanup) {
@@ -64,10 +64,10 @@ test(
                 response.writeHead(204).end();
                 return;
             }
-            if (request.method === "GET" && request.url === "/api/v1/auth/session") {
+            if (request.method === "GET" && request.url === "/api/v1/me") {
                 response.writeHead(200, { "Content-Type": "application/json" }).end(
                     JSON.stringify({
-                        data: { user: { id: "receipt-employee" }, csrfToken: "receipt-csrf" },
+                        accountId: "receipt-employee",
                     }),
                 );
                 return;
@@ -86,7 +86,10 @@ test(
                 process.env.VERIQ_TEST_CHROMIUM ? { executablePath: process.env.VERIQ_TEST_CHROMIUM } : {},
             );
             const context = await browser.newContext();
-            await context.addCookies([{ name: "session", value: "receipt-fixture", url: origin }]);
+            await context.addCookies([
+                { name: "veriq_session", value: "receipt-fixture", url: origin },
+                { name: "veriq_csrf", value: "receipt-csrf", url: origin },
+            ]);
             const page = await context.newPage();
             page.on("requestfailed", (request) => {
                 if (request.url() === origin + path && request.method() === "POST")
@@ -115,7 +118,12 @@ test(
             release();
             await cleanup();
             assert.deepEqual(creates, [
-                { cookie: "session=receipt-fixture", csrf: "receipt-csrf", origin, body: payload },
+                {
+                    cookie: "veriq_session=receipt-fixture; veriq_csrf=receipt-csrf",
+                    csrf: "receipt-csrf",
+                    origin,
+                    body: payload,
+                },
             ]);
             assert.equal(latePassThrough, 2);
             assert.deepEqual(deletes, [owned]);
@@ -124,7 +132,10 @@ test(
             assert.match(aborted[0], /ERR_ABORTED/);
             assert.deepEqual(
                 (await context.cookies()).map(({ name, value }) => [name, value]),
-                [["session", "receipt-fixture"]],
+                [
+                    ["veriq_session", "receipt-fixture"],
+                    ["veriq_csrf", "receipt-csrf"],
+                ],
             );
             denyCleanup = true;
             const deniedCleanup = await installTemporaryQueryCleanup(page, origin);

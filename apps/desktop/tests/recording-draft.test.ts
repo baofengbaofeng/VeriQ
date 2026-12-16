@@ -1,4 +1,3 @@
-import { storeRecordingDraft } from "./legacy-recording";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateCaseSchema, type ElementCatalogV1 } from "@veriq/contracts";
@@ -154,7 +153,7 @@ test("local draft recovery is isolated by origin, account and workspace", async 
     };
     const draft = { ...newRecordingDraft(), title: "Original", existing: { resourceId: "cloud", revision: 2 } };
     const scope = JSON.stringify(["https://platform.example", "account", "space"]);
-    storeRecordingDraft(storage, scope, draft);
+    storage.setItem(`veriq:recording:1:${scope}:${draft.id}`, JSON.stringify(draft));
     async function migrated(scope: string) {
         const rows: { id: string }[] = [];
         await migrateRecordingDrafts(
@@ -177,7 +176,7 @@ test("local draft recovery is isolated by origin, account and workspace", async 
     ])
         assert.deepEqual(await migrated(JSON.stringify(mismatch)), []);
     const copy = copyRecordingDraft(draft);
-    storeRecordingDraft(storage, scope, copy);
+    storage.setItem(`veriq:recording:1:${scope}:${copy.id}`, JSON.stringify(copy));
     assert.notEqual(copy.id, draft.id);
     assert.equal(copy.existing, undefined);
     assert.deepEqual(

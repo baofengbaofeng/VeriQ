@@ -46,7 +46,8 @@ async function responseData(
             idempotent: false,
             headers: {
                 Cookie: jar.getCookieStringSync(origin + path),
-                ...(csrf ? { Origin: origin, "X-CSRF-Token": csrf } : {}),
+                Origin: origin,
+                ...(csrf ? { "X-CSRF-Token": csrf } : {}),
                 ...(data ? { "Content-Type": "application/json" } : {}),
             },
             body: data ? JSON.stringify(data) : undefined,
@@ -85,16 +86,14 @@ async function responseData(
             }
         },
     );
-    if (value === null || typeof value !== "object" || !("data" in value))
-        throw new Error(`Test admin recovery ${phase}: missing data`);
-    const result = value.data;
+    const result = value;
     if (result === null || typeof result !== "object" || Array.isArray(result))
         throw new Error(`Test admin recovery ${phase}: invalid data`);
     return result as Record<string, unknown>;
 }
 
 /**
- * The independent session first handshakes and signs in the existing backup administrator with anonymous CSRF,
+ * The independent session first checks initialization and signs in the existing backup administrator,
  * then restores the known initial role to the fixed target; any phase error fails closed.
  * The public Node client does not create a Playwright request context, so the native runner collects no
  * recovery credentials; normal GUI tracing is unaffected.
@@ -130,56 +129,40 @@ export async function restoreTestAdmin(
     await withCleanup(
         async () => {
             const setup = await responseData(client, jar, options.origin, "/api/v1/setup", "GET", "setup");
-            const setupCsrf = setup.csrfToken;
-            if (typeof setupCsrf !== "string" || !setupCsrf) throw new Error("Test admin recovery setup: missing CSRF");
-            // The anonymous handshake token is used only for login; after authentication use the new token in
-            // the response. Cookies for both requests are actually maintained by this independent context.
-            const login = await responseData(
-                client,
-                jar,
-                options.origin,
-                "/api/v1/auth/login",
-                "POST",
-                "login",
-                setupCsrf,
-                { email: options.backupEmail, password: options.backupPassword },
-            );
-            const user = login.user;
+            if (setup.initialized !== true) throw new Error("Test admin recovery setup: uninitialized");
+            const login = await responseData(client, jar, options.origin, "/api/v1/login", "POST", "login", undefined, {
+                email: options.backupEmail,
+                password: options.backupPassword,
+            });
+            const user = login;
             if (
                 user === null ||
                 typeof user !== "object" ||
                 Array.isArray(user) ||
-                !("id" in user) ||
-                typeof user.id !== "string" ||
-                !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id) ||
+                !("accountId" in user) ||
+                typeof user.accountId !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.accountId) ||
                 !("email" in user) ||
                 user.email !== options.backupEmail ||
                 !("displayName" in user) ||
                 typeof user.displayName !== "string" ||
                 !user.displayName ||
-                !("disabled" in user) ||
-                user.disabled !== false
+                user.disabled === true ||
+                user.systemAdmin !== true
             )
                 throw new Error("Test admin recovery login: unexpected principal");
-            const loginCsrf = login.csrfToken;
+            const loginCsrf = jar
+                .getCookiesSync(options.origin + "/api/v1/me")
+                .find((cookie) => cookie.key === "veriq_csrf")?.value;
             if (typeof loginCsrf !== "string" || !loginCsrf) throw new Error("Test admin recovery login: missing CSRF");
-            // Login returns only ordinary user fields, so read account permissions in the same independent
-            // session and bind them strictly to the known backup email and the principal just signed in.
-            const account = await responseData(
-                client,
-                jar,
-                options.origin,
-                "/api/v1/account",
-                "GET",
-                "account",
-                loginCsrf,
-            );
+            // Confirm the issued cookies identify the same administrator before writing.
+            const account = await responseData(client, jar, options.origin, "/api/v1/me", "GET", "account", loginCsrf);
             if (
-                account.id !== user.id ||
+                account.accountId !== user.accountId ||
                 account.email !== options.backupEmail ||
                 typeof account.displayName !== "string" ||
                 !account.displayName ||
-                account.disabled !== false ||
+                account.disabled === true ||
                 account.systemAdmin !== true
             )
                 throw new Error("Test admin recovery account: unexpected principal");

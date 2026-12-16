@@ -21,7 +21,7 @@ export async function holdAuthResponse(page: Page, pathname: string, method: str
     if (target.hostname !== "127.0.0.1" || target.protocol !== "http:")
         throw new Error("Authentication barrier requires a local test server");
     const origin = target.origin;
-    if (!["/api/v1/auth/logout", "/api/v1/setup"].includes(pathname))
+    if (!["/api/v1/logout", "/api/v1/setup"].includes(pathname))
         throw new Error("Unsupported authentication barrier path");
     let heldResolve!: (response: HeldResponse) => void;
     let heldReject!: (error: unknown) => void;

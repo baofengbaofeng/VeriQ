@@ -11,7 +11,7 @@ const identifier = new RegExp(`^${uuid}$`);
 const creation = new RegExp(`^/api/v1/workspaces/${uuid}/table-queries$`);
 const detail = new RegExp(`^/api/v1/workspaces/${uuid}/table-queries/${uuid}$`);
 const closedStatuses = [204, 404, 410];
-type Identity = { user?: { id?: string }; csrfToken?: string };
+type Identity = { accountId?: string };
 
 /**
  * Playwright request errors may contain authentication headers, and JSON parse failures may quote the body;
@@ -25,9 +25,7 @@ async function safe<T>(operation: () => Promise<T>, message: string): Promise<T>
     }
 }
 async function data<T>(response: { json(): Promise<unknown> }): Promise<T | undefined> {
-    return (
-        await safe(async () => (await response.json()) as { data?: T } | null, "Temporary query response is unreadable")
-    )?.data;
+    return safe(async () => (await response.json()) as T, "Temporary query response is unreadable");
 }
 
 export async function installTemporaryQueryCleanup(page: Page, origin: string, timeout = 20_000) {
@@ -64,14 +62,24 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
             );
         } else if (
             response.ok() &&
-            ((request.method() === "GET" && url.pathname === "/api/v1/auth/session") ||
-                (request.method() === "POST" && url.pathname === "/api/v1/auth/login"))
+            ((request.method() === "GET" && url.pathname === "/api/v1/me") ||
+                (request.method() === "POST" && url.pathname === "/api/v1/login"))
         ) {
             void tracked(
                 (async () => {
                     const identity = await data<Identity>(response);
-                    if (typeof identity?.user?.id === "string" && typeof identity.csrfToken === "string")
-                        owners.set(identity.csrfToken, identity.user.id);
+                    const token = await safe(async () => {
+                        if (request.method() === "GET")
+                            return /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(
+                                (await request.headerValue("cookie")) ?? "",
+                            )?.[1];
+                        const cookies = await response.headerValues("set-cookie");
+                        return cookies
+                            .find((value) => value.startsWith("veriq_csrf="))
+                            ?.split(";")[0]
+                            ?.slice("veriq_csrf=".length);
+                    }, "Temporary query identity cookie is unreadable");
+                    if (typeof identity?.accountId === "string" && token) owners.set(token, identity.accountId);
                 })(),
             );
         }
@@ -97,13 +105,13 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
                     if (cookie) {
                         const identity = await safe(
                             () =>
-                                page.request.get(origin + "/api/v1/auth/session", {
+                                page.request.get(origin + "/api/v1/me", {
                                     headers: { Cookie: cookie },
                                     timeout,
                                 }),
                             "Temporary query creating employee could not be verified",
                         );
-                        if (identity.ok()) owner = (await data<Identity>(identity))?.user?.id;
+                        if (identity.ok()) owner = (await data<Identity>(identity))?.accountId;
                         if (typeof owner === "string") owners.set(token, owner);
                     }
                 }
@@ -188,19 +196,24 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
         let confirmed = 0;
         try {
             if (remaining.length) {
+                const cookies = await within("session cookies", () => page.context().cookies(origin + "/api/v1/me"));
+                const token = cookies.find(({ name }) => name === "veriq_csrf")?.value;
+                const cookie = cookies.map(({ name, value }) => name + "=" + value).join("; ");
                 const response = await within("session request", (timeout) =>
-                    page.request.get(origin + "/api/v1/auth/session", { timeout }),
+                    page.request.get(origin + "/api/v1/me", { timeout, headers: { Cookie: cookie } }),
                 );
                 if (!response.ok())
                     throw new Error(`Temporary query cleanup session returned HTTP ${response.status()}`);
                 const identity = await within("session body", () => data<Identity>(response));
                 for (const [url, context] of remaining) {
                     try {
-                        if (identity?.user?.id !== context.owner || typeof identity.csrfToken !== "string")
+                        if (identity?.accountId !== context.owner || !token)
                             throw new Error("Temporary query cleanup no longer has the creating employee's session");
-                        const token = identity.csrfToken;
                         const response: APIResponse = await within("release request", (timeout) =>
-                            page.request.delete(url, { headers: { Origin: origin, "X-CSRF-Token": token }, timeout }),
+                            page.request.delete(url, {
+                                headers: { Cookie: cookie, Origin: origin, "X-CSRF-Token": token },
+                                timeout,
+                            }),
                         );
                         if (!closedStatuses.includes(response.status()))
                             throw new Error(

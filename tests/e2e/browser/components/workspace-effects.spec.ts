@@ -1,3 +1,4 @@
+import { installation, issuedCsrf } from "../support/control-session";
 import { test, acknowledgeOperation, origin as testOrigin } from "../support/editor-fixture";
 /**
  * VeriQ scope tests directly mount the product Provider and a real QueryClient, observing via committed
@@ -343,7 +344,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
             page.on("request", requestStarted);
             page.on("requestfinished", requestFinished);
             page.on("requestfailed", requestFailed);
-            const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
+            const setup = await installation(await page.request.get("/api/v1/setup"));
             if (!setup.initialized) {
                 expect(
                     (
@@ -368,13 +369,12 @@ test("three GUI routes retain manual selection across real directory refetch", a
             const actorEmail = `w2b-${randomUUID()}@example.com`;
             const administrator = await request.newContext({ baseURL: testOrigin });
             try {
-                const anonymous = (await (await administrator.get("/api/v1/setup")).json()).data;
-                const login = await administrator.post("/api/v1/auth/login", {
-                    headers: { Origin: testOrigin, "X-CSRF-Token": anonymous.csrfToken },
+                const login = await administrator.post("/api/v1/login", {
+                    headers: { Origin: testOrigin },
                     data: { email: "browser-admin@example.com", password: "Browser password 123!" },
                 });
                 expect(login.status()).toBe(200);
-                const session = (await login.json()).data;
+                const session = { csrfToken: issuedCsrf(login) };
                 const created = await administrator.post("/api/v1/admin/users", {
                     headers: { Origin: testOrigin, "X-CSRF-Token": session.csrfToken },
                     data: {

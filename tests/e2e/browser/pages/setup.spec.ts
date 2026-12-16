@@ -1,3 +1,4 @@
+import { installation } from "../support/control-session";
 import { expect, test } from "@playwright/test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 
@@ -15,5 +16,5 @@ test("setup cannot replace the administrator after installation", async ({ page 
     const rejected = await submitted;
     expect(rejected.status()).toBe(409);
     await acknowledgeOperation(page, /already/i, "failed");
-    expect((await (await page.request.get("/api/v1/setup")).json()).data.initialized).toBe(true);
+    expect((await installation(await page.request.get("/api/v1/setup"))).initialized).toBe(true);
 });

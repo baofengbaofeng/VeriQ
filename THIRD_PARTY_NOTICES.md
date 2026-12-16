@@ -14,9 +14,13 @@ See the [dependency register](https://github.com/baofengbaofeng/VeriQ-Knowledge/
 
 The OpenAPI compatibility check uses oasdiff 1.41.0 (Apache-2.0). Contract canonicalization uses canonicalize 2.1.0 (Apache-2.0). Retain their upstream licenses when redistributing them.
 
+The Web Test Agent uses `@assistant-ui/react` 0.15.38 (MIT), copyright 2026 AgentbaseAI Inc. The Web production dependency inventory records the resolved versions and preserves upstream license texts. [assistant-ui source and license](https://github.com/assistant-ui/assistant-ui)
+
 The Web suite editor uses `react-archer` 5.1.0 (MIT), copyright 2018 Pierre Poupin, to draw links between ordered cards. Its locked dependencies are `react-compiler-runtime` 1.0.0, `react-fast-compare` 3.2.4, and `resize-observer-polyfill` 1.5.1, all declared MIT. The React Compiler runtime npm package includes the Meta copyright header and refers to the upstream React MIT license. [react-archer package and license](https://www.npmjs.com/package/react-archer/v/5.1.0) · [React source license](https://github.com/facebook/react/blob/main/LICENSE)
 
 Web report replay builds from the Trace Viewer assets distributed by `playwright-core` 1.65.0 (Apache-2.0), with VeriQ adaptations for the embedded worker and localization. The Web production dependency inventory retains the Playwright license, NOTICE, and third-party notices. [Playwright source and license](https://github.com/microsoft/playwright)
+
+For web interface updates, `@radix-ui/react-dropdown-menu` 2.2.1, `@radix-ui/react-select` 2.4.1, and `@radix-ui/react-tooltip` 1.4.1 (MIT) were chosen, and the existing `@radix-ui/react-dialog` 1.3.1 (MIT) and `class-variance-authority` 0.7.1 (Apache-2.0) continue to be used.
 
 DOMPurify uses Apache-2.0. The test fixture uses cryptography under BSD-3-Clause.
 
@@ -31,7 +35,7 @@ The optional comment checks use the following MIT-licensed parsers.
 - `tree-sitter-css`: Copyright (c) 2018 Max Brunsfeld
 - `tree-sitter-java`: Copyright (c) 2017 Ayman Nadeem
 
-When distributing the development environment or these tools, retain the full MIT copyright notice, license notice, and warranty disclaimer. The control service's production `--no-dev` wheelhouse does not include these tools, and their code is not copied into the server wheel or Runtime. The retained OSV responses listed no vulnerability advisories at their respective evidence times, and the assessment scope is limited to the listed dependencies. For the usage boundary of comment parsing, ABI verification, and evidence that the production dependency closure is unchanged, see [ADR-026](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/7d8720fdb52a6bebf9554eb315eb203edbe6f6bc/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-026-%E5%8F%AF%E4%BF%A1%E6%BA%90%E7%A0%81%E6%B3%A8%E9%87%8A%E8%A7%A3%E6%9E%90%E5%99%A8%E9%80%89%E5%9E%8B.md).
+When distributing the development environment or these tools, retain the full MIT copyright notice, license notice, and warranty disclaimer.
 
 The HTML adapter uses tree-sitter-html 0.23.2 under the following MIT license.
 

@@ -56,9 +56,9 @@ test("a rejected login uses the shared failure dialog and keeps the form usable"
 
 test("failure feedback shows guidance or the specific error without a status prefix", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
-    await page.route("**/api/v1/setup", (route) => route.fulfill({ json: { data: { initialized: true } } }));
+    await page.route("**/api/v1/setup", (route) => route.fulfill({ json: { initialized: true } }));
     let message = "Operation failed.";
-    await page.route("**/api/v1/auth/login", (route) =>
+    await page.route("**/api/v1/login", (route) =>
         route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } }),
     );
     await page.goto("/login");

@@ -54,8 +54,15 @@ const backupUser = {
     disabled: false,
 };
 const accountUser = { ...backupUser, systemAdmin: true, createdAt: "2026-11-17T00:00:00Z" };
-const session = { user: backupUser, csrfToken: "authenticated-csrf", expiresAt: "2026-11-18T00:00:00Z" };
-assert.equal(validator.getSchema(`${apiId}#/$defs/SessionDTO`)(session), true);
+const identity = {
+    accountId: backupUser.id,
+    email: backupUser.email,
+    displayName: backupUser.displayName,
+    systemAdmin: true,
+    createdAt: accountUser.createdAt,
+    expiresAt: "2026-11-18T00:00:00Z",
+    workspaces: [],
+};
 assert.equal(validator.getSchema(`${apiId}#/$defs/AdminUserDTO`)(accountUser), true);
 assert.equal(validator.getSchema(`${apiId}#/$defs/UserDTO`)({ ...backupUser, systemAdmin: true }), false);
 
@@ -86,7 +93,7 @@ async function fixture(
         | "setup-redirect"
         | "login-redirect"
         | "patch-redirect"
-        | "missing-setup-csrf"
+        | "uninitialized"
         | "missing-login-csrf"
         | "wrong-target"
         | "cleanup-failure"
@@ -134,8 +141,8 @@ async function fixture(
         outgoing.setHeader("Content-Type", "application/json");
         const redirect =
             (mode === "setup-redirect" && path === "/api/v1/setup") ||
-            (mode === "login-redirect" && path === "/api/v1/auth/login") ||
-            (mode === "account-redirect" && path === "/api/v1/account") ||
+            (mode === "login-redirect" && path === "/api/v1/login") ||
+            (mode === "account-redirect" && path === "/api/v1/me") ||
             (mode === "patch-redirect" && path === `/api/v1/admin/users/${targetId}`);
         if (redirect) {
             outgoing.statusCode = mode === "setup-redirect" ? 302 : mode === "login-redirect" ? 307 : 308;
@@ -143,64 +150,50 @@ async function fixture(
             return void outgoing.end("{}");
         }
         if (path === "/api/v1/setup" && incoming.method === "GET") {
-            // A new context must first obtain its own anonymous token; a leftover browser session or a skipped
-            // handshake should make the subsequent authentication check fail rather than allowing the patch by
-            // default.
             if (incoming.headers.cookie) violations.push("shared-session");
-            outgoing.setHeader("Set-Cookie", "fixture=anonymous; Path=/; HttpOnly");
             if (mode === "invalid-json") return void outgoing.end("private-invalid-response");
             if (mode === "slow-body") return void outgoing.write('{"data":');
-            return void outgoing.end(
-                JSON.stringify({
-                    data: { initialized: true, csrfToken: mode === "missing-setup-csrf" ? "" : "anonymous-csrf" },
-                }),
-            );
+            return void outgoing.end(JSON.stringify({ initialized: mode !== "uninitialized" }));
         }
         if (incoming.headers.origin !== origin) violations.push("origin");
-        if (path === "/api/v1/auth/login" && incoming.method === "POST") {
-            // Login must carry the anonymous handshake's Cookie and token and use the existing backup account;
-            // the response issues a separate authenticated session and token, and the two must not be mixed.
-            if (incoming.headers.cookie !== "fixture=anonymous") violations.push("login-cookie");
-            if (incoming.headers["x-csrf-token"] !== "anonymous-csrf") violations.push("login-csrf");
+        if (path === "/api/v1/login" && incoming.method === "POST") {
+            if (incoming.headers.cookie || incoming.headers["x-csrf-token"]) violations.push("shared-session");
             if (data.email !== "backup@example.test" || data.password !== "fixture-only")
                 violations.push("login-actor");
             if (mode === "login-denied") outgoing.statusCode = 401;
-            outgoing.setHeader("Set-Cookie", "fixture=authenticated; Path=/; HttpOnly");
+            outgoing.setHeader("Set-Cookie", [
+                "veriq_session=authenticated; Path=/; HttpOnly",
+                ...(mode === "missing-login-csrf" ? [] : ["veriq_csrf=authenticated-csrf; Path=/"]),
+            ]);
             return void outgoing.end(
                 JSON.stringify({
-                    data: {
-                        ...session,
-                        csrfToken: mode === "missing-login-csrf" ? "" : session.csrfToken,
-                        user: {
-                            ...backupUser,
-                            email: mode === "wrong-principal" ? "other@example.test" : backupUser.email,
-                            disabled: mode === "disabled-login",
-                            id: mode === "invalid-login-id" ? "invalid" : backupUser.id,
-                            displayName: mode === "missing-login-name" ? undefined : backupUser.displayName,
-                        },
-                    },
+                    ...identity,
+                    email: mode === "wrong-principal" ? "other@example.test" : backupUser.email,
+                    disabled: mode === "disabled-login",
+                    accountId: mode === "invalid-login-id" ? "invalid" : backupUser.id,
+                    displayName: mode === "missing-login-name" ? undefined : backupUser.displayName,
                 }),
             );
         }
-        if (path === "/api/v1/account" && incoming.method === "GET") {
-            if (incoming.headers.cookie !== "fixture=authenticated") violations.push("account-cookie");
+        if (path === "/api/v1/me" && incoming.method === "GET") {
+            if (incoming.headers.cookie !== "veriq_session=authenticated; veriq_csrf=authenticated-csrf")
+                violations.push("account-cookie");
             if (mode === "account-denied") outgoing.statusCode = 403;
             return void outgoing.end(
                 JSON.stringify({
-                    data: {
-                        ...accountUser,
-                        id: mode === "wrong-account-id" ? targetId : backupUser.id,
-                        email: mode === "wrong-account-email" ? "other@example.test" : backupUser.email,
-                        disabled: mode === "disabled-account",
-                        systemAdmin: mode === "missing-account-role" ? undefined : mode !== "non-admin-account",
-                    },
+                    ...identity,
+                    accountId: mode === "wrong-account-id" ? targetId : backupUser.id,
+                    email: mode === "wrong-account-email" ? "other@example.test" : backupUser.email,
+                    disabled: mode === "disabled-account",
+                    systemAdmin: mode === "missing-account-role" ? undefined : mode !== "non-admin-account",
                 }),
             );
         }
         if (path === `/api/v1/admin/users/${targetId}` && incoming.method === "PATCH") {
             // Only a fixed target and an explicit true write count as restoration; authenticated cookies, tokens,
             // and Origin are all verified on the server side, and comparing invocation counts alone is not enough.
-            if (incoming.headers.cookie !== "fixture=authenticated") violations.push("patch-cookie");
+            if (incoming.headers.cookie !== "veriq_session=authenticated; veriq_csrf=authenticated-csrf")
+                violations.push("patch-cookie");
             if (incoming.headers["x-csrf-token"] !== "authenticated-csrf") violations.push("patch-csrf");
             if (JSON.stringify(data) !== JSON.stringify({ systemAdmin: true })) violations.push("patch-body");
             if (mode === "network-failure") return outgoing.destroy();
@@ -208,14 +201,12 @@ async function fixture(
             else promoted = true;
             return void outgoing.end(
                 JSON.stringify({
-                    data: {
-                        id: mode === "wrong-target" ? "foreign-id" : targetId,
-                        email: "owner@example.test",
-                        displayName: "Recovery owner",
-                        disabled: false,
-                        systemAdmin: true,
-                        createdAt: "2026-11-16T00:00:00Z",
-                    },
+                    id: mode === "wrong-target" ? "foreign-id" : targetId,
+                    email: "owner@example.test",
+                    displayName: "Recovery owner",
+                    disabled: false,
+                    systemAdmin: true,
+                    createdAt: "2026-11-16T00:00:00Z",
                 }),
             );
         }
@@ -315,8 +306,8 @@ test("restores only the owned target through an independent authenticated contex
         assert.deepEqual(current.violations, []);
         assert.deepEqual(current.paths, [
             "/api/v1/setup",
-            "/api/v1/auth/login",
-            "/api/v1/account",
+            "/api/v1/login",
+            "/api/v1/me",
             "/api/v1/admin/users/11111111-1111-4111-8111-111111111111",
         ]);
     }, current.close);
@@ -341,7 +332,7 @@ for (const mode of [
     "missing-account-role",
     "account-denied",
     "invalid-json",
-    "missing-setup-csrf",
+    "uninitialized",
     "missing-login-csrf",
 ] as const) {
     test(`${mode} fails closed without a role mutation`, async () => {
@@ -354,14 +345,14 @@ for (const mode of [
                       ? "account: HTTP 403"
                       : mode === "invalid-json"
                         ? "setup: invalid JSON"
-                        : mode === "missing-setup-csrf"
-                          ? "setup: missing CSRF"
+                        : mode === "uninitialized"
+                          ? "setup: uninitialized"
                           : mode === "missing-login-csrf"
                             ? "login: missing CSRF"
                             : `${mode.includes("account") ? "account" : "login"}: unexpected principal`;
             await assert.rejects(current.recover(), { message: `Test admin recovery ${expected}` });
             if (mode.includes("account"))
-                assert.deepEqual(current.paths, ["/api/v1/setup", "/api/v1/auth/login", "/api/v1/account"]);
+                assert.deepEqual(current.paths, ["/api/v1/setup", "/api/v1/login", "/api/v1/me"]);
             assert.equal(current.promoted(), false);
             assert.equal(
                 current.paths.some((path) => path.includes("/admin/users/")),

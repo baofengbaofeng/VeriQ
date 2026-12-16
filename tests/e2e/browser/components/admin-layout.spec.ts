@@ -1,3 +1,4 @@
+import { currentSession, issuedCsrf } from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { configureConversationProvider } from "../support/agent-conversation-form";
 /**
@@ -945,7 +946,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
 }) => {
     test.setTimeout(480_000);
     await signIn(operator);
-    const session = (await (await operator.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(operator.request);
     const headers = { Origin: new URL(operator.url()).origin, "X-CSRF-Token": session.csrfToken };
     const longName = `Browser Administrator${" Long display name".repeat(5)}`;
     const email = `layout-${randomUUID()}@example.com`;
@@ -974,7 +975,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await page.getByLabel("Password").fill(password);
             await page.getByRole("button", { name: "Sign in" }).click();
             await expect(page.locator("dl")).toBeVisible();
-            const ownedSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+            const ownedSession = await currentSession(page.request);
             const ownedHeaders = { Origin: new URL(page.url()).origin, "X-CSRF-Token": ownedSession.csrfToken };
             const key = `aaa-${randomUUID()}-${"workspace".repeat(8)}`;
             const workspace = await page.request.post("/api/v1/workspaces", {
@@ -1126,19 +1127,18 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
                                 async () => {
                                     const setup = await maintenance.get("/api/v1/setup");
                                     expect(setup.status()).toBe(200);
-                                    const loggedIn = await maintenance.post("/api/v1/auth/login", {
+                                    const loggedIn = await maintenance.post("/api/v1/login", {
                                         headers: {
                                             Origin: headers.Origin,
-                                            "X-CSRF-Token": (await setup.json()).data.csrfToken,
                                         },
                                         data: { email, password },
                                     });
                                     expect(loggedIn.status()).toBe(200);
-                                    const identity = (await loggedIn.json()).data;
-                                    expect(identity.user.id).toBe(ownedUser);
+                                    const identity = await loggedIn.json();
+                                    expect(identity.accountId).toBe(ownedUser);
                                     const maintenanceHeaders = {
                                         Origin: headers.Origin,
-                                        "X-CSRF-Token": identity.csrfToken,
+                                        "X-CSRF-Token": issuedCsrf(loggedIn),
                                     };
                                     for (const id of ownedWorkspaces) {
                                         const archived = await maintenance.delete(`/api/v1/workspaces/${id}`, {
@@ -1173,7 +1173,7 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await expect(
         page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Workspaces" }),
     ).toHaveCount(0);
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
     const keyPrefix = `zzzz-picker-${randomUUID()}`;
     let laterWorkspace: string | undefined;

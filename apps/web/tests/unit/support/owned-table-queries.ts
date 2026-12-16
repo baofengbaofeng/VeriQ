@@ -20,12 +20,12 @@ function response(status: number, value?: unknown) {
     return {
         status: () => status,
         ok: () => status >= 200 && status < 300,
-        json: async () => ({ data: value }),
-        body: async (): Promise<Buffer> => Buffer.from(JSON.stringify({ data: value })),
+        json: async () => value,
+        body: async (): Promise<Buffer> => Buffer.from(JSON.stringify(value ?? {})),
         dispose: async () => {},
     };
 }
-const session = (userId: string, csrfToken: string) => response(200, { user: { id: userId }, csrfToken });
+const session = (userId: string, csrfToken: string) => ({ ...response(200, { accountId: userId }), csrfToken });
 async function fixture({
     sessionResult = async (_timeout: number) => session(employee, "synthetic-rotated"),
     release = async (_url: string, _timeout: number) => response(204),
@@ -45,9 +45,10 @@ async function fixture({
             const index = routes.findIndex((route) => route.handler === handler);
             if (index >= 0) routes.splice(index, 1);
         },
+        context: () => ({ cookies: async () => [{ name: "veriq_csrf", value: "synthetic-rotated" }] }),
         request: {
             get: async (url: string, options: { timeout: number; headers?: Record<string, string> }) => {
-                const phase = options.headers?.Cookie ? "identity" : "cleanup";
+                const phase = options.headers?.Cookie === "synthetic-cookie" ? "identity" : "cleanup";
                 calls.push({ method: "GET", url, timeout: options.timeout, phase });
                 return phase === "identity" ? session(employee, originalToken) : sessionResult(options.timeout);
             },
@@ -92,7 +93,11 @@ async function fixture({
         for (const listener of listeners)
             listener({
                 ...value,
-                request: () => ({ method: () => method, url: () => url, headerValue: async () => token }),
+                request: () => ({
+                    method: () => method,
+                    url: () => url,
+                    headerValue: async (name: string) => (name === "cookie" ? "veriq_csrf=" + token : token),
+                }),
             } as unknown as Response);
     };
     return { calls, cleanup, query, dispatch };
@@ -118,7 +123,7 @@ test("late temporary receipt is released with the creating employee's rotated se
     const settled = cleanup();
     const blocked = await query(firstId);
     assert.deepEqual(blocked, { forwarded: false, aborted: true });
-    late.resolve(Buffer.from(JSON.stringify({ data: { id: firstId } })));
+    late.resolve(Buffer.from(JSON.stringify({ id: firstId })));
     await first;
     await settled;
     assert.deepEqual(
@@ -146,7 +151,7 @@ test("another employee's 404 does not allow releasing the original owner's query
         sessionResult: async () => session("employee-b", "different-session"),
     });
     await query(firstId);
-    dispatch("GET", origin + "/api/v1/auth/session", session("employee-b", "different-session"));
+    dispatch("GET", origin + "/api/v1/me", session("employee-b", "different-session"), "different-session");
     dispatch("DELETE", origin + collection + "/" + firstId, response(404), "different-session");
     const error = await failureOf(cleanup());
     failed(error);

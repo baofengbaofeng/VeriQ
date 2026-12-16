@@ -118,7 +118,7 @@ async function holdBackendResponse(page: Page, pathname: string, method = "GET")
  * it, and on release continues sending the original content without constructing a response; repeated release
  * and finally cleanup both wait for the request to actually leave the handler, avoiding dangling routes.
  */
-async function holdOutgoingRequest(page: Page, pathname = "/api/v1/auth/logout", method = "POST") {
+async function holdOutgoingRequest(page: Page, pathname = "/api/v1/logout", method = "POST") {
     let resolveHeld!: () => void;
     let releaseRequest!: () => void;
     let complete!: () => void;
@@ -217,11 +217,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     if (!baseURL) throw new Error("Expected the configured VeriQ test URL");
     const origin = baseURL;
     const otherContext = await browser.newContext({ baseURL });
-    const otherSetup = await otherContext.request.get("/api/v1/setup");
-    const otherLogin = await otherContext.request.post("/api/v1/auth/login", {
+    const otherLogin = await otherContext.request.post("/api/v1/login", {
         headers: {
             Origin: origin,
-            "X-CSRF-Token": (await otherSetup.json()).data.csrfToken,
         },
         data: {
             email: "browser-admin@example.com",
@@ -440,11 +438,11 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("row", { name: /Browser Administrator/ })).toBeVisible();
     await expect(userSearch).toHaveValue("");
 
-    const actorResponse = await page.request.get(`${origin}/api/v1/account`);
+    const actorResponse = await page.request.get(`${origin}/api/v1/me`);
     expect(actorResponse.status()).toBe(200);
     pendingAdminRecovery = {
         origin,
-        targetId: (await actorResponse.json()).data.id,
+        targetId: (await actorResponse.json()).accountId,
         targetEmail: "browser-admin@example.com",
         backupEmail: "browser-second-admin@example.com",
         backupPassword: "Second password 123!",
@@ -503,12 +501,12 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const sessionBarrier = await holdBackendResponse(page, "/api/v1/account/sessions");
     const verifySessionOwnership = async () => {
-        type SessionsEnvelope = PlatformComponents["schemas"]["AccountSessionsDTOEnvelope"];
+        type SessionPage = PlatformComponents["schemas"]["AccountSessionsDTO"];
         await profileButton(page).click();
         await page.getByRole("menuitem", { name: "Account settings", exact: true }).click();
         const held = await sessionBarrier.held;
         expect(held.status()).toBe(200);
-        const previous = ((await held.json()) as SessionsEnvelope).data.items;
+        const previous = ((await held.json()) as SessionPage).items;
         await signOut(page);
         await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
         await page.getByRole("textbox", { name: "Email" }).fill("browser-second-admin@example.com");
@@ -517,7 +515,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(page.locator("dl")).toContainText("Second Administrator");
         const currentPage = await page.request.get("/api/v1/account/sessions", { params: { page: 1, size: 25 } });
         expect(currentPage.status()).toBe(200);
-        const current = ((await currentPage.json()) as SessionsEnvelope).data.items;
+        const current = ((await currentPage.json()) as SessionPage).items;
         const priorIds = new Set(previous.map((session) => session.id));
         expect(current.filter((session) => session.current)).toHaveLength(1);
         expect(current.some((session) => priorIds.has(session.id))).toBe(false);
@@ -539,10 +537,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     const idleReads: string[] = [];
     const recordIdle = (request: import("@playwright/test").Request) => {
         const path = new URL(request.url()).pathname;
-        if (
-            request.method() === "GET" &&
-            ["/api/v1/setup", "/api/v1/auth/session", "/api/v1/account/sessions"].includes(path)
-        )
+        if (request.method() === "GET" && ["/api/v1/setup", "/api/v1/me", "/api/v1/account/sessions"].includes(path))
             idleReads.push(path);
     };
     await expect(sessionLimits).toBeEnabled();
@@ -579,20 +574,12 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(backupAdmin).not.toBeChecked();
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const oldRead = await holdOutgoingRequest(page, "/api/v1/account/sessions", "GET");
-    const oldLogoutResponse = await holdAuthResponse(page, "/api/v1/auth/logout", "POST");
+    const oldLogoutResponse = await holdAuthResponse(page, "/api/v1/logout", "POST");
     const releaseOldLogout = ownCleanup(oldLogoutResponse.release);
     const newerLoginEvents: { event: string; path?: string; status?: number }[] = [];
     const recordNewerLogin = (response: import("@playwright/test").Response) => {
         const path = new URL(response.url()).pathname;
-        if (
-            [
-                "/api/v1/account/sessions",
-                "/api/v1/auth/logout",
-                "/api/v1/auth/login",
-                "/api/v1/auth/session",
-                "/api/v1/account",
-            ].includes(path)
-        )
+        if (["/api/v1/account/sessions", "/api/v1/logout", "/api/v1/login", "/api/v1/me"].includes(path))
             newerLoginEvents.push({ event: "response", path, status: response.status() });
     };
     page.on("response", recordNewerLogin);
@@ -630,11 +617,11 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await page.getByLabel("Password").fill("Final password 123!");
         const cancelledLogout = page.waitForEvent(
             "requestfailed",
-            (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/auth/logout",
+            (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/logout",
         );
         const genuineLogin = page.waitForResponse(
             (response) =>
-                response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/auth/login",
+                response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/login",
         );
         await page.getByRole("button", { name: "Sign in" }).click();
         expect((await genuineLogin).status()).toBe(200);

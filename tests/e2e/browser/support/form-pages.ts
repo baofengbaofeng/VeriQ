@@ -59,7 +59,7 @@ export async function serveFormPages(
             const source =
                 draft && saved ? saved.rows.map((row, index) => ({ id: String(index), value: { row, index } })) : rows;
             tables.set(key, { kind, rows: project(kind, source), revision: 1 });
-            return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+            return route.fulfill({ json: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } });
         }
         if (!existing) return route.fallback();
         if (req.method() === "DELETE") {
@@ -70,7 +70,7 @@ export async function serveFormPages(
             expect(req.postDataJSON().revision).toBe(existing.revision);
             existing.rows = project(existing.kind, req.postDataJSON().rows);
             return route.fulfill({
-                json: { data: { id, revision: ++existing.revision, expiresAt: "2099-01-01T00:00:00Z" } },
+                json: { id, revision: ++existing.revision, expiresAt: "2099-01-01T00:00:00Z" },
             });
         }
         expect(url.searchParams.get("revision")).toBe(String(existing.revision));
@@ -85,14 +85,12 @@ export async function serveFormPages(
         );
         return route.fulfill({
             json: {
-                data: {
-                    items: rows.slice((n - 1) * size, n * size),
-                    page: n,
-                    size,
-                    total: rows.length,
-                    totalPages: Math.ceil(rows.length / size),
-                    revision: existing.revision,
-                },
+                items: rows.slice((n - 1) * size, n * size),
+                page: n,
+                size,
+                total: rows.length,
+                totalPages: Math.ceil(rows.length / size),
+                revision: existing.revision,
             },
         });
     });

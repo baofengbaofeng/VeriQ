@@ -1,3 +1,4 @@
+import { currentSession, installation } from "../support/control-session";
 import { consoleFixture } from "../support/mock-console";
 import { origin as testOrigin } from "../support/editor-fixture";
 import {
@@ -13,7 +14,7 @@ import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 test("reports show real Workspace history and clear scope on switch", async ({ page }) => {
-    const state = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const state = await installation(await page.request.get("/api/v1/setup"));
     if (!state.initialized)
         expect(
             (
@@ -36,7 +37,7 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const headers = {
         Origin: testOrigin,
         "X-CSRF-Token": session.csrfToken,
@@ -76,7 +77,7 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
  * replace subscription and history acceptance produced by the managed engine.
  */
 async function reportSession(page: Page) {
-    const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const setup = await installation(await page.request.get("/api/v1/setup"));
     if (!setup.initialized) {
         const response = await page.request.post("/api/v1/setup", {
             headers: { Origin: testOrigin, "X-CSRF-Token": setup.csrfToken },
@@ -94,7 +95,7 @@ async function reportSession(page: Page) {
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     return { Origin: testOrigin, "X-CSRF-Token": session.csrfToken };
 }
 

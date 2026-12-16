@@ -28,6 +28,7 @@ device-binding.json
 *.token
 agent.sock
 owner.lock
+.veriq-install.lock
 nonce
 !nonce/
 **/d-????????????????/binding
@@ -52,7 +53,7 @@ nonce
 *.log
 
 # Cargo, pnpm and renderer outputs. tests/build contains source.
-target/
+/target/
 node_modules/
 .pnpm-store/
 *.tsbuildinfo

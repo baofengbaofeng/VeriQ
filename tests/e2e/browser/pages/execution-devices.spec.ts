@@ -1,3 +1,4 @@
+import { currentSession, installation } from "../support/control-session";
 import { chooseWorkspace } from "../support/console-controls";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
@@ -105,7 +106,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     test.setTimeout(60_000);
     if (!baseURL) throw new Error("Runtime browser tests require a base URL");
     const origin = new URL(baseURL).origin;
-    const state = (await (await page.request.get("/api/v1/setup")).json()).data;
+    const state = await installation(await page.request.get("/api/v1/setup"));
     const headers = { Origin: origin, "X-CSRF-Token": state.csrfToken };
     if (!state.initialized)
         expect(
@@ -127,7 +128,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     headers["X-CSRF-Token"] = session.csrfToken;
     const ws = (
         await (
@@ -276,7 +277,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const ws = (
         await (
             await page.request.post("/api/v1/workspaces", {

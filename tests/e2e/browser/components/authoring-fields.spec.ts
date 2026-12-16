@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 import { expect, test, type Page } from "@playwright/test";
 import { resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
@@ -75,14 +76,13 @@ async function openEditor(page: Page, kind: Kind, zh = false, archived = false) 
         const req = route.request(),
             url = new URL(req.url()),
             path = url.pathname;
-        const reply = (data: unknown) => route.fulfill({ json: { data } });
+        const reply = (data: unknown) => route.fulfill({ json: data });
         const list = (items: unknown[]) =>
             reply({ items, page: 1, size: 10, total: items.length, totalPages: items.length ? 1 : 0 });
         if (path.endsWith("/setup")) return reply({ initialized: true });
-        if (path.endsWith("/auth/session")) return reply({ user, csrfToken: "fixture" });
-        if (path.endsWith("/account")) return reply(user);
-        if (path.endsWith("/workspaces")) return list([workspace]);
-        if (path === base) return reply(workspace);
+        if (path.endsWith("/me")) return reply(identityFixture(user));
+        if (path.endsWith("/workspaces")) return list([{ ...workspace, workspaceId: workspace.id }]);
+        if (path === base) return reply({ ...workspace, workspaceId: workspace.id });
         if (path.endsWith("/notifications")) return reply({ items: [], unreadCount: 0 });
         if (path.endsWith("/resources/" + id)) return reply(resource);
         if (path.endsWith("/draft")) {

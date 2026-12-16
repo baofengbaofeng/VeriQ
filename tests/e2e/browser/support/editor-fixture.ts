@@ -1,3 +1,4 @@
+import { currentSession } from "./control-session";
 import { resourcePageAt, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 /**
  * These test helpers prepare data through the real editor interface and control API, and start a separate
@@ -25,10 +26,10 @@ function restoreConsoleDefaults(page: Page, origin: string) {
         const defaults = { language: "en", theme: "light", timeZone: "UTC" };
         const data = Object.fromEntries(Object.entries(defaults).filter(([key]) => changes.has(key)));
         if (!Object.keys(data).length || page.isClosed()) return;
-        const session = await page.request.get(origin + "/api/v1/auth/session");
+        const session = await page.request.get(origin + "/api/v1/me");
         if (session.status() === 401) return;
         expect(session.ok()).toBeTruthy();
-        const { csrfToken, user } = (await session.json()).data;
+        const { csrfToken, user } = await currentSession(page.request, session);
         if (user.email !== "browser-admin@example.com") return;
         const restored = await page.request.patch(endpoint, {
             headers: { Origin: origin, "X-CSRF-Token": csrfToken },
@@ -83,7 +84,7 @@ export async function editorScope(
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const session = await currentSession(page.request);
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
     // This administrator is reused across browser contexts, including retries after a worker was interrupted.
     // A new context alone cannot reset server-side preferences.
@@ -103,10 +104,10 @@ export async function editorScope(
     }
     const response = await page.request.post("/api/v1/workspaces", {
         headers,
-        data: { key, name: key },
+        data: { key, name: key, requestId: crypto.randomUUID() },
     });
     expect(response.status(), await response.text()).toBe(201);
-    const workspaceId = (await response.json()).data.id;
+    const workspaceId = (await response.json()).workspaceId;
     if (entry) {
         await page.goto(entry);
         await chooseWorkspace(page, workspaceId);
@@ -152,7 +153,7 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     await acknowledgeOperation(page, "Resource created");
     const heading = page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 });
     await expect(heading).toBeVisible();
-    return (await created.json()).data;
+    return await created.json();
 }
 /**
  * The create form determines its scope through its own submit button, so element names and record identifiers
@@ -199,7 +200,7 @@ export async function saveDraft(page: Page): Promise<S["DraftDTO"]> {
     const saved = await response;
     expect(saved.status(), await saved.text()).toBe(200);
     await acknowledgeOperation(page, "Saved");
-    return (await saved.json()).data;
+    return await saved.json();
 }
 export async function replaceEditorJson(page: Page, text: string) {
     const editor = page
@@ -274,7 +275,7 @@ export async function queueValidation(page: Page, automatic = false): Promise<S[
         .click();
     const queued = await response;
     expect(queued.status(), await queued.text()).toBe(202);
-    return (await queued.json()).data;
+    return await queued.json();
 }
 /**
  * A dedicated Rust compiler consumes the isolated test installation's queue.
@@ -308,7 +309,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         for (let attempt = 0; attempt <= 10; attempt++) {
             const response = await page.request.get(base + `/jobs/${jobId}`);
             expect(response.status()).toBe(200);
-            status = (await response.json()).data;
+            status = await response.json();
             expect(status).toMatchObject({ id: jobId, workspaceId: scope.workspaceId, kind: "VALIDATE" });
             if (status.state === "FINISHED") return status;
             if (attempt === 10) break;
@@ -318,7 +319,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
                     .poll(async () => {
                         const current = await page.request.get(base + `/jobs/${jobId}`);
                         expect(current.status()).toBe(200);
-                        return (await current.json()).data.state;
+                        return (await current.json()).state;
                     })
                     .toBe("FINISHED");
         }
@@ -344,7 +345,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(status.outcome).toBe("PASSED");
         const proof = await page.request.get(base + `/jobs/${job.id}/validation-receipt`);
         expect(proof.status(), await proof.text()).toBe(200);
-        const receipt: S["ValidationReceiptDTO"] = (await proof.json()).data;
+        const receipt: S["ValidationReceiptDTO"] = await proof.json();
         expect(receipt.serverCompilationId).toEqual(expect.any(String));
         expect(receipt.runtimeId).toBeUndefined();
         expect(receipt.attemptId).toBeUndefined();
@@ -370,7 +371,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
             validationReceiptId: receipt.id,
             revision: receipt.revision,
         });
-        const version: S["ResourceVersionDTO"] = (await published.json()).data;
+        const version: S["ResourceVersionDTO"] = await published.json();
         if (inJsonMode) {
             await expect(success).toContainText("Version published");
             await expect(success).not.toContainText(version.id);
@@ -378,7 +379,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         await acknowledgeOperation(page, "Version published");
         const retained = await page.request.get(`${base}/resources/${version.resourceId}/versions/${version.id}`);
         expect(retained.status(), await retained.text()).toBe(200);
-        expect((await retained.json()).data).toMatchObject({ id: version.id, sha256: version.sha256 });
+        expect(await retained.json()).toMatchObject({ id: version.id, sha256: version.sha256 });
         if (onDetailPage && !inJsonMode) {
             const originalName = await page.getByRole("tab", { selected: true }).textContent();
             await page.getByRole("tab", { name: "Versions", exact: true }).click();

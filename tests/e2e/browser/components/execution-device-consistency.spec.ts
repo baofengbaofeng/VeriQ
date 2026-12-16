@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 /**
  * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
  * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
@@ -93,11 +94,10 @@ async function isolatedApi(
             throw new Error("Unexpected isolated write: " + path);
         }
         const response = await listResponse?.(path, url.searchParams);
-        if (response) return route.fulfill({ json: { code: "OK", data: response } });
+        if (response) return route.fulfill({ json: response });
         const data: Record<string, unknown> = {
             "/setup": { initialized: true },
-            "/auth/session": { user, csrfToken: "synthetic" },
-            "/account": user,
+            "/me": identityFixture(user),
             "/workspaces": paged([workspace]),
             [`/workspaces/${workspaceId}`]: workspace,
             [`/workspaces/${workspaceId}/execution-plans`]: paged([plan]),
@@ -123,7 +123,7 @@ async function isolatedApi(
                 { id: "suite-version-newer", versionNo: 2 },
             ]),
         };
-        return route.fulfill({ json: { code: "OK", data: data[path] ?? paged([]) } });
+        return route.fulfill({ json: data[path] ?? paged([]) });
     });
     return writes;
 }

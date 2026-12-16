@@ -7,7 +7,7 @@ test("workspace audit reads only its workspace's persisted operations", async ({
     await installed(page);
     const key = `audit-${randomUUID()}`;
     const { workspaceId, headers } = await editorScope(page, key, null);
-    const account = await page.request.get("/api/v1/account");
+    const account = await page.request.get("/api/v1/me");
     const timestamps = [400, 65, 15, 4, 0].map((days) =>
         new Date(Date.now() - days * 86_400_000 - 60_000).toISOString(),
     );
@@ -20,7 +20,7 @@ test("workspace audit reads only its workspace's persisted operations", async ({
     }));
     const seeded = await page.request.post("/api/v1/audit/ui-events", {
         headers,
-        data: { accountId: (await account.json()).data.id, events },
+        data: { accountId: (await account.json()).accountId, events },
     });
     expect(seeded.ok(), await seeded.text()).toBe(true);
     const loaded = page.waitForResponse(

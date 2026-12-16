@@ -1,3 +1,4 @@
+import { currentSession, issuedCsrf } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { acknowledgeOperation, test, origin as testOrigin } from "../support/editor-fixture";
 import {
@@ -20,8 +21,8 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const operatorEmail = `workspace-operator-${suffix}@example.com`;
     const viewerEmail = `workspace-viewer-${suffix}@example.com`;
     const state = await page.request.get("/api/v1/setup");
-    if (!(await state.json()).data.initialized) {
-        const csrfToken = (await state.json()).data.csrfToken;
+    if (!(await state.json()).initialized) {
+        const csrfToken = issuedCsrf(state);
         expect(
             (
                 await page.request.post("/api/v1/setup", {
@@ -48,7 +49,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     // Keep the unrelated space created by the shared administrator, then switch to this case's independent
     // operator to observe the empty state; spaces left by other suites continue to exist, and this also
     // verifies the administrator identity does not automatically gain member permission for unrelated spaces.
-    const setupSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+    const setupSession = await currentSession(page.request);
     const setupHeaders = {
         Origin: testOrigin,
         "X-CSRF-Token": setupSession.csrfToken,
@@ -328,7 +329,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     // An existing account joins through the invitation page's normal inline login, with the token kept only in
     // component memory; the admin API creates only the real prerequisite account, and accepting the invitation
     // still goes through user operations in an independent browser context, checking the address bar.
-    const csrf = (await (await page.request.get("/api/v1/auth/session")).json()).data.csrfToken;
+    const csrf = await currentSession(page.request).csrfToken;
     expect(
         (
             await page.request.post("/api/v1/admin/users", {

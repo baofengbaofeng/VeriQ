@@ -1,3 +1,4 @@
+import { identityFixture } from "../support/control-session";
 /**
  * Verify the sidebar notification read and handling flow through real accounts and workspace invitations,
  * isolating browser accounts to observe recipient identity boundaries.
@@ -27,8 +28,7 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
     const user = { id: randomUUID(), displayName: "Inbox owner", email: "owner@example.test", createdAt: stamp };
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
-        "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
-        "/api/v1/account": user,
+        "/api/v1/me": identityFixture(user),
         "/api/v1/workspaces": {
             items: workspaces,
             page: 1,
@@ -41,7 +41,7 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
     await page.route("**/api/v1/**", (route) => {
         const path = new URL(route.request().url()).pathname;
         return route.fulfill({
-            json: { data: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 } },
+            json: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
         });
     });
     await page.route("**/api/v1/notifications/stream", (route) =>
@@ -87,15 +87,13 @@ test("notification actions appear in Chinese and align to the right", async ({ p
         const matches = searching ? [] : items;
         return route.fulfill({
             json: {
-                data: {
-                    items: matches,
-                    page: 1,
-                    size: 25,
-                    total: matches.length,
-                    totalPages: matches.length ? 1 : 0,
-                    unreadCount: items.length,
-                    readThrough: "watermark",
-                },
+                items: matches,
+                page: 1,
+                size: 25,
+                total: matches.length,
+                totalPages: matches.length ? 1 : 0,
+                unreadCount: items.length,
+                readThrough: "watermark",
             },
         });
     });
@@ -167,27 +165,25 @@ test("the account item opens the notification list directly and restores focus o
         occurredAt: stamp,
         readAt: null,
     };
-    await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) => route.fulfill({ json: { data: workspace } }));
+    await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) => route.fulfill({ json: workspace }));
     await page.route(`**/api/v1/workspaces/${workspace.id}/runs/*/report/header`, (route) =>
         route.fulfill({ status: 404, json: { code: "REPORT_NOT_FOUND", message: "No report in the focus fixture" } }),
     );
     await page.route("**/api/v1/notifications?*", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    items: [row],
-                    page: 1,
-                    size: 25,
-                    total: 1,
-                    totalPages: 1,
-                    unreadCount: 1,
-                    readThrough: "watermark-1",
-                },
+                items: [row],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+                unreadCount: 1,
+                readThrough: "watermark-1",
             },
         }),
     );
     await page.route(`**/api/v1/notifications/${row.id}/read`, (route) =>
-        route.fulfill({ json: { data: { ...row, readAt: stamp } } }),
+        route.fulfill({ json: { ...row, readAt: stamp } }),
     );
     await page.goto(`/reports?workspaceId=${workspace.id}&runId=${randomUUID()}`);
     const account = profileButton(page);
@@ -263,15 +259,13 @@ test("invitation expiry refreshes only the open list while the account overview 
         if (new URL(route.request().url()).searchParams.get("size") === "10") lookups++;
         return route.fulfill({
             json: {
-                data: {
-                    items: [{ ...row, invitationStatus: expired ? "EXPIRED" : "PENDING" }],
-                    page: 1,
-                    size: 25,
-                    total: 1,
-                    totalPages: 1,
-                    unreadCount: 1,
-                    readThrough: "watermark-1",
-                },
+                items: [{ ...row, invitationStatus: expired ? "EXPIRED" : "PENDING" }],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+                unreadCount: 1,
+                readThrough: "watermark-1",
             },
         });
     });
@@ -318,15 +312,13 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
     await page.route("**/api/v1/notifications?*", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    items: arrived ? [{ ...row, id: nextId, planName: "New plan", readAt: null }, row] : [row],
-                    page: 1,
-                    size: 25,
-                    total: arrived ? 2 : 1,
-                    totalPages: 1,
-                    readThrough: arrived ? "watermark-2" : "watermark-1",
-                    unreadCount: 1,
-                },
+                items: arrived ? [{ ...row, id: nextId, planName: "New plan", readAt: null }, row] : [row],
+                page: 1,
+                size: 25,
+                total: arrived ? 2 : 1,
+                totalPages: 1,
+                readThrough: arrived ? "watermark-2" : "watermark-1",
+                unreadCount: 1,
             },
         }),
     );
@@ -334,7 +326,7 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
         expect(route.request().postDataJSON()).toEqual({ through: "watermark-1" });
         row.readAt = stamp;
         arrived = true;
-        return route.fulfill({ json: { data: { updated: 1 } } });
+        return route.fulfill({ json: { updated: 1 } });
     });
     await page.goto("/account");
     await openNotifications(page);
@@ -375,31 +367,29 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     await page.route("**/api/v1/notifications?*", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    items: [row],
-                    page: 1,
-                    size: 25,
-                    total: 1,
-                    totalPages: 1,
-                    unreadCount: 1,
-                    readThrough: "watermark-1",
-                },
+                items: [row],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+                unreadCount: 1,
+                readThrough: "watermark-1",
             },
         }),
     );
     await page.route(`**/api/v1/notifications/${row.id}/read`, (route) => {
         expect(route.request().method()).toBe("POST");
-        return route.fulfill({ json: { data: { ...row, readAt: stamp } } });
+        return route.fulfill({ json: { ...row, readAt: stamp } });
     });
     const workPath = `/api/v1/workspaces/${workspace.id}`;
-    await page.route(`**${workPath}`, (route) => route.fulfill({ json: { data: workspace } }));
+    await page.route(`**${workPath}`, (route) => route.fulfill({ json: workspace }));
     await page.route(`**${workPath}/agent/settings`, (route) =>
         route.fulfill({
-            json: { data: { providerStatus: "READY", defaultProviderId: null, agentProviderId: null } },
+            json: { providerStatus: "READY", defaultProviderId: null, agentProviderId: null },
         }),
     );
     const sessionPath = `${workPath}/agent/sessions/${session.id}`;
-    await page.route(`**${sessionPath}`, (route) => route.fulfill({ json: { data: session } }));
+    await page.route(`**${sessionPath}`, (route) => route.fulfill({ json: session }));
     const latest = {
         id: randomUUID(),
         createdAt: stamp,
@@ -416,19 +406,19 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
             const pageNumber = Number(search.get("page"));
             requestedPages.push(String(pageNumber));
             return route.fulfill({
-                json: { data: { items: [latest], size: 100, page: pageNumber, total: 101, totalPages: 2 } },
+                json: { items: [latest], size: 100, page: pageNumber, total: 101, totalPages: 2 },
             });
         },
     );
     const releaseReply = Promise.withResolvers<void>();
     await page.route(`**${sessionPath}/turns/${earlier.id}`, async (route) => {
         await releaseReply.promise;
-        return route.fulfill({ json: { data: earlier } });
+        return route.fulfill({ json: earlier });
     });
     const seen: string[] = [];
     await page.route("**/api/v1/notifications/agent-seen", (route) => {
         seen.push(route.request().postDataJSON().turnId);
-        return route.fulfill({ json: { data: { acknowledged: true } } });
+        return route.fulfill({ json: { acknowledged: true } });
     });
     await page.goto("/account");
     await setConsoleTheme(page, true);
@@ -625,16 +615,14 @@ test("delayed replies alert once across inbox refreshes even without creation-ti
         const row = delivered ? reply : invitation;
         return route.fulfill({
             json: {
-                data: {
-                    items: [row],
-                    page: 1,
-                    size: 25,
-                    total: 1,
-                    totalPages: 1,
-                    readThrough: "signed-watermark",
-                    deliveryThrough: row.deliverySequence,
-                    unreadCount: 1,
-                },
+                items: [row],
+                page: 1,
+                size: 25,
+                total: 1,
+                totalPages: 1,
+                readThrough: "signed-watermark",
+                deliveryThrough: row.deliverySequence,
+                unreadCount: 1,
             },
         });
     });
@@ -688,17 +676,15 @@ for (const count of [4, 5, 25, 26, 100]) {
             const shifted = current === 2 && continuations === 1;
             return route.fulfill({
                 json: {
-                    data: {
-                        items: sent ? rows.slice((current - 1) * size, current * size) : [],
-                        page: current,
-                        size,
-                        total,
-                        totalPages: Math.ceil(total / size),
-                        readThrough: "signed-watermark",
-                        deliveryThrough: String(shifted && count !== 100 ? total + 1 : total),
-                        deliveryRevision: String(shifted ? total + 1 : total),
-                        unreadCount: total,
-                    },
+                    items: sent ? rows.slice((current - 1) * size, current * size) : [],
+                    page: current,
+                    size,
+                    total,
+                    totalPages: Math.ceil(total / size),
+                    readThrough: "signed-watermark",
+                    deliveryThrough: String(shifted && count !== 100 ? total + 1 : total),
+                    deliveryRevision: String(shifted ? total + 1 : total),
+                    unreadCount: total,
                 },
             });
         });
