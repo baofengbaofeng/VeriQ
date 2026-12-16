@@ -6,15 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-veriq-worker-contract = { path = "../../crates/contracts/worker" }
+veriq-worker-contract = { version = "=0.1.0", path = "../../crates/contracts/worker" }
 anyhow.workspace = true
 hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 uuid.workspace = true
-veriq-platform-native = { path = "../../crates/platform/native" }
-veriq-telemetry = { path = "../../crates/foundation/telemetry" }
+veriq-platform-native = { version = "=0.1.0", path = "../../crates/platform/native" }
+veriq-telemetry = { version = "=0.1.0", path = "../../crates/foundation/telemetry" }
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

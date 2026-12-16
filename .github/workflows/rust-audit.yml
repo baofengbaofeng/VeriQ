@@ -1,0 +1,37 @@
+name: Rust dependency audit
+on:
+  pull_request:
+    paths: ["**/Cargo.toml", "**/Cargo.lock", "third_party/**", "deny.toml", ".github/workflows/rust-audit.yml"]
+  push:
+    branches: [dev]
+    paths: ["**/Cargo.toml", "**/Cargo.lock", "third_party/**", "deny.toml", ".github/workflows/rust-audit.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify SQLx against its original crate and the pinned manifest patch
+        run: bash third_party/verify-sqlite.sh
+      - name: Install pinned cargo-deny
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz -o audit.tar.gz
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  audit.tar.gz" | sha256sum --check
+          mkdir -p audit
+          tar -xzf audit.tar.gz -C audit --strip-components=1
+          echo "$RUNNER_TEMP/audit" >> "$GITHUB_PATH"
+      - name: Check licenses, bans and sources in both graphs
+        run: |
+          for manifest in Cargo.toml apps/desktop/src-tauri/Cargo.toml; do
+            cargo deny --locked --all-features --manifest-path "$manifest" --config deny.toml check licenses bans sources
+          done
+      - name: Audit desktop advisories
+        run: cargo deny --locked --all-features --manifest-path apps/desktop/src-tauri/Cargo.toml --config deny.toml check advisories
+      - name: Audit full workspace advisories
+        run: cargo deny --locked --all-features check advisories

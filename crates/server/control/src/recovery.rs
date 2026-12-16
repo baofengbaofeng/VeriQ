@@ -3,7 +3,7 @@
 //! listener is opened. One bounded S3 pool serves the entire inventory.
 use super::{digest, storage::Store, uploads};
 use anyhow::{Result, ensure};
-use object_store::{GetOptions, ObjectStore, PutMode, path::Path as Key};
+use object_store::{GetOptions, ObjectStore, ObjectStoreExt, PutMode, path::Path as Key};
 use std::{io::Write, path::Path, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use uuid::Uuid;

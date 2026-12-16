@@ -1,0 +1,3 @@
+# Preserve exact upstream bytes, including Markdown line breaks.
+sqlx-sqlite-0.8.6/** -text
+sqlx-sqlite-0.8.6/src/connection/serialize.rs -whitespace

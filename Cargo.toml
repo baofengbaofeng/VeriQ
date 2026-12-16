@@ -25,3 +25,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["serde","v4"] }
 tempfile = "3"
+
+[patch.crates-io]
+# Retain upstream SQLx 0.8.6 with fixed bundled SQLite. See third_party/verify-sqlite.sh.
+sqlx-sqlite = { path = "third_party/sqlx-sqlite-0.8.6" }

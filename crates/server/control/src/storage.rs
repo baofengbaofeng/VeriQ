@@ -61,7 +61,7 @@ async fn deliver(r: &Request<'_>, aid: &str, hash: &str, wid: Option<&str>) -> R
 }
 
 #[cfg(feature = "s3")]
-use object_store::ObjectStore;
+use object_store::{ObjectStore, ObjectStoreExt};
 #[derive(Clone)]
 pub(super) enum Store {
     Local(PathBuf),

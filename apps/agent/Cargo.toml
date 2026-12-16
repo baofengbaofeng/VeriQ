@@ -2,9 +2,10 @@
 name = "veriq-agent"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
-veriq-runtime-agent = { path = "../../crates/runtime/agent" }
-veriq-telemetry = { path = "../../crates/foundation/telemetry" }
+veriq-runtime-agent = { version = "=0.1.0", path = "../../crates/runtime/agent" }
+veriq-telemetry = { version = "=0.1.0", path = "../../crates/foundation/telemetry" }
 tokio.workspace = true
 tracing = "0.1"

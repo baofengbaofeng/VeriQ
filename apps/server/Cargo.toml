@@ -9,8 +9,8 @@ anyhow.workspace = true
 clap.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
-veriq-control = {path = "../../crates/server/control"}
-veriq-telemetry = {path="../../crates/foundation/telemetry"}
+veriq-control = { version = "=0.1.0", path = "../../crates/server/control"}
+veriq-telemetry = { version = "=0.1.0", path = "../../crates/foundation/telemetry"}
 
 [features]
 oracle = ["veriq-control/oracle"]

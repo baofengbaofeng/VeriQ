@@ -2,9 +2,10 @@
 name = "veriq-runtime-agent"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
-veriq-desktop-contract = { path="../../contracts/desktop" }
+veriq-desktop-contract = { version = "=0.1.0", path = "../../contracts/desktop" }
 anyhow.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
@@ -17,8 +18,8 @@ uuid = { workspace = true, features = ["v4"] }
 tracing = "0.1"
 ring = "0.17"
 hex.workspace = true
-veriq-telemetry = { path = "../../foundation/telemetry", features = ["control-http"] }
-veriq-platform-native = {path="../../platform/native"}
+veriq-telemetry = { version = "=0.1.0", path = "../../foundation/telemetry", features = ["control-http"] }
+veriq-platform-native = { version = "=0.1.0", path = "../../platform/native"}
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process", "time"] }

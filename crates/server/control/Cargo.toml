@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-veriq-worker-contract = { path = "../../contracts/worker" }
+veriq-worker-contract = { version = "=0.1.0", path = "../../contracts/worker" }
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true
@@ -14,7 +14,7 @@ hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-veriq-crypto = { path = "../../foundation/crypto" }
+veriq-crypto = { version = "=0.1.0", path = "../../foundation/crypto" }
 # Git object identifier verification for existing SHA-1 repositories only.
 sha1 = "0.10"
 sha2.workspace = true
@@ -28,17 +28,17 @@ ring = "0.17"
 async-stream = "0.3"
 subtle = "2"
 tower-http = {version="0.6", features=["fs","timeout"]}
-veriq-telemetry = {path="../../foundation/telemetry"}
-veriq-assets = {path="../assets"}
+veriq-telemetry = { version = "=0.1.0", path = "../../foundation/telemetry"}
+veriq-assets = { version = "=0.1.0", path = "../assets"}
 serde_urlencoded = "0.7"
 
 base64 = "0.22"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg"] }
-veriq-intelligence = {path="../intelligence"}
-veriq-identity = {path="../identity"}
-veriq-plans = {path="../plans"}
-veriq-delivery = {path="../delivery"}
-object_store = {version="0.12", default-features=false,features=["aws"], optional=true}
+veriq-intelligence = { version = "=0.1.0", path = "../intelligence"}
+veriq-identity = { version = "=0.1.0", path = "../identity"}
+veriq-plans = { version = "=0.1.0", path = "../plans"}
+veriq-delivery = { version = "=0.1.0", path = "../delivery"}
+object_store = {version="=0.14.2", default-features=false,features=["aws"], optional=true}
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -5,6 +5,9 @@ on:
     paths:
       - .github/workflows/rust-native-candidates.yml
       - distribution/*.mjs
+      - Cargo.lock
+      - apps/desktop/src-tauri/Cargo.lock
+      - third_party/sqlx-sqlite-*/**
       - packages/compiler/src/*.mjs
       - deploy/windows/services/**
       - deploy/macos/launchd/**

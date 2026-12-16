@@ -10,11 +10,11 @@ hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-veriq-crypto = { path = "../../foundation/crypto" }
+veriq-crypto = { version = "=0.1.0", path = "../../foundation/crypto" }
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-veriq-assets = {path="../assets"}
+veriq-assets = { version = "=0.1.0", path = "../assets"}
