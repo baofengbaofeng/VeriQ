@@ -9,8 +9,6 @@ __pycache__/
 # Distribution / packaging.
 # Ignore known artifact directories only. A future source tree named build stays trackable.
 .Python
-runtime/build/
-/runtime/native/darwin/build/
 /_site/
 srv/build/
 develop-eggs/
