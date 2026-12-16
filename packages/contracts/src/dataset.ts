@@ -48,15 +48,21 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
         const seen = new Set<string>();
         for (const row of document.rows) {
             if (seen.has(row.key)) fail("DUPLICATE_ID", "/rows", row.key);
+            if (issues.length >= issueLimit) return issues;
             seen.add(row.key);
         }
+        const columns = Object.entries(document.columns);
         for (const [index, row] of document.rows.entries()) {
             const valuesPath = `/rows/${index}/values/`;
-            for (const [key, type] of Object.entries(document.columns))
+            for (const [key, type] of columns) {
                 if (!Object.hasOwn(row.values, key) || !accepts(type, valueType(row.values[key])))
                     fail("DATA_TYPE_MISMATCH", valuesPath + pointerKey(key));
-            for (const key of Object.keys(row.values))
+                if (issues.length >= issueLimit) return issues;
+            }
+            for (const key of Object.keys(row.values)) {
                 if (!Object.hasOwn(document.columns, key)) fail("UNKNOWN_DATA_COLUMN", valuesPath + pointerKey(key));
+                if (issues.length >= issueLimit) return issues;
+            }
         }
         return issues;
     }

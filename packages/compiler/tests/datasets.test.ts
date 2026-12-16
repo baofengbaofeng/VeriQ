@@ -4,11 +4,13 @@
  * requirements.
  */
 import { requirePresent } from "@veriq/contracts/required";
+import type { DatasetV1 } from "@veriq/contracts";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import remote from "../../contracts/fixtures/http-dataset.json" with { type: "json" };
 import fixtures from "../../contracts/fixtures/datasets.json" with { type: "json" };
-import { analyze } from "../src/validate.js";
+import { safeDiagnostics } from "../src/diagnostics.js";
+import { analyze, validateDataset } from "../src/validate.js";
 import { asset, id, rehash, snapshot } from "./helpers.js";
 
 /**
@@ -220,4 +222,56 @@ test("HTTP validation includes only the selected environment and still requires 
     expect(codes()).toEqual(["AUTH_ADAPTER_REQUIRED"]);
     graph.assets.push(asset(8, "ENVIRONMENT", environment));
     expect(codes()).toContain("UNREACHABLE_ASSET");
+});
+
+function legacy(count: number): DatasetV1 {
+    return {
+        schemaVersion: "1.0" as const,
+        columns: { label: "string" as const },
+        rows: [
+            { key: "row_0", values: {} },
+            ...Array.from({ length: count - 1 }, (_, i) => ({ key: "row_" + (i + 1), values: {} })),
+        ],
+    };
+}
+
+test("managed legacy issues retain original ordering across datasets without skipping other checks", () => {
+    for (const count of [11, 12, 13, 15]) {
+        const data = asset(3, "DATASET", legacy(count));
+        const extra = asset(4, "DATASET", legacy(5));
+        const v2 = asset(5, "DATASET", requirePresent(fixtures[1]).document);
+        const input = snapshot(undefined, [data, extra, v2]);
+        const all = analyze(input).issues;
+        const limited = analyze(input, 12).issues;
+        expect(all.filter(({ code }) => code === "DATA_TYPE_MISMATCH")).toHaveLength(count + 5);
+        expect(limited.filter(({ code }) => code === "DATA_TYPE_MISMATCH")).toHaveLength(12);
+        expect(limited.slice(0, 12)).toEqual(all.slice(0, 12));
+        expect(safeDiagnostics(limited.slice(0, 12))).toEqual(safeDiagnostics(all.slice(0, 12)));
+        expect(limited.some(({ path }) => path.startsWith("/assets/4/document"))).toBe(true);
+        expect(limited.at(-1)).toEqual(all.at(-1));
+    }
+    for (const invalid of [0, NaN, Infinity, -1, 1.5]) expect(() => analyze(snapshot(), invalid)).toThrow(RangeError);
+});
+
+test("legacy diagnostics stop touching values at the limit, with duplicate keys first", () => {
+    const data = legacy(15);
+    requirePresent(data.rows.at(-1)).key = "row_0";
+    const first = validateDataset(data).slice(0, 12);
+    expect(first[0]?.code).toBe("DUPLICATE_ID");
+    Object.defineProperty(requirePresent(data.rows[11]), "values", {
+        get() {
+            throw new Error("Read past limit");
+        },
+    });
+    expect(validateDataset(data, "", 12)).toEqual(first);
+    expect(validateDataset(data, "", 1)).toEqual(first.slice(0, 1));
+});
+
+test("an earlier digest error leaves eleven slots for legacy diagnostics", () => {
+    const input = snapshot(undefined, [asset(3, "DATASET", legacy(15))]);
+    input.sourceHash = "0".repeat(64);
+    const managed = analyze(input, 12).issues;
+    expect(managed[0]?.code).toBe("SOURCE_HASH_MISMATCH");
+    expect(managed.filter(({ code }) => code === "DATA_TYPE_MISMATCH")).toHaveLength(11);
+    expect(managed.slice(0, 12)).toEqual(analyze(input).issues.slice(0, 12));
 });

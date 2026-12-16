@@ -28,9 +28,10 @@ const { registration, projectConnectedSource, COMPILER_VERSION } = await import(
 const { canonicalBytes } = await import("@veriq/contracts");
 const { default: ts } = await import("typescript");
 const snapshot = JSON.parse(readFileSync(0, "utf8"));
-const { issues, cases } = analyze(snapshot);
+const diagnosticLimit = 12;
+const { issues, cases } = analyze(snapshot, diagnosticLimit);
 const fail = (diagnostics) => {
-    process.stdout.write(JSON.stringify({ diagnostics: safeDiagnostics(diagnostics.slice(0, 12)) }));
+    process.stdout.write(JSON.stringify({ diagnostics: safeDiagnostics(diagnostics.slice(0, diagnosticLimit)) }));
     process.exit(0);
 };
 if (issues.length) fail(issues);

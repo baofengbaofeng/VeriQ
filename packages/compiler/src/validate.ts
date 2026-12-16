@@ -90,7 +90,12 @@ export interface Analysis {
  * Schema errors or source canonicalization exceptions return early; a digest mismatch is recorded as an
  * issue before continuing to collect semantic errors.
  */
-export function analyze(snapshot: AssetSnapshotV1): Analysis {
+export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: number): Analysis {
+    if (
+        legacyDiagnosticLimit !== undefined &&
+        (!Number.isSafeInteger(legacyDiagnosticLimit) || legacyDiagnosticLimit < 1)
+    )
+        throw new RangeError("Expected a positive diagnostic limit");
     const issues: ValidationIssue[] = validateSchema("AssetSnapshotV1", snapshot);
     const cases: CompiledCase[] = [];
     const jsonSchemas = new Ajv2020({ strict: false, allErrors: true });
@@ -1040,7 +1045,13 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             }
             if (compiled) cases.push(compiled);
         } else if (a.kind === "DATASET") {
-            for (const issue of validateDataset(a.document, p)) issues.push(issue);
+            // Only legacy row diagnostics may stop when earlier errors fill
+            // the editor's display budget. Still check every dependency.
+            const remaining =
+                a.document.schemaVersion === "1.0" && legacyDiagnosticLimit !== undefined
+                    ? legacyDiagnosticLimit - issues.length
+                    : Infinity;
+            if (remaining > 0) for (const issue of validateDataset(a.document, p, remaining)) issues.push(issue);
             // Published HTTP datasets pin their environment in the version
             // closure. Standalone authoring snapshots can omit that inventory.
             if (a.document.schemaVersion === "2.0" && a.document.source.kind === "HTTP") {
