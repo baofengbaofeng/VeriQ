@@ -2,14 +2,12 @@ import type { DatasetChannel } from "./datasets.ts";
 import { Capture } from "./capture.ts";
 import { Downloads } from "./downloads.ts";
 import { archiveVideo } from "./video.ts";
-import { createRequire } from "node:module";
+import { installed } from "./engine.ts";
+import { inventory } from "./engine.generated.ts";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser } from "@playwright/test";
 import type { Event, Outcome } from "./protocol.ts";
-
-export const engine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
-const require = createRequire(import.meta.url);
 
 export async function execute(
     data: unknown,
@@ -18,11 +16,8 @@ export async function execute(
     managed = false,
     readHttpDataset?: DatasetChannel["read"],
 ) {
-    if (
-        !process.versions.node.startsWith("24.") ||
-        !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
-        require("@playwright/test/package.json").version.split(".")[0] !== "1"
-    ) {
+    const headless = process.env.VERIQ_HEADLESS !== "0";
+    if (!installed(headless)) {
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
     }
@@ -32,7 +27,7 @@ export async function execute(
     try {
         // The runtime fixes the mode before activation. Never trust case input.
         browser = await chromium.launch({
-            headless: process.env.VERIQ_HEADLESS !== "0",
+            headless,
             chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== "1",
             downloadsPath: resolve("downloads"),
             timeout: 15000,
@@ -41,7 +36,7 @@ export async function execute(
         emit({ type: "ERROR", code: "ENGINE_UNAVAILABLE" });
         return;
     }
-    if (browser.version().split(".")[0] !== "158") {
+    if (browser.version() !== inventory.browserVersion) {
         await browser.close();
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
@@ -90,7 +85,7 @@ export async function execute(
     let outcome: Outcome = "PASSED";
     try {
         if (managed) {
-            const sdk = await import(new URL("../../runner-sdk/src/managed.mjs", import.meta.url).href);
+            const sdk = await import("@veriq/runner-sdk/managed");
             const completed = await sdk.run(
                 page,
                 (data as { artifact: unknown }).artifact,

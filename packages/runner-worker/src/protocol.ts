@@ -1,3 +1,4 @@
+import type { ManagedSummary } from "@veriq/runner-sdk/managed";
 import { TextDecoder } from "node:util";
 import type { Socket } from "node:net";
 
@@ -17,13 +18,7 @@ export type Event =
     | { type: "STEP_STARTED" | "CANCEL_ACK" }
     | {
           type: "CASE_RESULT";
-          result: {
-              businessOutcome: string;
-              retrySafety: string;
-              cleanupStatus: string;
-              truncated: boolean;
-              steps: { status: string; durationMs: number; assertions: string[] }[];
-          };
+          result: ManagedSummary;
       }
     | { type: "STEP_FINISHED" | "COMPLETED"; outcome: Outcome }
     | {

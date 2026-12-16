@@ -102,12 +102,14 @@ async function localReports(call, runId, attemptId) {
     const history = directory.data.report;
     assert.equal(history.total, 1);
     assert.equal(history.items[0].id, runId);
+    assert.equal(history.items[0].phaseAllowsCancel, false);
     assert.equal((await report("historyPage", { query: { page: 2, size: 1 } })).data.report.items.length, 0);
     assert.equal((await report("runPage", { query: { sources: "CONNECTED_LOCAL" } })).data.report.total, 0);
     const runs = (
         await report("runPage", { query: { sources: "OFFLINE_IMPORT", outcomes: "PASSED", sort: "outcome:desc" } })
     ).data.report;
     assert.equal(runs.items[0].gateNow, false);
+    assert.equal(Object.hasOwn(runs.items[0], "phaseAllowsCancel"), false);
     const header = (await report("reportHeader", { runId })).data.report;
     assert.equal(header.run.source, "OFFLINE_IMPORT");
     assert.equal(header.finishedCaseCount, 1);
@@ -410,6 +412,18 @@ test(
         const [offlineId] = await readdir(attempts);
         const exported = JSON.parse(await readFile(join(attempts, offlineId, "report.json")));
         assert.equal(exported.outcome, "PASSED");
+        // Simulate a crash with a durable report but no local close on an older Agent.
+        const legacy = new DatabaseSync(join(profile, "database/runtime.db"));
+        try {
+            const record = legacy
+                .prepare("SELECT j.phase,o.report FROM attempt_journal j JOIN offline_queue o USING(attempt)")
+                .get();
+            assert.equal(record.phase, "CLOSED");
+            assert.deepEqual(JSON.parse(record.report), exported);
+            legacy.prepare("UPDATE attempt_journal SET phase='SETTLING',receipt=NULL WHERE attempt=?").run(offlineId);
+        } finally {
+            legacy.close();
+        }
         const assignment = (delay) => ({
             ...common,
             timeoutMs: 120000,
@@ -427,9 +441,21 @@ test(
         const firstExit = start();
         await until(() => bootNonce(profile));
         const call = (op, fields) => ipc(profile, op, fields);
+        // Recovery serves a read-only status until registration completes.
+        await until(async () => !(await call("status")).data.readOnly);
         assert.equal((await call("pause", { workspace: randomUUID() })).ok, false);
         assert.equal((await call("stop", { device: randomUUID() })).ok, false);
         await retainedStatus(profile);
+        await until(async () => {
+            const db = new DatabaseSync(join(profile, "database/runtime.db"), { readOnly: true });
+            try {
+                const row = db.prepare("SELECT phase,receipt FROM attempt_journal WHERE attempt=?").get(offlineId);
+                return row.phase === "CLOSED" && row.receipt === "LOCAL_EXPORT";
+            } finally {
+                db.close();
+            }
+        });
+        assert.deepEqual(JSON.parse(await readFile(join(attempts, offlineId, "report.json"))), exported);
         await localReports(call, pkg.packageId, offlineId);
         const settings = { ...(await call("status")).data.settings, limit: 2, memoryMiB: 128 };
         assert.equal((await call("configure", { settings })).ok, true);
@@ -922,6 +948,7 @@ test("desktop package shares Agent admission, cancellation and proof", { timeout
     assert.equal((await call("cancelstartup", { target: attempt })).ok, false);
     assert.equal((await call("cancelpackage", { target: randomUUID() })).ok, false);
     assert.equal((await call("cancelpackage", { target })).data.execution.state, "stopping");
+    assert.equal((await call("cancelpackage", { target })).ok, false);
     await until(async () => !(await call("status")).data.local);
     assert.equal((await start()).ok, false);
     const upload = await until(async () => {

@@ -5,6 +5,7 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
+veriq-worker-contract = { version = "=0.1.0", path = "../../contracts/worker" }
 veriq-desktop-contract = { version = "=0.1.0", path = "../../contracts/desktop" }
 anyhow.workspace = true
 time.workspace = true

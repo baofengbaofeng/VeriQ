@@ -8,14 +8,7 @@
         any(target_arch = "x86_64", target_arch = "aarch64")
     )
 ))]
-#[cfg(target_os = "linux")]
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
-#[cfg(windows)]
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-win32-x64";
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-darwin-arm64";
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-darwin-x64";
+const ENGINE: &str = veriq_worker_contract::engine::NATIVE.id;
 #[cfg(windows)]
 const SUPERVISOR: &str = "veriq-supervisor.exe";
 #[cfg(unix)]
@@ -197,13 +190,15 @@ impl Coordinator {
                     .downcast_ref::<Rejection>()
                     .and_then(|r| r.1)
                     .unwrap_or(Duration::from_secs(2));
-                self.next_claim = Instant::now() + delay + jitter;
+                self.next_claim = self.next_claim.max(Instant::now() + delay + jitter);
             }
             Ok(None) => {
                 self.rt.db.register(&request, None).await?;
                 // One coordinator backs off for the device. Pending claims retain
                 // their UUID, retry policy and deadline on ambiguous responses.
-                self.next_claim = Instant::now() + Duration::from_secs(self.idle_backoff) + jitter;
+                self.next_claim = self
+                    .next_claim
+                    .max(Instant::now() + Duration::from_secs(self.idle_backoff) + jitter);
                 self.idle_backoff = (self.idle_backoff * 2).min(4);
             }
             Ok(Some(a)) => {
@@ -268,7 +263,12 @@ impl Coordinator {
                     .insert(id, Instant::now() + Duration::from_secs(2));
             }
         }
-        for record in self.rt.db.active().await? {
+        let active = self.rt.db.active().await?;
+        // A failed commit acknowledgement may still leave a fully closed attempt.
+        if active.is_empty() {
+            self.retry.clear();
+        }
+        for record in active {
             let a = record.assignment()?;
             let id = a.attempt_id;
             if self.executing.contains_key(&id)
@@ -284,8 +284,14 @@ impl Coordinator {
                     self.retry
                         .insert(id, Instant::now() + Duration::from_secs(2));
                 }
-            } else if offline::export(&self.rt, &a, &record).await? {
-                continue;
+            } else if record.package.is_some() {
+                match offline::export(&self.rt, &a, &record).await {
+                    Err(error) if journal::is_full(&error) => {
+                        let deadline = self.back_off_disk();
+                        self.retry.insert(id, deadline);
+                    }
+                    result => ensure!(result?, "missing offline assignment"),
+                }
             } else if self.settling.len() < self.settings.transfers as usize && self.online() {
                 self.settling.insert(
                     id,
@@ -295,21 +301,25 @@ impl Coordinator {
         }
         Ok(())
     }
+    fn back_off_disk(&mut self) -> Instant {
+        // Keep IPC, renewals and already-running work alive. A pending
+        // claim remains durable for exact replay after space returns.
+        if self.disk_retry.is_none() {
+            tracing::warn!(target:"veriq.runtime",source="agent",event="journal.full");
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        self.disk_retry = Some(deadline);
+        self.next_claim = self.next_claim.max(deadline);
+        self.journal_empty = false;
+        deadline
+    }
     async fn tick_with_disk_backoff(&mut self) -> Result<()> {
         if self.disk_retry.is_some_and(|until| Instant::now() >= until) {
             self.disk_retry = None;
         }
         match self.tick().await {
             Err(error) if journal::is_full(&error) => {
-                // Keep IPC, renewals and already-running work alive. A pending
-                // claim remains durable for exact replay after space returns.
-                if self.disk_retry.is_none() {
-                    tracing::warn!(target:"veriq.runtime",source="agent",event="journal.full");
-                }
-                let deadline = Instant::now() + Duration::from_secs(30);
-                self.disk_retry = Some(deadline);
-                self.next_claim = self.next_claim.max(deadline);
-                self.journal_empty = false;
+                self.back_off_disk();
                 Ok(())
             }
             result => result,

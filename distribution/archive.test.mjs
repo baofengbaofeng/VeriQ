@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { managedFixture } from "./managed-fixture.mjs";
 import { native } from "./platform.mjs";
 import { test } from "node:test";
 
@@ -77,51 +78,87 @@ test("relocated Runtime loads bundled Node, compiler and browser from a clean en
         ),
     );
     assert.deepEqual(built.diagnostics, []);
-    const supervisor = spawn(
-        join(root, native.platform === "linux" ? "libexec/veriq-supervisor" : "bin/veriq-supervisor" + native.suffix),
-        [],
-        {
-            cwd: root,
-            stdio: ["pipe", "pipe", "inherit"],
-            env: {
-                SystemRoot: process.env.SystemRoot,
-                PATH: native.windows ? join(process.env.SystemRoot, "System32") : "/usr/bin:/bin",
-                VERIQ_WORKER: join(root, "missing-worker.ts"),
-                PLAYWRIGHT_BROWSERS_PATH: join(root, "missing-browser"),
-                VERIQ_TRUSTED_TESTS: process.env.VERIQ_TRUSTED_TESTS ?? "",
+    const run = async (script, data, secret) => {
+        const supervisor = spawn(
+            join(
+                root,
+                native.platform === "linux" ? "libexec/veriq-supervisor" : "bin/veriq-supervisor" + native.suffix,
+            ),
+            [],
+            {
+                cwd: root,
+                stdio: ["pipe", "pipe", "inherit"],
+                env: {
+                    SystemRoot: process.env.SystemRoot,
+                    PATH: native.windows ? join(process.env.SystemRoot, "System32") : "/usr/bin:/bin",
+                    VERIQ_WORKER: join(root, "missing-worker.ts"),
+                    PLAYWRIGHT_BROWSERS_PATH: join(root, "missing-browser"),
+                    VERIQ_TRUSTED_TESTS: process.env.VERIQ_TRUSTED_TESTS ?? "",
+                },
             },
-        },
-    );
-    t.after(() => supervisor.stdin.end());
-    const done = once(supervisor, "exit");
-    const send = (message) => supervisor.stdin.write(`${JSON.stringify(message)}\n`);
-    const dir = join(root, "attempt");
-    send({
-        type: "PREPARE",
-        attempt_id: randomUUID(),
-        device_id: "release-test",
-        nonce: randomUUID(),
-        fence: 1,
-        script: built.script,
-        data: { title: "OK" },
-        dir,
-    });
-    const messages = [];
-    for await (const line of createInterface({ input: supervisor.stdout })) {
-        const event = JSON.parse(line);
-        messages.push(event);
-        if (event.type === "READY") send({ type: "START", budget_ms: 55000 });
-    }
-    assert.deepEqual(await done, [0, null]);
-    assert.deepEqual(
-        messages.map((m) => m.type),
-        ["READY", "STOPPED"],
-    );
-    const result = messages[1];
-    assert.equal(result.outcome, "PASSED", result.reason);
-    assert.equal(result.proof.drained, true);
+        );
+        t.after(() => supervisor.stdin.end());
+        const done = once(supervisor, "exit");
+        const send = (message) => supervisor.stdin.write(`${JSON.stringify(message)}\n`);
+        const dir = join(root, randomUUID());
+        send({
+            type: "PREPARE",
+            attempt_id: randomUUID(),
+            device_id: "release-test",
+            nonce: randomUUID(),
+            fence: 1,
+            script,
+            data,
+            dir,
+        });
+        const messages = [];
+        for await (const line of createInterface({ input: supervisor.stdout })) {
+            const event = JSON.parse(line);
+            messages.push(event);
+            if (event.type === "READY") {
+                if (secret) assert.equal(event.locationVersion, 1);
+                send({
+                    type: "START",
+                    budget_ms: 55000,
+                    ...(secret ? { editor_secret: secret, location_version: 1 } : {}),
+                });
+            }
+        }
+        assert.deepEqual(await done, [0, null]);
+        assert.deepEqual(
+            messages.map((m) => m.type),
+            ["READY", "STOPPED"],
+        );
+        const result = messages[1];
+        assert.equal(result.outcome, "PASSED", result.reason);
+        assert.equal(result.proof.drained, true);
+        return { result, dir };
+    };
+    const { result } = await run(built.script, { title: "OK" });
     assert.deepEqual(
         result.artifacts.map((e) => e.name),
-        ["screenshot.png", "trace.zip"],
+        ["trace.zip", "screenshot.png"],
     );
+    const managed = await managedFixture(
+        t,
+        join(root, "engines/node/bin/node" + native.suffix),
+        join(root, "engines/packages"),
+    );
+    const observed = await run(managed.script, managed.data, managed.secret);
+    const events = fs
+        .readFileSync(join(observed.dir, "events.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    const summary = events.find((e) => e.type === "CASE_RESULT").result;
+    assert.equal(summary.locations.v, 1);
+    assert.deepEqual(
+        summary.locations.steps.map((s) => s.node),
+        [1, 2],
+    );
+    assert.deepEqual(
+        summary.steps.map((s) => s.status),
+        ["PASSED", "PASSED"],
+    );
+    assert(!JSON.stringify(summary).includes(managed.secret[0].token));
 });

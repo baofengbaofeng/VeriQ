@@ -58,7 +58,7 @@ function visit(node) {
 }
 visit(source);
 if (/@ts-(ignore|nocheck|expect-error)|<reference\s/i.test(input)) reject("Compiler directives are not allowed");
-const file = fileURLToPath(new URL("../../runner-sdk/control-input.ts", import.meta.url));
+const file = fileURLToPath(new URL("../control-input.ts", import.meta.url));
 const src =
     "type Test=(ctx:{page:import('@playwright/test').Page,data:Record<string,any>,expect:typeof import('@playwright/test').expect})=>Promise<void>;\nconst run:Test=" +
     input.slice(entry.modifiers.at(-1).getStart(source)) +

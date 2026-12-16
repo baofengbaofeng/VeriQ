@@ -45,13 +45,21 @@ impl Record {
         Ok(serde_json::from_str(&self.assignment)?)
     }
     pub fn state(&self) -> &'static str {
-        match self.phase.as_str() {
-            "PREPARING" | "ACTIVATED" => "preparing",
-            "RUNNING" => "running",
-            "STOPPING" => "stopping",
-            "SETTLING" => "reconciling",
-            _ => "quarantined",
-        }
+        phase_state(&self.phase)
+    }
+}
+
+pub(crate) fn phase_allows_cancel(phase: &str, released: bool) -> bool {
+    !released && matches!(phase_state(phase), "preparing" | "running")
+}
+
+fn phase_state(phase: &str) -> &'static str {
+    match phase {
+        "PREPARING" | "ACTIVATED" => "preparing",
+        "RUNNING" => "running",
+        "STOPPING" => "stopping",
+        "SETTLING" => "reconciling",
+        _ => "quarantined",
     }
 }
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
@@ -83,7 +91,7 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
-        ensure!((0..=6).contains(&version), "unsupported runtime schema");
+        ensure!((0..=7).contains(&version), "unsupported runtime schema");
         if version < 2 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
@@ -115,6 +123,13 @@ impl Journal {
         if version < 6 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0006_snapshot_epoch/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        if version < 7 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0007_active_slots/state.sql"
             ))
             .execute(&mut *tx)
             .await?;
@@ -254,8 +269,27 @@ impl Journal {
         Ok(())
     }
     pub async fn close(&self, id: Uuid, receipt: Option<&str>) -> Result<()> {
-        ensure!(sqlx::query("UPDATE attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING'")
-          .bind(receipt).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"receipt without verified stop");
+        let mut connection = self.0.acquire().await?;
+        Self::close_on(&mut connection, id, receipt).await
+    }
+    pub(crate) async fn close_on(
+        connection: &mut sqlx::SqliteConnection,
+        id: Uuid,
+        receipt: Option<&str>,
+    ) -> Result<()> {
+        ensure!(
+            sqlx::query(
+                "UPDATE attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP
+             WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL AND receipt IS NULL"
+            )
+            .bind(receipt)
+            .bind(id.to_string())
+            .execute(connection)
+            .await?
+            .rows_affected()
+                == 1,
+            "receipt without verified stop"
+        );
         Ok(())
     }
 }
@@ -264,6 +298,26 @@ impl Journal {
 mod tests {
     use super::*;
     use crate::profile;
+
+    #[test]
+    fn ordinary_cancel_requires_an_active_unreleased_phase() {
+        for phase in [
+            "PREPARING",
+            "ACTIVATED",
+            "RUNNING",
+            "STOPPING",
+            "SETTLING",
+            "CLOSED",
+            "QUARANTINED",
+            "OTHER",
+        ] {
+            assert_eq!(
+                phase_allows_cancel(phase, false),
+                matches!(phase, "PREPARING" | "ACTIVATED" | "RUNNING")
+            );
+            assert!(!phase_allows_cancel(phase, true));
+        }
+    }
     use serde_json::json;
     #[tokio::test]
     async fn full_journal_never_half_reserves_or_loses_the_previous_receipt() -> Result<()> {
@@ -305,12 +359,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v6_upgrade_indexes_all_active_slots_without_weakening_occupancy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let db = Journal::open(&root).await?;
+        sqlx::raw_sql("DROP INDEX IF EXISTS idx_active_slots; PRAGMA user_version=6;
+           INSERT INTO attempt_journal(slot,attempt,assignment,phase,started,terminal,released) VALUES
+             (2,'waiting','{}','SETTLING','now','{}',1),
+             (1,'active','{}','RUNNING','now',NULL,0),
+             (2,'next','{}','RUNNING','now',NULL,0),
+             (1,'old','{}','CLOSED','now',NULL,0);")
+            .execute(&db.0).await?;
+        db.0.close().await;
+        for _ in 0..2 {
+            let db = Journal::open(&root).await?;
+            let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+                .fetch_one(&db.0)
+                .await?;
+            assert_eq!(version, 7);
+            let active = db.active().await?;
+            assert_eq!(active.iter().map(|r| r.slot).collect::<Vec<_>>(), [1, 2, 2]);
+            assert!(
+                active
+                    .iter()
+                    .any(|r| r.released && r.phase == "SETTLING" && r.slot == 2)
+            );
+            assert_eq!(
+                active
+                    .iter()
+                    .filter(|r| !r.released && r.phase == "RUNNING")
+                    .count(),
+                2
+            );
+            let duplicate = sqlx::query(
+                "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started)
+                VALUES(2,'overlap','{}','RUNNING','now')",
+            )
+            .execute(&db.0)
+            .await
+            .unwrap_err();
+            assert!(duplicate.as_database_error().unwrap().is_unique_violation());
+            db.0.close().await;
+            db.1.close().await;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn v3_offline_receipts_migrate_once_and_keep_original_server_identity() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
         let db = Journal::open(&root).await?;
-        sqlx::raw_sql("DROP TABLE snapshot_epoch; DROP INDEX local_cleanup_due;
+        sqlx::raw_sql("DROP INDEX idx_active_slots; DROP TABLE snapshot_epoch; DROP INDEX local_cleanup_due;
            ALTER TABLE attempt_journal DROP COLUMN cleanup_at;
            ALTER TABLE attempt_journal DROP COLUMN cleanup_state;
            DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;

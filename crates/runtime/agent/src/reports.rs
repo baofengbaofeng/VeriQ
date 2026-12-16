@@ -46,7 +46,7 @@ async fn directory(db: &SqlitePool, workspace: Uuid, history: bool, q: &Query) -
     order.push("started DESC,package DESC".into());
     let order = order.join(",");
     let sql=format!("WITH local AS (
-        SELECT o.package,j.started,o.digest,
+        SELECT o.package,j.started,o.digest,j.phase,j.released,
         CASE WHEN j.phase='QUARANTINED' AND ? THEN 'QUARANTINED' WHEN o.report IS NULL THEN 'RUNNING' ELSE 'FINISHED' END AS state,
         CASE WHEN o.receipt IS NULL THEN 'PENDING' ELSE 'COMPLETE' END AS upload,
         json_extract(o.report,'$.outcome') AS outcome
@@ -83,7 +83,13 @@ async fn directory(db: &SqlitePool, workspace: Uuid, history: bool, q: &Query) -
         };
         let started = row.try_get::<&str, _>("started")?;
         items.push(if history {
-            json!({"id":id,"createdAt":started,"state":row.try_get::<&str,_>("state")?,
+            let state = row.try_get::<&str, _>("state")?;
+            let allows_cancel = state == "RUNNING"
+                && crate::journal::phase_allows_cancel(
+                    row.try_get("phase")?,
+                    row.try_get("released")?,
+                );
+            json!({"id":id,"createdAt":started,"state":state,"phaseAllowsCancel":allows_cancel,
           "uploadState":row.try_get::<&str,_>("upload")?,"uploadError":null})
         } else {
             run(
@@ -249,7 +255,7 @@ async fn events(dir: &Path, attempt: Uuid, started: &str, after: u64) -> Result<
     let mut items = vec![];
     let mut total = 0;
     let mut next = after;
-    let mut emit = |kind: &str, state: &Value, step: usize, check: usize, ms: Option<u64>| {
+    let mut emit = |kind: &str, state: &Value, step: &str, check: usize, ms: Option<u64>| {
         total += 1;
         if total <= after || items.len() >= 100 {
             return;
@@ -267,8 +273,8 @@ async fn events(dir: &Path, attempt: Uuid, started: &str, after: u64) -> Result<
         }
         let mut event = json!({"schemaVersion":"1.0","attemptId":attempt,"timestamp":started,
             "type":kind,"sequence":total,"payload":payload,"valuesAvailable":false});
-        if step > 0 {
-            event["stepId"] = json!(format!("step_{step}"));
+        if !step.is_empty() {
+            event["stepId"] = json!(step);
         }
         if check > 0 {
             event["assertionId"] = json!(format!("assertion_{check}"));
@@ -302,31 +308,44 @@ async fn events(dir: &Path, attempt: Uuid, started: &str, after: u64) -> Result<
                 })
                 .unwrap_or("LOG");
             if kind != "CASE_RESULT" {
-                emit(kind, &event["outcome"], 0, 0, None);
+                emit(kind, &event["outcome"], "", 0, None);
                 continue;
             }
             let result = &event["result"];
-            emit(kind, &result["businessOutcome"], 0, 0, None);
+            emit(kind, &result["businessOutcome"], "", 0, None);
             for (idx, step) in result["steps"]
                 .as_array()
                 .context("steps")?
                 .iter()
                 .enumerate()
             {
-                emit(
-                    "STEP_FINISHED",
-                    &step["status"],
-                    idx + 1,
-                    0,
-                    step["durationMs"].as_u64(),
-                );
-                for (check, value) in step["assertions"]
+                let mut emit_step = |id: &str, observed: &Value| -> Result<()> {
+                    emit(
+                        "STEP_FINISHED",
+                        &observed["status"],
+                        id,
+                        0,
+                        observed["durationMs"].as_u64(),
+                    );
+                    for (check, value) in observed["assertions"]
+                        .as_array()
+                        .context("assertions")?
+                        .iter()
+                        .enumerate()
+                    {
+                        emit("ASSERTION_RESULT", value, id, check + 1, None);
+                    }
+                    Ok(())
+                };
+                let id = format!("step_{}", idx + 1);
+                emit_step(&id, step)?;
+                for (i, child) in result["locations"]["steps"][idx]["children"]
                     .as_array()
-                    .context("assertions")?
-                    .iter()
+                    .into_iter()
+                    .flatten()
                     .enumerate()
                 {
-                    emit("ASSERTION_RESULT", value, idx + 1, check + 1, None);
+                    emit_step(&format!("{id}_{}", i + 1), child)?;
                 }
             }
         }

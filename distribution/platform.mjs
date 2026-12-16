@@ -3,24 +3,15 @@ import { strict as assert } from "node:assert";
 import fs from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const hosts = {
-    "linux-x64": ["x86_64-unknown-linux-gnu", "linux64"],
-    "win32-x64": ["x86_64-pc-windows-msvc", "win64"],
-    "darwin-x64": ["x86_64-apple-darwin", "mac-x64"],
-    "darwin-arm64": ["aarch64-apple-darwin", "mac-arm64"],
-};
+import inventory from "./engines.generated.json" with { type: "json" };
 
 export function host(platform = process.platform, arch = process.arch) {
-    const key = platform + "-" + arch;
-    assert(Object.hasOwn(hosts, key), "unsupported package platform");
-    const [target, chrome] = hosts[key];
+    const match = inventory.platforms.find((p) => p.platform === platform && p.nodeArch === arch);
+    assert(match, "unsupported package platform");
     const windows = platform === "win32";
     return {
-        platform,
-        target,
-        chrome,
+        ...match,
         windows,
-        label: key.replace("win32", "windows").replace("darwin", "macos"),
         suffix: windows ? ".exe" : "",
     };
 }

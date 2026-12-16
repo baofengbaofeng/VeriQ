@@ -1,6 +1,7 @@
 import { createConnection, Socket } from "node:net";
 import { DatasetChannel } from "./datasets.ts";
-import { execute, engine } from "./execution.ts";
+import { engine } from "./engine.ts";
+import { execute } from "./execution.ts";
 import { frames, Session, type Event } from "./protocol.ts";
 
 // Independent named pipes avoid having a blocking Windows read prevent START.
@@ -21,6 +22,7 @@ try {
         const command = session.accept(frame);
         switch (command.type) {
             case "HELLO":
+                if (!engine) throw Error("ENGINE_MISMATCH");
                 emit({ type: "READY", pid: process.pid, engine });
                 break;
             case "START":

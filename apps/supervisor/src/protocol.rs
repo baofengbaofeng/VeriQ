@@ -24,6 +24,7 @@ pub enum Command {
     },
     Start {
         editor_secret: Option<Value>,
+        location_version: Option<u8>,
         budget_ms: u64,
         deadline_boot_ms: Option<u64>,
     },

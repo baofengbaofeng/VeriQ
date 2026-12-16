@@ -12,21 +12,93 @@
             "veriq-supervisor",
             "veriq"
         ],
-        "packages": ["compiler", "runner-sdk", "runner-worker"]
+        "packages": ["compiler", "runner-worker"]
     },
     "runtime": {
         "version": "0.1.0",
         "roles": ["veriq-agent", "veriq-supervisor"],
-        "packages": ["runner-worker", "runner-sdk", "compiler"]
+        "packages": ["runner-worker", "compiler"]
     },
     "desktop": {
         "version": "0.1.0",
         "roles": ["veriq-desktop", "veriq-agent", "veriq-supervisor", "veriq"],
-        "packages": ["runner-worker", "runner-sdk", "compiler"]
+        "packages": ["runner-worker", "compiler"]
     },
     "cli": {
         "version": "0.1.0",
         "roles": ["veriq"],
         "packages": []
+    },
+    "runtimeFiles": {
+        "@veriq/compiler": [
+            "package.json",
+            "src/compile.ts",
+            "src/control.mjs",
+            "src/dataset.ts",
+            "src/dependency.ts",
+            "src/diagnostics.ts",
+            "src/editor.mjs",
+            "src/index.ts",
+            "src/validate.ts"
+        ],
+        "@veriq/runner-worker": [
+            "package.json",
+            "src/capture.ts",
+            "src/datasets.ts",
+            "src/downloads.ts",
+            "src/engine.generated.ts",
+            "src/engine.ts",
+            "src/execution.ts",
+            "src/main.ts",
+            "src/protocol.ts",
+            "src/video.ts"
+        ],
+        "@veriq/runner-sdk": [
+            "package.json",
+            "src/assertions/http.ts",
+            "src/assertions/ui.ts",
+            "src/context.ts",
+            "src/controlled-browser.ts",
+            "src/datasets.ts",
+            "src/endpoint-json-reporter.ts",
+            "src/evidence.ts",
+            "src/execute-step.ts",
+            "src/fixtures/auth.ts",
+            "src/fixtures/browser-sso.ts",
+            "src/fixtures/client.ts",
+            "src/fixtures/local.ts",
+            "src/fixtures/sso-boundary.ts",
+            "src/fixtures/sso-lineage.ts",
+            "src/fixtures/sso-response-policy.ts",
+            "src/http.ts",
+            "src/index.ts",
+            "src/managed.d.mts",
+            "src/managed.mjs",
+            "src/observers/events.ts",
+            "src/observers/network.ts",
+            "src/positions.mjs",
+            "src/redaction.d.mts",
+            "src/redaction.mjs",
+            "src/register-case.ts",
+            "src/request-origin.ts",
+            "src/retry-safety.ts"
+        ],
+        "@veriq/contracts": [
+            "package.json",
+            "src/api.generated.ts",
+            "src/attachment-limits.ts",
+            "src/bindings.ts",
+            "src/compiled.ts",
+            "src/dataset.ts",
+            "src/generated/control-v1.ts",
+            "src/index.ts",
+            "src/locators.ts",
+            "src/log-format.ts",
+            "src/origins.ts",
+            "src/required.ts",
+            "src/types.generated.ts",
+            "src/validators.ts",
+            "schemas/platform-v1.schema.json"
+        ]
     }
 }

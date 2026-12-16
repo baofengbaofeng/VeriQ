@@ -56,8 +56,26 @@ pub fn secret(path: &Path) -> Result<String> {
 }
 
 pub fn persist(path: &Path, content: &str) -> Result<()> {
+    persist_with(path, content, |_| Ok(()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    Create,
+    Write,
+    Sync,
+    Rename,
+    Directory,
+}
+
+fn persist_with(
+    path: &Path,
+    content: &str,
+    mut before: impl FnMut(Stage) -> std::io::Result<()>,
+) -> Result<()> {
     let parent = path.parent().context("missing parent")?;
     let temp = parent.join(Uuid::new_v4().to_string());
+    before(Stage::Create)?;
     #[cfg(unix)]
     let mut opts = OpenOptions::new();
     #[cfg(unix)]
@@ -66,10 +84,21 @@ pub fn persist(path: &Path, content: &str) -> Result<()> {
     let mut file = veriq_platform_native::create_private_file(&temp)?;
     #[cfg(unix)]
     let mut file = opts.write(true).create_new(true).open(&temp)?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(temp, path)?;
+    let publish = || -> std::io::Result<()> {
+        before(Stage::Write)?;
+        file.write_all(content.as_bytes())?;
+        before(Stage::Sync)?;
+        file.sync_all()?;
+        drop(file);
+        before(Stage::Rename)?;
+        fs::rename(&temp, path)
+    };
+    // The handle is closed on every return, including early write errors.
+    if let Err(error) = publish() {
+        let _ = fs::remove_file(&temp);
+        return Err(error.into());
+    }
+    before(Stage::Directory)?;
     veriq_platform_native::sync_dir(parent)?;
     Ok(())
 }
@@ -154,4 +183,58 @@ pub fn replace_token(expected: &str, next: &str) -> Result<()> {
         "credential changed outside the coordinator"
     );
     persist(&path, next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn storage_failure_never_unlinks_a_published_report() -> Result<()> {
+        use std::io::ErrorKind::{PermissionDenied, QuotaExceeded, StorageFull};
+        for stage in [
+            Stage::Create,
+            Stage::Write,
+            Stage::Sync,
+            Stage::Rename,
+            Stage::Directory,
+        ] {
+            for kind in [StorageFull, QuotaExceeded, PermissionDenied] {
+                let root = tempfile::tempdir()?;
+                let path = root.path().join("report.json");
+                fs::write(&path, "old")?;
+                let error = persist_with(&path, "new", |at| {
+                    if at == stage {
+                        Err(kind.into())
+                    } else {
+                        Ok(())
+                    }
+                })
+                .unwrap_err();
+                assert_eq!(crate::journal::is_full(&error), kind != PermissionDenied);
+                assert_eq!(
+                    fs::read_to_string(&path)?,
+                    if stage == Stage::Directory {
+                        "new"
+                    } else {
+                        "old"
+                    }
+                );
+                assert_eq!(fs::read_dir(root.path())?.count(), 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_rename_cleans_only_its_temporary_file() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("destination");
+        fs::create_dir(&path)?;
+        let other = root.path().join(Uuid::new_v4().to_string());
+        fs::write(&other, "untouched")?;
+        assert!(persist(&path, "data").is_err());
+        assert_eq!(fs::read_to_string(&other)?, "untouched");
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        Ok(())
+    }
 }

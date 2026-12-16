@@ -1,6 +1,7 @@
 {
     "name": "@veriq/compiler",
     "dependencies": {
+        "@playwright/test": "1.65.0",
         "@veriq/contracts": "workspace:*",
         "ajv": "8.18.0",
         "ajv-formats": "3.0.1",

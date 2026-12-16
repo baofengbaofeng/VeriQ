@@ -1,3 +1,4 @@
+import { ProtectedStrings } from "@veriq/runner-sdk/redaction";
 import type { BrowserContext } from "@playwright/test";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -5,12 +6,28 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const restricted =
     /^(?:proxy-authorization|authorization|cookie|cookies|set-cookie|password|secret|client_secret|token|access_token|refresh_token|api[-_]?key|x-api-key|cleanupToken|x-veriq-.*-token)$/iu;
+const traceKeys = new Set([
+    "type",
+    "version",
+    "callId",
+    "startTime",
+    "endTime",
+    "method",
+    "params",
+    "result",
+    "snapshot",
+    "time",
+    "class",
+    "pageId",
+    "error",
+    "metadata",
+]);
 const mask = "[REDACTED]";
 
 /** Only the sanitized archive is eligible for Supervisor collection. */
 export class Capture {
     private readonly context: BrowserContext;
-    private readonly values = new Set<string>();
+    private readonly values = new ProtectedStrings();
     private started = false;
     private stopped = false;
     private readonly path = resolve("tmp/recording.zip");
@@ -22,8 +39,6 @@ export class Capture {
     protect(value: unknown): void {
         if (typeof value === "string" && value) {
             this.values.add(value);
-            this.values.add(encodeURIComponent(value));
-            this.values.add(Buffer.from(value).toString("base64"));
         } else if (value && typeof value === "object") {
             if (
                 "cookies" in value &&
@@ -60,21 +75,24 @@ export class Capture {
         }
     }
 
-    private clean(value: unknown): unknown {
+    private clean(value: unknown, fixed?: ReadonlySet<string>): unknown {
         if (typeof value === "string") {
-            let text = value.replace(
+            const text = value.replace(
                 /([?&](?:token|access_token|api_key|key|password|secret)=)[^&\s]*/giu,
                 "$1" + mask,
             );
-            for (const secret of this.values) text = text.replaceAll(secret, mask);
-            return text;
+            return this.values.redact(text);
         }
         if (!value || typeof value !== "object") return value;
         if (Array.isArray(value)) return value.map((v) => this.clean(v));
+        if (this.values.sensitiveKeys(value, fixed)) {
+            if (fixed) throw Error("UNSAFE_TRACE_RECORD");
+            return mask;
+        }
         const named = "name" in value && typeof value.name === "string" && restricted.test(value.name);
         return Object.fromEntries(
             Object.entries(value).map(([k, v]) => [
-                this.values.has(k) ? mask : k,
+                k,
                 restricted.test(k) || (named && k === "value") ? mask : this.clean(v),
             ]),
         );
@@ -89,19 +107,22 @@ export class Capture {
                     files[name] = strToU8(
                         strFromU8(bytes)
                             .split("\n")
-                            .map((line) => (line ? JSON.stringify(this.clean(JSON.parse(line))) : ""))
+                            .map((line) => (line ? JSON.stringify(this.clean(JSON.parse(line), traceKeys)) : ""))
                             .join("\n"),
                     );
                 } else if (name.startsWith("resources/")) {
                     const text = strFromU8(bytes);
+                    let value: unknown;
                     try {
-                        const value = JSON.parse(text);
-                        const cleaned = this.clean(value);
-                        if (JSON.stringify(value) !== JSON.stringify(cleaned))
-                            files[name] = strToU8(JSON.stringify(cleaned));
-                    } catch {
+                        value = JSON.parse(text);
+                    } catch (error) {
+                        if (!(error instanceof SyntaxError)) throw error;
                         if (this.clean(text) !== text) delete files[name];
+                        continue;
                     }
+                    // Re-encode even unchanged objects. Duplicate keys discarded by JSON.parse
+                    // can otherwise retain protected bytes in the original resource.
+                    files[name] = strToU8(JSON.stringify(this.clean(value)));
                 }
             }
             if (result) files["resources/veriq-case-result.json"] = strToU8(JSON.stringify(this.clean(result)));

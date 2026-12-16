@@ -68,12 +68,12 @@ async fn cancel(
     let a = record.assignment()?;
     ensure!(
         record.package == Some(a.job_id.to_string())
-            && !record.released
             && !target.is_nil()
             && if startup {
-                a.attempt_id == target && record.state() == "preparing"
+                !record.released && a.attempt_id == target && record.state() == "preparing"
             } else {
-                a.job_id == target && matches!(record.state(), "preparing" | "running")
+                a.job_id == target
+                    && crate::journal::phase_allows_cancel(&record.phase, record.released)
             },
         "stale cancellation"
     );
@@ -209,6 +209,163 @@ mod tests {
             json!({"payload":payload,"signature":hex::encode(pair.sign(payload.as_bytes()))});
         profile::persist(&file, &envelope.to_string())?;
         Ok(digest(payload))
+    }
+
+    #[tokio::test]
+    async fn full_export_backs_off_one_attempt_without_shortening_the_claim_delay() -> Result<()> {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let rt = runtime(root, "https://example.org".into()).await?;
+        let workspace = Uuid::new_v4();
+        let now = Instant::now();
+        let mut owner = Coordinator {
+            snapshots: crate::ipc::Versions::open(&rt.db).await?,
+            inventory: json!({}),
+            rt: rt.clone(),
+            workspace,
+            user: "local".into(),
+            binding: String::new(),
+            settings: crate::Settings {
+                revision: 1,
+                limit: 2,
+                dynamic: false,
+                memory: 1024,
+                disk: 512,
+                transfers: 1,
+            },
+            paused: false,
+            metrics: Default::default(),
+            sampled: now,
+            usage: Default::default(),
+            pressure: Default::default(),
+            executing: Default::default(),
+            settling: Default::default(),
+            retry: Default::default(),
+            in_flight: None,
+            next_claim: now,
+            disk_retry: None,
+            idle_backoff: 1,
+            journal_empty: false,
+            presence: None,
+            rotation: None,
+            awaiting_confirmation: false,
+            next_presence: now,
+            last_seen: now,
+            quota: 2,
+            offline_upload: None,
+            pruning: None,
+        };
+        let mut ids = vec![];
+        for slot in 1..=2 {
+            let package = Uuid::new_v4();
+            let hash = sign(&rt, workspace, package, json!({}))?;
+            let (p, hash) = load(&rt, workspace, "local", package, &hash).await?;
+            let (a, _) = enqueue(&rt.db, slot, p, hash).await?;
+            let proof = if slot == 1 {
+                "x".repeat(262144)
+            } else {
+                "valid".into()
+            };
+            rt.db
+                .stopped(a.attempt_id, &json!({"proof":proof,"outcome":"CANCELLED"}))
+                .await?;
+            std::fs::create_dir_all(profile::dir(&rt.root, a.attempt_id))?;
+            ids.push(a.attempt_id);
+        }
+        let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+            .fetch_one(&rt.db.0)
+            .await?;
+        sqlx::query(&format!("PRAGMA max_page_count={}", pages + 4))
+            .execute(&rt.db.0)
+            .await?;
+        owner.supervise().await?;
+        let pending = rt.db.active().await?;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].assignment()?.attempt_id, ids[0]);
+        let until = owner.retry[&ids[0]];
+        assert!(until >= now + Duration::from_secs(30));
+        assert_eq!(owner.disk_retry, Some(until));
+        owner.in_flight = Some((
+            "request".into(),
+            tokio::spawn(async { anyhow::bail!("claim unavailable") }),
+        ));
+        while !owner.in_flight.as_ref().unwrap().1.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        owner.poll_claim().await?;
+        assert!(owner.next_claim >= until);
+        sqlx::query("PRAGMA max_page_count=100000")
+            .execute(&rt.db.0)
+            .await?;
+        owner.supervise().await?;
+        assert_eq!(rt.db.active().await?.len(), 1);
+        owner.retry.insert(ids[0], now);
+        owner.supervise().await?;
+        assert!(rt.db.active().await?.is_empty());
+        assert!(owner.executing.is_empty() && owner.settling.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_close_keeps_the_durable_file_and_rolls_back_the_queue() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let rt = runtime(root, "https://example.org".into()).await?;
+        let workspace = Uuid::new_v4();
+        let package = Uuid::new_v4();
+        let hash = sign(&rt, workspace, package, json!({}))?;
+        let (p, hash) = load(&rt, workspace, "local", package, &hash).await?;
+        let (a, _) = enqueue(&rt.db, 1, p, hash).await?;
+        let attempt = a.attempt_id;
+        let directory = profile::dir(&rt.root, attempt);
+        std::fs::create_dir_all(&directory)?;
+        let file = directory.join("report.json");
+        rt.db
+            .stopped(attempt, &json!({"proof":{},"outcome":"CANCELLED"}))
+            .await?;
+        let record = rt.db.active().await?.pop().unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_close BEFORE UPDATE OF phase ON attempt_journal
+            BEGIN SELECT RAISE(ABORT, 'stop'); END",
+        )
+        .execute(&rt.db.0)
+        .await?;
+        let export = || super::super::export(&rt, &a, &record);
+        assert!(export().await.is_err());
+        let report = std::fs::read_to_string(&file)?;
+        let queued: Option<String> = sqlx::query_scalar("SELECT report FROM offline_queue")
+            .fetch_one(&rt.db.1)
+            .await?;
+        assert!(queued.is_none());
+        sqlx::query("DROP TRIGGER reject_close")
+            .execute(&rt.db.0)
+            .await?;
+        std::fs::write(&file, "conflict")?;
+        assert!(export().await.is_err());
+        assert_eq!(std::fs::read_to_string(&file)?, "conflict");
+        std::fs::write(&file, &report)?;
+        let receipt = Uuid::new_v4().to_string();
+        sqlx::query("UPDATE offline_queue SET report=?, receipt=?")
+            .bind(&report)
+            .bind(&receipt)
+            .execute(&rt.db.0)
+            .await?;
+        assert!(export().await.is_err());
+        sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+            .bind(attempt.to_string())
+            .bind(&receipt)
+            .execute(&rt.db.0)
+            .await?;
+        assert!(export().await?);
+        assert!(rt.db.active().await?.is_empty());
+        let saved: (String, String) = sqlx::query_as("SELECT report,receipt FROM offline_queue")
+            .fetch_one(&rt.db.1)
+            .await?;
+        assert_eq!(saved, (report, receipt));
+        Ok(())
     }
 
     #[tokio::test]

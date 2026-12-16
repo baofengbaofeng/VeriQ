@@ -3,6 +3,7 @@
  * capability: and forbids writing raw local paths into ordinary reports (evidence) (evidence).
  */
 
+import { ProtectedStrings } from "./redaction.mjs";
 import type { BrowserContext, Page } from "@playwright/test";
 import { validateSchema, type JsonValue } from "@veriq/contracts";
 import { mkdir, chmod } from "node:fs/promises";
@@ -29,7 +30,7 @@ export interface RestrictedEvidence {
  */
 export class EvidencePolicy {
     constructor(private readonly datasetProtected = false) {}
-    private readonly values = new Set<string>();
+    private readonly values = new ProtectedStrings();
     /**
      * Public method protect registers sensitive strings: redacted during later projection: prevents secrets from
      * entering ordinary events (protect), describing protect's dedicated behavior in evidence.
@@ -37,8 +38,6 @@ export class EvidencePolicy {
     protect(value: JsonValue): void {
         if (typeof value === "string" && value) {
             this.values.add(value);
-            this.values.add(encodeURIComponent(value));
-            this.values.add(Buffer.from(value).toString("base64"));
         } else if (Array.isArray(value))
             value.forEach((v) => {
                 this.protect(v);
@@ -50,17 +49,13 @@ export class EvidencePolicy {
     }
     readonly redact = (value: JsonValue): JsonValue => {
         if (typeof value === "string") {
-            let output = value;
-            for (const secret of [...this.values].sort((a, b) => b.length - a.length))
-                output = output.replaceAll(secret, "[REDACTED]");
-            return output;
+            return this.values.redact(value);
         }
         if (Array.isArray(value)) return value.map(this.redact);
         if (value && typeof value === "object") {
             // Keys of dynamic objects may also contain credentials; after a protected value is found, mask the whole
             // object to avoid per-key replacement creating duplicate keys and overwriting data.
-            if (Object.keys(value).some((key) => [...this.values].some((secret) => key.includes(secret))))
-                return "[REDACTED]";
+            if (this.values.sensitiveKeys(value)) return "[REDACTED]";
             const restricted = value.sensitivity === "CREDENTIAL_RESTRICTED" || value.kind === "download";
             return Object.fromEntries(
                 Object.entries(value)

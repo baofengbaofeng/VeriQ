@@ -1,5 +1,6 @@
 // The distribution ships TypeScript workspace sources and no development loader.
 // Resolve relative .js imports only in the runner SDK and contract source trees.
+import { locations } from "./positions.mjs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { readFileSync } from "node:fs";
 const roots = [new URL("./", import.meta.url).href, new URL("./", import.meta.resolve("@veriq/contracts")).href];
@@ -93,6 +94,10 @@ export async function run(page, artifact, message, readHttpDataset, capture) {
             durationMs: Math.min(4294967295, Math.max(0, Math.round(step.durationMs))),
             assertions,
         });
+    }
+    if (message.locationVersion === 1) {
+        const positions = locations(plan, result.steps, summary.truncated);
+        if (positions) summary.locations = positions;
     }
     const outcome = result.outcome === "PASSED" || result.outcome === "FAILED" ? result.outcome : "ERROR";
     return { outcome, summary, result };

@@ -9,6 +9,7 @@ use std::{
     process::Stdio,
     time::Duration,
 };
+use veriq_worker_contract::engine;
 
 fn cache() -> Option<PathBuf> {
     if let Some(engines) = veriq_platform_native::installation::engines() {
@@ -49,28 +50,9 @@ fn binaries() -> (bool, bool) {
     let Some(cache) = cache() else {
         return (false, false);
     };
-    let (shell, headed) = match (env::consts::OS, env::consts::ARCH) {
-        ("linux", "x86_64") => (
-            "chrome-headless-shell-linux64/chrome-headless-shell",
-            "chrome-linux64/chrome",
-        ),
-        ("windows", "x86_64") => (
-            "chrome-headless-shell-win64/chrome-headless-shell.exe",
-            "chrome-win64/chrome.exe",
-        ),
-        ("macos", "x86_64") => (
-            "chrome-headless-shell-mac-x64/chrome-headless-shell",
-            "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-        ),
-        ("macos", "aarch64") => (
-            "chrome-headless-shell-mac-arm64/chrome-headless-shell",
-            "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-        ),
-        _ => return (false, false),
-    };
     (
-        executable(&cache.join("chromium_headless_shell-1254").join(shell)),
-        executable(&cache.join("chromium-1254").join(headed)),
+        executable(&cache.join(engine::NATIVE.shell)),
+        executable(&cache.join(engine::NATIVE.headed)),
     )
 }
 fn version(output: &[u8]) -> Option<&str> {
@@ -117,12 +99,14 @@ pub async fn inspect(db: &Journal, supervisor: &Path) -> Result<Value> {
         || ["DISPLAY", "WAYLAND_DISPLAY"]
             .iter()
             .any(|key| env::var_os(key).is_some_and(|v| !v.is_empty()));
-    let compatible = node.as_deref().is_some_and(|v| v.starts_with("24."));
+    let compatible = node
+        .as_deref()
+        .is_some_and(|v| v.split('.').next() == Some(engine::NODE));
     Ok(
         json!({"pid":std::process::id(),"agentVersion":env!("CARGO_PKG_VERSION"),"engineId":ENGINE,
         "node":node,"nodeCompatible":compatible,"supervisorPresent":executable(supervisor),
         "historyCount":history,"headlessBinary":shell,"headedBinary":headed,"display":display,
-        "browserRevision":1254,"platform":env::consts::OS,"arch":env::consts::ARCH}),
+        "browserRevision":engine::CHROMIUM,"platform":env::consts::OS,"arch":env::consts::ARCH}),
     )
 }
 
@@ -212,8 +196,8 @@ async fn probe(headless: bool) -> bool {
     cmd.arg("-e").arg(r#"
 const {chromium}=require('node:module').createRequire(process.argv[1])('@playwright/test');
 (async()=>{const b=await chromium.launch({headless:process.argv[2]==='1',chromiumSandbox:process.env.VERIQ_TRUSTED_TESTS!=='1',timeout:4500});
-try{const p=await b.newPage(); await p.setContent('<title>VeriQ</title>'); if(await p.title()!=='VeriQ'||!b.version().startsWith('158.'))process.exitCode=1}finally{await b.close()}})().catch(()=>process.exitCode=1)
-"#).arg(worker).arg(if headless{"1"}else{"0"});
+try{const p=await b.newPage(); await p.setContent('<title>VeriQ</title>'); if(await p.title()!=='VeriQ'||b.version()!==process.argv[3])process.exitCode=1}finally{await b.close()}})().catch(()=>process.exitCode=1)
+"#).arg(worker).arg(if headless{"1"}else{"0"}).arg(engine::BROWSER_VERSION);
     matches!(tokio::time::timeout(Duration::from_secs(8),cmd.status()).await,Ok(Ok(s)) if s.success())
 }
 #[cfg(test)]

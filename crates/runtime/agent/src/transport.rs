@@ -83,6 +83,7 @@ pub struct Assignment {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reply {
+    pub location_version: Option<u8>,
     pub phase: String,
     pub capacity: String,
     pub cancel: bool,
@@ -469,6 +470,12 @@ impl Api {
         if !a.lease_token.is_empty() {
             body["leaseToken"] = json!(a.lease_token);
         }
+        if op == "events" && body["event"]["type"] == "CASE_RESULT" {
+            ensure!(
+                serde_json::to_vec(&body)?.len() <= 262144,
+                "oversize CASE_RESULT"
+            );
+        }
         let req = self
             .control
             .post(self.path(&format!("attempts/{}/{op}", a.attempt_id)))
@@ -569,6 +576,7 @@ mod tests {
     #[test]
     fn lease_uses_request_start_and_a_capped_server_delta() {
         let mut reply = Reply {
+            location_version: None,
             phase: "ACTIVATED".into(),
             capacity: "HELD".to_owned(),
             cancel: false,

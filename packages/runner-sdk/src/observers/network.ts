@@ -220,7 +220,8 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
     };
     function captureRequest(address: string, data: Exchange["request"]) {
         const url = new URL(address);
-        if (disposed || (fixedEnd !== undefined && Date.now() > fixedEnd)) return;
+        const now = Date.now();
+        if (disposed || (fixedEnd !== undefined && now > Math.min(timeout, fixedEnd))) return;
         if (
             url.origin !== new URL(ctx.apiBaseURL).origin ||
             !isAllowedOrigin(ctx.allowedOrigins, url.origin) ||
@@ -232,11 +233,11 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
             return;
         const record: (typeof records)[number] = {
             data,
-            at: Date.now(),
+            at: now,
             id: randomUUID(),
         };
         records.push(record);
-        last = Date.now();
+        last = now;
         notify();
         return record;
     }
@@ -333,8 +334,9 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
                     fixedEnd ??
                     Math.max(settled, last) +
                         (spec.window?.mode === "UNTIL_ACTION_SETTLED" ? (spec.window.quietMs ?? 500) : 500);
-                if (Date.now() >= end) break;
-                if (Date.now() >= timeout) throw new Error("NETWORK_TIMEOUT");
+                const now = Date.now();
+                if (now >= end && (fixedEnd === undefined || end <= timeout)) break;
+                if (now >= timeout) throw new Error("NETWORK_TIMEOUT");
                 await changed(Math.min(end, timeout));
             }
             check();

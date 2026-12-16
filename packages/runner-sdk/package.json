@@ -19,7 +19,9 @@
     "type": "module",
     "license": "AGPL-3.0-only",
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./managed": "./src/managed.mjs",
+        "./redaction": "./src/redaction.mjs"
     },
     "scripts": {
         "test": "vitest run --maxWorkers=2",

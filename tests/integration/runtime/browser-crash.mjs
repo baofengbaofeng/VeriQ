@@ -1,5 +1,6 @@
 // Opt in with VERIQ_TEST_DEVICE_SLOTS=2 on an isolated Linux host that can run
 // both browsers at once. Only signal the pinned browser of this test's own child.
+import inventory from "../../../distribution/engines.generated.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -12,9 +13,8 @@ export async function browserCrash({ api, root, agent, profile, device, poll }) 
     const bin = await realpath(
         join(
             process.env.PLAYWRIGHT_BROWSERS_PATH,
-            "chromium_headless_shell-1254",
-            "chrome-headless-shell-linux64",
-            "chrome-headless-shell",
+            "chromium_headless_shell-" + inventory.chromium,
+            inventory.platforms.find((p) => p.platform === "linux" && p.nodeArch === process.arch).shell,
         ),
     );
     const pending = new Map();

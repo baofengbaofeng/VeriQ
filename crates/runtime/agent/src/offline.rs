@@ -191,25 +191,74 @@ async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(A
 
 pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<bool> {
     let id = a.attempt_id.to_string();
-    let hash: Option<String> =
-        sqlx::query_scalar("SELECT digest FROM offline_queue WHERE attempt=?")
-            .bind(&id)
-            .fetch_optional(&rt.db.0)
-            .await?;
-    let Some(hash) = hash else { return Ok(false) };
+    let Some(package) = record.package.as_ref() else {
+        return Ok(false);
+    };
+    ensure!(package == &a.job_id.to_string(), "offline package mismatch");
+    let (hash, previous, uploaded, accepted): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT o.digest,o.report,o.receipt,r.receipt FROM offline_queue o
+            LEFT JOIN offline_receipts r ON r.attempt=o.attempt AND r.deleted=0
+            WHERE o.attempt=? AND o.package=? AND o.deleted=0",
+    )
+    .bind(&id)
+    .bind(package)
+    .fetch_one(&rt.db.0)
+    .await?;
     let terminal: Value =
         serde_json::from_str(record.terminal.as_deref().context("missing terminal")?)?;
     let report=json!({"packageId":a.job_id,"attemptId":id,"proof":terminal["proof"],"outcome":terminal["outcome"],
         "manifest":{"source":"OFFLINE","packageSha256":hash,"scriptSha256":a.sha256,"reason":terminal["reason"],"artifacts":terminal["artifacts"]}}).to_string();
-    let file = profile::dir(&rt.root, a.attempt_id).join("report.json");
+    ensure!(
+        previous.as_ref().is_none_or(|saved| saved == &report)
+            && uploaded
+                .as_ref()
+                .is_none_or(|receipt| Some(receipt) == accepted.as_ref())
+            && accepted
+                .as_ref()
+                .is_none_or(|receipt| previous.is_some() && Uuid::parse_str(receipt).is_ok()),
+        "offline report or receipt mismatch"
+    );
+    let directory = profile::dir(&rt.root, a.attempt_id);
     let output = report.clone();
-    tokio::task::spawn_blocking(move || profile::persist(&file, &output)).await??;
-    sqlx::query("UPDATE offline_queue SET report=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?")
-        .bind(report)
-        .bind(id)
-        .execute(&rt.db.0)
-        .await?;
-    rt.db.close(a.attempt_id, Some("LOCAL_EXPORT")).await?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let file = directory.join("report.json");
+        match file.symlink_metadata() {
+            Ok(meta) => {
+                ensure!(
+                    meta.is_file()
+                        && meta.len() == output.len() as u64
+                        && fs::read_to_string(file)? == output,
+                    "offline file mismatch"
+                );
+                veriq_platform_native::sync_dir(&directory)?;
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                profile::persist(&file, &output)
+            }
+            Err(error) => Err(error.into()),
+        }
+    })
+    .await??;
+    let mut tx = rt.db.0.begin().await?;
+    // Existing queue rows may already have server acknowledgments. Only fill missing data.
+    if previous.is_none() {
+        ensure!(sqlx::query("UPDATE offline_queue SET report=?,updated_at=CURRENT_TIMESTAMP
+            WHERE attempt=? AND package=? AND digest=? AND report IS NULL AND receipt IS NULL AND deleted=0")
+            .bind(report)
+            .bind(id)
+            .bind(package)
+            .bind(hash)
+            .execute(&mut *tx)
+            .await?.rows_affected()==1, "offline queue changed");
+    }
+    Journal::close_on(&mut tx, a.attempt_id, Some("LOCAL_EXPORT")).await?;
+    tx.commit().await?;
     Ok(true)
 }
 
@@ -219,7 +268,7 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
         "SELECT o.id,o.report,j.assignment,r.receipt FROM offline_queue o
          JOIN attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
          LEFT JOIN offline_receipts r ON r.attempt=o.attempt
-         WHERE o.deleted=0 AND o.report IS NOT NULL AND o.receipt IS NULL
+         WHERE j.phase='CLOSED' AND o.deleted=0 AND o.report IS NOT NULL AND o.receipt IS NULL
          AND (?1 IS NULL OR o.package=?1)
          ORDER BY o.updated_at,o.id LIMIT 1",
     )

@@ -42,6 +42,8 @@ export function actualDistribution(root: string): EngineDistribution {
             }),
         );
     program.emit();
+    for (const file of ["redaction.mjs", "redaction.d.mts"])
+        cpSync(join(packages, "runner-sdk/src", file), join(built, "runner-sdk/src", file));
     const collected = new Map<string, { dir: string; pkg: Record<string, unknown> }>();
     function collect(name: string, from: string) {
         if (collected.has(name)) return;
@@ -69,7 +71,7 @@ export function actualDistribution(root: string): EngineDistribution {
                         ".": { types: "./src/index.d.ts", default: "./src/index.js" },
                         ...(local === "contracts"
                             ? { "./required": { types: "./src/required.d.ts", default: "./src/required.js" } }
-                            : {}),
+                            : { "./redaction": "./src/redaction.mjs" }),
                     },
                     dependencies,
                 }),

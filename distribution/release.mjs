@@ -12,7 +12,8 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const root = resolve(import.meta.dirname, "..");
-const productMap = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
+import inventory from "./engines.generated.json" with { type: "json" };
+const { runtimeFiles, ...productMap } = JSON.parse(fs.readFileSync(join(root, "distribution/products.json")));
 const supplementalNotices = JSON.parse(fs.readFileSync(join(root, "distribution/licenses/supplements.json")));
 const { target, suffix } = native;
 const optionNames = [
@@ -153,12 +154,12 @@ function collect(dir, base = dir) {
             continue;
         }
         const name = portable(relative(base, path));
-        if (
-            native.platform === "darwin" &&
-            entry.isSymbolicLink() &&
-            /^engines\/browsers\/chromium-1254\//.test(name)
-        ) {
-            files.push({ path: name, link: browserLink(path, join(base, "engines/browsers/chromium-1254")) });
+        if (native.platform === "darwin" && entry.isSymbolicLink()) {
+            const folder = [inventory.chromium, ...inventory.historicalChromium]
+                .map((r) => "engines/browsers/chromium-" + r)
+                .find((folder) => name.startsWith(folder + "/"));
+            assert(folder, "unapproved browser framework");
+            files.push({ path: name, link: browserLink(path, join(base, folder)) });
             continue;
         }
         assert(entry.isFile(), "links and devices are forbidden");
@@ -239,7 +240,7 @@ function cargoInventory(manifest, roles, stage, components) {
 // Materialize each production package from the resolved pnpm links. The
 // flattened graph is allowed only when each name resolves to one exact version.
 // Imported TypeScript workspace entry points stay outside node_modules.
-function javascript(packages, stage, components) {
+export function javascript(packages, stage, components) {
     const seen = new Map();
     const engines = join(stage, "engines");
     function visit(dir, dest) {
@@ -250,7 +251,15 @@ function javascript(packages, stage, components) {
             return;
         }
         seen.set(pkg.name, pkg.version);
-        tree(source, dest, ["node_modules", ".git", "coverage", ".cache"]);
+        if (pkg.name.startsWith("@veriq/")) {
+            assert(Object.hasOwn(runtimeFiles, pkg.name), "unlisted package " + pkg.name);
+            for (const file of runtimeFiles[pkg.name]) {
+                const from = join(source, file);
+                assert.equal(portable(relative(source, from)), file);
+                assert(!file.split("/").includes("..") && fs.realpathSync(from) === from, "unexpected runtime path");
+                copy(from, join(dest, file));
+            }
+        } else tree(source, dest, ["node_modules", ".git", "coverage", ".cache"]);
         const licenseDir = join(stage, "licenses", "npm", `${pkg.name}-${pkg.version}`);
         const ref = `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version}`;
         notices(source, licenseDir, ref);
@@ -266,10 +275,10 @@ function javascript(packages, stage, components) {
         }
     }
     for (const name of packages) visit(join(root, "packages", name), join(engines, "packages", name));
-    assert.equal(seen.get("@playwright/test")?.split(".")[0], "1");
-    assert.equal(seen.get("playwright-core")?.split(".")[0], "1");
+    for (const name of ["@playwright/test", "playwright", "playwright-core"])
+        assert.equal(seen.get(name), inventory.playwright);
     assert.equal(seen.get("typescript")?.split(".")[0], "5");
-    assert.equal(process.versions.node.split(".")[0], "24");
+    assert.equal(process.versions.node.split(".")[0], String(inventory.node));
     const node = join(engines, "node/bin/node" + suffix);
     copy(fs.realpathSync(process.execPath), node, 0o755);
     // Use the notices from the actual Node distribution when packaging another 24.x build.
@@ -292,7 +301,16 @@ function javascript(packages, stage, components) {
     // The protected worker must resolve the packaged SDK and the contract
     // types without a development loader or access to the source checkout.
     if (packages.includes("runner-worker")) {
-        run(node, ["engines/packages/runner-sdk/src/managed.mjs"], { cwd: stage, env: {}, timeout: 30000 });
+        const probe = `import {installed} from "./engine.ts";
+            import "./execution.ts";
+            if(!installed(true)) throw Error("worker engine mismatch");
+            const {run}=await import("@veriq/runner-sdk/managed");
+            if(typeof run!=="function") throw Error("managed SDK missing");`;
+        run(node, ["--input-type=module", "-e", probe], {
+            cwd: join(engines, "packages/runner-worker/src"),
+            env: {},
+            timeout: 30000,
+        });
     }
     // Resolution is exercised in the staging root without NODE_PATH or source links.
     const sample = "export default async function test({page,data,expect}) { expect(1).toBe(1); }";
@@ -352,37 +370,16 @@ function javascript(packages, stage, components) {
 function browsers(stage, components, headed) {
     const base = opts.browsers ?? process.env.PLAYWRIGHT_BROWSERS_PATH;
     assert(base, "--browsers or PLAYWRIGHT_BROWSERS_PATH is required");
-    const inventory = read(join(stage, "engines/node_modules/playwright-core/browsers.json"));
-    for (const [name, revision, folder, binary] of [
-        [
-            "chromium-headless-shell",
-            "1254",
-            "chromium_headless_shell-1254",
-            `chrome-headless-shell-${native.chrome}/chrome-headless-shell${suffix}`,
-        ],
-        [
-            "ffmpeg",
-            "1013",
-            "ffmpeg-1013",
-            native.windows ? "ffmpeg-win64.exe" : native.platform === "darwin" ? "ffmpeg-mac" : "ffmpeg-linux",
-        ],
-        ...(headed
-            ? [
-                  [
-                      "chromium",
-                      "1254",
-                      "chromium-1254",
-                      `chrome-${native.chrome}/` +
-                          (native.platform === "darwin"
-                              ? "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-                              : "chrome" + suffix),
-                  ],
-              ]
-            : []),
+    const builds = read(join(stage, "engines/node_modules/playwright-core/browsers.json"));
+    const revision = String(inventory.chromium);
+    for (const [name, pin, folder, binary] of [
+        ["chromium-headless-shell", revision, "chromium_headless_shell-" + revision, native.shell],
+        ["ffmpeg", String(inventory.ffmpeg), "ffmpeg-" + inventory.ffmpeg, native.ffmpeg],
+        ...(headed ? [["chromium", revision, "chromium-" + revision, native.headed]] : []),
     ]) {
-        const record = inventory.browsers.find((b) => b.name === name);
-        assert.equal(record.revision, revision);
-        if (name.startsWith("chromium")) assert.equal(record.browserVersion.split(".")[0], "158");
+        const record = builds.browsers.find((b) => b.name === name);
+        assert.equal(record.revision, pin);
+        if (name.startsWith("chromium")) assert.equal(record.browserVersion, inventory.browserVersion);
         const source = fs.realpathSync(join(base, folder));
         assert(fs.statSync(join(source, binary)).isFile(), "missing pinned engine executable " + binary);
         tree(
@@ -399,10 +396,10 @@ function browsers(stage, components, headed) {
             if (fs.existsSync(join(dir, "ABOUT"))) copy(join(dir, "ABOUT"), join(licenseDir, "ABOUT"));
             if (name === "chromium" && native.platform === "darwin") notices(join(dir, "../Resources"), licenseDir);
         }
-        components.set(`pkg:generic/${name}@${revision}`, {
+        components.set(`pkg:generic/${name}@${pin}`, {
             type: "application",
             name,
-            version: record.browserVersion ?? revision,
+            version: record.browserVersion ?? pin,
             license: "NOASSERTION",
             licenseFiles: fs.existsSync(licenseDir) ? `licenses/${name}` : null,
         });
@@ -427,7 +424,14 @@ function stageProduct(product, stage) {
     const bin = resolve(opts.bin ?? "target/release");
     // A verified installation can manage later signed candidates without the source checkout.
     // The incoming release still needs its own trusted version inventory for upgrades.
-    for (const name of ["release.mjs", "platform.mjs", "lifecycle.mjs", "products.json", "licenses/supplements.json"]) {
+    for (const name of [
+        "release.mjs",
+        "platform.mjs",
+        "lifecycle.mjs",
+        "engines.generated.json",
+        "products.json",
+        "licenses/supplements.json",
+    ]) {
         copy(join(root, "distribution", name), join(stage, "distribution", name));
     }
     copy(join(root, "LICENSE"), join(stage, "LICENSE"));
@@ -611,30 +615,32 @@ function build(work) {
     for (const suffix of [".sha256", ".sig", ""]) copy(path + suffix, join(opts.out, basename(path) + suffix));
 }
 
-if (["install", "upgrade", "rollback", "uninstall"].includes(command)) {
-    manage({
-        command,
-        opts,
-        productMap,
-        target,
-        digest,
-        collect,
-        verify: (stage, path) =>
-            checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), stage, path),
-    });
-    process.exit(0);
-}
-const destination = command === "verify" ? opts.out : opts.verified;
-const parent = destination ? dirname(resolve(destination)) : tmpdir();
-const work = fs.mkdtempSync(join(parent, "veriq-release-"));
-try {
-    if (command === "build" && opts.out && opts.key) build(work);
-    else if (command === "verify" && opts.archive && opts.key) {
-        checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), work, destination);
-    } else
-        throw Error(
-            "Use build --product PRODUCT --out DIR --key PRIVATE.pem or verify --archive FILE --key PUBLIC.pem",
-        );
-} finally {
-    fs.rmSync(work, { recursive: true, force: true });
+if (import.meta.main) {
+    if (["install", "upgrade", "rollback", "uninstall"].includes(command)) {
+        manage({
+            command,
+            opts,
+            productMap,
+            target,
+            digest,
+            collect,
+            verify: (stage, path) =>
+                checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), stage, path),
+        });
+        process.exit(0);
+    }
+    const destination = command === "verify" ? opts.out : opts.verified;
+    const parent = destination ? dirname(resolve(destination)) : tmpdir();
+    const work = fs.mkdtempSync(join(parent, "veriq-release-"));
+    try {
+        if (command === "build" && opts.out && opts.key) build(work);
+        else if (command === "verify" && opts.archive && opts.key) {
+            checkArchive(resolve(opts.archive), createPublicKey(fs.readFileSync(opts.key)), work, destination);
+        } else
+            throw Error(
+                "Use build --product PRODUCT --out DIR --key PRIVATE.pem or verify --archive FILE --key PUBLIC.pem",
+            );
+    } finally {
+        fs.rmSync(work, { recursive: true, force: true });
+    }
 }

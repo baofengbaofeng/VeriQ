@@ -4234,6 +4234,7 @@ dependencies = [
  "veriq-desktop-contract",
  "veriq-platform-native",
  "veriq-telemetry",
+ "veriq-worker-contract",
 ]
 
 [[package]]

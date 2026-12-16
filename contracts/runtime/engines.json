@@ -1,0 +1,59 @@
+{
+    "schema": 1,
+    "node": 24,
+    "playwright": "1.65.0",
+    "chromium": 1254,
+    "browserVersion": "158.0.8127.18",
+    "ffmpeg": 1013,
+    "historicalChromium": [],
+    "platforms": [
+        {
+            "os": "linux",
+            "arch": "x86_64",
+            "platform": "linux",
+            "nodeArch": "x64",
+            "target": "x86_64-unknown-linux-gnu",
+            "chrome": "linux64",
+            "label": "linux-x64",
+            "shell": "chrome-headless-shell-linux64/chrome-headless-shell",
+            "headed": "chrome-linux64/chrome",
+            "ffmpeg": "ffmpeg-linux"
+        },
+        {
+            "os": "macos",
+            "arch": "aarch64",
+            "platform": "darwin",
+            "nodeArch": "arm64",
+            "target": "aarch64-apple-darwin",
+            "chrome": "mac-arm64",
+            "label": "macos-arm64",
+            "shell": "chrome-headless-shell-mac-arm64/chrome-headless-shell",
+            "headed": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+            "ffmpeg": "ffmpeg-mac"
+        },
+        {
+            "os": "macos",
+            "arch": "x86_64",
+            "platform": "darwin",
+            "nodeArch": "x64",
+            "target": "x86_64-apple-darwin",
+            "chrome": "mac-x64",
+            "label": "macos-x64",
+            "shell": "chrome-headless-shell-mac-x64/chrome-headless-shell",
+            "headed": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+            "ffmpeg": "ffmpeg-mac"
+        },
+        {
+            "os": "windows",
+            "arch": "x86_64",
+            "platform": "win32",
+            "nodeArch": "x64",
+            "target": "x86_64-pc-windows-msvc",
+            "chrome": "win64",
+            "label": "windows-x64",
+            "shell": "chrome-headless-shell-win64/chrome-headless-shell.exe",
+            "headed": "chrome-win64/chrome.exe",
+            "ffmpeg": "ffmpeg-win64.exe"
+        }
+    ]
+}

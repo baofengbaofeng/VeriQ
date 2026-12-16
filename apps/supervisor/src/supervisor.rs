@@ -15,19 +15,6 @@ use std::{
 };
 use veriq_platform_native as platform;
 
-fn engine_id() -> String {
-    let os = match env::consts::OS {
-        "macos" => "darwin",
-        "windows" => "win32",
-        other => other,
-    };
-    let arch = match env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        other => other,
-    };
-    format!("node24-playwright1.65.0-chromium1254-{os}-{arch}")
-}
 const MAX_GRANT: u64 = 60_000;
 
 fn publish(message: &Value) -> Result<()> {
@@ -321,6 +308,7 @@ impl Attempt<'_> {
             match commands.try_recv() {
                 Ok(Command::Start {
                     editor_secret,
+                    location_version,
                     budget_ms,
                     deadline_boot_ms,
                 }) if ready && !self.started && (1..=MAX_GRANT).contains(&budget_ms) => {
@@ -336,7 +324,12 @@ impl Attempt<'_> {
                         (Some(artifact), Some(secret)) => {
                             ensure!(data["execution"].is_object(), "missing protected context");
                             data["execution"]["attemptNo"] = json!(fence);
-                            json!({"type":"START","managed":true,"data":{"artifact":artifact,"secret":secret,"context":data}})
+                            let mut input =
+                                json!({"artifact":artifact,"secret":secret,"context":data});
+                            if location_version == Some(1) {
+                                input["locationVersion"] = json!(1);
+                            }
+                            json!({"type":"START","managed":true,"data":input})
                         }
                         (None, None) => json!({"type":"START","data":data}),
                         _ => bail!("invalid protected execution"),
@@ -402,12 +395,15 @@ impl Attempt<'_> {
                     if !ready
                         && pid > 0
                         && (pid == self.worker || self.guest.is_some())
-                        && engine == engine_id() =>
+                        && engine == veriq_worker_contract::engine::NATIVE.id =>
                 {
                     ready = true;
                     deadline = boot_ms()? + MAX_GRANT;
                     let mut response = self.identity.clone();
                     response["type"] = json!("READY");
+                    if managed.is_some() {
+                        response["locationVersion"] = json!(1);
+                    }
                     #[cfg(target_os = "linux")]
                     if self.guard.has_limits() {
                         response["isolation"] = json!("L2");
@@ -531,6 +527,10 @@ impl Attempt<'_> {
             other => serde_json::to_value(other)?,
         };
         value["seq"] = json!(frame.seq);
+        if let Event::CaseResult { result } = &frame.event {
+            ensure!(result.bounded(), "invalid result projection");
+            fit_result(&mut value, 256 * 1024 - 4096)?;
+        }
         writeln!(self.events, "{value}")?;
         self.events.sync_data()?;
         Ok(frame.event)
@@ -551,5 +551,42 @@ impl Attempt<'_> {
                 Some(json!({"name":name,"size":size,"sha256":hex::encode(digest.finalize())}))
             })
             .collect()
+    }
+}
+
+// Leave room for the Agent's sequence and lease envelope before the first
+// durable write. Replays must send exactly the same projection.
+fn fit_result(event: &mut Value, budget: usize) -> Result<()> {
+    if serde_json::to_vec(event)?.len() > budget {
+        event["result"]
+            .as_object_mut()
+            .context("invalid result")?
+            .remove("locations");
+        ensure!(
+            serde_json::to_vec(event)?.len() <= budget,
+            "oversize result projection"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tight_envelope_omits_only_the_optional_projection() -> Result<()> {
+        let original = json!({"seq":3,"type":"CASE_RESULT","result":{
+           "truncated":false,"businessOutcome":"FAILED","cleanupStatus":"NOT_REQUIRED",
+           "retrySafety":"UNKNOWN","steps":[{"durationMs":1,"status":"FAILED","assertions":[]}]
+        }});
+        let mut event = original.clone();
+        event["result"]["locations"] = json!({"v":1,"steps":[{"node":1,"refs":[],"children":[]}]});
+        let exact = serde_json::to_vec(&event)?.len();
+        fit_result(&mut event, exact)?;
+        assert_eq!(event["result"]["locations"]["v"], 1);
+        fit_result(&mut event, exact - 1)?;
+        assert_eq!(event, original);
+        assert!(fit_result(&mut event, 1).is_err());
+        Ok(())
     }
 }

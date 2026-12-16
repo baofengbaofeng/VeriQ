@@ -154,11 +154,13 @@ pub async fn execute(
     }
     rt.db.identity(id, &ready).await?;
     let start = boot_ms();
+    let mut locations = false;
     let grant = if let Some(deadline) = offline_deadline {
         deadline
     } else {
         let lease = rt.api.call(&a, &rt.epoch, "activate", json!({})).await?;
         ensure!(lease.permits_execution(), "activation denied");
+        locations = lease.location_version == Some(1) && ready["locationVersion"] == 1;
         lease.deadline(start)
     };
     let allowed = !rt.api.revoked() && !*cancelled.borrow();
@@ -176,6 +178,9 @@ pub async fn execute(
             offline_deadline.is_none(),
             "managed credential requires a live lease"
         );
+        if locations {
+            command["location_version"] = json!(1);
+        }
         command["editor_secret"] = rt.api.editor_secret(&a, &rt.epoch, deadline).await?;
         ensure!(!rt.api.revoked(), "credential delivery cancelled");
     }
