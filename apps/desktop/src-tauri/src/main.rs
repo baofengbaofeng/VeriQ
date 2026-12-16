@@ -2,10 +2,12 @@
 
 mod artifact;
 mod auth;
+mod catalog;
 mod cloud;
 mod connection;
 mod console;
 mod enrollment;
+mod execution;
 mod guides;
 mod ipc;
 mod issuer;
@@ -16,6 +18,7 @@ mod recording;
 mod restart;
 mod trace;
 mod update;
+mod vault;
 
 use ipc::{Command, Scope};
 use reqwest::{Client, Url};
@@ -215,6 +218,25 @@ fn summary(snapshot: &Value) -> Value {
         "browser":{"available":browser,"source":if browser{"Playwright"}else{""}},"node":node,"active":null,
         "historyCount":info["historyCount"].as_u64().unwrap_or(0),"bundleCount":0,
         "headedAvailable":info["headedBinary"]==true && info["display"]==true && info["nodeCompatible"]==true});
+    let local = &snapshot["local"];
+    if ["workspaceId", "runId", "attemptId", "startupId"]
+        .iter()
+        .all(|key| {
+            local[*key]
+                .as_str()
+                .is_some_and(|id| Uuid::parse_str(id).is_ok())
+        })
+        && matches!(
+            local["state"].as_str(),
+            Some("preparing" | "running" | "stopping" | "quarantined")
+        )
+    {
+        data["active"] = json!({"workspaceId":local["workspaceId"],"runId":local["runId"],"attemptId":local["attemptId"],"state":local["state"]});
+        if local["state"] == "preparing" {
+            data["preparing"] =
+                json!({"id":local["startupId"],"operation":"run","cancelling":false});
+        }
+    }
     if browser && let Some(rev) = info["browserRevision"].as_u64() {
         data["browser"]["version"] = json!(format!("r{rev}"));
     }
@@ -336,6 +358,17 @@ async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Va
                 state["agent"]["device"] =
                     json!({"id":host.binding.device,"workspaceId":host.selected});
                 state["agent"]["workspaceId"] = json!(host.selected);
+                if connection::verify_profile(host.runtime()).is_ok() {
+                    if let Some(issue) = vault::issue(host.runtime(), &host.binding) {
+                        state["agent"]["credentialError"] = issue;
+                    }
+                    if catalog::permitted(&host, &me) {
+                        match catalog::bundles(&host) {
+                            Ok(items) => state["agent"]["bundleCount"] = json!(items.len()),
+                            Err(issue) => state["agent"]["error"] = json!(issue),
+                        }
+                    }
+                }
                 if snapshot.is_none() {
                     state["agentIssue"] = json!("AGENT_OFFLINE");
                 }
@@ -456,6 +489,10 @@ async fn select_workspace(
 ) -> Result<Value> {
     check(&window)?;
     let mut host = session.lock().await;
+    choose_workspace(&mut host, workspace).await
+}
+
+async fn choose_workspace(host: &mut Host, workspace: String) -> Result<Value> {
     let selected = member(&host.identity().await?, &workspace)?;
     if host.selected != workspace {
         host.challenge = None;
@@ -717,6 +754,8 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             enrollment::unbind,
             doctor,
             local_report,
+            catalog::local_catalog,
+            execution::local_execution,
             prune_cache,
             issuer::trust_issuer,
             connection::configure,

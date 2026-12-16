@@ -10,3 +10,8 @@ serde.workspace = true
 uuid.workspace = true
 time.workspace = true
 veriq-clock = { version = "=0.1.0", path = "../../foundation/clock" }
+anyhow.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+ring = "0.17"

@@ -28,6 +28,7 @@ pub struct Journal(pub SqlitePool, pub(crate) SqlitePool);
 
 #[derive(sqlx::FromRow)]
 pub struct Record {
+    pub package: Option<String>,
     pub slot: u32,
     pub released: bool,
     pub assignment: String,
@@ -200,11 +201,13 @@ impl Journal {
         Ok(())
     }
     pub async fn active(&self) -> Result<Vec<Record>> {
-        Ok(
-            sqlx::query_as("SELECT * FROM attempt_journal WHERE phase!='CLOSED' ORDER BY slot")
-                .fetch_all(&self.0)
-                .await?,
+        Ok(sqlx::query_as(
+            "SELECT j.*,o.package FROM attempt_journal j
+             LEFT JOIN offline_queue o ON j.attempt=o.attempt
+             WHERE j.phase!='CLOSED' ORDER BY j.slot",
         )
+        .fetch_all(&self.0)
+        .await?)
     }
     pub async fn identity(&self, id: Uuid, value: &Value) -> Result<()> {
         sqlx::query("UPDATE attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND identity IS NULL")

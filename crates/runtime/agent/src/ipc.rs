@@ -32,6 +32,19 @@ struct Request {
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Operation {
     Status {},
+    RunPackage {
+        target: Uuid,
+        digest: String,
+    },
+    CancelPackage {
+        target: Uuid,
+    },
+    CancelStartup {
+        target: Uuid,
+    },
+    UploadPackage {
+        target: Uuid,
+    },
     Report {
         request: Box<veriq_desktop_contract::Read>,
     },
@@ -493,6 +506,26 @@ impl Coordinator {
         }
         let db = &self.rt.db;
         match request.op {
+            Operation::RunPackage { .. }
+            | Operation::CancelPackage { .. }
+            | Operation::CancelStartup { .. }
+            | Operation::UploadPackage { .. } => {
+                let execution = match request.op {
+                    Operation::RunPackage { target, digest } => {
+                        self.start_package(target, digest).await?
+                    }
+                    Operation::CancelPackage { target } => {
+                        self.cancel_package(target, false).await?
+                    }
+                    Operation::CancelStartup { target } => {
+                        self.cancel_package(target, true).await?
+                    }
+                    Operation::UploadPackage { target } => self.upload_package(target).await?,
+                    _ => unreachable!(),
+                };
+                return Ok(json!({"user":self.user,"workspace":self.workspace,
+                    "device":self.rt.device,"execution":execution}));
+            }
             Operation::Recover {} => {}
             Operation::Prune { .. } => anyhow::bail!("maintenance needs a dedicated request"),
             Operation::Status {} => {}
@@ -585,6 +618,7 @@ impl Coordinator {
         let count = |state: &str| records.iter().filter(|r| r.phase == state).count();
         Ok(
             json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
+          "local":crate::offline::desktop::local_state(&records, self.workspace)?,
           "snapshotVersion":self.snapshots.next()?,"inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc()),
           "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
           "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),

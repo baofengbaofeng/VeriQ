@@ -48,6 +48,31 @@ struct Issue {
     publication_id: Uuid,
     runtime_id: Uuid,
     valid_seconds: i64,
+    #[serde(default)]
+    debug: bool,
+}
+
+fn inspection_pins(debug: bool, frozen: &Value) -> Result<Vec<Value>> {
+    let denied = Fault(409, "OFFLINE_DEPENDENCY_UNAVAILABLE");
+    let versions = frozen.as_array().ok_or(denied)?;
+    checked(
+        versions.len() <= 100 && (debug || versions.is_empty()),
+        denied,
+    )?;
+    versions
+        .iter()
+        .map(|v| {
+            let key = v["key"].as_str().ok_or(denied)?;
+            let id = v["id"].as_str().ok_or(denied)?;
+            checked(
+                v["kind"] == "CREDENTIAL"
+                    && resources::valid_key(key)
+                    && Uuid::parse_str(id).is_ok_and(|v| !v.is_nil()),
+                denied,
+            )?;
+            Ok(json!({"secretRef":key,"versionId":id}))
+        })
+        .collect()
 }
 
 pub(super) async fn handle(
@@ -87,7 +112,10 @@ pub(super) async fn handle(
         .ok_or(Fault(409, "OFFLINE_SIGNING_DISABLED"))?;
     let input: Issue = parse(r.body)?;
     checked(
-        !input.request_id.is_nil() && (120..=86400).contains(&input.valid_seconds),
+        !input.request_id.is_nil()
+            && !input.runtime_id.is_nil()
+            && !input.publication_id.is_nil()
+            && (120..=86400).contains(&input.valid_seconds),
         INVALID,
     )?;
     let request = input.request_id.to_string();
@@ -98,12 +126,32 @@ pub(super) async fn handle(
         WHERE d.workspace_id=? AND d.public_id=? AND dp.owner_id=? AND d.deleted=0 AND d.enrolled=1 AND dp.deleted=0 AND a.deleted=0 FOR UPDATE")
         .bind(w).bind(input.runtime_id.to_string()).bind(u).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
     let publication=query("SELECT p.id,p.script,p.digest,p.title,p.timeout_ms,p.engine,p.frozen,p.resource_key,p.inventory,
-        UTC_TIMESTAMP(6) issued FROM publications p WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 FOR SHARE")
+        p.revision,p.created_at,c.public_id compilation,
+        UTC_TIMESTAMP(6) issued FROM publications p JOIN compilations c ON c.workspace_id=p.workspace_id AND c.id=p.compilation_id
+        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND c.deleted=0 FOR SHARE")
         .bind(w).bind(input.publication_id.to_string()).fetch_one(&mut *db).await?;
     let engine: String = device.get("engine");
     let timeout: i32 = publication.get("timeout_ms");
     let inventory: Value = publication.try_get("inventory")?;
-    // Managed bindings, external dependencies and shared locks need online reauthorization.
+    // Only a non-executable inspection package may carry credential pins.
+    // No credential body or external dataset enters the signed projection.
+    let frozen: Value = publication.try_get("frozen")?;
+    let pins = inspection_pins(input.debug, &frozen)?;
+    if !pins.is_empty() {
+        checked(a.environment, FORBIDDEN)?;
+        let current = query("SELECT v.public_id,v.asset_key FROM publication_assets pa
+            JOIN asset_versions v ON v.workspace_id=pa.workspace_id AND v.id=pa.version_id
+            WHERE pa.workspace_id=? AND pa.publication_id=? AND pa.deleted=0 AND v.deleted=0 AND v.kind='CREDENTIAL'
+            ORDER BY pa.position_index FOR SHARE").bind(w).bind(publication.get::<i64,_>("id")).fetch_all(&mut *db).await?;
+        checked(
+            current.len() == pins.len()
+                && current.iter().zip(&pins).all(|(row, pin)| {
+                    pin["secretRef"] == row.get::<&str, _>("asset_key")
+                        && pin["versionId"] == row.get::<&str, _>("public_id")
+                }),
+            FORBIDDEN,
+        )?;
+    }
     checked(
         publication.get::<String, _>("engine") == engine
             && inventory["engineId"] == engine
@@ -111,7 +159,6 @@ pub(super) async fn handle(
             && publication
                 .try_get::<Option<String>, _>("resource_key")?
                 .is_none()
-            && publication.try_get::<Value, _>("frozen")? == json!([])
             && (101..=60000).contains(&timeout),
         Fault(409, "OFFLINE_DEPENDENCY_UNAVAILABLE"),
     )?;
@@ -121,11 +168,15 @@ pub(super) async fn handle(
     let issued: PlainDateTime = publication.get("issued");
     let expires = issued + time::Duration::seconds(input.valid_seconds);
     let package = id();
+    let data = json!({"secretVersions":pins,"publication":{
+        "resourceId":publication.get::<String,_>("compilation"),
+        "versionNo":publication.get::<i64,_>("revision"),
+        "publishedAt":timestamp(publication.get("created_at"))}});
     let payload = veriq_crypto::canonical_json(json!({
-        "v":1,"packageId":package,"publicationId":input.publication_id,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,
+        "v":if input.debug {2} else {1},"packageId":package,"publicationId":input.publication_id,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,
         "user":device.get::<String,_>("actor"),"issuedAt":timestamp(issued),"expiresAt":timestamp(expires),
         "engineId":engine,"title":publication.get::<String,_>("title"),"sha256":hex::encode(&hash),
-        "script":script,"data":{},"timeoutMs":timeout
+        "script":script,"data":data,"timeoutMs":timeout
     }));
     let signature = hex::encode(signer.sign(payload.as_bytes()).as_ref());
     let envelope = json!({"payload":payload,"signature":signature});
@@ -298,4 +349,34 @@ pub(super) async fn download(
         verified,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inspection_issues_only_credential_pins_and_rejects_invalid_requests() {
+        let id = Uuid::new_v4();
+        let mut frozen =
+            json!([{"id":id,"kind":"CREDENTIAL","key":"employee","body":{"token":"private"}}]);
+        assert!(inspection_pins(false, &frozen).is_err());
+        assert_eq!(
+            inspection_pins(true, &frozen).unwrap(),
+            vec![json!({"secretRef":"employee","versionId":id})]
+        );
+        frozen[0]["kind"] = json!("DATASET");
+        assert!(inspection_pins(true, &frozen).is_err());
+        let mut input =
+            json!({"requestId":id,"runtimeId":id,"publicationId":id,"validSeconds":600});
+        assert!(
+            !parse::<Issue>(&serde_json::to_vec(&input).unwrap())
+                .unwrap()
+                .debug
+        );
+        for invalid in [json!(null), json!(1), json!("true")] {
+            input["debug"] = invalid;
+            assert!(parse::<Issue>(&serde_json::to_vec(&input).unwrap()).is_err());
+        }
+    }
 }

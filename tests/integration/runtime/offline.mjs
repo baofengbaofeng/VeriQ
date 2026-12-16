@@ -1,7 +1,7 @@
 // Disposable Linux loopback deployment only. Real compiler, CLI, Chromium, journal and dual APIs.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -17,6 +17,7 @@ const a = env.VERIQ_A,
 for (const origin of [a, b]) assert.equal(new URL(origin).hostname, "127.0.0.1");
 const dir = await mkdtemp(join(tmpdir(), "veriq-disconnected-"));
 const key = join(dir, "signing.der");
+const assetKey = env.VERIQ_ASSET_KEY ?? randomBytes(32).toString("hex");
 const bin = resolve(env.CARGO_TARGET_DIR ?? "target", "debug");
 const agent = env.VERIQ_AGENT ?? join(bin, "veriq-agent");
 const execute = promisify(execFile);
@@ -64,6 +65,7 @@ async function startAPIs() {
         const item = service("veriq-server", ["--listen", new URL(origin).host], {
             ...env,
             VERIQ_OFFLINE_SIGNING_KEY_FILE: key,
+            VERIQ_ASSET_KEY: assetKey,
         });
         apis.push(item);
         await until("isolated offline API", async () => {
@@ -158,6 +160,41 @@ try {
     const input = { requestId, runtimeId: device.runtimeId, publicationId: record.publicationId, validSeconds: 3600 };
     assert.deepEqual(await api(b, root + "offline-packages", input), signed);
     await api(a, root + "offline-packages", { ...input, validSeconds: 3500 }, 409);
+    assert.equal(payload.data.publication.resourceId, publication.compilationId);
+    assert.deepEqual(payload.data.secretVersions, []);
+    const secretRef = "account_" + randomUUID();
+    const secret = randomUUID();
+    const credential = await api(a, root + "assets/rotate-credential", {
+        key: secretRef,
+        title: "Offline inspection",
+        secret: { password: secret },
+        expectedRevision: 0,
+        allowedIdentities: ["inspection"],
+    });
+    const pinned = await api(
+        a,
+        root + "publications",
+        {
+            title: "Credential reference",
+            timeoutMs: 55000,
+            dependencies: [credential.id],
+            source: "export default async function test({page}) { await page.setContent('<b>Inspect</b>'); }",
+        },
+        202,
+    );
+    const inspection = await until("credential-linked publication", async () => {
+        const item = await api(b, root + "compilations/" + pinned.compilationId);
+        assert.notEqual(item.state, "FAILED");
+        return item.state === "PUBLISHED" && item;
+    });
+    const inspect = { ...input, publicationId: inspection.publicationId, requestId: randomUUID() };
+    await api(a, root + "offline-packages", { ...inspect, debug: null }, 422);
+    await api(a, root + "offline-packages", { ...inspect, debug: false }, 409);
+    const debug = await api(a, root + "offline-packages", { ...inspect, debug: true });
+    const inspected = JSON.parse(debug.payload);
+    assert.equal(inspected.v, 2);
+    assert.deepEqual(inspected.data.secretVersions, [{ secretRef, versionId: credential.id }]);
+    assert.equal(debug.payload.includes(secret), false);
     const query = ["offline-report", payload.packageId];
     assert.equal((await cli(...query)).report, null);
     const local = { ...shared, VERIQ_USER: payload.user, VERIQ_DEVICE: device.runtimeId, VERIQ_PROFILE: profile };
@@ -265,6 +302,16 @@ try {
             artifacts: [{ name: "downloads.tar", size: data.length, sha256: hash }],
         },
     };
+    await upload(
+        b,
+        {
+            ...declared,
+            packageId: inspected.packageId,
+            manifest: { ...declared.manifest, scriptSha256: inspected.sha256, packageSha256: sum(debug.payload) },
+        },
+        403,
+    );
+    assert.equal((await cli("offline-report", inspected.packageId)).report, null);
     const receipt2 = await upload(a, declared);
     assert.equal(receipt2.transfer, "CHUNKED");
     const transfer = "uploads/offline/" + receipt2.receipt + "/" + hash;

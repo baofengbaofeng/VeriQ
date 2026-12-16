@@ -40,7 +40,7 @@ struct Binding {
     scope: Scope,
 }
 
-fn engine() -> Result<&'static str> {
+pub(super) fn engine() -> Result<&'static str> {
     match (env::consts::OS, env::consts::ARCH) {
         ("linux", "x86_64") => Ok("node24-playwright1.65.0-chromium1254-linux-x64"),
         ("macos", "x86_64") => Ok("node24-playwright1.65.0-chromium1254-darwin-x64"),
@@ -428,7 +428,7 @@ pub(super) fn credential_reference(host: &Host) -> Result<(Option<PathBuf>, Opti
     return Ok((None, Some(format!("VeriQ/{}", host.binding.device))));
 }
 
-async fn drained(profile: &Path) -> Result<()> {
+pub(super) async fn drained(profile: &Path) -> Result<()> {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
     let path = profile.join("database/runtime.db");
     if !path.try_exists().map_err(|_| STORAGE)? {

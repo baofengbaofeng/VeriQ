@@ -165,7 +165,8 @@ impl Coordinator {
                 {
                     tracing::warn!(target:"veriq.runtime",source="agent",event="offline.retry");
                 }
-                self.offline_upload = Some(tokio::spawn(offline::sync(self.rt.for_attempt())));
+                self.offline_upload =
+                    Some(tokio::spawn(offline::sync(self.rt.for_attempt(), None)));
             }
             self.next_presence = now + Duration::from_secs(5);
         }

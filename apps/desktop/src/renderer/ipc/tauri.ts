@@ -103,6 +103,25 @@ const api: Partial<DesktopBridge> = {
             const { workspaceId: workspace, operation: _operation, ...policy } = request;
             return invoke("prune_cache", { workspace, policy });
         }
+        switch (operation) {
+            case "select":
+            case "bundlePage":
+            case "download":
+            case "clearBundle":
+            case "readResource":
+            case "source":
+            case "operationAuditPage":
+            case "credentials":
+            case "setCredential":
+            case "removeCredential":
+            case "migrateCredentials":
+            case "recoverCredentialInitialization":
+                return invoke("local_catalog", { request });
+            case "run":
+            case "cancel":
+            case "upload":
+                return invoke("local_execution", { request });
+        }
         if (operation === "doctor") return invoke("doctor");
         if (operation === "status" || operation === "device") {
             const { agent } = await invoke<DesktopState>("desktop_state");

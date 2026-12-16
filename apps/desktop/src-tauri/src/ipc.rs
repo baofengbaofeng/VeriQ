@@ -373,6 +373,13 @@ async fn exchange(
         }
         return Ok(data[value].take());
     }
+    if matches!(
+        payload["op"].as_str(),
+        Some("runpackage" | "cancelpackage" | "cancelstartup" | "uploadpackage")
+    ) {
+        let mut data = verified_data(reply, id, scope)?;
+        return Ok(data["execution"].take());
+    }
     let data = verify(reply, id, scope)?;
     if keep {
         *pool.0.lock().map_err(|_| "AGENT_OFFLINE")? = Some(Idle {
@@ -386,7 +393,7 @@ async fn exchange(
     Ok(data)
 }
 
-fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
+fn verified_data(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
     if reply["v"] != 1 || reply["id"] != id {
         return Err("AGENT_INVALID");
     }
@@ -401,12 +408,52 @@ fn verify(mut reply: Value, id: &str, scope: &Scope) -> Result<Value> {
     if data["user"] != scope.user
         || data["workspace"] != scope.workspace
         || data["device"] != scope.device
-        || !data["slots"].is_array()
-        || !data["settings"].is_object()
     {
         return Err("AGENT_SCOPE_DENIED");
     }
     Ok(data)
+}
+
+fn verify(reply: Value, id: &str, scope: &Scope) -> Result<Value> {
+    let data = verified_data(reply, id, scope)?;
+    if !data["slots"].is_array() || !data["settings"].is_object() {
+        return Err("AGENT_SCOPE_DENIED");
+    }
+    Ok(data)
+}
+
+// These commands can only be constructed by the separately authorized catalog path.
+#[derive(Serialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub(super) enum Execution {
+    RunPackage { target: String, digest: String },
+    CancelPackage { target: String },
+    CancelStartup { target: String },
+    UploadPackage { target: String },
+}
+
+pub(super) async fn execute(host: &crate::Host, operation: &Execution) -> Result<Value> {
+    let id = Uuid::new_v4().to_string();
+    let mut payload = json!(host.binding);
+    payload
+        .as_object_mut()
+        .ok_or("AGENT_INVALID")?
+        .extend(json!(operation).as_object().ok_or("AGENT_INVALID")?.clone());
+    payload["id"] = json!(id);
+    payload["v"] = json!(1);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        exchange(
+            &host.agent_pool,
+            host.runtime(),
+            &host.binding,
+            &id,
+            payload,
+            None,
+        ),
+    )
+    .await
+    .map_err(|_| "AGENT_RESULT_UNKNOWN")?
 }
 
 pub async fn send(pool: &Pool, root: &Path, scope: &Scope, command: Command) -> Result<Value> {

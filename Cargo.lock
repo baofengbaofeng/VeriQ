@@ -4099,7 +4099,12 @@ dependencies = [
 name = "veriq-desktop-contract"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "hex",
+ "ring",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "time",
  "uuid",
  "veriq-clock",

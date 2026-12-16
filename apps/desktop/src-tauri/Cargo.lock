@@ -4378,6 +4378,7 @@ name = "veriq-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dbus",
  "hex",
  "http-body-util",
  "hyper",
@@ -4397,20 +4398,28 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "time",
  "tokio",
  "tracing",
  "url",
  "uuid",
+ "veriq-clock",
  "veriq-desktop-contract",
  "veriq-platform-native",
  "veriq-telemetry",
+ "zeroize",
 ]
 
 [[package]]
 name = "veriq-desktop-contract"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "hex",
+ "ring",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "time",
  "uuid",
  "veriq-clock",

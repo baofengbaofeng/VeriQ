@@ -279,10 +279,10 @@ Node Worker → system under test and its fixture services
 Constrain the DSL, validation, compilation, publication and execution snapshot to guarantee reproducible execution and
 prevent "editing generated artifacts" or "running the latest draft" from breaking determinism.
 
-The first release delivers online execution only. F12 offline tasks, product delivery of signed offline packages,
-offline result import and their acceptance leave the MVP. Production entry points provide only online execution,
-historical offline package metadata and historical report reads; old protocols and persisted data are retained for
-compatibility. Datasets have no offline export exception or administrator switch. For the applicable boundary see the
+Desktop offline execution requires a trusted signed package bound to the current issuer, account, workspace and
+device. Only executable packages may run or submit results. Debug packages expose references for inspection only.
+Do not export datasets, inject local secrets or treat offline evidence as a formal release gate.
+For the applicable boundary see the
 [contract note](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
 
 ### 10.1 Sources and Artifacts

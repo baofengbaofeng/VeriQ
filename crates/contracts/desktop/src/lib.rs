@@ -1,4 +1,6 @@
 //! Repository-independent wire types for the local report and cache maintenance interfaces.
+pub mod offline;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;

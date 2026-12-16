@@ -10,7 +10,7 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 - Renderer/frontend code is untrusted; high-privilege capabilities must not be exposed directly to the UI layer.
 - The service independently verifies submissions and checks current authorization before side effects. See the
   [server submission validation standard](coding-standard.md#51-server-submission-validation).
-- Historical offline packages may be tampered with. Failed signature verification must be rejected. Offline
+- All offline packages may be tampered with. Failed signature verification must be rejected. Offline
   compatibility scope and revocation state are handled in Section 7.
 - A malicious or compromised process on the local Runtime may try to read the credential store. IPC must follow least
   privilege; local credential protection and the explicit file-mode exception for explicitly managed headless Linux
@@ -89,10 +89,10 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 
 ## 7. Signatures, Offline and Stop Proof
 
-- MVP releases provide online execution only. Compatibility checks for existing offline packages and results follow the
+- Signed offline execution, inspection and result imports follow the
   [offline contract](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md) and the
   [production route scope](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/对外接口与集成契约/README.md).
-- Historical offline packages must be verified with the issuer public key supplied by an independent trusted source.
+- All offline packages must be verified with the issuer public key supplied by an independent trusted source.
   Failed verification or a known-revoked key must be rejected. When offline and unable to fetch the latest revocation
   state, mark it `UNKNOWN`; do not mark `CURRENT` or pass the formal gate on that basis. Expired packages may enter
   `DEBUG` explicitly per the specification only, and must not pass the formal gate.
@@ -126,7 +126,7 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 - [ ] No secrets enter the repository, logs, frontend artifacts or offline packages
 - [ ] Tauri IPC remains allowlisted with complete parameter validation
 - [ ] Failure paths fail closed; an unknown stop stays isolated; offline package signature failure or known revocation is
-  rejected; an unknown historical offline revocation state does not count as `CURRENT` and does not pass the formal gate
+  rejected; an unknown offline revocation state does not count as `CURRENT` and does not pass the formal gate
 - [ ] Dependencies and licenses are evaluated per the standard
 
 ## 11. OWASP Top 10 and This Repository's Controls
@@ -242,6 +242,6 @@ events must not exist only in discarded debug output.
   does not prove local results are unmodified. Generated TypeScript is an immutable artifact and must not be treated as
   editable source written back across the trust boundary.
 - A10 Mishandling of Exceptional Conditions: failures must fail closed. Signature verification, revocation and stop-proof
-  requirements for historical offline packages are in Section 7. Bodies over the limit are rejected directly, not
+  requirements for offline packages are in Section 7. Bodies over the limit are rejected directly, not
   truncated and processed further. Error responses use stable code and message and do not return stacks. Never swallow
   authentication, authorization or signature-verification failures with an empty exception handler.

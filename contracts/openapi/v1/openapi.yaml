@@ -17894,6 +17894,10 @@
                     "type": "integer",
                     "minimum": 120,
                     "maximum": 86400
+                  },
+                  "debug": {
+                    "type": "boolean",
+                    "description": "Issue an inspection-only package. It cannot run or submit a report."
                   }
                 },
                 "required": [

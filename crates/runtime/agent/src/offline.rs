@@ -1,5 +1,5 @@
 //! Headless, single-use offline assignments. The trust anchor is operator provisioned,
-//! never selected by a package. No online credential is loaded in this mode.
+//! never selected by a package. The CLI path loads no online credential.
 use crate::{
     Journal, Metrics, Pressure, Runtime, executor,
     journal::{Record, digest},
@@ -7,63 +7,12 @@ use crate::{
     transport::{Api, Assignment, boot_ms},
 };
 use anyhow::{Context, Result, ensure};
-use ring::signature::{ED25519, UnparsedPublicKey};
-use serde::Deserialize;
+use veriq_desktop_contract::offline::{Package, verify};
+pub(crate) mod desktop;
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
 use time::OffsetDateTime;
 use uuid::Uuid;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    payload: String,
-    signature: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Package {
-    v: u8,
-    package_id: Uuid,
-    publication_id: Option<Uuid>,
-    runtime_id: Uuid,
-    workspace_id: Uuid,
-    server: String,
-    user: String,
-    #[serde(with = "veriq_clock")]
-    issued_at: OffsetDateTime,
-    #[serde(with = "veriq_clock")]
-    expires_at: OffsetDateTime,
-    engine_id: String,
-    title: String,
-    sha256: String,
-    script: String,
-    data: Value,
-    timeout_ms: u64,
-}
-
-fn verify(raw: &[u8], key: &[u8]) -> Result<(Package, String)> {
-    let envelope: Envelope = serde_json::from_slice(raw)?;
-    let bytes = envelope.payload.as_bytes();
-    UnparsedPublicKey::new(&ED25519, key)
-        .verify(bytes, &hex::decode(envelope.signature)?)
-        .map_err(|_| anyhow::anyhow!("signature verification failed"))?;
-    let p: Package = serde_json::from_slice(bytes)?;
-    ensure!(
-        p.v == 1
-            && p.engine_id == crate::ENGINE
-            && p.sha256 == digest(&p.script)
-            && !p.script.trim().is_empty()
-            && !p.title.trim().is_empty()
-            && p.data.is_object()
-            && (101..=60000).contains(&p.timeout_ms)
-            && p.issued_at <= OffsetDateTime::now_utc()
-            && p.expires_at > OffsetDateTime::now_utc(),
-        "invalid offline authorization"
-    );
-    Ok((p, digest(bytes)))
-}
 
 fn verification_key(
     root: &std::path::Path,
@@ -134,7 +83,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
         &user,
         env::var_os("VERIQ_OFFLINE_PUBLIC_KEY").map(PathBuf::from),
     )?;
-    let (p, hash) = verify(&fs::read(path)?, &key)?;
+    let (p, hash) = verify(&fs::read(path)?, &key, crate::ENGINE)?;
     ensure!(
         p.server == api.server
             && p.runtime_id.to_string() == device
@@ -183,6 +132,25 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
             cores=metrics.cores);
         anyhow::bail!("admission denied: {reason}");
     }
+    let (a, deadline) = enqueue(&rt.db, 1, p, hash).await?;
+    let id = a.attempt_id;
+    let (_cancel, rx) = tokio::sync::watch::channel(false);
+    if executor::execute(rt.clone(), a, rx, Some(deadline))
+        .await
+        .is_err()
+    {
+        rt.db.quarantine(id).await?;
+    }
+    let record = rt.db.active().await?.pop().context("missing assignment")?;
+    let a = record.assignment()?;
+    executor::recover(&rt, &record, &a).await?;
+    let record = rt.db.active().await?.pop().context("missing terminal")?;
+    ensure!(export(&rt, &a, &record).await?, "export failed");
+    tracing::info!(target:"veriq.runtime",source="agent",event="offline.exported",attempt=%id);
+    Ok(())
+}
+
+async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(Assignment, u64)> {
     let id = Uuid::new_v4();
     let a = Assignment {
         isolation: None,
@@ -202,9 +170,14 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     let deadline = boot_ms() + remain as u64 - 5000;
     let mut metadata = serde_json::to_value(&a)?;
     metadata["publicationId"] = json!(p.publication_id);
-    let mut tx = rt.db.0.begin().await?;
-    sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,?,?,'PREPARING',?)")
-        .bind(id.to_string()).bind(metadata.to_string()).bind(veriq_clock::stamp(OffsetDateTime::now_utc())).execute(&mut *tx).await?;
+    let mut tx = db.0.begin().await?;
+    sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
+        .bind(slot)
+        .bind(id.to_string())
+        .bind(metadata.to_string())
+        .bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES(?,?,?)")
         .bind(p.package_id.to_string())
         .bind(id.to_string())
@@ -212,20 +185,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    let (_cancel, rx) = tokio::sync::watch::channel(false);
-    if executor::execute(rt.clone(), a, rx, Some(deadline))
-        .await
-        .is_err()
-    {
-        rt.db.quarantine(id).await?;
-    }
-    let record = rt.db.active().await?.pop().context("missing assignment")?;
-    let a = record.assignment()?;
-    executor::recover(&rt, &record, &a).await?;
-    let record = rt.db.active().await?.pop().context("missing terminal")?;
-    ensure!(export(&rt, &a, &record).await?, "export failed");
-    tracing::info!(target:"veriq.runtime",source="agent",event="offline.exported",attempt=%id);
-    Ok(())
+    Ok((a, deadline))
 }
 
 pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<bool> {
@@ -252,15 +212,17 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
     Ok(true)
 }
 
-pub async fn sync(rt: Runtime) -> Result<()> {
+pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
     // Scan the partial pending index, independent of completed history size.
     let pending: Option<(i64, String, String, Option<String>)> = sqlx::query_as(
         "SELECT o.id,o.report,j.assignment,r.receipt FROM offline_queue o
          JOIN attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
          LEFT JOIN offline_receipts r ON r.attempt=o.attempt
          WHERE o.deleted=0 AND o.report IS NOT NULL AND o.receipt IS NULL
+         AND (?1 IS NULL OR o.package=?1)
          ORDER BY o.updated_at,o.id LIMIT 1",
     )
+    .bind(package.map(|id| id.to_string()))
     .fetch_optional(&rt.db.1)
     .await?;
     if let Some((id, report, assignment, previous)) = pending {

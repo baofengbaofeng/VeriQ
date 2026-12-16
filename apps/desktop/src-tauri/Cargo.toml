@@ -11,6 +11,9 @@ license = "AGPL-3.0-only"
 tauri-build = "2"
 
 [dependencies]
+veriq-clock = { version = "=0.1.0", path = "../../../crates/foundation/clock" }
+time = "=0.3.55"
+zeroize = "1"
 veriq-platform-native = { version = "=0.1.0", path = "../../../crates/platform/native" }
 veriq-desktop-contract = { version = "=0.1.0", path = "../../../crates/contracts/desktop" }
 jsonschema = { version = "=0.66.1", default-features = false }
@@ -36,6 +39,9 @@ tokio = { version = "1", features = ["net","time","io-util","sync","macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots","system-proxy","json"] }
 tracing = "0.1"
 veriq-telemetry = { version = "=0.1.0", path = "../../../crates/foundation/telemetry", features = ["control-http"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "fs"] }

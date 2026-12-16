@@ -22,6 +22,14 @@ async fn send(input: &mut ChildStdin, body: Value) -> Result<()> {
     Ok(())
 }
 
+// CANCEL before START leaves a distinct terminal outcome. The coordinator
+// still verifies the Supervisor's persisted stop proof before reusing the slot.
+async fn cancel_startup(input: &mut ChildStdin, child: &mut tokio::process::Child) -> Result<()> {
+    send(input, json!({"type":"CANCEL"})).await?;
+    timeout(Duration::from_secs(7), child.wait()).await??;
+    Ok(())
+}
+
 pub(super) fn sandbox_env(cmd: &mut Command) {
     for key in [
         "VERIQ_DOCKER_SOCKET",
@@ -105,7 +113,12 @@ pub async fn execute(
     } else {
         15
     };
-    timeout(Duration::from_secs(ready_secs), output.read_line(&mut line)).await??;
+    tokio::select! {
+        _ = cancelled.changed(), if offline_deadline.is_some() => {
+            return cancel_startup(&mut input, &mut child).await;
+        }
+        result = timeout(Duration::from_secs(ready_secs), output.read_line(&mut line)) => { result??; }
+    }
     let ready: Value = serde_json::from_str(&line)?;
     ensure!(
         ready["type"] == "READY" && ready["supervisor_pid"] == json!(child.id()),
@@ -135,20 +148,15 @@ pub async fn execute(
         ensure!(lease.permits_execution(), "activation denied");
         lease.deadline(start)
     };
-    ensure!(
-        !rt.api.revoked() && !*cancelled.borrow(),
-        "cancelled before activation"
-    );
-    ensure!(
-        rt.db.transition(id, "PREPARING", "ACTIVATED").await?,
-        "activation denied"
-    );
+    let allowed = !rt.api.revoked() && !*cancelled.borrow();
+    let activated = allowed && rt.db.transition(id, "PREPARING", "ACTIVATED").await?;
     let hard = boot_ms().saturating_add(a.timeout_ms);
     let mut deadline = grant.min(hard);
-    ensure!(
-        rt.db.transition(id, "ACTIVATED", "RUNNING").await?,
-        "start denied"
-    );
+    let running = activated && rt.db.transition(id, "ACTIVATED", "RUNNING").await?;
+    if !running && offline_deadline.is_some() {
+        return cancel_startup(&mut input, &mut child).await;
+    }
+    ensure!(running, "start denied");
     let mut command = json!({"type":"START","deadline_boot_ms":deadline});
     if a.script.starts_with("VERIQ_EDITOR_V1\n") {
         ensure!(
@@ -159,6 +167,9 @@ pub async fn execute(
         ensure!(!rt.api.revoked(), "credential delivery cancelled");
     }
     let budget = deadline.saturating_sub(boot_ms());
+    if offline_deadline.is_some() && *cancelled.borrow() {
+        return cancel_startup(&mut input, &mut child).await;
+    }
     ensure!(
         budget > 100 && !*cancelled.borrow(),
         "insufficient start budget"

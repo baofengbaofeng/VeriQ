@@ -2134,10 +2134,12 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
     const sealed = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
     const content = (schema) => ({ "application/json": { schema } });
     const route = ws + "offline-packages";
-    path("post", route, "session", sealed({
+    const issue = sealed({
         requestId: uuid, publicationId: uuid, runtimeId: uuid,
         validSeconds: { type: "integer", minimum: 120, maximum: 86400 },
-    }));
+    });
+    issue.properties.debug = { type: "boolean", description: "Issue an inspection-only package. It cannot run or submit a report." };
+    path("post", route, "session", issue);
     paths[route].post.responses[200].content = content(sealed({
         payload: { type: "string" }, signature: { type: "string", pattern: "^[a-f0-9]{128}$" },
     }));

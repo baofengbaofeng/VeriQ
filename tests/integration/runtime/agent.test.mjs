@@ -521,8 +521,13 @@ test(
         await until(async () => !(await call("status")).data.slots.some((slot) => slot.attempt === expired));
         assert.equal(complete.has(expired), false);
         const policy = { metadataDays: 90, bundleDays: 14, rawSuccessDays: 30, rawFailureDays: 30, batchSize: 1 };
-        for (const fields of [{ workspace: randomUUID() }, { user: "other" }, { device: randomUUID() },
-            { policy: { ...policy, rawSuccessDays: 0 } }, { policy: { ...policy, batchSize: 101 } }]) {
+        for (const fields of [
+            { workspace: randomUUID() },
+            { user: "other" },
+            { device: randomUUID() },
+            { policy: { ...policy, rawSuccessDays: 0 } },
+            { policy: { ...policy, batchSize: 101 } },
+        ]) {
             assert.equal((await call("prune", { policy, ...fields })).ok, false);
         }
         const retired = join(attempts, b.attemptId);
@@ -570,9 +575,14 @@ test(
         const audit = new DatabaseSync(database, { readOnly: true });
         try {
             const summary = audit.prepare("SELECT phase,receipt,cleanup_state FROM attempt_journal WHERE attempt=?");
-            assert.deepEqual({ ...summary.get(b.attemptId) }, {
-                phase: "CLOSED", receipt: b.attemptId, cleanup_state: "CLEANED",
-            });
+            assert.deepEqual(
+                { ...summary.get(b.attemptId) },
+                {
+                    phase: "CLOSED",
+                    receipt: b.attemptId,
+                    cleanup_state: "CLEANED",
+                },
+            );
             assert.equal(summary.get(expired).cleanup_state, "KEPT");
             assert.equal(summary.get(offlineId).cleanup_state, "KEPT");
         } finally {
@@ -814,4 +824,117 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
         assert.equal(claims, 1);
         assert.deepEqual(forbidden, []);
     }
+});
+
+test("desktop package shares Agent admission, cancellation and proof", { timeout: 65000 }, async (t) => {
+    const profile = await mkdtemp(join(tmpdir(), "vq-local-"));
+    const target = randomUUID();
+    const receipt = randomUUID();
+    let report;
+    const server = createServer(async (req, res) => {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        if (req.url === "/api/v1/runtime/presence") {
+            return res.end(JSON.stringify({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", quota: 1 }));
+        }
+        if (req.url === "/api/v1/runtime/claims") return res.writeHead(204).end();
+        if (req.url === "/api/v1/runtime/offline") {
+            report = JSON.parse(raw);
+            return res.end(JSON.stringify({ receipt, transfer: "CHUNKED" }));
+        }
+        res.writeHead(404).end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const bytes = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+    const trust = {
+        ...scope,
+        server: origin,
+        issuer: "test",
+        key: bytes.toString("hex"),
+        fingerprint: digest(bytes),
+        revision: 1,
+        revoked: [],
+    };
+    const script = "export default async ({page}) => { await page.waitForTimeout(30000); }";
+    const payload = JSON.stringify({
+        v: 1,
+        packageId: target,
+        publicationId: randomUUID(),
+        runtimeId: device,
+        workspaceId: workspace,
+        user: scope.user,
+        server: origin,
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 120000).toISOString(),
+        engineId,
+        title: "desktop",
+        script,
+        sha256: digest(script),
+        timeoutMs: 45000,
+        data: {},
+    });
+    const signature = sign(null, Buffer.from(payload), privateKey).toString("hex");
+    const save = (file, value) => writeFile(join(profile, file), value, { mode: 0o600 });
+    await save("offline-issuer.json", JSON.stringify(trust));
+    await save("offline-package-" + target + ".json", JSON.stringify({ payload, signature }));
+    await save("token", token);
+    const env = {
+        ...process.env,
+        VERIQ_SERVER: origin,
+        VERIQ_PROFILE: profile,
+        VERIQ_USER: scope.user,
+        VERIQ_TOKEN_FILE: join(profile, "token"),
+    };
+    delete env.VERIQ_OFFLINE_PACKAGE;
+    const binary = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/veriq-agent");
+    const agent = spawn(binary, [], { env, stdio: "ignore" });
+    const exit = once(agent, "exit");
+    t.after(async () => {
+        if (agent.exitCode === null) agent.kill("SIGTERM");
+        await exit;
+        server.close();
+        server.closeAllConnections();
+        await rm(profile, { recursive: true, force: true });
+    });
+
+    await until(() => bootNonce(profile));
+    const call = (op, fields = {}) => ipc(profile, op, fields);
+    const start = () => call("runpackage", { target, digest: digest(payload) });
+    assert.equal((await call("pause")).ok, true);
+    assert.equal((await start()).ok, false);
+    assert.equal((await call("resume")).ok, true);
+    assert.equal((await call("runpackage", { target, digest: "0".repeat(64) })).ok, false);
+    // An online reservation can win the last slot between status and
+    // admission. Only a definitive rejection permits a second request.
+    const admitted = await until(async () => {
+        if (!(await call("status")).data.available) return;
+        const result = await start();
+        if (result.error === "REJECTED") return;
+        assert.equal(result.ok, true);
+        return result;
+    });
+    const attempt = admitted.data.execution.startupId;
+    assert.equal((await call("uploadpackage", { target })).ok, false);
+    await until(async () => (await call("status")).data.local?.state === "running");
+    assert.equal((await call("cancelstartup", { target: attempt })).ok, false);
+    assert.equal((await call("cancelpackage", { target: randomUUID() })).ok, false);
+    assert.equal((await call("cancelpackage", { target })).data.execution.state, "stopping");
+    await until(async () => !(await call("status")).data.local);
+    assert.equal((await start()).ok, false);
+    const upload = await until(async () => {
+        const result = await call("uploadpackage", { target });
+        if (result.error === "REJECTED") return;
+        assert.equal(result.ok, true);
+        return result.data.execution;
+    });
+    assert.ok(["PENDING", "COMPLETE"].includes(upload.uploadState));
+    await until(() => report);
+    assert.equal(report.packageId, target);
+    assert.equal(report.attemptId, attempt);
+    assert.equal(report.outcome, "CANCELLED");
+    assert.equal(report.proof.drained, true);
+    assert.equal(report.proof.gate_closed, true);
 });

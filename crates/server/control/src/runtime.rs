@@ -872,8 +872,17 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             && !data.attempt_id.is_nil(),
         INVALID,
     )?;
-    let package=query("SELECT id,payload_hash,script_hash,report_id FROM offline_packages WHERE workspace_id=? AND public_id=? AND runtime_id=? AND deleted=0 FOR UPDATE")
-        .bind(d.w).bind(data.package_id.to_string()).bind(d.pk).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+    let package = query(
+        "SELECT id,payload_hash,script_hash,report_id FROM offline_packages
+        WHERE workspace_id=? AND public_id=? AND runtime_id=? AND deleted=0
+        AND JSON_EXTRACT(envelope->>'$.payload', '$.v')=1 FOR UPDATE",
+    )
+    .bind(d.w)
+    .bind(data.package_id.to_string())
+    .bind(d.pk)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(FORBIDDEN)?;
     super::offline::manifest(&package, &data.manifest)?;
     let linked: Option<i64> = package.try_get("report_id")?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
