@@ -28,6 +28,7 @@ export interface Scope {
 }
 
 export interface Snapshot extends Scope {
+    snapshotVersion: string;
     readOnly?: boolean;
     online: boolean;
     paused: boolean;

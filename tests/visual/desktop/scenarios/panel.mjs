@@ -51,6 +51,7 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
                     },
                 };
                 const stamp = () => new Date().toISOString();
+                let sequence = 0;
                 const status = (scope) => {
                     const count = window.slotCount;
                     const states = [
@@ -83,6 +84,7 @@ export async function capturePanel({ root, playwright, capture, clock, profiles,
                     }));
                     return {
                         ...scope,
+                        snapshotVersion: (++sequence).toString(16).padStart(32, "0"),
                         online: true,
                         readOnly: window.viewer === true,
                         paused: false,

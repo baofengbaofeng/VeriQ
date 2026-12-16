@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox, UuidText } from "@veriq/ui";
 import { Button, FormDialog, useAppLocale, useTableTimestamp } from "@veriq/web/desktop";
 import type { AgentRequest, Limits, Scope, Slot, Snapshot } from "../../../shared/concurrency";
-import { cancelTarget, exchange, visibility } from "../../ipc/concurrency";
+import { cancelTarget, exchange, newerSnapshot, visibility } from "../../ipc/concurrency";
 import { OriginalReport } from "./AttemptReport";
 import "./concurrency.css";
 
@@ -40,6 +40,7 @@ function useAgent({ user, workspace, device }: Scope) {
     const [rejected, reject] = useState(false);
     const [busy, pending] = useState(false);
     const sequence = useRef(0);
+    const latest = useRef<Snapshot | undefined>(undefined);
     const writing = useRef(false);
     const [now, setNow] = useState(Date.now);
     const send = useCallback(
@@ -55,6 +56,8 @@ function useAgent({ user, workspace, device }: Scope) {
             try {
                 const next = await exchange({ user, workspace, device }, command);
                 if (ticket !== sequence.current) return;
+                if (!newerSnapshot(latest.current, next)) throw new Error("AGENT_SNAPSHOT_STALE");
+                latest.current = next;
                 update(next);
                 disconnect(false);
                 setNow(Date.now());

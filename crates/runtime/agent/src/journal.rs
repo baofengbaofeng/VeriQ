@@ -82,7 +82,7 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
-        ensure!((0..=5).contains(&version), "unsupported runtime schema");
+        ensure!((0..=6).contains(&version), "unsupported runtime schema");
         if version < 2 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
@@ -107,6 +107,13 @@ impl Journal {
         if version < 5 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0005_local_cleanup/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
+        if version < 6 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0006_snapshot_epoch/state.sql"
             ))
             .execute(&mut *tx)
             .await?;
@@ -300,7 +307,7 @@ mod tests {
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
         let db = Journal::open(&root).await?;
-        sqlx::raw_sql("DROP INDEX local_cleanup_due;
+        sqlx::raw_sql("DROP TABLE snapshot_epoch; DROP INDEX local_cleanup_due;
            ALTER TABLE attempt_journal DROP COLUMN cleanup_at;
            ALTER TABLE attempt_journal DROP COLUMN cleanup_state;
            DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;

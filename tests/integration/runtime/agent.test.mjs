@@ -772,6 +772,7 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
     };
     delete env.VERIQ_OFFLINE_PACKAGE;
     await writeFile(env.VERIQ_TOKEN_FILE, token, { mode: 0o600 });
+    let lastVersion = "";
     for (let boot = 0; boot < 2; boot++) {
         const before = presence;
         const previous = await bootNonce(profile);
@@ -786,6 +787,8 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
             return data?.online && data.quarantined === 1 && data;
         });
         assert.equal(killed, true);
+        assert.match(blocked.snapshotVersion, /^[0-9a-f]{32}$/);
+        assert.ok(blocked.snapshotVersion.slice(0, 16) > lastVersion.slice(0, 16));
         assert.equal(blocked.reason, "stop_unconfirmed");
         assert.equal(blocked.available, 0);
         assert.equal(blocked.slots[0].attempt, task.attemptId);
@@ -793,6 +796,8 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
         assert.equal(blocked.slots[0].reason, "stop_unconfirmed");
         assert.equal((await ipc(profile, "recover", { workspace: randomUUID() })).ok, false);
         const rechecked = (await ipc(profile, "recover")).data;
+        assert.ok(rechecked.snapshotVersion > blocked.snapshotVersion);
+        lastVersion = rechecked.snapshotVersion;
         assert.equal(rechecked.quarantined, 1);
         assert.equal(rechecked.available, 0);
         assert.equal(rechecked.slots[0].attempt, task.attemptId);

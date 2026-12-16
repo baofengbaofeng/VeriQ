@@ -269,6 +269,26 @@ pub fn listen(root: &Path) -> Result<mpsc::Receiver<Call>> {
     });
     Ok(rx)
 }
+// Fixed-width hexadecimal preserves order in JavaScript without floating
+// point conversion. Only the Agent owner increments the durable high word.
+pub struct Versions {
+    boot: i64,
+    sequence: u64,
+}
+impl Versions {
+    pub async fn open(db: &crate::Journal) -> Result<Self> {
+        let boot:i64=sqlx::query_scalar("UPDATE snapshot_epoch SET generation=generation+1 WHERE singleton=1 AND generation<9223372036854775807 RETURNING generation").fetch_one(&db.0).await?;
+        Ok(Self { boot, sequence: 0 })
+    }
+    fn next(&mut self) -> Result<String> {
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .context("snapshot sequence overflow")?;
+        Ok(format!("{:016x}{:016x}", self.boot, self.sequence))
+    }
+}
+
 // Only an already bound profile can answer during server ownership negotiation.
 // Do not expose the cached assignment, token, payload or permission to run.
 pub async fn register(
@@ -276,6 +296,7 @@ pub async fn register(
     root: &Path,
     api: &crate::Api,
     user: &str,
+    snapshots: &mut Versions,
 ) -> Result<(crate::Presence, mpsc::Receiver<Call>)> {
     let stored: Option<(String, String)> =
         sqlx::query_as("SELECT binding,settings FROM desired_state ORDER BY id DESC LIMIT 1")
@@ -344,7 +365,7 @@ pub async fn register(
             slots.push(json!({"slot":slot,"state":if pending==Some(slot) {"reconciling"} else {"draining"}}));
         }
     }
-    let snapshot = json!({"user":user,"workspace":workspace,"device":device,"readOnly":true,
+    let mut snapshot = json!({"user":user,"workspace":workspace,"device":device,"readOnly":true,
         "paused":true,"online":false,"running":0,"available":0,"effective":0,"quota":0,
         "quarantined":count("QUARANTINED"),"uploadBacklog":count("SETTLING"),
         "reason":"recovering","settings":settings,"slots":slots,
@@ -359,6 +380,7 @@ pub async fn register(
                 let Some(Call(req,reply,_))=command.context("IPC unavailable")?.route(db,root,user,workspace,device) else {continue};
                 let allowed=matches!(req.op,Operation::Status{}) && req.user==user &&
                     req.workspace==workspace.to_string() && req.device==device.to_string();
+                if allowed {snapshot["snapshotVersion"]=json!(snapshots.next()?);}
                 let _=reply.send(if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) });
             }
         }
@@ -563,7 +585,7 @@ impl Coordinator {
         let count = |state: &str| records.iter().filter(|r| r.phase == state).count();
         Ok(
             json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
-          "inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
+          "snapshotVersion":self.snapshots.next()?,"inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
           "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
           "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),
           "effective":effective,"quota":self.quota,"settings":self.settings,"slots":slots}),

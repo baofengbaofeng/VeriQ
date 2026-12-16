@@ -67,6 +67,7 @@ impl Runtime {
 type Execution = (watch::Sender<bool>, JoinHandle<Result<()>>);
 type Claim = JoinHandle<Result<Option<Assignment>>>;
 struct Coordinator {
+    snapshots: ipc::Versions,
     inventory: serde_json::Value,
     rt: Runtime,
     user: String,
@@ -493,6 +494,7 @@ pub async fn run() -> Result<()> {
         }
     };
     tokio::pin!(stop);
+    let mut snapshots = ipc::Versions::open(&db).await?;
     let (presence, commands) = tokio::select! {
         biased;
         _ = &mut stop => {
@@ -500,7 +502,7 @@ pub async fn run() -> Result<()> {
             let _ = std::fs::remove_file(root.join("agent.sock"));
             return Ok(());
         }
-        result = ipc::register(&db, &root, &api, &user) => result?,
+        result = ipc::register(&db, &root, &api, &user, &mut snapshots) => result?,
     };
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
         .map(PathBuf::from)
@@ -559,6 +561,7 @@ pub async fn run() -> Result<()> {
     inventory["isolation"] = json!(isolation);
     let now = Instant::now();
     let mut agent = Coordinator {
+        snapshots,
         inventory,
         rt,
         user,

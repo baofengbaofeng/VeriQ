@@ -1,5 +1,17 @@
 import type { AgentRequest, Scope, Slot, Snapshot } from "../../shared/concurrency";
 
+// Keep the last accepted version even while the transport is disconnected.
+export function newerSnapshot(previous: Snapshot | undefined, next: Snapshot): boolean {
+    if (typeof next.snapshotVersion !== "string" || !/^[0-9a-f]{32}$/.test(next.snapshotVersion)) return false;
+    return (
+        !previous ||
+        previous.user !== next.user ||
+        previous.workspace !== next.workspace ||
+        previous.device !== next.device ||
+        next.snapshotVersion > previous.snapshotVersion
+    );
+}
+
 export function visibility(data: Snapshot | undefined, now: number) {
     if (!data) return "empty";
     if (!data.online) return "offline";
