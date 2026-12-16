@@ -1,6 +1,6 @@
 use super::*;
-use chrono::NaiveDate;
 use collection::{envelope, order, pagination, selection};
+use time::Date;
 
 const SOURCE:&str=" FROM defects d
     LEFT JOIN defect_details info ON info.workspace_id=d.workspace_id AND info.defect_id=d.id AND info.deleted=0
@@ -64,8 +64,8 @@ struct Filter {
     q: String,
     state: String,
     source: String,
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
+    from: Option<Date>,
+    to: Option<Date>,
 }
 pub(super) async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;

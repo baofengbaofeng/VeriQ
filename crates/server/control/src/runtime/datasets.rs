@@ -150,7 +150,7 @@ impl Input {
         checked(self.target(&mut tx, r, aid).await? == target, CONFLICT)?;
         client.authorize(&mut tx, target.user).await?;
         let (rows, hash, pages) = client.runtime_rows()?;
-        let now: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
+        let now: PlainDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
             .fetch_one(&mut *tx)
             .await?;
         let changed=query("UPDATE dataset_reads o JOIN attempts a ON a.workspace_id=o.workspace_id AND a.id=o.attempt_id

@@ -46,7 +46,7 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
         "sharedWithWorkspace":v.get::<bool,_>("workspace_access"),"sharedWithUserIds":grants,
         "trustStatus":if v.get::<bool,_>("managed"){"MANAGED"}else{"USER_REGISTERED"},
         "allowCredentialDelivery":v.get::<bool,_>("credential_delivery"),
-        "lastSeenAt":v.get::<Option<NaiveDateTime>,_>("last_seen").map(timestamp)
+        "lastSeenAt":v.get::<Option<PlainDateTime>,_>("last_seen").map(timestamp)
     })
 }
 async fn one(db: &mut Db, a: &Access, did: &str) -> Result<Response> {

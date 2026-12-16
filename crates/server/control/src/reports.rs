@@ -6,9 +6,9 @@ use timeline::{artifacts, display};
 // Workspace report views. Filter and page the public projection before loading
 // the corresponding attempts. Never serialize a raw matrix or execution payload.
 use super::*;
-use chrono::{DateTime, Utc};
 use console_plans::{FINAL_ATTEMPTS, OUTCOME};
 use std::collections::{BTreeMap, BTreeSet};
+use time::OffsetDateTime;
 
 const STATES: &[&str] = &["QUEUED", "RUNNING", "CANCEL_REQUESTED", "FINISHED"];
 const RESULTS: &[&str] = &[
@@ -33,8 +33,10 @@ struct History {
     states: String,
     outcomes: String,
     sources: String,
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
+    #[serde(default, with = "veriq_clock::option")]
+    from: Option<OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    to: Option<OffsetDateTime>,
 }
 
 use collection::{envelope, order, pagination, selection};
@@ -115,8 +117,8 @@ async fn history(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
         "id DESC",
     )?;
     let times = "AND (? IS NULL OR r.created_at>=?) AND (? IS NULL OR r.created_at<?)";
-    let from = f.from.map(|v| v.naive_utc());
-    let to = f.to.map(|v| v.naive_utc());
+    let from = f.from.map(veriq_clock::plain);
+    let to = f.to.map(veriq_clock::plain);
     let sql=format!("WITH snapshots AS ({}), classified AS (
         SELECT *,IF(state='FINISHED',result,'PENDING') AS outcome FROM snapshots),
         matching AS (SELECT * FROM classified WHERE (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(outcome,?))
@@ -173,7 +175,7 @@ fn code(value: &str) -> Option<&str> {
 
 struct Case {
     id: i64,
-    created: NaiveDateTime,
+    created: PlainDateTime,
     public: String,
     version: String,
     title: String,
@@ -302,7 +304,7 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
         };
         history.entry(row.try_get("job_id")?).or_default().push(json!({"id":row.try_get::<&str,_>("public_id")?,"attemptNo":fence,"runtimeId":row.try_get::<&str,_>("device")?,
             "phase":phase,"outcome":outcome,"facts":facts,"createdAt":timestamp(row.try_get("created_at")?),
-            "activatedAt":row.try_get::<Option<NaiveDateTime>,_>("activated")?.map(timestamp),"finishedAt":finished,
+            "activatedAt":row.try_get::<Option<PlainDateTime>,_>("activated")?.map(timestamp),"finishedAt":finished,
             "lastSequence":row.try_get::<i64,_>("sequence_no")?,"provenance":{"fence":fence.to_string()},
             "gateAtExecution":proof,"gateNow":proof,"compensations":[]}));
     }

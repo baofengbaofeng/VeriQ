@@ -1,8 +1,8 @@
 //! Workspace billing aggregates contain no prompt or model text. Sensitive
 //! details require the original principal and a still-enabled provider revision.
 use super::*;
-use chrono::{Datelike, Months, TimeDelta, Timelike};
 use sqlx::{MySql, QueryBuilder};
+use time::Duration as TimeDelta;
 
 const STATES: [&str; 6] = [
     "RUNNING",
@@ -34,8 +34,10 @@ struct Filter {
     status: String,
     statuses: String,
     actor_id: Option<Uuid>,
-    from_at: Option<chrono::DateTime<chrono::Utc>>,
-    to_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "veriq_clock::option")]
+    from_at: Option<time::OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    to_at: Option<time::OffsetDateTime>,
     cost_min: Option<String>,
     cost_max: Option<String>,
 }
@@ -58,12 +60,12 @@ fn amount(v: &str) -> Result<i64> {
 
 fn buckets(
     period: &str,
-    now: NaiveDateTime,
-    start: Option<NaiveDateTime>,
-) -> Result<Vec<NaiveDateTime>> {
-    let day = now.date().and_hms_opt(0, 0, 0).ok_or(BUSY)?;
+    now: PlainDateTime,
+    start: Option<PlainDateTime>,
+) -> Result<Vec<PlainDateTime>> {
+    let day = now.date().midnight();
     let hour = day + TimeDelta::hours(now.hour() as i64);
-    let month = day.with_day(1).ok_or(BUSY)?;
+    let month = day.replace_day(1).map_err(|_| BUSY)?;
     Ok(match period {
         "12M" | "ALL" => {
             let start = start.unwrap_or(month);
@@ -74,8 +76,8 @@ fn buckets(
             };
             (0..n)
                 .rev()
-                .map(|i| month - Months::new(i as u32))
-                .collect()
+                .map(|i| shift_months(month, -i))
+                .collect::<Result<Vec<_>>>()?
         }
         "7D" | "30D" => (0..if period == "7D" { 7 } else { 30 })
             .rev()
@@ -91,7 +93,7 @@ impl Filter {
         &self,
         sql: impl Into<String>,
         w: i64,
-        now: NaiveDateTime,
+        now: PlainDateTime,
     ) -> Result<QueryBuilder<'static, MySql>> {
         let mut q = QueryBuilder::new(sql);
         q.push(FROM)
@@ -134,10 +136,12 @@ impl Filter {
             INVALID,
         )?;
         if let Some(l) = self.from_at {
-            q.push(" AND g.created_at>=").push_bind(l.naive_utc());
+            q.push(" AND g.created_at>=")
+                .push_bind(veriq_clock::plain(l));
         }
         if let Some(h) = self.to_at {
-            q.push(" AND g.created_at<").push_bind(h.naive_utc());
+            q.push(" AND g.created_at<")
+                .push_bind(veriq_clock::plain(h));
         }
         let lo = self.cost_min.as_deref().map(amount).transpose()?;
         let hi = self.cost_max.as_deref().map(amount).transpose()?;
@@ -152,7 +156,7 @@ impl Filter {
     }
 }
 
-async fn usage(db: &mut Db, w: i64, f: &Filter, now: NaiveDateTime) -> Result<Value> {
+async fn usage(db: &mut Db, w: i64, f: &Filter, now: PlainDateTime) -> Result<Value> {
     // Rebuild the SELECT prefix with a fixed format. All filter values remain bound.
     let sql = match f.period.as_str() {
         "24H" => "%Y-%m-%d %H:00:00",
@@ -239,7 +243,7 @@ pub(super) async fn read(
         f.period = "ALL".to_owned();
     }
     let (page, n) = pagination(f.page, f.size, &f.q)?;
-    let now: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
+    let now: PlainDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
         .fetch_one(&mut *db)
         .await?;
     if !tail.is_empty() {

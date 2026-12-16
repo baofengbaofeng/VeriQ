@@ -108,7 +108,7 @@ async fn list(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Response>
         items.push(json!({"id":row.try_get::<String,_>("public_id")?,"workspaceId":wid,
             "name":row.try_get::<String,_>("name")?,"disabled":disabled,"createdAt":timestamp(row.try_get("created_at")?),
             "createdBy":{"kind":"USER","displayName":row.try_get::<String,_>("creator")?},
-            "lastIssuedAt":row.try_get::<Option<NaiveDateTime>,_>("last_issued")?.map(timestamp),
+            "lastIssuedAt":row.try_get::<Option<PlainDateTime>,_>("last_issued")?.map(timestamp),
             "activeTokenCount":if disabled {0} else {row.try_get::<i64,_>("active_count")?},
             "registeredDeviceCount":row.try_get::<i64,_>("devices")?}));
     }

@@ -8,4 +8,5 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 uuid.workspace = true
-chrono.workspace = true
+time.workspace = true
+veriq-clock = { version = "=0.1.0", path = "../../foundation/clock" }

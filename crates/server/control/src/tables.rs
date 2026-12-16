@@ -213,7 +213,7 @@ pub(super) async fn write(
 pub(super) async fn cleanup(pool: &MySqlPool) -> Result<()> {
     static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     use std::sync::atomic::Ordering::Relaxed;
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     if NEXT
         .fetch_update(Relaxed, Relaxed, |v| (v <= now).then_some(now + 15))
         .is_err()

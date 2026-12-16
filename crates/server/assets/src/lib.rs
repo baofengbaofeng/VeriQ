@@ -29,7 +29,8 @@ pub fn source_pool_occupancy() -> (usize, usize) {
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use sqlx::{MySqlConnection, Row};
+use sqlx::Row;
+use sqlx_mysql::MySqlConnection;
 use std::time::Duration;
 use uuid::Uuid;
 

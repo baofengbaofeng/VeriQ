@@ -8,8 +8,9 @@ license.workspace = true
 veriq-worker-contract = { version = "=0.1.0", path = "../../contracts/worker" }
 anyhow.workspace = true
 axum.workspace = true
-chrono.workspace = true
-chrono-tz = "0.10"
+time.workspace = true
+sqlx-mysql.workspace = true
+veriq-clock = { version = "=0.1.0", path = "../../foundation/clock" }
 hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

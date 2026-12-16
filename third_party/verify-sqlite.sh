@@ -2,6 +2,7 @@
 # RUSTSEC-2026-0459. Preserve the SQLx 0.8 API and both upstream licenses.
 # Remove this override once upstream supports a fixed binding on our toolchain.
 set -euo pipefail
+if [[ $# == 1 && $1 != /* ]]; then set -- "$PWD/$1"; fi
 cd "$(dirname "$0")"
 name=sqlx-sqlite-0.8.6
 scratch=$(mktemp -d)

@@ -1,6 +1,5 @@
 use crate::{admission::Settings, transport::Assignment};
 use anyhow::{Context, Result, ensure};
-use chrono::Utc;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{
@@ -8,6 +7,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 use std::{path::Path, time::Duration};
+use time::OffsetDateTime;
 use uuid::Uuid;
 pub(crate) mod cleanup;
 mod maintenance;
@@ -193,7 +193,7 @@ impl Journal {
                 .context("claim identity mismatch")?;
         if let Some(a) = assignment {
             sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
-              .bind(slot).bind(a.attempt_id.to_string()).bind(serde_json::to_string(&a)?).bind(Utc::now().to_rfc3339())
+              .bind(slot).bind(a.attempt_id.to_string()).bind(serde_json::to_string(&a)?).bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
               .execute(&mut *tx).await?;
         }
         tx.commit().await?;
@@ -219,7 +219,7 @@ impl Journal {
         sqlx::query(
             "UPDATE attempt_journal SET heartbeat=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
         )
-        .bind(Utc::now().to_rfc3339())
+        .bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
         .bind(id.to_string())
         .execute(&self.0)
         .await?;

@@ -1,11 +1,16 @@
 //! Durable daily triggers. The control plane owns the transaction around dispatch.
 //! A scheduler tick consumes at most one trigger or sequential dependency.
-use chrono::{LocalResult, NaiveDateTime, NaiveTime, TimeZone};
-use chrono_tz::Tz;
+use jiff::{
+    Timestamp,
+    civil::Time as WallTime,
+    tz::{AmbiguousOffset, TimeZone},
+};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{MySqlConnection as Db, MySqlPool, Row, mysql::MySqlRow, query, query_scalar};
+use sqlx::{MySqlPool, Row, mysql::MySqlRow, query, query_scalar};
+use sqlx_mysql::MySqlConnection as Db;
+use time::{PlainDateTime, Time};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy)]
@@ -112,28 +117,52 @@ fn size() -> i64 {
     25
 }
 
-// Gap hours have no occurrence. A repeated wall time resolves to exactly one instant.
-fn next(now: NaiveDateTime, zone: &str, time: NaiveTime, fold: &str) -> Result<NaiveDateTime> {
-    let zone = zone.parse::<Tz>().map_err(|_| INPUT)?;
-    let mut date = now.and_utc().with_timezone(&zone).date_naive();
+// Only accept names from the embedded IANA database. Repeated lookups reuse Jiff's zone cache.
+// Nodes must not disagree based on the host OS's zone files or user-supplied fixed offsets.
+fn named_zone(name: &str) -> Option<TimeZone> {
+    let tz = TimeZone::get(name).ok()?;
+    (!tz.is_unknown() && tz.iana_name() == Some(name)).then_some(tz)
+}
+
+pub fn valid_time_zone(name: &str) -> bool {
+    named_zone(name).is_some()
+}
+
+// SQL DATETIME(6) values are UTC. Resolve an ambiguous local time once per date
+// and skip gaps, including dates skipped altogether by a change to the local calendar.
+fn next(now: PlainDateTime, zone: &str, time: Time, fold: &str) -> Result<PlainDateTime> {
+    let zone = named_zone(zone).ok_or(INPUT)?;
+    let instant =
+        Timestamp::from_nanosecond(now.assume_utc().unix_timestamp_nanos()).map_err(|_| INPUT)?;
+    let mut date = zone.to_datetime(instant).date();
+    let wall = WallTime::new(
+        time.hour() as i8,
+        time.minute() as i8,
+        time.second() as i8,
+        time.nanosecond() as i32,
+    )
+    .map_err(|_| INPUT)?;
     for _ in 0..4 {
-        let candidate = match zone.from_local_datetime(&date.and_time(time)) {
-            LocalResult::Single(v) => Some(v),
-            LocalResult::Ambiguous(first, second) => {
-                Some(if fold == "FIRST" { first } else { second })
+        let local = zone.to_ambiguous_timestamp(date.to_datetime(wall));
+        if !matches!(local.offset(), AmbiguousOffset::Gap { .. }) {
+            let chosen = match fold {
+                "FIRST" => local.earlier(),
+                "SECOND" => local.later(),
+                _ => return Err(INPUT),
             }
-            LocalResult::None => None,
-        };
-        if let Some(value) = candidate
-            && value.naive_utc() > now
-        {
-            return Ok(value.naive_utc());
+            .map_err(|_| INPUT)?;
+            if chosen > instant {
+                return time::OffsetDateTime::from_unix_timestamp_nanos(chosen.as_nanosecond())
+                    .map(veriq_clock::plain)
+                    .map_err(|_| INPUT);
+            }
         }
-        date = date.succ_opt().ok_or(INPUT)?;
+        date = date.tomorrow().map_err(|_| INPUT)?;
     }
     Err(INPUT)
 }
-fn following(p: &MySqlRow, now: NaiveDateTime) -> Result<NaiveDateTime> {
+
+fn following(p: &MySqlRow, now: PlainDateTime) -> Result<PlainDateTime> {
     next(
         now,
         p.get("zone_name"),
@@ -184,8 +213,9 @@ pub async fn dispatch(
             {
                 return Err(INPUT);
             }
-            let time = NaiveTime::parse_from_str(&p.at, "%H:%M").map_err(|_| INPUT)?;
-            let (publication,now):(i64,NaiveDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
+            let time = Time::parse(&p.at, time::macros::format_description!("[hour]:[minute]"))
+                .map_err(|_| INPUT)?;
+            let (publication,now):(i64,PlainDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
                 .bind(workspace).bind(p.publication_id.to_string()).fetch_one(&mut *db).await?;
             let due = next(now, &p.time_zone, time, &p.fold)?;
             let plan = id();
@@ -195,7 +225,7 @@ pub async fn dispatch(
                 .bind(&plan).bind(workspace).bind(publication).bind(p.name).bind(json!(p.matrix)).bind(p.sequential)
                 .bind(p.time_zone).bind(time).bind(p.fold).bind(p.missed).bind(due).bind(actor).bind(actor).execute(&mut *db).await?;
             audit(db, workspace, actor, "plan.create", &plan, &plan).await?;
-            Ok(json!({"planId":plan,"revision":1,"nextAt":due.and_utc()}))
+            Ok(json!({"planId":plan,"revision":1,"nextAt":veriq_clock::stamp(due.assume_utc())}))
         }
         "setEnabled" => {
             let cmd: Enable = parse(input)?;
@@ -213,7 +243,7 @@ pub async fn dispatch(
             )
             .await?;
             Ok(
-                json!({"planId":cmd.plan_id,"revision":cmd.revision+1,"enabled":cmd.enabled,"nextAt":due.and_utc()}),
+                json!({"planId":cmd.plan_id,"revision":cmd.revision+1,"enabled":cmd.enabled,"nextAt":veriq_clock::stamp(due.assume_utc())}),
             )
         }
         "trigger" => {
@@ -240,9 +270,9 @@ pub async fn dispatch(
             let items:Vec<Value>=rows.iter().map(|r|json!({
                 "planId":r.get::<&str,_>("public_id"),"publicationId":r.get::<&str,_>("publication"),
                 "name":r.get::<&str,_>("name"),"revision":r.get::<i64,_>("revision"),"enabled":r.get::<bool,_>("enabled"),
-                "timeZone":r.get::<&str,_>("zone_name"),"at":r.get::<NaiveTime,_>("wall_time").format("%H:%M").to_string(),
+                "timeZone":r.get::<&str,_>("zone_name"),"at":r.get::<Time,_>("wall_time").format(time::macros::format_description!("[hour]:[minute]")).expect("wall time"),
                 "fold":r.get::<&str,_>("fold_policy"),"missed":r.get::<&str,_>("missed_policy"),
-                "sequential":r.get::<bool,_>("sequential"),"nextAt":r.get::<NaiveDateTime,_>("next_at").and_utc()
+                "sequential":r.get::<bool,_>("sequential"),"nextAt":veriq_clock::stamp(r.get::<PlainDateTime,_>("next_at").assume_utc())
             })).collect();
             Ok(json!({"page":page,"size":size,"total":total,"items":items}))
         }
@@ -254,7 +284,7 @@ pub async fn enqueue(
     p: &MySqlRow,
     uid: i64,
     key: String,
-    scheduled: Option<NaiveDateTime>,
+    scheduled: Option<PlainDateTime>,
 ) -> Result<Value> {
     enqueue_by(db, p, uid, uid, key, scheduled).await
 }
@@ -267,7 +297,7 @@ pub async fn enqueue_by(
     uid: i64,
     member: i64,
     key: String,
-    scheduled: Option<NaiveDateTime>,
+    scheduled: Option<PlainDateTime>,
 ) -> Result<Value> {
     let w: i64 = p.get("workspace_id");
     let version: i64 = p.get("revision");
@@ -320,13 +350,13 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
     if let Some(plan) = plan {
         let uid: i64 = plan.get("created_by");
         let w: i64 = plan.get("workspace_id");
-        let now: NaiveDateTime = plan.get("utc_now");
-        let due: NaiveDateTime = plan.get("next_at");
+        let now: PlainDateTime = plan.get("utc_now");
+        let due: PlainDateTime = plan.get("next_at");
         let pk: i64 = plan.get("id");
         let key = format!(
             "scheduled:{pk}:{}:{}",
             plan.get::<i64, _>("revision"),
-            due.and_utc().timestamp_micros()
+            due.assume_utc().unix_timestamp_nanos().div_euclid(1000)
         );
         let enabled = authorized(&mut tx, w, uid).await?
             && query(
@@ -347,7 +377,8 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
             audit(&mut tx, w, 0, "plan.suspended", plan.get("public_id"), &key).await?;
         } else {
             // CATCH_UP coalesces any number of missed days to one run.
-            if (now - due).num_seconds() < 60 || plan.get::<&str, _>("missed_policy") == "CATCH_UP"
+            if (now - due).whole_seconds() < 60
+                || plan.get::<&str, _>("missed_policy") == "CATCH_UP"
             {
                 // A bad or revoked pin suspends only this plan. Roll back any
                 // partially created run before recording the suspension.
@@ -419,8 +450,59 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
 mod tests {
     use super::*;
     #[test]
+    fn zone_identity_skipped_dates_and_once_per_day() {
+        let dt = |t: &str| {
+            PlainDateTime::parse(
+                t,
+                time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]"),
+            )
+            .unwrap()
+        };
+        for name in [
+            "Asia/Shanghai",
+            "UTC",
+            "America/New_York",
+            "Etc/UTC",
+            "Asia/Kathmandu",
+        ] {
+            assert!(valid_time_zone(name), "{name}");
+        }
+        for bad in [
+            "",
+            "Etc/Unknown",
+            "utc",
+            "America/new_york",
+            "+02:00",
+            "Local/Invalid",
+        ] {
+            assert!(!valid_time_zone(bad), "{bad}");
+        }
+        let skipped = dt("2011-12-30 09:01");
+        assert_eq!(
+            next(skipped, "Pacific/Apia", skipped.time(), "FIRST").unwrap(),
+            dt("2011-12-30 19:01")
+        );
+        let first = dt("2026-11-01 05:30");
+        let time = dt("2026-11-01 01:30").time();
+        assert_eq!(
+            next(first, "America/New_York", time, "FIRST").unwrap(),
+            dt("2026-11-02 06:30")
+        );
+        assert_eq!(
+            next(first, "America/New_York", time, "SECOND").unwrap(),
+            dt("2026-11-01 06:30")
+        );
+    }
+
+    #[test]
     fn new_york_gap_and_fold() {
-        let dt = |t: &str| NaiveDateTime::parse_from_str(t, "%F %R").unwrap();
+        let dt = |t: &str| {
+            PlainDateTime::parse(
+                t,
+                time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]"),
+            )
+            .unwrap()
+        };
         let zone = "America/New_York";
         let early = dt("2026-11-01 01:30");
         assert_eq!(

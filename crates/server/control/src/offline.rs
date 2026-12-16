@@ -118,8 +118,8 @@ pub(super) async fn handle(
     let script: String = publication.get("script");
     let hash: Vec<u8> = publication.get("digest");
     checked(hash == digest(&script), CONFLICT)?;
-    let issued: NaiveDateTime = publication.get("issued");
-    let expires = issued + chrono::Duration::seconds(input.valid_seconds);
+    let issued: PlainDateTime = publication.get("issued");
+    let expires = issued + time::Duration::seconds(input.valid_seconds);
     let package = id();
     let payload = veriq_crypto::canonical_json(json!({
         "v":1,"packageId":package,"publicationId":input.publication_id,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,

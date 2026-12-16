@@ -1,7 +1,6 @@
 mod budget;
 use anyhow::{Result, bail, ensure};
 use budget::Budget;
-use chrono::{DateTime, Utc};
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,6 +11,7 @@ use std::{
     },
     time::Duration,
 };
+use time::OffsetDateTime;
 use uuid::Uuid;
 use veriq_telemetry::TraceContext;
 
@@ -81,8 +81,10 @@ pub struct Reply {
     pub capacity: String,
     pub cancel: bool,
     pub receipt: Option<String>,
-    pub server_time: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "veriq_clock")]
+    pub server_time: OffsetDateTime,
+    #[serde(with = "veriq_clock")]
+    pub expires_at: OffsetDateTime,
 }
 
 pub fn boot_ms() -> u64 {
@@ -98,7 +100,7 @@ impl Reply {
 
     pub fn deadline(&self, sent: u64) -> u64 {
         let granted = (self.expires_at - self.server_time)
-            .num_milliseconds()
+            .whole_milliseconds()
             .clamp(0, 60000) as u64;
         sent + granted.saturating_sub(5000)
     }
@@ -554,11 +556,11 @@ mod tests {
             capacity: "HELD".to_owned(),
             cancel: false,
             receipt: None,
-            server_time: Utc::now(),
-            expires_at: Utc::now(),
+            server_time: OffsetDateTime::now_utc(),
+            expires_at: OffsetDateTime::now_utc(),
         };
         for (seconds, expected) in [(90, 55000), (25, 20000), (2, 0), (-3, 0)] {
-            reply.expires_at = reply.server_time + chrono::Duration::seconds(seconds);
+            reply.expires_at = reply.server_time + time::Duration::seconds(seconds);
             assert_eq!(reply.deadline(200), 200 + expected);
         }
         assert!(Api::new("http://remote.example".into(), "token".into()).is_err());

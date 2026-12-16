@@ -7,7 +7,8 @@ license.workspace = true
 [dependencies]
 veriq-desktop-contract = { version = "=0.1.0", path = "../../contracts/desktop" }
 anyhow.workspace = true
-chrono.workspace = true
+time.workspace = true
+veriq-clock = { version = "=0.1.0", path = "../../foundation/clock" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

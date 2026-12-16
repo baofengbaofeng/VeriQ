@@ -8,6 +8,7 @@ on:
       - Cargo.lock
       - apps/desktop/src-tauri/Cargo.lock
       - third_party/sqlx-sqlite-*/**
+      - third_party/sqlx-mysql-*/**
       - packages/compiler/src/*.mjs
       - deploy/windows/services/**
       - deploy/macos/launchd/**

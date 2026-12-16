@@ -181,7 +181,7 @@ impl Preview {
             return Err(LIMIT);
         }
         let timestamp = probe
-            .map_or_else(|| chrono::Utc::now().timestamp(), |p| p.0)
+            .map_or_else(|| time::OffsetDateTime::now_utc().unix_timestamp(), |p| p.0)
             .to_string();
         let mut headers = HeaderMap::new();
         headers.insert("accept-encoding", HeaderValue::from_static("identity"));

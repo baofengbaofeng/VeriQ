@@ -1,0 +1,35 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -135,5 +135,2 @@
+-version = "0.8.4"
+-features = [
+-    "std",
+-    "std_rng",
+-]
++version = "0.10.1"
++features = ["thread_rng"]
+@@ -143 +140,6 @@
+-version = "0.9"
++version = "=0.10.0"
++
++[dependencies.sha1-oaep]
++package = "sha1"
++version = "0.11"
++default-features = false
+--- a/src/connection/auth.rs
++++ b/src/connection/auth.rs
+@@ -5,2 +5 @@
+-use rand::thread_rng;
+-use rsa::{pkcs8::DecodePublicKey, Oaep, RsaPublicKey};
++use rsa::{pkcs8::DecodePublicKey, Oaep, PublicKey};
+@@ -165,2 +164,2 @@
+-    let padding = Oaep::new::<sha1::Sha1>();
+-    pkey.encrypt(&mut thread_rng(), padding, &pass[..])
++    let padding = Oaep::<sha1_oaep::Sha1>::new();
++    pkey.encrypt(&mut rand::rng(), padding, &pass[..])
+@@ -189 +188 @@
+-fn parse_rsa_pub_key(key: &[u8]) -> Result<RsaPublicKey, Error> {
++fn parse_rsa_pub_key(key: &[u8]) -> Result<PublicKey, Error> {
+@@ -196 +195 @@
+-    RsaPublicKey::from_public_key_pem(pem).map_err(Error::protocol)
++    PublicKey::from_public_key_pem(pem).map_err(Error::protocol)

@@ -49,7 +49,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get},
 };
-use chrono::NaiveDateTime;
 pub use maintenance::{compiler, doctor, migrate, sweep, worker};
 pub use retention::retire_evidence;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -57,11 +56,13 @@ use serde_json::{Value, json};
 pub use setup::bootstrap;
 use sha2::{Digest, Sha256};
 use sqlx::{
-    MySqlConnection, MySqlPool, Row,
+    MySqlPool, Row,
     mysql::{MySqlPoolOptions, MySqlRow},
     query, query_scalar,
 };
+use sqlx_mysql::MySqlConnection;
 use std::{path::PathBuf, sync::Arc, time::Duration};
+use time::PlainDateTime;
 use tracing::Instrument;
 use uuid::Uuid;
 type Db = MySqlConnection;
@@ -91,9 +92,21 @@ fn id() -> String {
 fn secret() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
-fn timestamp(t: NaiveDateTime) -> String {
-    t.and_utc()
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+fn timestamp(t: PlainDateTime) -> String {
+    t.format(time::macros::format_description!(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
+    ))
+    .expect("DATETIME(6)")
+}
+
+/// Shift from the original boundary so February cannot cause drift in March.
+fn shift_months(t: PlainDateTime, delta: i32) -> Result<PlainDateTime> {
+    let index = t.year() * 12 + t.month() as i32 - 1 + delta;
+    let year = index.div_euclid(12);
+    let month = time::Month::try_from((index.rem_euclid(12) + 1) as u8).map_err(|_| INVALID)?;
+    let date = time::Date::from_calendar_date(year, month, t.day().min(month.length(year)))
+        .map_err(|_| INVALID)?;
+    Ok(date.with_time(t.time()))
 }
 fn checked(b: bool, e: Fault) -> Result<()> {
     if b { Ok(()) } else { Err(e) }

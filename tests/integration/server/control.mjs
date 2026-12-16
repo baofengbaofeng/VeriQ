@@ -77,6 +77,19 @@ const run = {
     publicationId: pub.publicationId,
     matrix: [{ expected: "ok" }, { expected: "bad" }],
 };
+// F18. The first server must refuse to report success on a lost COMMIT
+// response. A conflicting replay before the first retry proves the row already
+// exists. Both healthy processes must return the very same run afterwards.
+await isolatedApi(
+    async ({ api, mysql }) => {
+        mysql.loseNextCommitReply();
+        await call(api, root + "runs", token, run, 503);
+        assert.equal(mysql.droppedCommitReply, true);
+    },
+    undefined,
+    { commitFault: true },
+);
+await call(a, root + "runs", token, { ...run, matrix: [{}] }, 409);
 const result = await call(b, root + "runs", token, run);
 assert.deepEqual(await call(a, root + "runs", token, run), result);
 await call(a, root + "runs", token, { ...run, matrix: [{}] }, 409);

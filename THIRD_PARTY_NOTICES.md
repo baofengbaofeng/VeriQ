@@ -4,7 +4,9 @@ VeriQ follows the AGPL-3.0 project license. Third-party code continues to be gov
 
 ## Candidate distribution
 
-The release builder writes a CycloneDX inventory, license notices and a file manifest for each product. Check the inventory of the exact archive being distributed. Cargo.lock and pnpm-lock.yaml also include build and development dependencies. The desktop host has its own Cargo.lock. Preserve the original [SQLx license and patch information](third_party/sqlx-sqlite-0.8.6/) and the [UI credits](apps/web/vendor/README.md). Node, Playwright, Chromium and system WebViews have separate distribution terms. Oracle Instant Client is operator supplied.
+The release builder writes a CycloneDX inventory, license notices and a file manifest for each product. Check the inventory of the exact archive being distributed. Cargo.lock and pnpm-lock.yaml also include build and development dependencies. The desktop host has its own Cargo.lock. Preserve the original SQLx licenses for [SQLite](third_party/sqlx-sqlite-0.8.6/) and [MySQL](third_party/sqlx-mysql-0.8.6/) and the [UI credits](apps/web/vendor/README.md). Node, Playwright, Chromium and system WebViews have separate distribution terms. Oracle Instant Client is operator supplied.
+
+The MySQL driver uses RSA 0.10 for public-key encryption on Rust 1.93. The upstream 0.8.6 archive, [minimal change](third_party/sqlx-mysql-0.8.6.patch) and both upstream licenses are checked by [verify-mysql.sh](third_party/verify-mysql.sh). The [SQLite verifier](third_party/verify-sqlite.sh) checks the corresponding SQLite backport.
 
 See the [dependency register](https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/依赖清单与合规审计) for per-product inventories and pending risk review.
 

@@ -223,6 +223,44 @@ test("START gate, cancellation before activation and missing engine", async (t) 
     assert.ok(!existsSync(join(b.dir, "forbidden")));
 });
 
+test(
+    "F05 a worker exceeding its V8 heap budget cannot terminate its sibling",
+    { skip: process.platform !== "linux" },
+    async (t) => {
+        const b = await prepare(
+            t,
+            `
+        import fs from "node:fs";
+        export default async ({page, expect}) => {
+            await page.setContent("<p>still alive</p>");
+            fs.writeFileSync("running","yes");
+            while (!fs.existsSync("resume")) await new Promise(resolve => setTimeout(resolve, 20));
+            await expect(page.locator("p")).toHaveText("still alive");
+        }`,
+        );
+        b.start();
+        await until(join(b.dir, "running"));
+        // A bounded allocation in the isolated worker exceeds the 384 MiB old-space
+        // limit. Never size this fixture relative to the host's available memory.
+        const a = await prepare(
+            t,
+            `
+        export default async () => {
+            const arrays = [];
+            for (let i = 0; i < 64; ++i) arrays.push(new Array(1024 * 1024).fill(i + 0.5));
+            return arrays.length;
+        }`,
+        );
+        a.start();
+        const failed = await a.finish();
+        assert.equal(failed.outcome, "ERROR");
+        assert.equal(failed.reason, "WORKER_OR_PROTOCOL_FAILURE");
+        assert.match(readFileSync(join(a.dir, "logs/stderr.log"), "utf8"), /heap out of memory/i);
+        writeFileSync(join(b.dir, "resume"), "");
+        assert.equal((await b.finish()).outcome, "PASSED");
+    },
+);
+
 test("F01–F03 classify assertions, exceptions and sudden worker death", async (t) => {
     for (const [code, outcome, reason] of [
         ["expect(1).toBe(2)", "FAILED", "COMPLETED"],

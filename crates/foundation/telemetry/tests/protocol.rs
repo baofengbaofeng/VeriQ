@@ -1,9 +1,9 @@
 //! Replay the normalized server and Runtime records from 49dd5d4b with the actual stderr subscriber.
 use std::{env, process::Command};
 
-use chrono::DateTime;
 use regex::Regex;
 use serde_json::Value;
+use time::OffsetDateTime;
 use tracing::{error, info, warn};
 use veriq_telemetry::TraceContext;
 
@@ -72,7 +72,7 @@ fn protocol() {
             .lines()
             .map(|line| {
                 let header = prefix.captures(line).unwrap_or_else(|| panic!("{line}"));
-                DateTime::parse_from_str(&header[2], "%Y-%m-%dT%H:%M:%S%.3f%z").unwrap();
+                OffsetDateTime::parse(&header[2], time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3][offset_hour sign:mandatory][offset_minute]")).unwrap();
                 let mut line = prefix.replace(line, "$1 ").into_owned();
                 if !line.contains("||request_id=") && line.contains("||traceid=") {
                     let ids = runtime.captures(&line).unwrap();

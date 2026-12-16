@@ -1,8 +1,8 @@
 //! Only named mirrors and structured local log exports managed by the operator are
 //! accepted. No request can supply a URL, file path, command or free-form log filter.
 use super::*;
-use chrono::{DateTime, Utc};
 use std::{collections::HashMap, process::Stdio};
+use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const UNAVAILABLE: Fault = Fault(502, "EVIDENCE_SOURCE_UNAVAILABLE");
@@ -15,8 +15,10 @@ static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 pub(super) struct Selection {
     pub source: String,
     commit: Option<String>,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    #[serde(default, with = "veriq_clock::option")]
+    start: Option<OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    end: Option<OffsetDateTime>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -70,7 +72,7 @@ pub(super) fn registered(workspace: Uuid, selection: &Selection) -> Result<Sourc
         }
         ("LOG", None, Some(start), Some(end)) => {
             checked(
-                start < end && end - start <= chrono::Duration::hours(1),
+                start < end && end - start <= time::Duration::hours(1),
                 INVALID,
             )?;
             checked(
@@ -138,7 +140,8 @@ impl Source {
 struct Record {
     workspace_id: Uuid,
     target: String,
-    timestamp: DateTime<Utc>,
+    #[serde(with = "veriq_clock")]
+    timestamp: OffsetDateTime,
     level: String,
     event: String,
     status: Option<u16>,
@@ -149,8 +152,8 @@ fn logs(
     workspace: Uuid,
     target: &str,
     events: &[String],
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: OffsetDateTime,
+    end: OffsetDateTime,
 ) -> Result<Value> {
     let mut records = Vec::new();
     for (i, line) in std::str::from_utf8(bytes)
@@ -178,10 +181,12 @@ fn logs(
         )?;
         // Do not forward messages, command lines, personal data, headers or free-form fields.
         records.push(
-            json!({"timestamp":r.timestamp,"level":r.level,"event":r.event,"status":r.status}),
+            json!({"timestamp":veriq_clock::stamp(r.timestamp),"level":r.level,"event":r.event,"status":r.status}),
         );
     }
-    Ok(json!({"kind":"LOG","target":target,"start":start,"end":end,"records":records}))
+    Ok(
+        json!({"kind":"LOG","target":target,"start":veriq_clock::stamp(start),"end":veriq_clock::stamp(end),"records":records}),
+    )
 }
 
 async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value> {
@@ -287,11 +292,11 @@ mod tests {
     #[test]
     fn do_not_silently_truncate_log_evidence() {
         let workspace = Uuid::new_v4();
-        let end = Utc::now();
-        let start = end - chrono::Duration::minutes(5);
+        let end = OffsetDateTime::now_utc();
+        let start = end - time::Duration::minutes(5);
         let input = format!(
             "{}\n",
-            json!({"workspaceId":workspace,"timestamp":start,"level":"ERROR","event":"example","target":"local"})
+            json!({"workspaceId":workspace,"timestamp":veriq_clock::stamp(start),"level":"ERROR","event":"example","target":"local"})
         );
         let select =
             |bytes: &[u8]| logs(bytes, workspace, "local", &["example".into()], start, end);

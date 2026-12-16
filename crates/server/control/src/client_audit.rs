@@ -1,8 +1,8 @@
 //! Non-authoritative client observations. Keep user input out of domain events,
 //! delivery hooks and server decisions. Both transports use principal-scoped IDs.
 use super::*;
-use chrono::{DateTime, Datelike, Timelike, Utc};
 use std::collections::HashSet;
+use time::OffsetDateTime;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -16,7 +16,8 @@ struct Event {
     id: Uuid,
     action: String,
     outcome: String,
-    occurred_at: DateTime<Utc>,
+    #[serde(with = "veriq_clock")]
+    occurred_at: OffsetDateTime,
     workspace_id: Option<Uuid>,
 }
 
@@ -44,7 +45,7 @@ pub(super) async fn ingest(
         )?;
         ("ui", routes::UI_ACTIONS)
     };
-    let latest: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE")
+    let latest: PlainDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE")
         .fetch_one(&mut *db)
         .await?;
     let mut seen = HashSet::new();
@@ -54,7 +55,7 @@ pub(super) async fn ingest(
             seen.insert(event.id)
                 && allowed.contains(&event.action.as_str())
                 && (!desktop || event.workspace_id.is_none())
-                && event.occurred_at.naive_utc() <= latest
+                && veriq_clock::plain(event.occurred_at) <= latest
                 && event.occurred_at.year() >= 1000
                 && event.occurred_at.nanosecond() < 1_000_000_000
                 && event.occurred_at.nanosecond().is_multiple_of(1000),
@@ -73,7 +74,7 @@ pub(super) async fn ingest(
             _ => return Err(INVALID),
         };
         let action = format!("{source}.{status}.{}", e.action);
-        let occurred = e.occurred_at.naive_utc();
+        let occurred = veriq_clock::plain(e.occurred_at);
         let scope = e.workspace_id.map(|id| id.to_string());
         let fingerprint = digest(format!(
             "{action}/{}/{}",

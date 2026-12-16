@@ -161,8 +161,8 @@ impl Upload {
         checked(
             a.get::<String, _>("phase") == "SETTLING"
                 && a.get::<String, _>("capacity") == "RELEASED"
-                && a.get::<NaiveDateTime, _>("expires_at")
-                    > a.get::<NaiveDateTime, _>("server_time"),
+                && a.get::<PlainDateTime, _>("expires_at")
+                    > a.get::<PlainDateTime, _>("server_time"),
             CONFLICT,
         )?;
         let attempt = a.get::<i64, _>("id");

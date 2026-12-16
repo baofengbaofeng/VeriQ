@@ -369,7 +369,7 @@ pub async fn register(
         "paused":true,"online":false,"running":0,"available":0,"effective":0,"quota":0,
         "quarantined":count("QUARANTINED"),"uploadBacklog":count("SETTLING"),
         "reason":"recovering","settings":settings,"slots":slots,
-        "updatedAt":chrono::Utc::now().to_rfc3339()});
+        "updatedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc())});
     let mut commands = listen(root)?;
     let registration = api.register();
     tokio::pin!(registration);
@@ -585,7 +585,7 @@ impl Coordinator {
         let count = |state: &str| records.iter().filter(|r| r.phase == state).count();
         Ok(
             json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
-          "snapshotVersion":self.snapshots.next()?,"inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":chrono::Utc::now().to_rfc3339(),
+          "snapshotVersion":self.snapshots.next()?,"inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc()),
           "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
           "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),
           "effective":effective,"quota":self.quota,"settings":self.settings,"slots":slots}),

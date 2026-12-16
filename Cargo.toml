@@ -12,14 +12,16 @@ license = "AGPL-3.0-only"
 [workspace.dependencies]
 anyhow = "1"
 axum = "0.8"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "=0.3.55", features = ["macros","serde-human-readable","serde-well-known","formatting","parsing"] }
 clap = { version = "4", features = ["derive","env"] }
 hex = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["json","rustls-tls","stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio","tls-rustls","mysql","sqlite","chrono","json","derive"] }
+# Only MySQL stores typed UTC values. The SQLite journal uses RFC 3339 text.
+sqlx-mysql = { version = "=0.8.6", default-features = false, features = ["time"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio","tls-rustls","mysql","sqlite","json","derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
@@ -29,3 +31,5 @@ tempfile = "3"
 [patch.crates-io]
 # Retain upstream SQLx 0.8.6 with fixed bundled SQLite. See third_party/verify-sqlite.sh.
 sqlx-sqlite = { path = "third_party/sqlx-sqlite-0.8.6" }
+# Backport SQLx 0.9.1 public-key encryption API for RUSTSEC-2023-0071.
+sqlx-mysql = { path = "third_party/sqlx-mysql-0.8.6" }

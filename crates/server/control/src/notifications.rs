@@ -58,7 +58,7 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
                 .push_bind(row.get::<Option<i64>, _>("link_id"))
                 .push_bind(row.get::<Option<i64>, _>("turn_id"))
                 .push_bind(row.get::<Option<i64>, _>("run_id"))
-                .push_bind(row.get::<NaiveDateTime, _>("happened"))
+                .push_bind(row.get::<PlainDateTime, _>("happened"))
                 .push_bind(uid)
                 .push_bind(uid);
         });
@@ -99,7 +99,7 @@ fn item(row: &MySqlRow, delivery: bool) -> Value {
     let field = |name: &str| row.get::<Option<String>, _>(name);
     let kind: &str = row.get("kind");
     let mut data = json!({"id":field("public_id"),"kind":kind,"workspaceId":field("wid"),"workspaceName":field("name"),
- "occurredAt":timestamp(row.get("occurred_at")),"readAt":row.get::<Option<NaiveDateTime>,_>("read_at").map(timestamp)});
+ "occurredAt":timestamp(row.get("occurred_at")),"readAt":row.get::<Option<PlainDateTime>,_>("read_at").map(timestamp)});
     if delivery {
         data["deliverySequence"] = json!(row.get::<i64, _>("sequence_no").to_string());
     }

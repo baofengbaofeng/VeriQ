@@ -17,7 +17,7 @@ fn event() -> Notice {
 
 #[test]
 fn targets_are_opt_in_and_reject_credentials_or_injected_fields() {
-    let mut config = json!({"channel":"WEBHOOK","workspaceId":Uuid::new_v4(),"since":Utc::now(),"secret":"x".repeat(32)});
+    let mut config = json!({"channel":"WEBHOOK","workspaceId":Uuid::new_v4(),"since":veriq_clock::stamp(OffsetDateTime::now_utc()),"secret":"x".repeat(32)});
     for url in [
         "http://example.org/",
         "https://user:secret@example.org/",
@@ -185,7 +185,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     let route = Route {
         workspace: wid,
         channel: "WEBHOOK",
-        since: DateTime::UNIX_EPOCH,
+        since: OffsetDateTime::UNIX_EPOCH,
         fingerprint: vec![1; 32],
     };
     assert!(claim(&pool, &route).await.unwrap().is_none());
@@ -241,7 +241,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let targets = [Target::Webhook {
         workspace_id: wid,
-        since: DateTime::UNIX_EPOCH,
+        since: OffsetDateTime::UNIX_EPOCH,
         url: format!("http://{}/event", listener.local_addr().unwrap()),
         secret: "z".repeat(32),
     }];

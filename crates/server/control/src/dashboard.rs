@@ -1,9 +1,9 @@
 //! Aggregate a workspace snapshot on one connection. Use the report outcome
 //! calculation once per formal run, not once per job, attempt or attachment.
 use super::*;
-use chrono::{Datelike, Duration, Months};
 use console_plans::{FINAL_ATTEMPTS, OUTCOME};
 use reports::STATE;
+use time::Duration;
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -12,7 +12,7 @@ struct Filter {
     days: Option<i64>,
 }
 
-fn buckets(f: &Filter, origin: NaiveDateTime, now: NaiveDateTime) -> Result<Vec<NaiveDateTime>> {
+fn buckets(f: &Filter, origin: PlainDateTime, now: PlainDateTime) -> Result<Vec<PlainDateTime>> {
     let days = f.days.unwrap_or(30);
     checked(
         matches!(days, 7 | 30 | 90) && (f.days.is_none() || f.period.is_none()),
@@ -20,7 +20,7 @@ fn buckets(f: &Filter, origin: NaiveDateTime, now: NaiveDateTime) -> Result<Vec<
     )?;
     let points = match f.period.as_deref() {
         None => {
-            let today = now.date().and_time(chrono::NaiveTime::MIN);
+            let today = now.date().midnight();
             (0..days).rev().map(|n| today - Duration::days(n)).collect()
         }
         Some("24H") => (1..=24).rev().map(|n| now - Duration::hours(n)).collect(),
@@ -32,18 +32,19 @@ fn buckets(f: &Filter, origin: NaiveDateTime, now: NaiveDateTime) -> Result<Vec<
             };
             (1..=count).rev().map(|n| now - Duration::days(n)).collect()
         }
-        Some("12M") => (1..=12).rev().map(|n| now - Months::new(n)).collect(),
+        Some("12M") => (1..=12)
+            .rev()
+            .map(|n| shift_months(now, -n))
+            .collect::<Result<Vec<_>>>()?,
         Some("ALL") => {
-            let start = origin
-                .date()
-                .with_day(1)
-                .ok_or(BUSY)?
-                .and_time(chrono::NaiveTime::MIN);
+            let start = origin.date().replace_day(1).map_err(|_| BUSY)?.midnight();
             let n = u32::try_from(
                 (now.year() - start.year()) * 12 + now.month() as i32 - start.month() as i32,
             )
             .map_err(|_| BUSY)?;
-            (0..=n).map(|i| start + Months::new(i)).collect()
+            (0..=n)
+                .map(|i| shift_months(start, i as i32))
+                .collect::<Result<Vec<_>>>()?
         }
         _ => return Err(INVALID),
     };
@@ -57,7 +58,7 @@ fn increment(v: &mut Value, key: &str, count: i64) -> Result<()> {
 
 pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
     let filter: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
-    let (created, now): (NaiveDateTime, NaiveDateTime) = sqlx::query_as(
+    let (created, now): (PlainDateTime, PlainDateTime) = sqlx::query_as(
         "SELECT created_at,UTC_TIMESTAMP(6) FROM workspaces WHERE id=? AND deleted=0",
     )
     .bind(w)
@@ -76,7 +77,12 @@ pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
     // All counters below observe one statement snapshot at READ COMMITTED.
     let boundaries = starts
         .iter()
-        .map(|v| v.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+        .map(|v| {
+            v.format(time::macros::format_description!(
+                "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:6]"
+            ))
+            .expect("DATETIME(6)")
+        })
         .collect::<Vec<_>>();
     let rows=query(&format!("WITH scope AS (SELECT CAST(? AS SIGNED) AS w,CAST(? AS DATETIME(6)) AS lo,CAST(? AS DATETIME(6)) AS hi),
         slots AS (SELECT idx,stamp,LEAD(stamp) OVER(ORDER BY idx) AS until_at
@@ -155,21 +161,21 @@ mod tests {
     use super::*;
     #[test]
     fn utc_window_boundaries_do_not_accumulate_month_end_rounding() {
-        let now: NaiveDateTime = "2024-03-31T08:15:10".parse().unwrap();
-        let first: NaiveDateTime = "2023-11-30T12:00:00".parse().unwrap();
+        let now: PlainDateTime = time::macros::datetime!(2024-03-31 08:15:10);
+        let first: PlainDateTime = time::macros::datetime!(2023-11-30 12:00:00);
         let filter = |period: &str| Filter {
             period: Some(period.to_string()),
             days: None,
         };
         let months = buckets(&filter("12M"), first, now).unwrap();
         assert_eq!(months.len(), 12);
-        assert_eq!(months[11].to_string(), "2024-02-29 08:15:10");
-        assert_eq!(months[10].to_string(), "2024-01-31 08:15:10");
-        assert_eq!(months[0].to_string(), "2023-03-31 08:15:10");
+        assert_eq!(months[11], time::macros::datetime!(2024-02-29 08:15:10));
+        assert_eq!(months[10], time::macros::datetime!(2024-01-31 08:15:10));
+        assert_eq!(months[0], time::macros::datetime!(2023-03-31 08:15:10));
         let all = buckets(&filter("ALL"), first, now).unwrap();
         assert_eq!(all.len(), 5);
-        assert_eq!(all[0].to_string(), "2023-11-01 00:00:00");
-        assert_eq!(all[4].to_string(), "2024-03-01 00:00:00");
+        assert_eq!(all[0], time::macros::datetime!(2023-11-01 00:00:00));
+        assert_eq!(all[4], time::macros::datetime!(2024-03-01 00:00:00));
         let hours = buckets(&filter("24H"), first, now).unwrap();
         assert_eq!(hours.len(), 24);
         assert_eq!(now - hours[0], Duration::days(1));

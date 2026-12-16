@@ -1,9 +1,9 @@
 //! All audit views, including suggestions and aggregates, read the same
 //! transaction and enforce the same scope before paging or filtering.
 use super::*;
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate, TimeDelta, Timelike, Utc};
 use sqlx::{MySql, QueryBuilder};
 use std::collections::BTreeMap;
+use time::{Date, Duration as TimeDelta, OffsetDateTime};
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -21,24 +21,26 @@ struct Filters {
     sources: Option<String>,
     outcome: Option<String>,
     outcomes: Option<String>,
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
-    from_at: Option<DateTime<Utc>>,
-    to_at: Option<DateTime<Utc>>,
+    from: Option<Date>,
+    to: Option<Date>,
+    #[serde(default, with = "veriq_clock::option")]
+    from_at: Option<OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    to_at: Option<OffsetDateTime>,
 }
-fn midnight(date: NaiveDate) -> NaiveDateTime {
-    date.and_time(chrono::NaiveTime::MIN)
+fn midnight(date: Date) -> PlainDateTime {
+    date.midnight()
 }
-fn window(f: &mut Filters, now: NaiveDateTime) -> Result<()> {
+fn window(f: &mut Filters, now: PlainDateTime) -> Result<()> {
     checked(
         !(f.from.is_some() && f.from_at.is_some() || f.to.is_some() && f.to_at.is_some()),
         INVALID,
     )?;
     if let Some(date) = f.from {
-        f.from_at = Some(midnight(date).and_utc());
+        f.from_at = Some(midnight(date).assume_utc());
     }
     if let Some(date) = f.to {
-        f.to_at = Some(midnight(date).and_utc());
+        f.to_at = Some(midnight(date).assume_utc());
     }
     let days = match f.period.as_deref() {
         None | Some("ALL") => None,
@@ -49,15 +51,15 @@ fn window(f: &mut Filters, now: NaiveDateTime) -> Result<()> {
         _ => return Err(INVALID),
     };
     if let Some(days) = days {
-        let end = *f.to_at.get_or_insert(now.and_utc());
+        let end = *f.to_at.get_or_insert(now.assume_utc());
         let start = if days == 366 {
-            end.checked_sub_months(Months::new(12))
+            Some(shift_months(veriq_clock::plain(end), -12)?.assume_utc())
         } else {
-            end.checked_sub_days(Days::new(days))
+            end.checked_sub(TimeDelta::days(days))
         };
         let first = *f.from_at.get_or_insert(start.ok_or(INVALID)?);
         checked(
-            end - first <= TimeDelta::days(if days == 1 { 1 } else { days as i64 + 1 }),
+            end - first <= TimeDelta::days(if days == 1 { 1 } else { days + 1 }),
             INVALID,
         )?;
     }
@@ -152,10 +154,10 @@ impl View<'_> {
             }
         }
         if let Some(t) = self.f.from_at {
-            q.push(" AND seen>=").push_bind(t.naive_utc());
+            q.push(" AND seen>=").push_bind(veriq_clock::plain(t));
         }
         if let Some(t) = self.f.to_at {
-            q.push(" AND seen<").push_bind(t.naive_utc());
+            q.push(" AND seen<").push_bind(veriq_clock::plain(t));
         }
         if self.f.field.is_none() && !self.f.q.is_empty() {
             q.push(" AND LOCATE(LOWER(")
@@ -171,8 +173,8 @@ async fn series(
     view: &View<'_>,
     db: &mut Db,
     unit: &str,
-    first: Option<NaiveDateTime>,
-    end: Option<NaiveDateTime>,
+    first: Option<PlainDateTime>,
+    end: Option<PlainDateTime>,
 ) -> Result<Vec<Value>> {
     let format = match unit {
         "hour" => "%Y-%m-%d %H:00:00",
@@ -187,7 +189,7 @@ async fn series(
         q.push(" AND seen<").push_bind(t);
     }
     q.push(" GROUP BY bucket ORDER BY bucket");
-    let mut points: BTreeMap<NaiveDateTime, i64> = q
+    let mut points: BTreeMap<PlainDateTime, i64> = q
         .build()
         .fetch_all(db)
         .await?
@@ -196,16 +198,16 @@ async fn series(
         .collect();
     if let (Some(t), Some(end)) = (first, end) {
         let mut at = match unit {
-            "hour" => t.date().and_hms_opt(t.hour(), 0, 0).ok_or(INVALID)?,
-            "month" => midnight(t.date().with_day(1).ok_or(INVALID)?),
+            "hour" => t.date().with_hms(t.hour(), 0, 0).map_err(|_| INVALID)?,
+            "month" => midnight(t.date().replace_day(1).map_err(|_| INVALID)?),
             _ => midnight(t.date()),
         };
         while at < end {
             points.entry(at).or_default();
             at = match unit {
-                "hour" => at + TimeDelta::hours(1),
-                "month" => at + Months::new(1),
-                _ => at + Days::new(1),
+                "hour" => at.checked_add(TimeDelta::hours(1)).ok_or(INVALID)?,
+                "month" => shift_months(at, 1)?,
+                _ => at.checked_add(TimeDelta::days(1)).ok_or(INVALID)?,
             };
         }
     }
@@ -254,7 +256,7 @@ pub(super) async fn read(
         "createdAt:asc" => "ASC",
         _ => return Err(INVALID),
     };
-    let now: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
+    let now: PlainDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
         .fetch_one(&mut *db)
         .await?;
     window(&mut f, now)?;
@@ -339,16 +341,19 @@ pub(super) async fn read(
         let optional = |key: &str| row.get::<Option<String>, _>(key);
         items.push(json!({"id":row.get::<String,_>("pid"),"actorId":optional("actor"),"actorName":optional("actor_name"),"targetId":optional("target"),"action":row.get::<String,_>("action"),"createdAt":timestamp(row.get("seen")),"source":row.get::<String,_>("source"),"outcome":row.get::<String,_>("outcome"),"workspaceId":optional("wid"),"workspaceName":optional("workspace_name")}));
     }
-    let start = f.from_at.map(|t| t.naive_utc());
-    let end = f.to_at.map(|t| t.naive_utc());
+    let start = f.from_at.map(veriq_clock::plain);
+    let end = f.to_at.map(veriq_clock::plain);
     let exclusive = end
-        .map(|t| t.date() + Days::new((t.time() != chrono::NaiveTime::MIN) as u64))
-        .unwrap_or(now.date() + Days::new(1))
-        .min(now.date() + Days::new(1));
+        .map(|t| {
+            t.date()
+                .saturating_add(TimeDelta::days((t.time() != time::Time::MIDNIGHT) as i64))
+        })
+        .unwrap_or(now.date() + TimeDelta::days(1))
+        .min(now.date() + TimeDelta::days(1));
     let first = start
         .map(|t| t.date())
-        .unwrap_or(exclusive - Days::new(30))
-        .max(exclusive - Days::new(30));
+        .unwrap_or(exclusive - TimeDelta::days(30))
+        .max(exclusive - TimeDelta::days(30));
     let daily = if first >= exclusive {
         vec![]
     } else {

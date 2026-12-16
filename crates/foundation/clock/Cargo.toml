@@ -1,0 +1,13 @@
+[package]
+name = "veriq-clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+time.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

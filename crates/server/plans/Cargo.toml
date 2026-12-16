@@ -7,8 +7,10 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
-chrono-tz = "0.10"
+time.workspace = true
+sqlx-mysql.workspace = true
+veriq-clock = { version = "=0.1.0", path = "../../foundation/clock" }
+jiff = { version = "=1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde.workspace = true
 serde_json.workspace = true
 veriq-assets = { version = "=0.1.0", path = "../assets" }

@@ -2,18 +2,19 @@
 mod smtp;
 
 use anyhow::{Result, anyhow, ensure};
-use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use reqwest::{Client, Url, redirect::Policy};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{MySqlConnection, MySqlPool, Row, query};
+use sqlx::{MySqlPool, Row, query};
+use sqlx_mysql::MySqlConnection;
 use std::{
     env,
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -26,13 +27,15 @@ use uuid::Uuid;
 enum Target {
     Webhook {
         workspace_id: Uuid,
-        since: DateTime<Utc>,
+        #[serde(with = "veriq_clock")]
+        since: OffsetDateTime,
         url: String,
         secret: String,
     },
     Smtp {
         workspace_id: Uuid,
-        since: DateTime<Utc>,
+        #[serde(with = "veriq_clock")]
+        since: OffsetDateTime,
         host: String,
         port: u16,
         from: String,
@@ -44,7 +47,7 @@ enum Target {
 
 struct Route {
     workspace: Uuid,
-    since: DateTime<Utc>,
+    since: OffsetDateTime,
     channel: &'static str,
     fingerprint: Vec<u8>,
 }
@@ -283,13 +286,13 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
         AND o.created_at>=? AND (d.id IS NULL OR (d.state='RETRY' AND d.next_at<=UTC_TIMESTAMP(6) AND d.deleted=0))
         ORDER BY o.id LIMIT 1")
         .bind(route.channel).bind(&route.fingerprint).bind(route.workspace.to_string())
-        .bind(route.since.naive_utc()).fetch_optional(pool).await? else {return Ok(None)};
+        .bind(veriq_clock::plain(route.since)).fetch_optional(pool).await? else {return Ok(None)};
     let mut tx = pool.begin().await?;
     let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM outbox o
         JOIN workspaces w ON w.id=o.workspace_id JOIN audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
         WHERE o.id=? AND w.public_id=? AND w.deleted=0 AND e.deleted=0 AND o.deleted=0 AND o.topic='workspace'
         AND o.state='SENT' AND o.created_at>=? FOR UPDATE SKIP LOCKED")
-        .bind(candidate.get::<i64,_>("id")).bind(route.workspace.to_string()).bind(route.since.naive_utc())
+        .bind(candidate.get::<i64,_>("id")).bind(route.workspace.to_string()).bind(veriq_clock::plain(route.since))
         .fetch_optional(&mut *tx).await? else{return Ok(None)};
     let key: i64 = event.get("id");
     let workspace: i64 = event.get("workspace_id");

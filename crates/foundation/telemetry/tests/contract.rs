@@ -1,15 +1,16 @@
 use std::{path::Path, process::Command};
 
-use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
+use time::OffsetDateTime;
 use veriq_telemetry::render_log;
 
 #[derive(Deserialize)]
 struct Case {
     name: String,
     level: String,
-    timestamp: DateTime<Utc>,
+    #[serde(with = "veriq_clock")]
+    timestamp: OffsetDateTime,
     location: String,
     #[serde(default)]
     tag: String,
@@ -55,7 +56,7 @@ fn matches_typescript_byte_for_byte() {
 fn server_masks_api_key_credentials() {
     let line = render_log(
         "error",
-        Utc::now(),
+        OffsetDateTime::now_utc(),
         "",
         "",
         &[("_msg", "ApiKey hidden".into())],

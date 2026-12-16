@@ -19,7 +19,8 @@ struct Input {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Probe {
-    at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "veriq_clock")]
+    at: time::OffsetDateTime,
     expected: String,
 }
 #[derive(Deserialize)]
@@ -149,7 +150,7 @@ pub(crate) async fn run(r: &Request<'_>, a: &Access, wid: &str, rid: &str) -> Re
     }
     let probe = verify_signature
         .as_ref()
-        .map(|v| (v.at.timestamp(), v.expected.as_str()));
+        .map(|v| (v.at.unix_timestamp(), v.expected.as_str()));
     let verified = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             r.recheck().await?;

@@ -23,8 +23,8 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
     let owner = digest(instance.as_bytes());
     let current = row.get::<Option<Vec<u8>>, _>("owner_hash");
     let recent = row
-        .get::<Option<NaiveDateTime>, _>("last_seen")
-        .is_some_and(|t| row.get::<NaiveDateTime, _>("clock") - t < chrono::Duration::seconds(15));
+        .get::<Option<PlainDateTime>, _>("last_seen")
+        .is_some_and(|t| row.get::<PlainDateTime, _>("clock") - t < time::Duration::seconds(15));
     if presence {
         checked(
             !recent || current.as_ref() == Some(&owner),
@@ -461,7 +461,7 @@ pub(super) async fn attempt(
     Ok(row)
 }
 pub(super) fn active(a: &MySqlRow) -> bool {
-    a.get::<NaiveDateTime, _>("expires_at") > a.get::<NaiveDateTime, _>("server_time")
+    a.get::<PlainDateTime, _>("expires_at") > a.get::<PlainDateTime, _>("server_time")
         && a.get::<String, _>("capacity") == "HELD"
 }
 async fn release(db: &mut Db, pk: i64) -> Result<()> {
@@ -676,8 +676,8 @@ async fn lifecycle(
                 checked(previous == hash, CONFLICT)?;
                 if phase == "SETTLING"
                     && op == "reconcile"
-                    && a.get::<NaiveDateTime, _>("expires_at")
-                        <= a.get::<NaiveDateTime, _>("server_time")
+                    && a.get::<PlainDateTime, _>("expires_at")
+                        <= a.get::<PlainDateTime, _>("server_time")
                 {
                     changed = true;
                     query("UPDATE attempts SET phase='CLOSED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
@@ -729,8 +729,8 @@ async fn lifecycle(
             } else {
                 checked(
                     phase == "SETTLING"
-                        && a.get::<NaiveDateTime, _>("expires_at")
-                            > a.get::<NaiveDateTime, _>("server_time"),
+                        && a.get::<PlainDateTime, _>("expires_at")
+                            > a.get::<PlainDateTime, _>("server_time"),
                     CONFLICT,
                 )?;
                 changed = true;

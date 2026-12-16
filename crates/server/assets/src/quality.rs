@@ -462,10 +462,10 @@ impl Context<'_> {
         if !(1..=366).contains(&days) {
             return Err(INVALID);
         }
-        let now: chrono::NaiveDateTime = sqlx::query_scalar("SELECT UTC_TIMESTAMP(6)")
+        let now: time::PlainDateTime = sqlx::query_scalar("SELECT UTC_TIMESTAMP(6)")
             .fetch_one(&mut *self.tx)
             .await?;
-        let start = now.date() - chrono::Duration::days(days - 1);
+        let start = now.date() - time::Duration::days(days - 1);
         let outcomes =
             json!({"PENDING":0,"PASSED":0,"FAILED":0,"ERROR":0,"CANCELLED":0,"INCOMPLETE":0});
         let empty = json!({
@@ -474,12 +474,7 @@ impl Context<'_> {
             "defects":{"OPEN":0,"IN_PROGRESS":0,"READY_FOR_RETEST":0,"CLOSED":0}
         });
         let mut buckets: BTreeMap<_, _> = (0..days)
-            .map(|i| {
-                (
-                    (start + chrono::Duration::days(i)).to_string(),
-                    empty.clone(),
-                )
-            })
+            .map(|i| ((start + time::Duration::days(i)).to_string(), empty.clone()))
             .collect();
         let mut totals = empty;
         let queries=[
@@ -492,7 +487,7 @@ impl Context<'_> {
                 WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.deleted=0 AND a.deleted=0 GROUP BY 1,2,3")
         ];
         for (channel, sql) in queries {
-            let counts: Vec<(i64, chrono::NaiveDate, String, i64)> = sqlx::query_as(sql)
+            let counts: Vec<(i64, time::Date, String, i64)> = sqlx::query_as(sql)
                 .bind(self.workspace)
                 .bind(start)
                 .bind(now)
@@ -512,8 +507,10 @@ impl Context<'_> {
             AND NOT EXISTS(SELECT 1 FROM asset_versions n WHERE n.workspace_id=v.workspace_id
             AND n.asset_key=v.asset_key AND n.revision>v.revision AND n.deleted=0)")
             .bind(self.workspace).fetch_one(&mut *self.tx).await?;
-        Ok(json!({"asOf":now.and_utc(),"totals":totals,"days":buckets,
-            "requirements":{"total":total,"covered":covered}}))
+        Ok(
+            json!({"asOf":veriq_clock::stamp(now.assume_utc()),"totals":totals,"days":buckets,
+            "requirements":{"total":total,"covered":covered}}),
+        )
     }
 }
 

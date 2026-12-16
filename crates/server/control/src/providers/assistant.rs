@@ -134,9 +134,11 @@ async fn change(
         let input: Title = parse(r.body)?;
         checked(sid.is_none() || input.title.is_some(), INVALID)?;
         let title = input.title.unwrap_or_else(|| {
-            chrono::Utc::now()
-                .format("Chat %Y-%m-%d %H:%M UTC")
-                .to_string()
+            time::OffsetDateTime::now_utc()
+                .format(time::macros::format_description!(
+                    "Chat [year]-[month]-[day] [hour]:[minute] UTC"
+                ))
+                .expect("UTC title")
         });
         let title = title.trim();
         checked(

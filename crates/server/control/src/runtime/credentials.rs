@@ -70,8 +70,8 @@ pub(super) async fn presence(db: &mut Db, d: &Device) -> Result<Response> {
         LEFT JOIN runtime_credentials c ON c.runtime_id=d.id
         LEFT JOIN service_enrollments s ON s.workspace_id=d.workspace_id AND s.runtime_id=d.id
         WHERE d.id=?").bind(d.pk).fetch_one(db).await?;
-    let due = row.get::<NaiveDateTime, _>("clock") - row.get::<NaiveDateTime, _>("issued_at")
-        >= chrono::Duration::days(60);
+    let due = row.get::<PlainDateTime, _>("clock") - row.get::<PlainDateTime, _>("issued_at")
+        >= time::Duration::days(60);
     Ok(response(
         json!({"runtimeId":d.did,"workspaceId":row.get::<String,_>("public_id"),"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":d.engine,
         "credentialVersion":row.get::<i64,_>("generation").to_string(),"rotationRevision":row.get::<i64,_>("serial").to_string(),"rotationDue":due}),

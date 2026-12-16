@@ -16,8 +16,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify SQLx against its original crate and the pinned manifest patch
-        run: bash third_party/verify-sqlite.sh
+      - name: Verify SQLx driver patches against upstream archives
+        run: |
+          bash third_party/verify-sqlite.sh
+          bash third_party/verify-mysql.sh
       - name: Install pinned cargo-deny
         run: |
           cd "$RUNNER_TEMP"

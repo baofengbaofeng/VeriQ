@@ -13,7 +13,7 @@ use tokio_rustls::{
 
 fn target(port: u16, transport: serde_json::Value) -> Target {
     serde_json::from_value(json!({
-        "channel":"SMTP","workspaceId":Uuid::new_v4(),"since":Utc::now(),
+        "channel":"SMTP","workspaceId":Uuid::new_v4(),"since":veriq_clock::stamp(OffsetDateTime::now_utc()),
         "host":"127.0.0.1","port":port,"from":"sender@local","to":"receiver@local",
         "transport":transport
     }))

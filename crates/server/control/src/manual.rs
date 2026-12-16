@@ -1,9 +1,9 @@
 //! Assign and retest frozen manual instructions in the authenticated workspace transaction.
 use super::*;
 use auth::Access;
-use chrono::NaiveDate;
 use collection::{envelope, order, pagination, selection};
 use std::collections::BTreeSet;
+use time::Date;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -194,8 +194,8 @@ struct Filter {
     assignee_ids: Option<String>,
     state: Option<String>,
     states: Option<String>,
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
+    from: Option<Date>,
+    to: Option<Date>,
 }
 async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;

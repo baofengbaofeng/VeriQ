@@ -3,8 +3,8 @@ use std::{
     io::{self, Write},
 };
 
-use chrono::Utc;
 use serde_json::Value;
+use time::OffsetDateTime;
 use tracing::{
     Event, Subscriber,
     field::{Field, Visit},
@@ -132,7 +132,7 @@ where
             }
             _ => String::new(),
         };
-        let line = render_log(level, Utc::now(), &location, &tag, &fields);
+        let line = render_log(level, OffsetDateTime::now_utc(), &location, &tag, &fields);
         // Never log a failed write through this same subscriber.
         let _ = (self.write)(&line);
     }

@@ -1,6 +1,6 @@
 //! Repository-independent wire types for the local report and cache maintenance interfaces.
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Debug)]
@@ -37,8 +37,10 @@ pub struct Query {
     pub states: Option<String>,
     pub sources: Option<String>,
     pub outcomes: Option<String>,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    #[serde(default, with = "veriq_clock::option")]
+    pub from: Option<OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    pub to: Option<OffsetDateTime>,
     pub status: Option<String>,
     pub case_execution_id: Option<Uuid>,
     pub include_case_titles: Option<bool>,

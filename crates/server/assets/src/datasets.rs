@@ -379,7 +379,7 @@ pub(super) async fn inspect(workspace: i64, action: &str, input: Value) -> Resul
             .collect::<Vec<_>>()
     });
     Ok(
-        json!({"kind":kind,"sha256":sha256,"row_count":row_count,"rows":page,"observed_at":chrono::Utc::now()}),
+        json!({"kind":kind,"sha256":sha256,"row_count":row_count,"rows":page,"observed_at":veriq_clock::stamp(time::OffsetDateTime::now_utc())}),
     )
 }
 
@@ -399,7 +399,9 @@ pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
         request.expected_sha256.as_deref(),
     )
     .await?;
-    Ok(json!({"request":request,"kind":kind,"rows":rows,"observedAt":chrono::Utc::now()}))
+    Ok(
+        json!({"request":request,"kind":kind,"rows":rows,"observedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc())}),
+    )
 }
 
 impl Context<'_> {

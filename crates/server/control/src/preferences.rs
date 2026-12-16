@@ -75,7 +75,7 @@ pub(super) async fn handle(db: &mut Db, uid: i64, r: &Request<'_>) -> Result<Res
                 "timeZone" => checked(
                     value
                         .as_str()
-                        .is_some_and(|s| s.len() <= 100 && s.parse::<chrono_tz::Tz>().is_ok()),
+                        .is_some_and(|s| s.len() <= 100 && veriq_plans::valid_time_zone(s)),
                     INVALID,
                 )?,
                 "tableSort" => {

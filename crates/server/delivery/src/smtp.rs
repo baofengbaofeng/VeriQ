@@ -474,7 +474,9 @@ async fn exchange(
     }
     let message = format!(
         "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: {}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
-        chrono::Utc::now().to_rfc2822(),
+        time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc2822)
+            .expect("SMTP Date"),
         n.event_id,
         n.subject,
         n.body

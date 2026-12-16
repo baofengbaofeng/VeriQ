@@ -233,6 +233,32 @@ impl Pressure {
 mod tests {
     use super::*;
     #[test]
+    fn eight_requested_slots_still_require_eight_available_cores() {
+        let settings = Settings {
+            revision: 1,
+            limit: 8,
+            dynamic: false,
+            memory: 512,
+            disk: 512,
+            transfers: 2,
+        };
+        let pressure = Pressure::default();
+        let mut metrics = Metrics {
+            cores: 4,
+            total: 32768,
+            disk: 16384,
+            ..Default::default()
+        };
+        assert_eq!(pressure.effective(&settings, 8, metrics, 0, 0), (4, "cpu"));
+        metrics.cores = 8;
+        assert_eq!(pressure.effective(&settings, 8, metrics, 0, 0).0, 8);
+        assert_eq!(
+            pressure.effective(&settings, 2, metrics, 0, 0),
+            (2, "quota")
+        );
+    }
+
+    #[test]
     fn admission_reserves_capture_memory_and_disk_before_claim() {
         let settings = Settings {
             revision: 1,

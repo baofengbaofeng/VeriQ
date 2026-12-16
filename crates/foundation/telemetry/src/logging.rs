@@ -1,8 +1,8 @@
 use std::{fmt::Write, sync::LazyLock};
 
-use chrono::{DateTime, Datelike, Utc};
 use regex::Regex;
 use serde_json::Value;
+use time::OffsetDateTime;
 
 use crate::redaction::redact;
 
@@ -61,7 +61,7 @@ fn append(line: &mut String, text: &str) -> bool {
 /// Render a diagnostic without its final newline. Supply fields in their original insertion order.
 pub fn render_log(
     level: &str,
-    timestamp: DateTime<Utc>,
+    timestamp: OffsetDateTime,
     location: &str,
     tag: &str,
     fields: &[(&str, Value)],
@@ -69,11 +69,10 @@ pub fn render_log(
     static LOCATION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[^\s\u{feff}\[\]:/\\\x00-\x1f\x7f]{1,255}:[0-9]{1,10}$").unwrap()
     });
-    let timestamp = if (1..=9999).contains(&timestamp.year()) {
-        timestamp
-    } else {
-        Utc::now()
-    };
+    let timestamp = timestamp
+        .checked_to_offset(time::UtcOffset::UTC)
+        .filter(|t| (1..=9999).contains(&t.year()))
+        .unwrap_or_else(OffsetDateTime::now_utc);
     let location = if LOCATION.is_match(location) {
         location
     } else {
@@ -83,7 +82,11 @@ pub fn render_log(
     let mut line = format!(
         "[{}][{}][{location}] {tag}",
         level_name(level),
-        timestamp.format("%Y-%m-%dT%H:%M:%S%.3f+0000")
+        timestamp
+            .format(time::macros::format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]+0000"
+            ))
+            .expect("LOG timestamp")
     );
     let prefix_len = line.len();
     for &(key, ref raw) in fields {

@@ -7,11 +7,11 @@ use crate::{
     transport::{Api, Assignment, boot_ms},
 };
 use anyhow::{Context, Result, ensure};
-use chrono::{DateTime, Utc};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -31,8 +31,10 @@ struct Package {
     workspace_id: Uuid,
     server: String,
     user: String,
-    issued_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    #[serde(with = "veriq_clock")]
+    issued_at: OffsetDateTime,
+    #[serde(with = "veriq_clock")]
+    expires_at: OffsetDateTime,
     engine_id: String,
     title: String,
     sha256: String,
@@ -56,8 +58,8 @@ fn verify(raw: &[u8], key: &[u8]) -> Result<(Package, String)> {
             && !p.title.trim().is_empty()
             && p.data.is_object()
             && (101..=60000).contains(&p.timeout_ms)
-            && p.issued_at <= Utc::now()
-            && p.expires_at > Utc::now(),
+            && p.issued_at <= OffsetDateTime::now_utc()
+            && p.expires_at > OffsetDateTime::now_utc(),
         "invalid offline authorization"
     );
     Ok((p, digest(bytes)))
@@ -195,14 +197,14 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
         data: p.data,
         sha256: p.sha256,
     };
-    let remain = (p.expires_at - Utc::now()).num_milliseconds();
+    let remain = (p.expires_at - OffsetDateTime::now_utc()).whole_milliseconds();
     ensure!(remain > 5000, "insufficient authorization");
     let deadline = boot_ms() + remain as u64 - 5000;
     let mut metadata = serde_json::to_value(&a)?;
     metadata["publicationId"] = json!(p.publication_id);
     let mut tx = rt.db.0.begin().await?;
     sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,?,?,'PREPARING',?)")
-        .bind(id.to_string()).bind(metadata.to_string()).bind(Utc::now().to_rfc3339()).execute(&mut *tx).await?;
+        .bind(id.to_string()).bind(metadata.to_string()).bind(veriq_clock::stamp(OffsetDateTime::now_utc())).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES(?,?,?)")
         .bind(p.package_id.to_string())
         .bind(id.to_string())

@@ -217,7 +217,7 @@ struct Ticket {
     pk: i64,
     snapshot: String,
     fence: String,
-    created: NaiveDateTime,
+    created: PlainDateTime,
 }
 enum Reserved {
     Replay(Value),
@@ -331,7 +331,7 @@ pub(crate) async fn verify(r: &Request<'_>, a: &Access, wid: &str, run: &str) ->
             return Err(err);
         }
     };
-    let observed: NaiveDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
+    let observed: PlainDateTime = query_scalar("SELECT UTC_TIMESTAMP(6)")
         .fetch_one(&mut *tx)
         .await?;
     let i = &scope.input;
