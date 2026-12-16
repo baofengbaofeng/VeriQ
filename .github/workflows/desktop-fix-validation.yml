@@ -110,7 +110,7 @@ jobs:
                   fs.appendFileSync(environmentFile, lines.join('\n') + '\n');
                   JS
             - name: Prepare independent Electron with verified Cookie encryption fuse
-              run: node desktop/scripts/prepare-cookie-electron.mjs
+              run: node apps/desktop/scripts/prepare-cookie-electron.mjs
             - name: Produce a separate unapproved current-source candidate
               run: |
                   set -o pipefail
@@ -146,7 +146,7 @@ jobs:
                   import hashlib, json, os, subprocess
                   from pathlib import Path
                   root = Path.cwd()
-                  files = [path for directory in ['desktop/out', 'web/dist-desktop'] for path in (root / directory).rglob('*') if path.is_file()]
+                  files = [path for directory in ['desktop/out', 'apps/web/dist-desktop'] for path in (root / directory).rglob('*') if path.is_file()]
                   files.append(root / 'desktop/build/veriq_runner')
                   binding = {'head': subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip(), 'node': subprocess.check_output(['node', '--version']).decode().strip(), 'fullChrome': subprocess.check_output([os.environ['VERIQ_TEST_HEADED_BROWSER'], '--version']).decode().strip(), 'compiledSha256': {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(files)}}
                   (Path(os.environ['VERIQ_DESKTOP_EVIDENCE']) / 'compiled-binding.json').write_text(json.dumps(binding, indent=4) + '\n')

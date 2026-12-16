@@ -242,7 +242,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
 test("actual Monaco preserves controlled edits and model lifetime", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("main")).toBeVisible();
-    await page.goto(`/@fs${fileURLToPath(new URL("../../../../web/package.json", import.meta.url))}`);
+    await page.goto(`/@fs${fileURLToPath(new URL("../../../../apps/web/package.json", import.meta.url))}`);
     await page.evaluate(async () => {
         const refreshPath = "/@react-refresh";
         const refresh = await import(/* @vite-ignore */ refreshPath);

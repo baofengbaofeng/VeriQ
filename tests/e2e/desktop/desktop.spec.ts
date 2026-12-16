@@ -1,5 +1,5 @@
 import { requirePresent } from "../../../packages/contracts/src/required.ts";
-import { test, expect, _electron, chromium } from "../../../desktop/tests/fixtures";
+import { test, expect, _electron, chromium } from "../../../apps/desktop/tests/fixtures";
 import type { PlatformComponents } from "../../../packages/contracts/src/index.ts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, appendFile, readFile, mkdir, writeFile, realpath, readdir } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { testEngine } from "./engine";
 import { observeAttemptReadiness, requireUnfinishedAttempt } from "./attempt-readiness";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
 import { terminateRenderer, reconnectRenderer } from "./renderer-fault";
-import type { RecordingEvent } from "../../../desktop/src/shared/recording";
+import type { RecordingEvent } from "../../../apps/desktop/src/shared/recording";
 let engine: Awaited<ReturnType<typeof testEngine>>;
 test.beforeAll(async () => {
     engine = await testEngine(resolve(".."));

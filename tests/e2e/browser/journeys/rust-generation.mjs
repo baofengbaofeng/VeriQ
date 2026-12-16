@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-const { expect } = createRequire(resolve("web/package.json"))("@playwright/test");
+const { expect } = createRequire(resolve("apps/web/package.json"))("@playwright/test");
 
 export async function checkGeneration(page, workspace, secret) {
     const prompt = "Inspect checkout " + randomUUID().slice(0, 8);

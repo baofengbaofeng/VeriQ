@@ -5,7 +5,7 @@
 set -euo pipefail
 base=${1:?Supply a built copy of the pinned original}
 destination=${2:?Supply a fresh output directory}
-[[ -f "$base/web/dist/index.html" && -f web/dist/index.html && ! "$base" -ef . ]]
+[[ -f "$base/web/dist/index.html" && -f apps/web/dist/index.html && ! "$base" -ef . ]]
 mkdir "$destination"
 export VERIQ_VISUAL_SOFTWARE=1 VERIQ_VISUAL_DEVICE_JOURNEY=1
 node tests/visual/capture.mjs web "$base" "$destination/original"

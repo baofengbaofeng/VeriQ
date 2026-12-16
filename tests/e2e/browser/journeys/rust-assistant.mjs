@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-const { chromium, expect } = createRequire(resolve("web/package.json"))("@playwright/test");
+const { chromium, expect } = createRequire(resolve("apps/web/package.json"))("@playwright/test");
 
 export async function checkAssistant(baseURL, workspace, workspaceName) {
     assert.equal(new URL(baseURL).hostname, "127.0.0.1");

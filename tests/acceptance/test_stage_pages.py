@@ -19,8 +19,8 @@ PUBLIC = {
     "assets/screenshots/dashboard-en-dark.svg",
     "assets/screenshots/dashboard-zh-light.svg",
     "assets/screenshots/dashboard-zh-dark.svg",
-    "web/src/styles/fonts/outfit-latin.woff2",
-    "web/src/styles/fonts/OFL.txt",
+    "apps/web/src/styles/fonts/outfit-latin.woff2",
+    "apps/web/src/styles/fonts/OFL.txt",
     "assets/site/theme.js",
     "index.html",
     "guides/index.html",
@@ -84,7 +84,7 @@ def test_requires_all_dashboard_variants(checkout):
 
 @pytest.mark.parametrize(
     "name",
-    [CATALOG, ARTICLE, "guides/browser", "assets/site/home.css", "assets/screenshots", "web/src/styles/fonts"],
+    [CATALOG, ARTICLE, "guides/browser", "assets/site/home.css", "assets/screenshots", "apps/web/src/styles/fonts"],
 )
 def test_rejects_linked_inputs(checkout, name):
     """Valid file content cannot make a linked source file or parent directory publishable."""

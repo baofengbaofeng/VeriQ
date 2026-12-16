@@ -43,8 +43,8 @@ for (const source of ["web", "desktop.renderer"]) {
         const actual = capture(
             `
             import assert from "node:assert/strict";
-            import { installBrowserDiagnostics } from "../web/src/transport/browser-logging.ts";
-            import { tracedFetch } from "../web/src/transport/traced-fetch.ts";
+            import { installBrowserDiagnostics } from "../apps/web/src/transport/browser-logging.ts";
+            import { tracedFetch } from "../apps/web/src/transport/traced-fetch.ts";
             const target = Object.assign(new EventTarget(), { console: { log: (line) => console.log(line) } });
             installBrowserDiagnostics("${source}", target);
             target.console.debug("skip");

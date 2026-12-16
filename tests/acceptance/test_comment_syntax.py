@@ -811,22 +811,22 @@ def test_tracked_html_preserves_guide_comment_ranges_and_known_fixture_digests()
     Help pages preserve comment coordinates while other tracked HTML is bound to its original fixture digest.
     """
     expected = {
-        "desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
-        "desktop/tests/renderer-feedback.html": (
+        "apps/desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
+        "apps/desktop/tests/renderer-feedback.html": (
             "bdd503b71e0f262d07b8bcb3e1727ce87b118f7479444d573911e3b2d549ead2"
         ),
         "web/index.html": "988c5af3c5d95ddb35359d25ac262049afb20d37a01d39cc310a7e15bed3037c",
-        "web/tests/agent-strict-fixture.html": (
+        "apps/web/tests/agent-strict-fixture.html": (
             "d7a8c188fddbc1f6e9a721ccb0889cdd140a77c37a8809a1ebf0e38084f8868d"
         ),
-        "web/tests/desktop-notifications-fixture.html": (
+        "apps/web/tests/desktop-notifications-fixture.html": (
             "72b3ff7d9fe626e3efd11c1760277de542fa1ae75600c6cb1961deb935269ec4"
         ),
-        "web/tests/identity-strict-fixture.html": (
+        "apps/web/tests/identity-strict-fixture.html": (
             "73b19cb6c847410b6bfe8a122e7c8627f409f166d2f212586c33eddb0636196f"
         ),
-        "web/tests/interaction-fixture.html": "dc64c3ddc545fc17404716ca3f1c925caaa99356c02c2970117a50c9397ffd7e",
-        "web/tests/workspace-form-bridge-fixture.html": (
+        "apps/web/tests/interaction-fixture.html": "dc64c3ddc545fc17404716ca3f1c925caaa99356c02c2970117a50c9397ffd7e",
+        "apps/web/tests/workspace-form-bridge-fixture.html": (
             "faf7a08e494994ffc7e739c12dd968fc1e7351cb969f730d1b5717c2ce17b836"
         ),
         "fixtures/demo-app/index.html": "a18e94a56ac8757946e458abb46686b0dee08729d9dfd46de5417faea80e3d22",

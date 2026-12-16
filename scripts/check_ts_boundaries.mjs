@@ -11,13 +11,18 @@ import { isAbsolute, posix } from "node:path";
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("packages/contracts/package.json", root));
 const ts = require("typescript");
+// Apply the domain rules below to logical names, and resolve physical entry
+// points under apps/ without weakening cross-application import checks.
+const location = (path) => /^(web|desktop)\//u.test(path) ? "apps/"+path : path;
+const domain = (path) => path.replace(/^apps\/(?=(web|desktop)\/)/u, "");
 const sourceRoots = ["web/src/", "web/vendor/catalog/", "desktop/src/", "runtime/src/", "packages/"];
 const workspaceRoots = ["web", "desktop", "runtime", "packages"];
 const tracked = new Set(
     execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root })
         .toString("utf8")
         .split("\0")
-        .filter((file) => file && existsSync(new URL(file, root))),
+        .filter((file) => file && existsSync(new URL(file, root)))
+        .map(domain),
 );
 const failures = new Set();
 const edges = new Map();
@@ -75,13 +80,13 @@ function imports(source) {
  */
 function relativeTarget(file, specifier) {
     if (!specifier.startsWith(".") || isAbsolute(specifier)) return undefined;
-    const raw = posix.normalize(posix.join(posix.dirname(file), specifier.split("?", 1)[0]));
-    const exact = new URL(raw, root);
+    const raw = domain(posix.normalize(posix.join(posix.dirname(location(file)), specifier.split("?", 1)[0])));
+    const exact = new URL(location(raw), root);
     if (existsSync(exact) && lstatSync(exact).isFile()) return raw;
     const suffixes = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"];
     const base = raw.replace(/\.(m|c)?js$/u, "");
     const candidates = [...suffixes.map((ext) => base + ext), ...suffixes.map((ext) => posix.join(raw, "index" + ext))];
-    return candidates.find((candidate) => existsSync(new URL(candidate, root))) ?? raw;
+    return candidates.find((candidate) => existsSync(new URL(location(candidate), root))) ?? raw;
 }
 
 function packageTarget(specifier) {
@@ -89,7 +94,7 @@ function packageTarget(specifier) {
     if (!match) return undefined;
     const key = match[1];
     const folder = workspaceRoots.includes(key) ? key : `packages/${key}`;
-    const manifest = new URL(`${folder}/package.json`, root);
+    const manifest = new URL(location(`${folder}/package.json`), root);
     if (!existsSync(manifest)) return undefined;
     const exports = JSON.parse(readFileSync(manifest, "utf8")).exports ?? {};
     const entry = match[2] ? "." + match[2] : ".";
@@ -211,7 +216,7 @@ function circularEdges(graph) {
 }
 
 for (const file of sources.sort()) {
-    const source = ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true);
+    const source = ts.createSourceFile(file, readFileSync(new URL(location(file), root), "utf8"), ts.ScriptTarget.Latest, true);
     for (const edge of imports(source)) {
         const location = source.getLineAndCharacterOfPosition(edge.position).line + 1;
         if (

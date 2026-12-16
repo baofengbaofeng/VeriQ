@@ -208,6 +208,7 @@ async function deviceJourney(page, profile, capture, state) {
 export async function captureWeb({
     playwright,
     root,
+    repository = root,
     clock,
     profiles,
     environment,
@@ -216,7 +217,7 @@ export async function captureWeb({
     subset = false,
 }) {
     const dist = resolve(root, "web/dist");
-    const pages = await readFile(resolve(root, "tests/e2e/WEB-PAGES.md"), "utf8");
+    const pages = await readFile(resolve(repository, "tests/e2e/WEB-PAGES.md"), "utf8");
     const routes = [...pages.matchAll(/^\| `(\/[^\x60]*)`/gm)].map((m) => m[1]);
     assert(routes.includes("/runtimes") && routes.includes("/login"));
     // Compare the archived original and candidate under identical software

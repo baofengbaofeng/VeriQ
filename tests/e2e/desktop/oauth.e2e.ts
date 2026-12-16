@@ -1,9 +1,9 @@
 import { requirePresent } from "../../../packages/contracts/src/required.ts";
-import { test, expect, _electron } from "../../../desktop/tests/fixtures";
+import { test, expect, _electron } from "../../../apps/desktop/tests/fixtures";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startOAuthIssuer } from "../../../desktop/tests/support/oauth-issuer";
+import { startOAuthIssuer } from "../../../apps/desktop/tests/support/oauth-issuer";
 
 /**
  * The real local Electron starts host authorization through the isolated preload, and the authorization browser

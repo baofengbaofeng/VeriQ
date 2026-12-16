@@ -180,7 +180,7 @@ class CiUsernsBoundaryTests(PolicyFixture):
             root = Path(directory).resolve()
             evidence = root / "evidence"
             evidence.mkdir()
-            source = root / "desktop/node_modules/electron/dist/electron"
+            source = root / "apps/desktop/node_modules/electron/dist/electron"
             selected = root / "desktop/build/electron-cookie/electron"
             source.parent.mkdir(parents=True)
             selected.parent.mkdir(parents=True)
@@ -359,7 +359,7 @@ class CiUsernsBoundaryTests(PolicyFixture):
                     root = Path(directory).resolve()
                     evidence = root / "evidence"
                     evidence.mkdir()
-                    source = root / "desktop/node_modules/electron/dist/electron"
+                    source = root / "apps/desktop/node_modules/electron/dist/electron"
                     electron = root / "desktop/build/electron-cookie/electron"
                     browsers = root / ".superpowers/cache/playwright"
                     chrome = browsers / "chromium-1254/chrome-linux64/chrome"

@@ -5,7 +5,7 @@ import { resizeDrawer } from "../support/resize-drawer";
  * boundary, verifying console interaction without a database.
  */
 import { expect, test } from "@playwright/test";
-import type { Runtime } from "../../../../web/src/features/runtimes/adapters";
+import type { Runtime } from "../../../../apps/web/src/features/runtimes/adapters";
 import { editSource, openAiSection, searchAiReference } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 

@@ -199,7 +199,7 @@ def test_exact_generated_contracts_remain_width_inputs_but_not_ratio_inputs(
     from widening exemptions.
     """
     generated = [
-        "desktop/src/shared/operations.generated.ts",
+        "apps/desktop/src/shared/operations.generated.ts",
         "packages/contracts/src/api.generated.ts",
         "packages/contracts/src/types.generated.ts",
     ]

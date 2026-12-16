@@ -380,7 +380,7 @@ def test_vite_transform_consumes_exact_dynamic_import_directive(
                 "--input-type=module",
                 "--eval",
                 _VITE_TRANSFORM,
-                str(_ROOT / "web/node_modules/vite/dist/node/index.js"),
+                str(_ROOT / "apps/web/node_modules/vite/dist/node/index.js"),
                 str(root),
                 *paths,
             ],

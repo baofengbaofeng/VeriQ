@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type _electron } from "../../../desktop/tests/fixtures";
+import { expect, type _electron } from "../../../apps/desktop/tests/fixtures";
 import { desktopCloseObservation } from "./desktop-close-observation";
 import type { ChildProcess } from "node:child_process";
 

@@ -1,10 +1,10 @@
 import { requirePresent } from "../../../packages/contracts/src/required.ts";
-import { test, expect, _electron } from "../../../desktop/tests/fixtures";
+import { test, expect, _electron } from "../../../apps/desktop/tests/fixtures";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { PlatformComponents } from "@veriq/contracts";
-import { startOAuthIssuer } from "../../../desktop/tests/support/oauth-issuer";
+import { startOAuthIssuer } from "../../../apps/desktop/tests/support/oauth-issuer";
 
 type S = PlatformComponents["schemas"];
 const workspaceId = "c4f7e86d-fb3b-4cb2-bc71-1c2e6912272c";

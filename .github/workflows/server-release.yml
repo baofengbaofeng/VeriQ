@@ -116,7 +116,7 @@ jobs:
                   if (head !== process.env.GITHUB_SHA) throw new Error("SOURCE_IDENTITY_MISMATCH");
                   const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
                       .split("\0").filter(Boolean);
-                  const playwright = JSON.parse(readFileSync(join(root, "web/package.json"), "utf8"));
+                  const playwright = JSON.parse(readFileSync(join(root, "apps/web/package.json"), "utf8"));
                   if (playwright.devDependencies["@playwright/test"] !== "1.65.0") {
                       throw new Error("PLAYWRIGHT_PIN_MISMATCH");
                   }
@@ -234,7 +234,7 @@ jobs:
                   if (head !== process.env.GITHUB_SHA) throw new Error("SOURCE_IDENTITY_MISMATCH");
                   const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
                       .split("\0").filter(Boolean);
-                  const playwright = JSON.parse(readFileSync(join(root, "web/package.json"), "utf8"));
+                  const playwright = JSON.parse(readFileSync(join(root, "apps/web/package.json"), "utf8"));
                   if (playwright.devDependencies["@playwright/test"] !== "1.65.0") {
                       throw new Error("PLAYWRIGHT_PIN_MISMATCH");
                   }

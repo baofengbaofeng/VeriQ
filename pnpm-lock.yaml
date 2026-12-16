@@ -24,7 +24,7 @@ importers:
         specifier: 3.6.2
         version: 3.6.2
 
-  desktop:
+  apps/desktop:
     dependencies:
       '@electron/fuses':
         specifier: 1.8.0
@@ -40,19 +40,19 @@ importers:
         version: 2.9.1
       '@veriq/compiler':
         specifier: workspace:*
-        version: link:../packages/compiler
+        version: link:../../packages/compiler
       '@veriq/contracts':
         specifier: workspace:*
-        version: link:../packages/contracts
+        version: link:../../packages/contracts
       '@veriq/runner-sdk':
         specifier: workspace:*
-        version: link:../packages/runner-sdk
+        version: link:../../packages/runner-sdk
       '@veriq/runtime':
         specifier: workspace:*
-        version: link:../runtime
+        version: link:../../runtime
       '@veriq/ui':
         specifier: workspace:*
-        version: link:../packages/ui
+        version: link:../../packages/ui
       '@veriq/web':
         specifier: workspace:*
         version: link:../web
@@ -364,7 +364,7 @@ importers:
         specifier: 6.4.5
         version: 6.4.5(@types/node@24.10.1)(jiti@1.21.7)(lightningcss@1.32.0)(tsx@4.23.15)(yaml@2.9.1)
 
-  web:
+  apps/web:
     dependencies:
       '@assistant-ui/react':
         specifier: 0.15.38
@@ -398,10 +398,10 @@ importers:
         version: 3.14.31(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@veriq/contracts':
         specifier: workspace:*
-        version: link:../packages/contracts
+        version: link:../../packages/contracts
       '@veriq/ui':
         specifier: workspace:*
-        version: link:../packages/ui
+        version: link:../../packages/ui
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1

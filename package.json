@@ -14,10 +14,10 @@
         "check:boundaries": "python3 scripts/check_python_boundaries.py && node scripts/check_ts_boundaries.mjs",
         "contracts:generate": "pnpm --filter @veriq/contracts generate",
         "contracts:compat": "python3 -B scripts/check_openapi_compatibility.py",
-        "lint": "pnpm lint:width && pnpm lint:comments && biome lint desktop runtime srv web packages scripts tests",
+        "lint": "pnpm lint:width && pnpm lint:comments && biome lint apps/desktop apps/web runtime srv packages scripts tests",
         "lint:width": "python3 scripts/line_width.py",
         "lint:comments": "uv run --project srv --frozen --no-sync python scripts/comment_blocks.py",
-        "format:check": "prettier --check desktop runtime srv web packages scripts tests biome.json",
+        "format:check": "prettier --check apps/desktop apps/web runtime srv packages scripts tests biome.json",
         "release": "./build.sh",
         "desktop:test": "pnpm --filter @veriq/desktop test:e2e"
     },

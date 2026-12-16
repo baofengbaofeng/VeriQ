@@ -1,5 +1,5 @@
 import { requirePresent } from "../../../packages/contracts/src/required.ts";
-import { type _electron, chromium } from "../../../desktop/tests/fixtures";
+import { type _electron, chromium } from "../../../apps/desktop/tests/fixtures";
 import { readFile, appendFile, realpath, open } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

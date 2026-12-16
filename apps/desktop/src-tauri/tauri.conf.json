@@ -2,7 +2,7 @@
     "productName": "VeriQ",
     "identifier": "org.veriq.desktop",
     "build": {
-        "frontendDist": "../../../desktop/out/tauri",
+        "frontendDist": "../out/tauri",
         "beforeBuildCommand": "pnpm --filter @veriq/desktop build:renderer"
     },
     "app": {

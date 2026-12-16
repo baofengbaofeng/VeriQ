@@ -4,8 +4,8 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { generate } from "orval";
 
-const target = fileURLToPath(new URL("../../../web/src/generated/control-client.ts", import.meta.url));
-const mutator = fileURLToPath(new URL("../../../web/src/transport/control-fetch.ts", import.meta.url));
+const target = fileURLToPath(new URL("../../../apps/web/src/generated/control-client.ts", import.meta.url));
+const mutator = fileURLToPath(new URL("../../../apps/web/src/transport/control-fetch.ts", import.meta.url));
 const staging = target.replace(/\.ts$/u, `.generate-${process.pid}.ts`);
 const operations = [
     "getWorkspaceRolePolicy",

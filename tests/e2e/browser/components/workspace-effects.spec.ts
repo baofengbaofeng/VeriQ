@@ -59,7 +59,7 @@ test("actual Provider preserves scopes and releases the latest committed scope",
     await page.goto("/");
     await expect(page.getByRole("main")).toBeVisible();
     const appPackage = await page.goto(
-        "/@fs" + fileURLToPath(new URL("../../../../web/package.json", import.meta.url)),
+        "/@fs" + fileURLToPath(new URL("../../../../apps/web/package.json", import.meta.url)),
     );
     expect(appPackage?.status()).toBe(200);
     await expect(page.locator("body")).toContainText('"@veriq/web"');

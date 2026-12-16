@@ -177,10 +177,8 @@ struct Rules {
     validator: jsonschema::Validator,
 }
 fn rules() -> Option<Rules> {
-    let mut catalog: BTreeMap<String, Rule> = serde_json::from_str(include_str!(
-        "../../../../desktop/src/shared/operations.generated.json"
-    ))
-    .ok()?;
+    let mut catalog: BTreeMap<String, Rule> =
+        serde_json::from_str(include_str!("../../src/shared/operations.generated.json")).ok()?;
     // The recorder may submit a validated trial. The publication endpoint
     // has a different request type and is not exposed through this command.
     catalog.get_mut("createRun")?.path = "/api/v1/workspaces/{workspaceId}/draft-trials".into();
@@ -188,10 +186,8 @@ fn rules() -> Option<Rules> {
     if catalog.len() != ALLOWED.len() {
         return None;
     }
-    let mut schema: Value = serde_json::from_str(include_str!(
-        "../../../../desktop/src/shared/validation.generated.json"
-    ))
-    .ok()?;
+    let mut schema: Value =
+        serde_json::from_str(include_str!("../../src/shared/validation.generated.json")).ok()?;
     // Rust strings already exclude unpaired UTF-16 surrogates. Keep every other
     // assertion of the shared Unicode patterns, including the whitespace class.
     fn unicode_patterns(value: &mut Value) {

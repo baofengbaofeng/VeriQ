@@ -185,7 +185,7 @@ impl Recorder {
             .ok_or(DENIED)?
             .join("recorder/main.mjs");
         let script = if cfg!(debug_assertions) && !installed.is_file() {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../desktop/recorder/main.mjs")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../recorder/main.mjs")
         } else {
             installed
         };

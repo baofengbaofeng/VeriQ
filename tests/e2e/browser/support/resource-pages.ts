@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import type { ResourceKind } from "@veriq/contracts";
-import { resourcePages } from "../../../../web/src/features/resources/resource-routes";
+import { resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { closeResourceEditor, createResource, editorScope } from "./editor-fixture";
 import { installed } from "./install-console";
 

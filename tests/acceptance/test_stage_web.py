@@ -33,7 +33,7 @@ def site_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     publication leaves no stale resources.
 
     """
-    source = tmp_path / "web/dist"
+    source = tmp_path / "apps/web/dist"
     target = tmp_path / "srv/static/dist"
     for path in (source / "assets", source / ".vite", target):
         path.mkdir(parents=True)

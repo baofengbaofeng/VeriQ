@@ -1,4 +1,4 @@
-import { resourcePageAt, resourcePages } from "../../../../web/src/features/resources/resource-routes";
+import { resourcePageAt, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 /**
  * These test helpers prepare data through the real editor interface and control API, and start a separate
  * server-side compilation process to generate trusted receipts.

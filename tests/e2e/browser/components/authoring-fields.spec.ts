@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resourcePages } from "../../../../web/src/features/resources/resource-routes";
+import { resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
 
 const ws = "00000000-0000-4000-8000-000000000001";

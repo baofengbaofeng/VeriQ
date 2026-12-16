@@ -78,7 +78,7 @@ jobs:
         run: |
           umask 077
           printf '[client]\nuser=root\npassword=local-ci-only\n' > "$RUNNER_TEMP/veriq-retention.cnf"
-          export VERIQ_WEB="$PWD/web/dist" VERIQ_TEST_WORKSPACE_UI=1
+          export VERIQ_WEB="$PWD/apps/web/dist" VERIQ_TEST_WORKSPACE_UI=1
           for mode in race browser; do
             db="veriq_setup_${mode}_test"
             mysql --defaults-extra-file="$RUNNER_TEMP/veriq-retention.cnf" --host=127.0.0.1 -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"

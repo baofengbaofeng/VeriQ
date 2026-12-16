@@ -2,7 +2,7 @@
 # Linux LOG04. Build the desktop renderer first. Use a virtual display and a private D-Bus session.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-test -f desktop/out/tauri/index.html
+test -f apps/desktop/out/tauri/index.html
 manifest=apps/desktop/src-tauri/Cargo.toml
 probe=$(
     cargo test --manifest-path "$manifest" --locked --features log-probe --no-run --message-format=json-render-diagnostics "$@" |

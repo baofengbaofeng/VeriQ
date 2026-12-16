@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -22,7 +23,7 @@ if (
         "Usage: node tests/visual/capture.mjs web|web-reference|web-control|web-all-control|desktop|panel <built source root> <new output directory>",
     );
 }
-const root = resolve(directory);
+const root = existsSync(resolve(directory, "apps/web/package.json")) ? resolve(directory, "apps") : resolve(directory);
 const require = createRequire(join(root, "web/package.json"));
 const playwright = require("playwright-core");
 const clock = "2026-12-02T12:30:00.000Z";
@@ -160,6 +161,7 @@ const run = {
 await run({
     playwright,
     root,
+    repository: resolve(directory),
     clock,
     profiles,
     environment,

@@ -3,7 +3,7 @@
  * routes, with transport using only the independent HTTP fixture.
  */
 import { expect, test } from "@playwright/test";
-import { additionalResourceKinds, resourcePages } from "../../../../web/src/features/resources/resource-routes";
+import { additionalResourceKinds, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
 
 const draftFieldLabels = {

@@ -13,7 +13,7 @@ assert(
     "Supply fresh output, candidate and at least two original captures",
 );
 const baseline = fileURLToPath(new URL("./web/baseline/", import.meta.url));
-const require = createRequire(new URL("../../web/package.json", import.meta.url));
+const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 // Use the PNG decoder from the same pinned Playwright installation as capture.mjs.
 const { PNG } = require(join(dirname(require.resolve("playwright-core/package.json")), "lib/utilsBundle.js"));
 const directories = [baseline, candidate, ...references];

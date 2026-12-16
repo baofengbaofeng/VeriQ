@@ -8,8 +8,8 @@ import baseline from "./baseline.json" with { type: "json" };
 
 const { chromium } = createRequire(new URL("../../e2e/package.json", import.meta.url))("@playwright/test");
 const modules = new Map([
-    ["/logging", "web/src/transport/browser-logging.ts"],
-    ["/transport", "web/src/transport/traced-fetch.ts"],
+    ["/logging", "apps/web/src/transport/browser-logging.ts"],
+    ["/transport", "apps/web/src/transport/traced-fetch.ts"],
     ["/format", "packages/contracts/src/log-format.ts"],
 ]);
 let stderr = "";

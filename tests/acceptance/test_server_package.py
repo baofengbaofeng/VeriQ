@@ -145,7 +145,7 @@ def server_wheel_fixture(checkout: Path) -> Path:
 
     Startup probing and tamper checks share the same independent build conditions and package entry.
     """
-    source = checkout / "web/dist"
+    source = checkout / "apps/web/dist"
     (source / ".vite").mkdir(parents=True)
     (checkout / "package.json").write_text('{"version":"0.1.0"}')
     (source / "index.html").write_text("<h1>VeriQ</h1>")

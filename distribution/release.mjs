@@ -91,7 +91,7 @@ function frontendInventory(product, stage, components) {
         }
         for (const name of Object.keys(pkg.dependencies ?? {}).sort()) visit(locatePackage(dir, name));
     }
-    visit(join(root, product === "server" ? "web" : "desktop"));
+    visit(join(root, product === "server" ? "apps/web" : "apps/desktop"));
 }
 
 const releaseName = (product) => `veriq-${product}-${productMap[product].version}-${native.label}.tar.gz`;
@@ -462,7 +462,7 @@ function stageProduct(product, stage) {
     }
     if (product === "server" || product === "desktop") frontendInventory(product, stage, components);
     if (product === "server") {
-        const web = opts.web ?? join(root, "web/dist");
+        const web = opts.web ?? join(root, "apps/web/dist");
         assert(fs.existsSync(join(web, "index.html")), "missing web build");
         tree(web, join(stage, "web"));
         tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
@@ -473,8 +473,8 @@ function stageProduct(product, stage) {
     }
     if (product === "desktop") {
         const recorder = join(stage, "engines/packages/desktop/recorder");
-        tree(join(root, "desktop/recorder"), recorder);
-        run(process.execPath, [join(root, "desktop/scripts/recorder.mjs"), recorder], { cwd: root });
+        tree(join(root, "apps/desktop/recorder"), recorder);
+        run(process.execPath, [join(root, "apps/desktop/scripts/recorder.mjs"), recorder], { cwd: root });
     }
     if (product === "runtime" && native.platform === "linux") {
         tree(join(root, "deploy/linux/isolation"), join(stage, "deploy/linux/isolation"));

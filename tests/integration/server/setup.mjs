@@ -99,7 +99,7 @@ try {
         assert.equal((await post(a, patch)).status, 422);
     assert.equal((await (await state(b)).json()).initialized, false);
     if (browserMode) {
-        const { chromium } = createRequire(resolve("web/package.json"))("@playwright/test");
+        const { chromium } = createRequire(resolve("apps/web/package.json"))("@playwright/test");
         const browser = await chromium.launch({ chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== "1" });
         try {
             const page = await browser.newPage({ locale: "en-US" });

@@ -195,7 +195,7 @@ def cookie_electron(root: Path, evidence: Path) -> Path:
     The shared package must also remain unchanged; the policy entry rechecks real identity and digest, rejecting
     hard links, symlinks, evidence tampering, and source mismatch, and accepts no arbitrary executable path.
     """
-    source = (root / "desktop/node_modules/electron/dist/electron").resolve(strict=True)
+    source = (root / "apps/desktop/node_modules/electron/dist/electron").resolve(strict=True)
     selected = root / "desktop/build/electron-cookie/electron"
     record = json.loads((evidence / "cookie-fuses.json").read_bytes())
     info = selected.lstat()
@@ -249,7 +249,7 @@ def _selected_binaries(root: Path, evidence: Path, purpose: str):
         "chrome": os.environ["VERIQ_TEST_HEADED_BROWSER"],
     }
     if purpose == "desktop":
-        package = root / "desktop/node_modules/electron"
+        package = root / "apps/desktop/node_modules/electron"
         if json.loads((package / "package.json").read_bytes())["version"] != "45.3.1":
             raise ValueError("CI_ELECTRON_PACKAGE_MISMATCH")
         selected = {"electron": cookie_electron(root, evidence), **selected}

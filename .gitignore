@@ -238,12 +238,12 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-/web/dist-desktop/
-/desktop/out/
-/desktop/out-source/
-/desktop/desktop-inventory.json
+/apps/web/dist-desktop/
+/apps/desktop/out/
+/apps/desktop/out-source/
+/apps/desktop/desktop-inventory.json
 
-/desktop/build/
+/apps/desktop/build/
 .claude
 
 target/

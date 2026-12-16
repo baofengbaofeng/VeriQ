@@ -1,6 +1,6 @@
 packages:
-    - web
-    - desktop
+    - apps/web
+    - apps/desktop
     - runtime
     - packages/*
     - tests/e2e

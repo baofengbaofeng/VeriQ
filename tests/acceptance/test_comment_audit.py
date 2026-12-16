@@ -312,7 +312,7 @@ def test_owned_git_scope_keeps_tests_old_files_and_only_explicit_exclusions(
         _write(repository, name, f"//{LONG}\n")
     subprocess.run(["git", "add", "old.ts"], cwd=repository, check=True)
     generated = [
-        "desktop/src/shared/operations.generated.ts",
+        "apps/desktop/src/shared/operations.generated.ts",
         "packages/contracts/src/api.generated.ts",
         "packages/contracts/src/types.generated.ts",
     ]

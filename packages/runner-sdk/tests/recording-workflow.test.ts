@@ -5,7 +5,7 @@ import {
     applyRecordingEvent,
     buildCaseDraft,
     newRecordingDraft,
-} from "../../../desktop/src/renderer/features/recording/draft-model.js";
+} from "../../../apps/desktop/src/renderer/features/recording/draft-model.js";
 import { analyze } from "../../compiler/src/index.js";
 import { asset, id, rehash, snapshot } from "../../compiler/tests/helpers.js";
 import { executeCase } from "../src/index.js";

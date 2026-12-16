@@ -1,4 +1,4 @@
-import type { _electron } from "../../../desktop/tests/fixtures";
+import type { _electron } from "../../../apps/desktop/tests/fixtures";
 
 type Desktop = Awaited<ReturnType<typeof _electron.launch>>;
 type DesktopPage = Awaited<ReturnType<Desktop["firstWindow"]>>;
