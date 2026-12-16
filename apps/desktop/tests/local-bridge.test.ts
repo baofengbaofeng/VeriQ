@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import type { DesktopBridge, LocalOperation } from "../src/shared/bridge";
 
-// Load the actual preload module with a transport spy. The renderer entry
+// Load the Tauri bridge with a transport spy. The renderer entry
 // and recording dependencies have no role in the local operation protocol.
 test("local operations use only registered host commands and preserve their business fields", async () => {
     const input = await readFile(new URL("../src/renderer/ipc/tauri.ts", import.meta.url), "utf8");

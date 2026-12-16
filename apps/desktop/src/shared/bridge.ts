@@ -27,7 +27,6 @@ export interface DesktopState {
         platform: string;
         arch: string;
         engineVersion?: string;
-        nodeVersion?: string;
         productVersion?: string;
         candidate?: string;
         sourceCommit?: string;

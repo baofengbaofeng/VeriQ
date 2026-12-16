@@ -34,7 +34,7 @@ for (const [i, migration] of migrations.entries()) {
     assert.ok(readFileSync(join(root, path), "utf8").trim());
 }
 assert.ok(
-    manifest.includes("e2d5eebe3bf00ee95071776231ed5749ae4069f876411ef50b949f5b264b66ac"),
+    manifest.includes("87d56c94233075467cd416c1b80d9a4e89aa6a8634af0f98753d9fc268c10686"),
     "Review the schema fingerprint when upgrading",
 );
 const installer = readFileSync(join(root, "deploy/standalone/install-oracle.sh"), "utf8");
@@ -45,4 +45,7 @@ assert.ok(
 const admitted = readFileSync(join(root, "apps/desktop/src-tauri/src/operations.rs"), "utf8")
     .split("const ALLOWED:")[1]
     .split("];")[0];
-assert.equal(admitted.match(/"[A-Za-z0-9]+"/g).length, 149);
+assert.equal(admitted.match(/"[A-Za-z0-9]+"/g).length, 150);
+const names = admitted.match(/"[A-Za-z0-9]+"/g);
+assert.deepEqual(names, [...new Set(names)].sort(), "Host binary search requires a sorted, unique catalog");
+assert.ok(names.includes('"putAttachmentChunk"'));

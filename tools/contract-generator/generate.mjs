@@ -152,7 +152,8 @@ paths[api + "me"].get.parameters.push({
     const route = ws + "attachment-uploads/{uploadId}";
     const schema = (type) => ({ $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + type });
     path("put", route, "session", schema("AttachmentChunk"));
-    paths[route].put.description = "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical bytes. References expire 30 minutes after the first chunk.";
+    paths[route].put.description =
+        "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical bytes. References expire 30 minutes after the first chunk.";
     paths[route].put.responses[200].content = { "application/json": { schema: schema("AttachmentChunkReceipt") } };
 }
 const report = paths[api + "reports/{id}"].get;
@@ -2157,44 +2158,95 @@ for (const op of [
 path("put", ws + "devices/{id}/quota");
 path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.schema.json" });
 {
-    const sealed = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+    const sealed = (properties) => ({
+        type: "object",
+        properties,
+        required: Object.keys(properties),
+        additionalProperties: false,
+    });
     const content = (schema) => ({ "application/json": { schema } });
     const route = ws + "offline-packages";
     const issue = sealed({
-        requestId: uuid, publicationId: uuid, runtimeId: uuid,
+        requestId: uuid,
+        publicationId: uuid,
+        runtimeId: uuid,
         validSeconds: { type: "integer", minimum: 120, maximum: 86400 },
     });
-    issue.properties.debug = { type: "boolean", description: "Issue an inspection-only package. It cannot run or submit a report." };
+    issue.properties.debug = {
+        type: "boolean",
+        description: "Issue an inspection-only package. It cannot run or submit a report.",
+    };
     path("post", route, "session", issue);
-    paths[route].post.responses[200].content = content(sealed({
-        payload: { type: "string" }, signature: { type: "string", pattern: "^[a-f0-9]{128}$" },
-    }));
+    paths[route].post.responses[200].content = content(
+        sealed({
+            payload: { type: "string" },
+            signature: { type: "string", pattern: "^[a-f0-9]{128}$" },
+        }),
+    );
     const sha = { type: "string", pattern: "^[a-f0-9]{64}$" };
     const time = { type: "string", format: "date-time" };
     const outcome = { enum: ["PASSED", "FAILED", "ERROR", "CANCELLED", "INCOMPLETE"] };
     const manifest = sealed({
-        source: { const: "OFFLINE" }, packageSha256: sha, scriptSha256: sha,
-        reason: { enum: ["COMPLETED", "DEADLINE_EXCEEDED", "TERMINATED", "CANCELLED", "AGENT_DISCONNECTED", "BROWSER_CRASH", "ENGINE_MISMATCH", "ENGINE_UNAVAILABLE", "SCRIPT_ERROR", "WORKER_OR_PROTOCOL_FAILURE"] },
-        artifacts: { type: "array", maxItems: 4, items: sealed({
-            name: { enum: ["screenshot.png", "trace.zip", "video.webm", "downloads.tar"] },
-            size: { type: "integer", minimum: 1, maximum: 134217728 }, sha256: sha,
-        }) },
+        source: { const: "OFFLINE" },
+        packageSha256: sha,
+        scriptSha256: sha,
+        reason: {
+            enum: [
+                "COMPLETED",
+                "DEADLINE_EXCEEDED",
+                "TERMINATED",
+                "CANCELLED",
+                "AGENT_DISCONNECTED",
+                "BROWSER_CRASH",
+                "ENGINE_MISMATCH",
+                "ENGINE_UNAVAILABLE",
+                "SCRIPT_ERROR",
+                "WORKER_OR_PROTOCOL_FAILURE",
+            ],
+        },
+        artifacts: {
+            type: "array",
+            maxItems: 4,
+            items: sealed({
+                name: { enum: ["screenshot.png", "trace.zip", "video.webm", "downloads.tar"] },
+                size: { type: "integer", minimum: 1, maximum: 134217728 },
+                sha256: sha,
+            }),
+        },
     });
     const get = route + "/{id}";
     path("get", get);
-    paths[get].get.responses[200].content = content(sealed({
-        packageId: uuid, runtimeId: uuid, publicationId: uuid, expiresAt: time,
-        packageSha256: sha, source: { const: "OFFLINE_IMPORT" },
-        report: { oneOf: [{ type: "null" }, sealed({ receipt: uuid, attemptId: uuid, outcome, manifest, importedAt: time })] },
-    }));
+    paths[get].get.responses[200].content = content(
+        sealed({
+            packageId: uuid,
+            runtimeId: uuid,
+            publicationId: uuid,
+            expiresAt: time,
+            packageSha256: sha,
+            source: { const: "OFFLINE_IMPORT" },
+            report: {
+                oneOf: [
+                    { type: "null" },
+                    sealed({ receipt: uuid, attemptId: uuid, outcome, manifest, importedAt: time }),
+                ],
+            },
+        }),
+    );
     const upload = rt + "offline";
-    path("post", upload, "device", sealed({ packageId: uuid, attemptId: uuid, outcome, manifest, proof: { type: "object" } }));
+    path(
+        "post",
+        upload,
+        "device",
+        sealed({ packageId: uuid, attemptId: uuid, outcome, manifest, proof: { type: "object" } }),
+    );
     paths[upload].post.parameters.push({ in: "header", name: "x-veriq-instance", required: true, schema: uuid });
     paths[upload].post.responses[200].content = content(sealed({ receipt: uuid, transfer: { const: "CHUNKED" } }));
     const file = get + "/artifacts/{hash}";
-    path("get",file);
+    path("get", file);
     paths[file].get.parameters[2].schema = sha;
-    paths[file].get.responses[200].content = { "application/octet-stream": { schema: { type: "string", format:"binary" } } };
+    paths[file].get.responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
 }
 {
     const object = (properties) => ({
@@ -2285,42 +2337,42 @@ paths[at + "stop"].post.requestBody = {
     },
 };
 for (const transfer of [api + "uploads/{id}/{hash}", api + "uploads/offline/{id}/{hash}"]) {
-const offline = transfer.includes("/offline/");
-for (const method of ["get", "put", "post"]) {
-    path(method, transfer, "device");
-    const op = paths[transfer][method];
-    op.summary = {
-        get: "Read the confirmed prefix",
-        put: "Append one SHA-256 verified part",
-        post: "Verify full size and digest and publish the artifact",
-    }[method];
-    op.parameters[0].schema = { type: "string", format: "uuid" };
-    op.parameters[1].schema = sha256;
-    for (const [name, schema] of Object.entries({
-        "x-veriq-instance": { type: "string", format: "uuid" },
-        ...(!offline && {
-            "x-fencing-token": positive,
-            "x-lease-token": { type: "string", minLength: 1 },
-        }),
-        ...(method === "put" && {
-            "x-upload-offset": { type: "integer", minimum: 0, maximum: 133169152, multipleOf: 1048576 },
-            "x-chunk-sha256": sha256,
-        }),
-    }))
-        op.parameters.push({ name, in: "header", required: true, schema });
-    if (method === "put")
-        op.requestBody = {
-            required: true,
-            content: {
-                "application/octet-stream": {
-                    schema: { type: "string", format: "binary", minLength: 1, maxLength: 1048576 },
+    const offline = transfer.includes("/offline/");
+    for (const method of ["get", "put", "post"]) {
+        path(method, transfer, "device");
+        const op = paths[transfer][method];
+        op.summary = {
+            get: "Read the confirmed prefix",
+            put: "Append one SHA-256 verified part",
+            post: "Verify full size and digest and publish the artifact",
+        }[method];
+        op.parameters[0].schema = { type: "string", format: "uuid" };
+        op.parameters[1].schema = sha256;
+        for (const [name, schema] of Object.entries({
+            "x-veriq-instance": { type: "string", format: "uuid" },
+            ...(!offline && {
+                "x-fencing-token": positive,
+                "x-lease-token": { type: "string", minLength: 1 },
+            }),
+            ...(method === "put" && {
+                "x-upload-offset": { type: "integer", minimum: 0, maximum: 133169152, multipleOf: 1048576 },
+                "x-chunk-sha256": sha256,
+            }),
+        }))
+            op.parameters.push({ name, in: "header", required: true, schema });
+        if (method === "put")
+            op.requestBody = {
+                required: true,
+                content: {
+                    "application/octet-stream": {
+                        schema: { type: "string", format: "binary", minLength: 1, maxLength: 1048576 },
+                    },
                 },
-            },
+            };
+        op.responses[200].content = {
+            "application/json": { schema: { $ref: "../../schemas/runtime/v1/upload-cursor.schema.json" } },
         };
-    op.responses[200].content = {
-        "application/json": { schema: { $ref: "../../schemas/runtime/v1/upload-cursor.schema.json" } },
-    };
-}
+    }
 }
 const securitySchemes = {
     bearer: {
