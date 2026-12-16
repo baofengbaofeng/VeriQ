@@ -467,11 +467,33 @@ function stageProduct(product, stage) {
         tree(web, join(stage, "web"));
         tree(join(root, "database/mysql"), join(stage, "migrations/mysql"));
         tree(join(root, "deploy/recovery"), join(stage, "deploy/recovery"));
-        for (const name of ["start.sh", "install.sh", "install-oracle.sh"]) {
+        // Local deployment folders can contain operator credentials and overrides.
+        for (const file of [
+            "config/server/profiles/development.toml",
+            "config/server/profiles/standalone.toml",
+            "config/server/profiles/cluster.toml",
+            "config/observability/logging.toml",
+            "config/observability/metrics.toml",
+            "config/observability/tracing.toml",
+            "deploy/cluster/compose.yaml",
+            "deploy/cluster/Dockerfile",
+            "deploy/cluster/nginx/upstream.conf",
+            "deploy/cluster/storage/s3.example.toml",
+        ]) copy(join(root, file), join(stage, file));
+        for (const role of ["server", "scheduler", "worker", "compiler"]) {
+            const unit = "deploy/linux/systemd/veriq-" + role + ".service";
+            copy(join(root, unit), join(stage, unit));
+        }
+        copy(join(root, "deploy/standalone/compose.yaml"), join(stage, "deploy/standalone/compose.yaml"));
+        for (const name of ["start.sh", "stop.sh", "install.sh", "install-oracle.sh"]) {
             copy(join(root, "deploy/standalone", name), join(stage, "deploy/standalone", name), 0o755);
         }
     }
     if (product === "desktop") {
+        for (const name of ["default", "enterprise"]) {
+            const file = "config/desktop/policies/" + name + ".toml";
+            copy(join(root, file), join(stage, file));
+        }
         const recorder = join(stage, "engines/packages/desktop/recorder");
         tree(join(root, "apps/desktop/recorder"), recorder);
         run(process.execPath, [join(root, "apps/desktop/scripts/recorder.mjs"), recorder], { cwd: root });
@@ -487,6 +509,10 @@ function stageProduct(product, stage) {
         if (native.platform !== "linux") {
             const folder = native.windows ? "deploy/windows/services" : "deploy/macos/launchd";
             tree(join(root, folder), join(stage, folder));
+        }
+        for (const name of ["desktop", "headless", "dedicated-runner"]) {
+            const file = "config/runtime/profiles/" + name + ".toml";
+            copy(join(root, file), join(stage, file));
         }
         browsers(stage, components, product === "desktop");
         tree(join(root, "database/sqlite/runtime"), join(stage, "migrations/runtime"));

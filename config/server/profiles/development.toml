@@ -1,0 +1,7 @@
+# EnvironmentFile. Supply database, secret files and S3 credentials separately.
+VERIQ_LISTEN='127.0.0.1:3000'
+VERIQ_ORIGIN='http://127.0.0.1:3000'
+VERIQ_MODE='development'
+VERIQ_WEB='apps/web/dist'
+VERIQ_MYSQL_POOLS='{"api":12,"runtime":6,"transfer":3,"ai":3}'
+VERIQ_STORE='work/artifacts'

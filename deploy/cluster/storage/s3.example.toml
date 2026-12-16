@@ -1,0 +1,4 @@
+# Provide separate AWS credentials. The bucket must already have versioning enabled.
+VERIQ_S3_BUCKET='veriq-evidence'
+AWS_ENDPOINT='https://s3.example.org'
+AWS_REGION='us-east-1'

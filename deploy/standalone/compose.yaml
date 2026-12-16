@@ -1,0 +1,33 @@
+# One host, one FILE volume. Point server.env at a provisioned MySQL 8.4 instance.
+name: veriq
+x-role: &role
+  image: ${VERIQ_SERVER_IMAGE:?supply a verified server image digest}
+  env_file: [server.env]
+  restart: unless-stopped
+  user: "65534:65534"
+  read_only: true
+  init: true
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - "${VERIQ_DATA:?supply a writable private directory}:/var/lib/veriq"
+  environment:
+    VERIQ_MODE: standalone
+    VERIQ_LISTEN: 0.0.0.0:3000
+    VERIQ_STORE: /var/lib/veriq/artifacts
+    VERIQ_WEB: /opt/veriq/current/web
+services:
+  api:
+    <<: *role
+    command: ["/opt/veriq/current/bin/veriq-server"]
+    ports: ["127.0.0.1:3000:3000"]
+  scheduler:
+    <<: *role
+    command: ["/opt/veriq/current/bin/veriq-scheduler"]
+  worker:
+    <<: *role
+    command: ["/opt/veriq/current/bin/veriq-worker"]
+  compiler:
+    <<: *role
+    command: ["/opt/veriq/current/bin/veriq-compiler"]

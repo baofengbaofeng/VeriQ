@@ -1,0 +1,2 @@
+# Startup defaults. On Linux explicitly opt into restricted device file storage before enrollment.
+VERIQ_ORIGIN='http://127.0.0.1:3000'

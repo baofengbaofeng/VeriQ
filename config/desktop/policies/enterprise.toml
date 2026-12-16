@@ -1,0 +1,3 @@
+# Startup defaults. On Linux explicitly opt into restricted device file storage before enrollment.
+VERIQ_ORIGIN='https://veriq.example.org'
+VERIQ_DESKTOP_UPDATE_KEY_FILE='/etc/veriq/update.pub'

@@ -1,0 +1,6 @@
+# Initial policy only. Device binding, private profile and credentials are supplied separately.
+VERIQ_LIMIT='1'
+VERIQ_RECORD_DOWNLOADS='0'
+VERIQ_RECORD_VIDEO='0'
+VERIQ_SERVER='https://veriq.example.org'
+VERIQ_PROFILE='/var/lib/veriq/agent/profile-dedicated'

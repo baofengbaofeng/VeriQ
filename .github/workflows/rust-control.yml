@@ -54,6 +54,8 @@ jobs:
           node tools/contract-generator/generate.mjs
           git diff --exit-code -- contracts packages/contracts/src/generated crates/server/control
           node tools/architecture-check/check.mjs
+          node --test tests/integration/deployment/profiles.mjs
+          bash tests/integration/deployment/standalone.sh
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/desktop test:recorder

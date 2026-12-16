@@ -2,6 +2,16 @@
 # Start from a verified unpacked server release. First installation needs a maintenance URL.
 set -euo pipefail
 umask 077
+if [[ ${1:-} == --compose ]]; then
+    exec docker compose -f "$(dirname "$0")/compose.yaml" up -d
+fi
+[[ $# == 0 || ( $# == 1 && $1 == --init ) ]]
+dir=${VERIQ_CONTROL_DIR:-}
+if [[ -n $dir ]]; then
+    [[ $dir == /* && -d $dir && ! -L $dir && $(stat -c '%u:%a' "$dir") == "$EUID:700" ]]
+    exec 9<"$dir"
+    flock -n 9 || exit 1
+fi
 : "${VERIQ_DATABASE_URL:?set runtime connection}" "${VERIQ_STORE:?set private artifact directory}"
 entry=${VERIQ_ROOT:-/opt/veriq/current}
 root=$(realpath -e "$entry")
@@ -25,9 +35,23 @@ pids=()
 shutdown() {
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     wait || true
+    if [[ -n $dir && -p $dir/stop && ! -L $dir/stop ]]; then unlink "$dir/stop"; fi
 }
 trap shutdown EXIT
 trap 'exit 0' INT TERM
+if [[ -n $dir ]]; then
+    if [[ -p $dir/stop && ! -L $dir/stop && -O $dir/stop ]]; then unlink "$dir/stop"; fi
+    mkfifo -m 600 "$dir/stop"
+    (
+        exec 7<>"$dir/stop"
+        while IFS= read -r request <&7; do
+            if [[ $request == stop ]]; then exit 0; fi
+        done
+        exit 1
+    ) &
+    watcher=$!
+    pids+=("$watcher")
+fi
 for role in server scheduler worker compiler; do
     if [[ $role == server && -n ${VERIQ_ORACLE_CLIENT:-} ]]; then
         [[ $VERIQ_ORACLE_CLIENT == /* && $VERIQ_ORACLE_CLIENT != *:* && -f $VERIQ_ORACLE_CLIENT/libclntsh.so ]]
@@ -37,5 +61,5 @@ for role in server scheduler worker compiler; do
     fi
     pids+=("$!")
 done
-wait -n
+if wait -n -p completed && [[ -n $dir && ${completed:-} == "$watcher" ]]; then exit 0; fi
 exit 1

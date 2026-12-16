@@ -1,0 +1,2 @@
+# Application diagnostics on stderr.
+LOG_LEVEL='NOTICE'
