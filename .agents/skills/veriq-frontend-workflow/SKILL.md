@@ -95,7 +95,7 @@ language, viewport, states, and interactions, and note items that could not be v
 fixtures.
 
 [rules]: ../../policy/README.md
-[docs]: https://github.com/baofengbaofeng/VeriQ-Knowledge/tree/dev/README.md
+[docs]: https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/README.md
 [standards]: references/ui-standards.md
 [fields]: references/ui-standards.md#fields-keyboard-and-localization
 [tables]: references/ui-standards.md#data-tables

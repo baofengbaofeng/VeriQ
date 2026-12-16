@@ -132,8 +132,7 @@ blocks. Inline type annotations, compiler/formatter directives and other tool sy
 semicolon or directive semantic changes. Strings, templates, regular expressions, and fixture content that intentionally
 tests comment text are not real source comments and must not be handled by whole-text regex replacement.
 
-Run `pnpm lint:comments` at the repository root, which invokes `scripts/comment_blocks.py` through the pinned Python
-environment to check such blocks in all source. Generated source must also be checked; fix the generator and regenerate;
+Use `scripts/comment_blocks.py` for sources supported by its parsers. If generated output fails checks, fix the generator and regenerate.
 never edit generated files by hand. Block layout, body length, content quality and comment coverage are checked
 separately; do not inflate coverage with added delimiter blank lines.
 

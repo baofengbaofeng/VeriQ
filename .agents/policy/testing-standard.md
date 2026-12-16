@@ -132,9 +132,7 @@ the valid authorized operation through the same entry point. Include the fronten
 
 - Unless the task explicitly narrows the scope, the line coverage target for Python and core TypeScript packages is
   **≥ 75%**.
-- `scripts/comment_audit.py` enforces the repository-wide comment coverage mechanical gate of **> 40%** (see the Coding
-  Standard), counted separately from test line coverage. The root `pnpm lint` includes column width, block-comment layout
-  and Biome lint checks; comment coverage must be audited separately.
+- Use `pnpm lint` for Clippy and Biome. Review auxiliary Python parser reports separately and identify any unsupported source types.
 - Critical paths (authentication, authorization, leases, stop proof, signing, credentials) still require dedicated behavior
   tests even when line coverage meets the target.
 - The default release gate should run the full relevant tests; exits such as `--skip-tests` must carry a reason and must
