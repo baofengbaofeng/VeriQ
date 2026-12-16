@@ -8,6 +8,7 @@ mod collection;
 mod component_preview;
 mod console_plans;
 mod dashboard;
+mod database;
 mod defects;
 mod device_access;
 mod device_login;
@@ -19,6 +20,7 @@ mod invitations;
 mod jobs;
 mod maintenance;
 mod manual;
+mod migrations;
 mod notifications;
 mod offline;
 mod organization;
@@ -38,9 +40,11 @@ mod resources;
 mod retention;
 mod reviews;
 mod routes;
+mod run_query;
 mod runtime;
 mod service_accounts;
 mod setup;
+mod shutdown;
 mod skills;
 mod storage;
 mod tables;
@@ -54,7 +58,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get},
 };
-pub use maintenance::{compiler, doctor, migrate, sweep, worker};
+pub use database::database_pool;
+pub use maintenance::{compiler, doctor, sweep, worker};
+pub use migrations::migrate;
 pub use retention::retire_evidence;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -72,7 +78,7 @@ use tracing::Instrument;
 use uuid::Uuid;
 type Db = MySqlConnection;
 type Result<T> = std::result::Result<T, Fault>;
-const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+const ENGINE: &str = veriq_worker_contract::engine::LINUX_X64.id;
 // All control-plane roles in one installation use the same editor inventory.
 // Existing publications keep their exact engine, even if the default changes.
 fn editor_engine() -> &'static str {
@@ -82,17 +88,18 @@ fn editor_engine() -> &'static str {
 // An enrollment and a publication are independently bound to one approved
 // inventory. A caller cannot select its stop-proof scope in a claim.
 fn platform(engine: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    Some(match engine {
-        ENGINE => ("linux", "x86_64", "linux_subreaper"),
-        "node24-playwright1.65.0-chromium1254-darwin-arm64" => {
-            ("macos", "aarch64", "macos_controlled")
-        }
-        "node24-playwright1.65.0-chromium1254-darwin-x64" => {
-            ("macos", "x86_64", "macos_controlled")
-        }
-        "node24-playwright1.65.0-chromium1254-win32-x64" => ("windows", "x86_64", "windows_job"),
-        _ => return None,
-    })
+    use veriq_worker_contract::engine as inventory;
+    let target = inventory::by_id(engine)?;
+    let policy = if engine == ENGINE {
+        "linux_subreaper"
+    } else if [inventory::MACOS_ARM64.id, inventory::MACOS_X64.id].contains(&engine) {
+        "macos_controlled"
+    } else if engine == inventory::WINDOWS_X64.id {
+        "windows_job"
+    } else {
+        return None;
+    };
+    Some((target.os, target.arch, policy))
 }
 fn digest(data: impl AsRef<[u8]>) -> Vec<u8> {
     Sha256::digest(data).to_vec()
@@ -191,6 +198,8 @@ impl Fault {
 }
 #[derive(Clone)]
 pub struct App {
+    shutdown: shutdown::Shutdown,
+    inbox_signals: notifications::Signals,
     exporter: Option<otlp::Export>,
     pools: Option<Arc<pools::Pools>>,
     pool: MySqlPool,
@@ -208,25 +217,7 @@ impl App {
             platform(editor_engine()).is_some(),
             "Invalid editor runtime inventory"
         );
-        let url = std::env::var("VERIQ_DATABASE_URL")?;
-        let pool = MySqlPoolOptions::new()
-            .max_connections(pools::Limits::configured()?.api)
-            .idle_timeout(Duration::from_secs(300))
-            .max_lifetime(Duration::from_secs(1800))
-            .acquire_timeout(Duration::from_secs(3))
-            .after_connect(|conn, _| {
-                Box::pin(async move {
-                    query("SET time_zone='+00:00',innodb_lock_wait_timeout=3")
-                        .execute(&mut *conn)
-                        .await?;
-                    query("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
-                        .execute(conn)
-                        .await?;
-                    Ok(())
-                })
-            })
-            .connect(&url)
-            .await?;
+        let pool = database_pool().await?;
         let store = storage::Store::open().await?;
         let origin =
             std::env::var("VERIQ_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:3000".into());
@@ -241,6 +232,8 @@ impl App {
         );
         Ok(Self {
             pools: None,
+            shutdown: shutdown::Shutdown::default(),
+            inbox_signals: Default::default(),
             exporter: None,
             signing: None,
             pool,
@@ -256,7 +249,9 @@ impl App {
     pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
         self.signing = offline::key()?;
-        self.exporter = otlp::Export::configured()?;
+        let supervisor = self.clone();
+        let stop = self.shutdown.clone();
+        self.exporter = otlp::Export::configured(&stop)?;
         self.pools = Some(Arc::new(pools::Pools::new(
             &self.pool,
             pools::Limits::configured()?,
@@ -267,7 +262,7 @@ impl App {
             .route(
                 "/ready",
                 get(|State(app): State<App>| async move {
-                    if doctor(&app).await.is_ok() {
+                    if !app.stopping() && doctor(&app).await.is_ok() && !app.stopping() {
                         StatusCode::OK
                     } else {
                         StatusCode::SERVICE_UNAVAILABLE
@@ -305,6 +300,17 @@ impl App {
             )
             .route("/metrics", get(http))
             .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
+            .layer(axum::middleware::from_fn_with_state(
+                self.clone(),
+                |State(app): State<App>,
+                 request: axum::extract::Request,
+                 next: axum::middleware::Next| async move {
+                    if app.stopping() {
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                    next.run(request).await
+                },
+            ))
             .with_state(self);
         if let Ok(web) = std::env::var("VERIQ_WEB") {
             use tower_http::services::{ServeDir, ServeFile};
@@ -313,12 +319,14 @@ impl App {
                     .fallback(ServeFile::new(PathBuf::from(&web).join("index.html"))),
             );
         }
-        axum::serve(tokio::net::TcpListener::bind(addr).await?, routes)
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
+        supervisor
+            .supervise(async move {
+                axum::serve(tokio::net::TcpListener::bind(addr).await?, routes)
+                    .with_graceful_shutdown(async move { stop.wait().await })
+                    .await?;
+                Ok(())
             })
-            .await?;
-        Ok(())
+            .await
     }
 }
 struct Request<'a> {

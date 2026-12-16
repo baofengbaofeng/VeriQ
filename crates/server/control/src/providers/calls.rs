@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 use super::*;
 
 #[derive(Deserialize)]
@@ -7,9 +9,82 @@ struct Test {
 }
 
 pub(super) async fn expire(db: &mut Db, w: i64, p: i64) -> Result<()> {
-    // No proof of non-delivery after a crash. Keep the hold and never resend.
-    query("UPDATE workspace_generations SET state='FAILED',result=JSON_OBJECT('errorCode','AI_GENERATION_EXPIRED') WHERE workspace_id=? AND provider_id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)").bind(w).bind(p).execute(db).await?;
+    let ids: Vec<i64> = query_scalar(
+        "SELECT id FROM workspace_generations
+        WHERE workspace_id=? AND provider_id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)",
+    )
+    .bind(w)
+    .bind(p)
+    .fetch_all(&mut *db)
+    .await?;
+    for key in ids {
+        expire_locked(db, key).await?;
+    }
     Ok(())
+}
+
+/// Only the primary key may be locked during background expiry. Preselect
+/// without a range lock and recheck each candidate in its own statement.
+pub(crate) async fn expire_due(pool: &MySqlPool) -> Result<()> {
+    let ids: Vec<i64> = query_scalar(
+        "SELECT id FROM workspace_generations
+        WHERE state='RUNNING' AND deadline<=UTC_TIMESTAMP(6) ORDER BY deadline LIMIT 32",
+    )
+    .fetch_all(pool)
+    .await?;
+    for key in ids {
+        expire_locked(&mut *pool.acquire().await?, key).await?;
+    }
+    Ok(())
+}
+
+/// Use a separate statement after locking a target during settlement,
+/// cancellation or replay. MySQL timestamps are fixed at statement start.
+/// Background candidates are already due and only need a conditional update.
+pub(super) async fn expire_locked(db: &mut Db, key: i64) -> Result<bool> {
+    let row = query(
+        "UPDATE workspace_generations FORCE INDEX (PRIMARY)
+        SET state='FAILED',result=JSON_OBJECT('errorCode','AI_GENERATION_EXPIRED')
+        WHERE id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)",
+    )
+    .bind(key)
+    .execute(db)
+    .await?;
+    Ok(row.rows_affected() == 1)
+}
+
+async fn settle(
+    db: &mut Db,
+    w: i64,
+    gid: &str,
+    u: i64,
+    state: &str,
+    result: Value,
+    usage: Option<(i64, i64, i64)>,
+) -> Result<bool> {
+    let key: i64 = query_scalar(
+        "SELECT id FROM workspace_generations
+        WHERE workspace_id=? AND public_id=? AND created_by=? FOR UPDATE",
+    )
+    .bind(w)
+    .bind(gid)
+    .bind(u)
+    .fetch_one(&mut *db)
+    .await?;
+    if expire_locked(db, key).await? {
+        // A timed-out request retains its hold even when usage arrives late.
+        return Ok(false);
+    }
+    let updated=query("UPDATE workspace_generations SET state=?,result=?,input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND created_by=? AND state='RUNNING'")
+ .bind(state).bind(result).bind(usage.map(|v|v.0)).bind(usage.map(|v|v.1)).bind(usage.map(|v|v.2)).bind(w).bind(gid).bind(u).execute(&mut *db).await?;
+    if updated.rows_affected() == 0
+        && let Some((inputs, outputs, cost)) = usage
+    {
+        // Cancellation suppresses output. Late confirmed usage still replaces the hold once.
+        query("UPDATE workspace_generations SET input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND created_by=? AND state='CANCELLED' AND cost_micros IS NULL")
+        .bind(inputs).bind(outputs).bind(cost).bind(w).bind(gid).bind(u).execute(&mut *db).await?;
+    }
+    Ok(updated.rows_affected() == 1)
 }
 
 pub(super) fn receipt(row: &MySqlRow, pid: &str) -> Result<Value> {
@@ -139,7 +214,12 @@ pub(super) async fn execute(
         if let Some(old)=query("SELECT * FROM workspace_generations WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE").bind(w).bind(u).bind(&request).fetch_optional(&mut *tx).await?{
  checked(old.get::<Vec<u8>,_>("request_hash")==hash,Fault(409,"IDEMPOTENCY_CONFLICT"))?;
  checked(manage||(row.get::<i8,_>("enabled")==1&&old.get::<i64,_>("provider_revision")==revision&&transport::approved(wid,&cfg).is_ok()),Fault(409,"AI_PROVIDER_CHANGED"))?;
- let dto=receipt(&old,pid)?;
+ let key=old.get::<i64,_>("id");
+ let dto=if expire_locked(&mut tx,key).await? {
+     let expired=query("SELECT * FROM workspace_generations WHERE id=? FOR UPDATE")
+         .bind(key).fetch_one(&mut *tx).await?;
+     receipt(&expired,pid)?
+ }else{receipt(&old,pid)?};
  tx.commit().await?;
  return Ok(finish(dto))
  }
@@ -262,16 +342,7 @@ pub(super) async fn execute(
             result = json!({"errorCode":"AI_OUTPUT_INVALID"});
         }
     }
-    let updated=query("UPDATE workspace_generations SET state=?,result=?,input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND created_by=? AND state='RUNNING'")
- .bind(state).bind(result).bind(usage.map(|v|v.0)).bind(usage.map(|v|v.1)).bind(usage.map(|v|v.2)).bind(w).bind(&gid).bind(u).execute(&mut *tx).await?;
-    if updated.rows_affected() == 0
-        && let Some((inputs, outputs, cost)) = usage
-    {
-        // Cancellation suppresses output. Late confirmed usage still replaces the hold once.
-        query("UPDATE workspace_generations SET input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND created_by=? AND state='CANCELLED' AND cost_micros IS NULL")
-        .bind(inputs).bind(outputs).bind(cost).bind(w).bind(&gid).bind(u).execute(&mut *tx).await?;
-    }
-    if updated.rows_affected() == 1 {
+    if settle(&mut tx, w, &gid, u, state, result, usage).await? {
         audit(
             &mut tx,
             w,
@@ -283,7 +354,7 @@ pub(super) async fn execute(
         .await?;
     }
     let row = query(
-        "SELECT * FROM workspace_generations WHERE workspace_id=? AND public_id=? AND created_by=?",
+        "SELECT * FROM workspace_generations WHERE workspace_id=? AND public_id=? AND created_by=? FOR UPDATE",
     )
     .bind(w)
     .bind(&gid)

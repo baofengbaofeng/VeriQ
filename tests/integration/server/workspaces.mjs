@@ -87,6 +87,13 @@ await call(b, path, token, undefined, 403);
 assert.equal((await listing(token)).total, 1);
 assert.equal((await call(b, "workspaces/" + original + "/assets/get-version", token, { id: doc.id })).id, doc.id);
 assert.deepEqual(await call(a, path, admin), changed);
+await call(a, path, admin, { expectedRevision: changed.revision }, 200, "DELETE");
+const archived = await call(b, path, admin);
+assert.equal(archived.archived, true);
+assert.equal(archived.permissions.includes("manage_workspace"), false);
+await call(b, "workspaces", admin, create, 403);
+await edit(a, admin, rename, 403);
+assert.deepEqual(await call(a, path, admin), archived);
 console.log("PASS workspace creation and retry, revision conflict, role isolation, revocation and scoped asset reads");
 
 for (const query of [

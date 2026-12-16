@@ -431,7 +431,7 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
     static LOOKUPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
     if let Ok(permit) = LOOKUPS.try_acquire() {
         let pool = r.app.pool.clone();
-        tokio::spawn(async move {
+        r.app.spawn_receipt(async move {
             let _permit = permit;
             let result=query("INSERT INTO account_security(account_id,mail_requested_at,created_by,updated_by)
                 SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM accounts a WHERE a.email=? AND a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'
@@ -441,7 +441,7 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
             if result.is_err() {
                 tracing::error!(target:"veriq",event="recovery.queue_failed");
             }
-        });
+        })?;
     }
     Ok(response(json!({})))
 }

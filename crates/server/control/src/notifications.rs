@@ -2,16 +2,20 @@
 //! Read content through the live business object and its current access grant.
 use super::*;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use console_plans::{FINAL_ATTEMPTS, OUTCOME};
+use run_query::{FINAL_ATTEMPTS, FINISHED, OUTCOME};
 
-const DUE:&str="WITH due AS (
+// Each origin probes its own unique key before the bounded delivery merge.
+fn due() -> String {
+    format!("WITH due AS (
  SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS assistant_turn_id,NULL AS run_id,l.created_at AS happened
  FROM access_links l JOIN accounts a ON l.email=a.email
  WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
+ AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=a.id AND n.link_id=l.id)
  UNION ALL
  SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,NULL,t.updated_at
  FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0 AND c.deleted=0 AND m.deleted=0
+ AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=t.created_by AND n.turn_id=t.id)
  UNION ALL
  SELECT t.workspace_id,'AGENT_REPLY',NULL,NULL,t.id,NULL,t.updated_at
  FROM assistant_turns t JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
@@ -19,6 +23,7 @@ const DUE:&str="WITH due AS (
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0
  AND c.deleted=0 AND c.archived=0 AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit'))
  AND t.routing->'$.taskId' IS NULL
+ AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=t.created_by AND n.assistant_turn_id=t.id)
  UNION ALL
  SELECT r.workspace_id,k.kind,NULL,NULL,NULL,r.id,
  IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM jobs j WHERE j.run_id=r.id))
@@ -26,12 +31,12 @@ const DUE:&str="WITH due AS (
  CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
  WHERE m.account_id=? AND m.deleted=0 AND pr.deleted=0 AND r.deleted=0 AND m.created_at<=r.created_at
  AND EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
- AND (k.kind='RUN_STARTED' OR NOT EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.state NOT IN ('CLOSED','SKIPPED') AND j.deleted=0))
+ AND (k.kind='RUN_STARTED' OR ({FINISHED}))
+ AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=m.account_id AND n.kind=k.kind AND n.run_id=r.id)
 )
 SELECT d.* FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
-WHERE NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=? AND n.kind=d.kind
- AND (n.link_id=d.link_id OR n.turn_id=d.turn_id OR n.assistant_turn_id=d.assistant_turn_id OR n.run_id=d.run_id))
-ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id LIMIT 100";
+ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id LIMIT 100")
+}
 
 async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
     // This lock precedes the first consistent read. Reverse commit ordering
@@ -43,8 +48,7 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
             .bind(uid)
             .fetch_one(&mut *db)
             .await?;
-    let rows = query(DUE)
-        .bind(uid)
+    let rows = query(&due())
         .bind(uid)
         .bind(uid)
         .bind(uid)
@@ -96,7 +100,18 @@ const JOINS: &str = "
  LEFT JOIN runs r ON r.id=n.run_id AND r.deleted=0
  LEFT JOIN plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
  LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
-const SCOPE: &str = " WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))";
+fn scope() -> String {
+    format!(" WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))
+    AND (n.kind<>'RUN_FINISHED' OR ({FINISHED}))")
+}
+
+fn outcome() -> String {
+    format!(
+        "IF(n.kind='RUN_FINISHED',(SELECT {OUTCOME} {FINAL_ATTEMPTS}
+        WHERE j.run_id=r.id AND j.workspace_id=r.workspace_id AND j.deleted=0),NULL)"
+    )
+}
+
 pub(super) const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
  WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR NOT JSON_CONTAINS(issuer.permissions,JSON_QUOTE('manage_members')) OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
  WHEN l.expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE 'PENDING' END";
@@ -105,7 +120,7 @@ fn projection() -> String {
     l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
     c.public_id AS session_id,c.title,COALESCE(t.public_id,ast.public_id) AS turn,LEFT(COALESCE(t.answer,ast.answer),160) AS preview,
     p.name AS plan,r.public_id AS run,
-    (SELECT {OUTCOME} {FINAL_ATTEMPTS} WHERE j.run_id=r.id AND j.workspace_id=r.workspace_id AND j.deleted=0) AS outcome  FROM account_notifications n {JOINS} {SCOPE}")
+    {} AS outcome FROM account_notifications n {JOINS} {}",outcome(),scope())
 }
 fn item(row: &MySqlRow, delivery: bool) -> Value {
     let field = |name: &str| row.get::<Option<String>, _>(name);
@@ -134,7 +149,7 @@ fn item(row: &MySqlRow, delivery: bool) -> Value {
 
 async fn stats(db: &mut Db, uid: i64, position: i64) -> Result<(String, i64)> {
     let row=query(&format!("SELECT COUNT(*) AS total,COUNT(*)-COUNT(n.read_at) AS unread,
-    CAST(BIT_XOR(CRC32(CONCAT_WS('/',n.sequence_no,n.read_at IS NULL,w.name,{STATUS},c.title,p.name))) AS CHAR) AS marker  FROM account_notifications n {JOINS} {SCOPE}"))
+    CAST(BIT_XOR(CRC32(CONCAT_WS('/',n.sequence_no,n.read_at IS NULL,w.name,{STATUS},c.title,p.name,{}))) AS CHAR) AS marker FROM account_notifications n {JOINS} {}",outcome(),scope()))
         .bind(uid).fetch_one(db).await?;
     let unread = row.get::<i64, _>("unread");
     Ok((
@@ -211,7 +226,8 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     let filter=" AND (?=0 OR n.read_at IS NULL) AND (?='' OR FIND_IN_SET(n.kind,?)>0)
     AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',w.name,n.kind,p.name,c.title,profile.display_name,LEFT(COALESCE(t.answer,ast.answer),160))))>0";
     let total: i64 = query_scalar(&format!(
-        "SELECT COUNT(*)  FROM account_notifications n {JOINS} {SCOPE}{filter}"
+        "SELECT COUNT(*)  FROM account_notifications n {JOINS} {}{filter}",
+        scope()
     ))
     .bind(uid)
     .bind(f.unread)
@@ -291,21 +307,13 @@ pub(super) async fn handle(
                 query_scalar("SELECT sequence_no FROM account_notifications WHERE account_id=? AND public_id=?")
             .bind(uid).bind(p.through.to_string()).fetch_one(&mut *db).await?
             };
-            let sql = format!(
-                "UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=n.account_id {SCOPE}"
-            );
-            let count = query(&format!("{sql} AND n.sequence_no<=? AND n.read_at IS NULL"))
-                .bind(uid)
-                .bind(through)
-                .execute(db)
-                .await?
-                .rows_affected();
+            let count = mark_through(db, uid, through).await?;
             Ok(response(json!({"updated":count})))
         }
         ("POST", ["agent-seen"]) => {
             let input: Seen = parse(r.body)?;
             let key: String = query_scalar(&format!(
-                "SELECT n.public_id  FROM account_notifications n {JOINS} {SCOPE} AND w.public_id=? AND c.public_id=? AND COALESCE(t.public_id,ast.public_id)=?"
+                "SELECT n.public_id  FROM account_notifications n {JOINS} {} AND w.public_id=? AND c.public_id=? AND COALESCE(t.public_id,ast.public_id)=?",scope()
             ))
             .bind(uid)
             .bind(input.workspace_id.to_string())
@@ -333,45 +341,140 @@ pub(super) async fn handle(
         _ => Err(MISSING),
     }
 }
+async fn mark_through(db: &mut Db, uid: i64, through: i64) -> Result<u64> {
+    let sql=format!("UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=n.account_id
+        {} AND n.sequence_no<=? AND n.read_at IS NULL",scope());
+    Ok(query(&sql)
+        .bind(uid)
+        .bind(through)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
 async fn mark(db: &mut Db, uid: i64, key: &str) -> Result<()> {
-    query("UPDATE account_notifications SET read_at=UTC_TIMESTAMP(6),updated_by=? WHERE account_id=? AND public_id=? AND read_at IS NULL")
- .bind(uid).bind(uid).bind(key).execute(db).await?;
+    query(&format!(
+        "UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=?
+        {} AND n.public_id=? AND n.read_at IS NULL",
+        scope()
+    ))
+    .bind(uid)
+    .bind(uid)
+    .bind(key)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
-// This stream intentionally carries no item bodies or identifiers.
-async fn revision(r: &Request<'_>) -> Result<(i64, String)> {
+// Only an opaque invalidation marker is shared. Each stream authenticates at
+// the original cadence, including when another device observed the account.
+use std::{collections::HashMap, sync::Mutex};
+use tokio::time::Instant;
+const INTERVAL: Duration = Duration::from_secs(2);
+type Round = tokio::sync::Mutex<Option<(Instant, String)>>;
+#[derive(Default)]
+struct AccountSignal {
+    subscribers: usize,
+    round: Arc<Round>,
+}
+#[derive(Clone, Default)]
+pub(super) struct Signals(Arc<Mutex<HashMap<i64, AccountSignal>>>);
+struct Subscription {
+    owner: i64,
+    registry: Signals,
+    round: Arc<Round>,
+}
+impl Signals {
+    fn subscribe(&self, owner: i64) -> Subscription {
+        let mut registry = self.0.lock().unwrap();
+        let account = registry.entry(owner).or_default();
+        account.subscribers += 1;
+        Subscription {
+            owner,
+            registry: self.clone(),
+            round: account.round.clone(),
+        }
+    }
+}
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        let mut registry = self.registry.0.lock().unwrap();
+        // The Arc itself may outlive the guard when two streams drop concurrently.
+        let account = registry.get_mut(&self.owner).unwrap();
+        account.subscribers -= 1;
+        if account.subscribers == 0 {
+            registry.remove(&self.owner);
+        }
+    }
+}
+
+async fn revision(
+    r: &Request<'_>,
+    subscriber: Option<&Subscription>,
+) -> Result<(i64, Instant, String)> {
+    // Serialize only the due account check. Do not queue waiters on SQL connections.
+    let mut due = match subscriber {
+        Some(s) => Some(s.round.lock().await),
+        None => None,
+    };
+    let observed = due
+        .as_deref()
+        .and_then(Option::as_ref)
+        .filter(|(until, _)| *until > Instant::now())
+        .cloned();
+    if observed.is_some() {
+        due = None;
+    }
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
+    checked(subscriber.is_none_or(|s| s.owner == uid), UNAUTH)?;
+    if let Some((next, marker)) = observed {
+        tx.commit().await?;
+        return Ok((uid, next, marker));
+    }
     let position = deliver(&mut tx, uid).await?;
-    let (revision, _) = stats(&mut tx, uid, position).await?;
+    let (marker, _) = stats(&mut tx, uid, position).await?;
     tx.commit().await?;
-    Ok((uid, revision))
+    let next = Instant::now() + INTERVAL;
+    if let Some(mut slot) = due {
+        *slot = Some((next, marker.clone()));
+    }
+    Ok((uid, next, marker))
 }
+
 pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     let _: Empty = parse(r.body)?;
     checked(r.employee.is_none() && r.query.is_empty(), FORBIDDEN)?;
-    let (uid, first) = revision(r).await?;
+    // Initial and reconnect reads always drain their own delivery batch.
+    let (uid, deadline, first) = revision(r, None).await?;
     let headers = r.headers.clone();
     let app = r.app.clone();
     let events = async_stream::stream! {
-    let stream_lifetime=crate::traffic::Stream::open();
-       let request=Request{employee:None,app:&app,headers:&headers,rid:"notifications",query:"",method:"POST",body:b"{}"};
-       let mut previous=String::new();
-       let mut current=first;
-       loop{
-           if current!=previous {
-               yield Ok::<_,std::convert::Infallible>(Event::default().event("inbox").data(json!({"revision":current}).to_string()));
-               previous=current;
-           }
-           tokio::time::sleep(Duration::from_secs(2)).await;
-           let Ok((owner,next))=revision(&request).await else { break };
-           if owner!=uid{break;}
-           current=next;
-       }
-    stream_lifetime.finish();
+        let stream_lifetime=crate::traffic::Stream::open();
+        let subscriber=app.inbox_signals.subscribe(uid);
+        let request=Request{employee:None,app:&app,headers:&headers,rid:"notifications",query:"",method:"POST",body:b"{}"};
+        let mut previous=String::new();
+        let mut current=first;
+        let mut next=deadline;
+        while !app.stopping(){
+            if current!=previous{
+                yield Ok::<_,std::convert::Infallible>(Event::default().event("inbox").data(json!({"revision":current}).to_string()));
+                previous=current;
+            }
+            tokio::select!{
+                _=app.shutdown.wait()=>break,
+                _=tokio::time::sleep_until(next)=>{}
+            }
+            if app.stopping(){break;}
+            let Ok((_,until,marker))=revision(&request,Some(&subscriber)).await else{break};
+            current=marker;
+            next=until;
+        }
+        stream_lifetime.finish();
     };
     Ok(Sse::new(events)
         .keep_alive(KeepAlive::default())
         .into_response())
 }
+
+#[cfg(test)]
+mod tests;

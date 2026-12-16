@@ -27,17 +27,11 @@ fn canonical(name: &str) -> Result<&str> {
 }
 
 async fn receipt(db: &mut Db, uid: i64, wid: &str, name: &str, revision: i64) -> Result<Response> {
-    let row = query(
-        "SELECT m.role,m.permissions,COALESCE(k.workspace_key,w.public_id) AS directory_key,w.created_at
-        FROM workspaces w JOIN effective_memberships m ON m.workspace_id=w.id AND m.account_id=? AND m.deleted=0 LEFT JOIN workspace_keys k ON k.workspace_id=w.id WHERE w.public_id=?",
-    )
-    .bind(uid).bind(wid)
-    .fetch_one(db)
-    .await?;
-    Ok(response(
-        json!({"workspaceId":wid,"name":name,"role":row.get::<String,_>("role"),"permissions":row.get::<Value,_>("permissions"),"revision":revision,
-        "key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at"))}),
-    ))
+    // Replay the committed name and revision, but never stale membership or archive flags.
+    let mut result = auth::workspace_detail(db, uid, wid).await?;
+    result["name"] = json!(name);
+    result["revision"] = json!(revision);
+    Ok(response(result))
 }
 
 pub(super) async fn change(

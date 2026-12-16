@@ -3,8 +3,11 @@ use super::*;
 use auth::Access;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeSet;
+mod execution;
 mod package;
 mod sandbox;
+#[cfg(test)]
+mod tests;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,9 +64,51 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
         .bind(p.q.trim())
         .fetch_one(&mut *db)
         .await?;
-    let rows=query(&format!("SELECT s.public_id AS skill,s.code,s.enabled,s.created_by,v.public_id,v.revision,v.name,v.description,v.scripted,v.created_at,v.storage_kind,g.enabled as permitted,g.shared,g.approved,(SELECT COUNT(*) FROM skill_executions x WHERE x.version_id=v.id AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {scope} ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?"))
-        .bind(uid).bind(w).bind(w).bind(uid).bind(p.q.trim()).bind(size).bind((page-1)*size).fetch_all(db).await?;
-    let items=rows.into_iter().map(|x| json!({"skillId":x.get::<String,_>("skill"),"versionId":x.get::<String,_>("public_id"),"code":x.get::<String,_>("code"),"name":x.get::<String,_>("name"),"description":x.get::<String,_>("description"),"revision":x.get::<i64,_>("revision"),"mine":x.get::<i64,_>("created_by")==uid,"enabled":x.get::<i8,_>("enabled")==1,"scripted":x.get::<i8,_>("scripted")==1,"shared":x.get::<Option<i8>,_>("shared")==Some(1),"approved":x.get::<Option<i8>,_>("approved")==Some(1),"permitted":x.get::<Option<i8>,_>("permitted")!=Some(0),"createdAt":timestamp(x.get("created_at")),"uses":x.get::<i64,_>("uses_count")})).collect();
+    // Only the owner may learn about other private revisions. Scope the
+    // latest check to the full skill, independent of search and pagination.
+    let eligibility = if access.is_none() {
+        ",CAST(NOT EXISTS(SELECT 1 FROM skill_versions newer
+            WHERE newer.skill_id=v.skill_id AND newer.revision>v.revision) AS SIGNED) AS latest"
+    } else if p.manage {
+        ",g.id AS grant_id"
+    } else {
+        ""
+    };
+    let rows = query(&format!(
+        "SELECT s.public_id AS skill,s.code,s.enabled,s.created_by,
+        v.public_id,v.revision,v.name,v.description,v.scripted,v.created_at,
+        g.enabled as permitted,g.shared,g.approved,
+        (SELECT COUNT(*) FROM skill_executions x WHERE x.version_id=v.id
+            AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {eligibility}
+        {scope} ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(uid)
+    .bind(w)
+    .bind(w)
+    .bind(uid)
+    .bind(p.q.trim())
+    .bind(size)
+    .bind((page - 1) * size)
+    .fetch_all(db)
+    .await?;
+    let items=rows.into_iter().map(|x| {
+        let mut item=json!({
+            "skillId":x.get::<String,_>("skill"),"versionId":x.get::<String,_>("public_id"),
+            "code":x.get::<String,_>("code"),"name":x.get::<String,_>("name"),
+            "description":x.get::<String,_>("description"),"revision":x.get::<i64,_>("revision"),
+            "mine":x.get::<i64,_>("created_by")==uid,"enabled":x.get::<i8,_>("enabled")==1,
+            "scripted":x.get::<i8,_>("scripted")==1,"shared":x.get::<Option<i8>,_>("shared")==Some(1),
+            "approved":x.get::<Option<i8>,_>("approved")==Some(1),
+            "permitted":x.get::<Option<i8>,_>("permitted")!=Some(0),
+            "createdAt":timestamp(x.get("created_at")),"uses":x.get::<i64,_>("uses_count")
+        });
+        if access.is_none() {
+            item["isLatest"]=json!(x.get::<i64,_>("latest")==1);
+        } else if p.manage {
+            item["hasGrant"]=json!(x.get::<Option<i64>,_>("grant_id").is_some());
+        }
+        item
+    }).collect();
     Ok(response(collection::envelope(items, page, size, total)))
 }
 async fn owner(db: &mut Db, user: i64, code: &str, revision: i64) -> Result<Option<i64>> {
@@ -430,22 +475,26 @@ pub(super) async fn workspace(
                 .any(|f| f["script"] == true && f["path"] == input.script),
         INVALID,
     )?;
-    let code = package.files.get(&input.script).ok_or(INVALID)?;
+    let code = package.files.get(&input.script).ok_or(INVALID)?.clone();
     let receipt=query("INSERT INTO skill_executions(workspace_id,version_id,state,created_by,updated_by) VALUES(?,?,'RUNNING',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(uid).bind(uid).execute(&mut *tx).await?.last_insert_id();
     audit(&mut tx, a.w, &uid.to_string(), "skill.execute", vid, r.rid).await?;
-    tx.commit().await?;
-    let res = sandbox::run(&input.script, code, &input.input).await;
-    query("UPDATE skill_executions SET state=? WHERE id=?")
-        .bind(if res.is_ok() { "DONE" } else { "FAILED" })
-        .bind(receipt)
-        .execute(&r.app.pool)
-        .await?;
-    r.recheck().await?;
-    let mut tx = r.app.pool.begin().await?;
-    let current = auth::access(&mut tx, uid, wid).await?;
-    version(&mut tx, &current, vid, false).await?;
-    checked(current.edit, FORBIDDEN)?;
-    Ok(response(json!({"output":res?})))
+    // Dropping this HTTP waiter detaches the registered task. It still owns
+    // the transaction, the single invocation and its conditional writeback.
+    let pool = r.app.pool.clone();
+    let task = r.app.spawn_receipt(async move {
+        let outcome = execution::run(
+            async { tx.commit().await.map_err(Into::into) },
+            sandbox::run(&input.script, &code, &input.input),
+            |state| execution::finish(&pool, receipt, state),
+        )
+        .await;
+        if let Err(error) = outcome {
+            tracing::warn!(target:"veriq",event="skill.execution_failed",receipt,code=error.1);
+        }
+        outcome
+    })?;
+    let res = task.await.map_err(|_| BUSY)?;
+    execution::release(r, uid, wid, vid, res).await
 }
 
 pub(crate) async fn prepare(

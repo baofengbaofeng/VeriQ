@@ -23,14 +23,17 @@ const { token } = await request(a, "login", null, credentials);
 const path = "notifications";
 const head = () => request(b, path + "?page=1&size=25&unread=true&deliveryOrder=true", token);
 const before = await head();
-const watch = await fetch(a + "/api/v1/notifications/stream", {
-    method: "POST",
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-    body: "{}",
-    signal: AbortSignal.timeout(30000),
-});
-assert.equal(watch.status, 200);
-async function* revisions() {
+const watch = async (key) => {
+    const response = await fetch(a + "/api/v1/notifications/stream", {
+        method: "POST",
+        headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(response.status, 200);
+    return revisions(response);
+};
+async function* revisions(watch) {
     let data = "";
     for await (const chunk of watch.body.pipeThrough(new TextDecoderStream())) {
         data += chunk;
@@ -45,9 +48,12 @@ async function* revisions() {
         }
     }
 }
-const stream = revisions();
+const other = await request(b, "login", null, credentials);
+const stream = await watch(token);
+const parallel = await watch(other.token);
 const first = (await stream.next()).value;
 assert.equal(first, before.deliveryRevision);
+assert.equal((await parallel.next()).value, first);
 const add = async (name) => {
     const workspace = await request(b, "workspaces", admin.token, { name, requestId: randomUUID() });
     const invitation = await invite(workspace.workspaceId);
@@ -56,6 +62,10 @@ const add = async (name) => {
 const { invitation, workspace } = await add("Alerts " + randomUUID());
 const next = (await stream.next()).value;
 assert.notEqual(next, first);
+assert.equal((await parallel.next()).value, next);
+await request(b, "logout", other.token, {});
+assert.equal((await parallel.next()).done, true);
+await request(a, path, other.token, undefined, 401);
 const active = await head();
 assert.equal(active.deliveryRevision, next);
 assert.ok(BigInt(active.deliveryThrough) > BigInt(before.deliveryThrough));

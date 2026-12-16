@@ -19,6 +19,8 @@ pub(super) const LIVE:&str="t.deleted=0 AND t.expires_at>UTC_TIMESTAMP(6)
         AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
         AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1))";
 
+pub(super) const ELIGIBLE: &str = "p.deleted=0 AND cp.deleted=0 AND p.enabled=1";
+
 pub(super) async fn issue(
     db: &mut Db,
     r: &Request<'_>,
@@ -40,10 +42,10 @@ pub(super) async fn issue(
         INVALID,
     )?;
     let plans = json!(request.plan_ids);
-    let ids:Vec<i64>=query_scalar("SELECT p.id FROM execution_plans p JOIN console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
-        WHERE p.workspace_id=? AND p.deleted=0 AND cp.deleted=0 AND p.enabled=1 AND p.public_id IN
+    let ids:Vec<i64>=query_scalar(&format!("SELECT p.id FROM execution_plans p JOIN console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
+        WHERE p.workspace_id=? AND {ELIGIBLE} AND p.public_id IN
         (SELECT pid FROM JSON_TABLE(?,'$[*]' COLUMNS(pid VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) chosen)
-        ORDER BY p.id FOR SHARE").bind(a.w).bind(&plans).fetch_all(&mut *db).await?;
+        ORDER BY p.id FOR SHARE")).bind(a.w).bind(&plans).fetch_all(&mut *db).await?;
     checked(ids.len() == request.plan_ids.len(), INVALID)?;
     let token = format!("vq_plan_{}", secret());
     let public = id();

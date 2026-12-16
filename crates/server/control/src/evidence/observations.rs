@@ -15,10 +15,50 @@ pub(crate) fn retention() -> Result<i64> {
     checked((1..=3650).contains(&days), BUSY)?;
     Ok(days)
 }
-pub(crate) async fn expire(db: &mut Db) -> Result<()> {
-    query("DELETE FROM attempt_sources WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY AND state IN ('READY','FAILED') AND NOT EXISTS (SELECT 1 FROM repository_snapshots rs WHERE rs.source_id=attempt_sources.id AND rs.cleaned_at IS NULL) AND EXISTS(SELECT 1 FROM attempts a WHERE a.id=attempt_sources.attempt_id AND a.capacity='RELEASED' AND a.phase='CLOSED' AND a.evidence IN ('ACKNOWLEDGED','RETIRED')) ORDER BY created_at LIMIT 32").bind(retention()?).execute(&mut *db).await?;
-    query("DELETE FROM dataset_reads WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(&mut *db).await?;
-    query("DELETE FROM database_observations WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(db).await?;
+pub(crate) async fn expire_sources(pool: &MySqlPool) -> Result<()> {
+    let days = retention()?;
+    let eligible = " FROM attempt_sources s
+        JOIN attempts a ON a.workspace_id=s.workspace_id AND a.id=s.attempt_id
+        LEFT JOIN repository_snapshots x ON x.source_id=s.id
+        WHERE s.created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY AND s.state IN ('READY','FAILED')
+        AND a.phase='CLOSED' AND a.capacity='RELEASED' AND a.evidence IN ('ACKNOWLEDGED','RETIRED')
+        AND (x.id IS NULL OR (x.cleaned_at IS NOT NULL AND s.evidence IS NOT NULL))";
+    let ids: Vec<i64> = query_scalar(&format!(
+        "SELECT s.id {eligible} ORDER BY s.created_at,s.id LIMIT 32"
+    ))
+    .bind(days)
+    .fetch_all(pool)
+    .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    let lock = format!("SELECT x.id {eligible} AND s.id=? FOR UPDATE SKIP LOCKED");
+    for source in ids {
+        let snapshot: Option<Option<i64>> = query_scalar(&lock)
+            .bind(days)
+            .bind(source)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(snapshot) = snapshot else { continue };
+        // Preserve the archived snapshot's audit link and expected-source count.
+        let statement = if snapshot.is_some() {
+            "UPDATE attempt_sources SET evidence=NULL,updated_by=0 WHERE id=?"
+        } else {
+            "DELETE FROM attempt_sources WHERE id=?"
+        };
+        query(statement).bind(source).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn expire(pool: &MySqlPool) -> Result<()> {
+    let days = retention()?;
+    let mut tx = pool.begin().await?;
+    query("DELETE FROM dataset_reads WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at,id LIMIT 32").bind(days).execute(&mut *tx).await?;
+    query("DELETE FROM database_observations WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at,id LIMIT 32").bind(days).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 #[derive(Deserialize)]

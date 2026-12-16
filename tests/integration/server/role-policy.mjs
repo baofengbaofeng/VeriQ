@@ -42,6 +42,10 @@ for (const [role, actor] of Object.entries({
     const scope = await call(a, path, actor.token);
     assert.deepEqual(scope.permissions, original.defaults[role]);
 }
+// Method dispatch must not interpret a write as a directory request.
+await call(a, path + "/devices", viewer.token, { name: "denied" }, 403);
+await call(a, path + "/devices/" + randomUUID() + "/quota", viewer.token, undefined, 403);
+await call(a, path + "/devices/" + randomUUID() + "/unknown", manager, {}, 404);
 const metrics = (token) => fetch(a + "/metrics", { headers: { authorization: "Bearer " + token } });
 assert.equal((await metrics(staff.token)).status, 403);
 const sample = await metrics(manager);
@@ -95,6 +99,36 @@ const redeem = (base) => call(base, "runtime/enroll", null, { enrollmentToken: d
 const pending = async () => {
     assert.equal((await call(b, path + "/devices/" + device.runtimeId, manager)).enrolled, false);
 };
+// Enrollment alone does not make a device eligible for plans. Neither broad
+// visibility nor client-supplied IDs grant access to plan and token choices.
+const eligible = path + "/devices?purpose=PLAN&ids=" + device.runtimeId;
+assert.equal((await call(a, eligible, manager)).total, 0);
+await call(a, eligible, viewer.token, undefined, 403);
+await call(a, eligible, executor.token, undefined, 403);
+await call(a, eligible + "&includeRevoked=true", manager, undefined, 422);
+await call(a, eligible + "," + device.runtimeId, manager, undefined, 422);
+await call(
+    a,
+    path + "/devices?ids=" + Array.from({ length: 21 }, () => randomUUID()).join(","),
+    manager,
+    undefined,
+    422,
+);
+const tokenPlans = path + "/execution-plans?purpose=TOKEN&ids=";
+assert.equal((await call(b, tokenPlans + randomUUID(), manager)).total, 0);
+await call(a, tokenPlans + randomUUID(), editor.token, undefined, 403);
+await call(a, tokenPlans + Array.from({ length: 51 }, () => randomUUID()).join(","), manager, undefined, 422);
+await call(b, path + "/execution-plans", executor.token, {}, 403);
+assert.equal((await call(a, path + "/execution-plans", manager)).total, 0);
+for (const field of ["trust", "sharing", "lastSeenAt", "createdAt", "name"]) {
+    for (const direction of ["asc", "desc"]) {
+        const page = await call(a, path + "/devices?sort=" + field + ":" + direction + "&size=1", manager);
+        assert.equal(page.items[0].runtimeId, device.runtimeId);
+    }
+}
+for (const sort of ["unknown:asc", "trust:asc,trust:desc", "name:asc,sharing:asc", "trust:ASC"]) {
+    await call(a, path + "/devices?sort=" + sort, manager, undefined, 422);
+}
 const replacement = {
     ...original.roles,
     ADMIN: ["view"],
@@ -148,6 +182,13 @@ const fresh = await call(b, path + "/devices", staff.token, { name: "fresh enrol
 assert.equal(
     (await call(a, "runtime/enroll", null, { enrollmentToken: fresh.enrollmentToken })).runtimeId,
     fresh.runtimeId,
+);
+const sorted = path + "/devices?size=1&sort=sharing:asc,trust:asc,lastSeenAt:desc,createdAt:asc&page=";
+const directory = await Promise.all([1, 2].map((page) => call(b, sorted + page, manager)));
+assert.equal(directory[0].total, 2);
+assert.deepEqual(
+    new Set(directory.map((page) => page.items[0].runtimeId)),
+    new Set([device.runtimeId, fresh.runtimeId]),
 );
 console.log("PASS role revocation blocks outstanding device enrollment even after permissions are restored");
 await call(a, path + "/runs", viewer.token, launch, 403);

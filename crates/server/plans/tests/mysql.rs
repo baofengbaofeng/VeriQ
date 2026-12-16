@@ -97,8 +97,33 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
             .await?;
         query("INSERT INTO attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,outcome) VALUES(?,UUID(),?,?,1,1,UNHEX(SHA2(UUID(),256)),UUID(),UTC_TIMESTAMP(),'CLOSED','RELEASED','ACKNOWLEDGED',?)")
             .bind(w).bind(device).bind(job).bind(outcome).execute(&mut *work).await?;
+        let aid: String = query_scalar("SELECT public_id FROM attempts WHERE job_id=?")
+            .bind(job)
+            .fetch_one(&mut *work)
+            .await?;
         work.commit().await?;
+        let mut check = pool.begin().await?;
+        assert_eq!(
+            veriq_plans::retry(&mut check, w, &aid, "2")
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+        veriq_plans::retry(&mut check, w, &aid, "1").await?;
+        // A concurrent scheduler cannot advance a successor past a retry in progress.
+        assert!(!tick(&pool).await?);
+        check.rollback().await?;
         assert!(tick(&pool).await?);
+        let mut check = pool.begin().await?;
+        assert_eq!(
+            veriq_plans::retry(&mut check, w, &aid, "1")
+                .await
+                .unwrap_err()
+                .code,
+            "RETRY_REQUIRES_NEW_RUN"
+        );
+        check.rollback().await?;
     }
     let last: String =
         query_scalar("SELECT state FROM jobs WHERE workspace_id=? AND matrix_index=2")

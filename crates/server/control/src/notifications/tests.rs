@@ -1,0 +1,126 @@
+use super::*;
+use run_query::fixture::Fixture;
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn retry_hides_delivery_until_final_result_without_advancing_sequence() -> anyhow::Result<()>
+{
+    let fixture = Fixture::open().await?;
+    let uid = fixture.uid;
+    let mut tx = fixture.pool.begin().await?;
+    let (run, job, aid) = fixture.failed(&mut tx).await?;
+    let through = deliver(&mut tx, uid).await.unwrap();
+    let notice: String = query_scalar(
+        "SELECT public_id FROM account_notifications WHERE account_id=? AND kind='RUN_FINISHED'",
+    )
+    .bind(uid)
+    .fetch_one(&mut *tx)
+    .await?;
+    let original = item(&detail(&mut tx, uid, &notice).await.unwrap(), true);
+    assert_eq!(original["outcome"], "FAILED");
+    let (first, count) = stats(&mut tx, uid, through).await.unwrap();
+    assert_eq!(count, 2);
+    veriq_plans::retry(&mut tx, fixture.w, &aid, "1").await?;
+    for stage in ["QUEUED", "CLAIMED", "RUNNING"] {
+        if stage == "CLAIMED" {
+            query("UPDATE jobs SET state='RUNNING',fence=2 WHERE id=?")
+                .bind(job)
+                .execute(&mut *tx)
+                .await?;
+            query("INSERT INTO attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence)
+                VALUES(?,UUID(),?,?,1,2,UNHEX(SHA2(UUID(),256)),UUID(),UTC_TIMESTAMP(),'CLAIMED','HELD','PENDING')")
+                .bind(fixture.w).bind(fixture.device).bind(job).execute(&mut *tx).await?;
+        } else if stage == "RUNNING" {
+            query("UPDATE attempts SET phase='RUNNING' WHERE job_id=? AND fence=2")
+                .bind(job)
+                .execute(&mut *tx)
+                .await?;
+        }
+        assert!(reports::status(&mut tx, fixture.w, run).await.unwrap()["outcome"].is_null());
+        assert_eq!(deliver(&mut tx, uid).await.unwrap(), through);
+        assert_eq!(stats(&mut tx, uid, through).await.unwrap().1, 1);
+        assert!(matches!(
+            detail(&mut tx, uid, &notice).await,
+            Err(Fault(404, _))
+        ));
+        mark(&mut tx, uid, &notice).await.unwrap();
+        let mut bulk = sqlx::Acquire::begin(&mut *tx).await?;
+        assert_eq!(mark_through(&mut bulk, uid, through).await.unwrap(), 1);
+        bulk.rollback().await?;
+    }
+    query("UPDATE attempts SET phase='CLOSED',closed_at=UTC_TIMESTAMP(6),outcome='PASSED',capacity='RELEASED'
+        WHERE job_id=? AND fence=2").bind(job).execute(&mut *tx).await?;
+    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+        .bind(job)
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(
+        reports::status(&mut tx, fixture.w, run).await.unwrap()["outcome"],
+        "UNSTABLE"
+    );
+    assert_eq!(deliver(&mut tx, uid).await.unwrap(), through);
+    let (last, count) = stats(&mut tx, uid, through).await.unwrap();
+    assert_eq!(count, 2);
+    assert_ne!(first, last);
+    let restored = item(&detail(&mut tx, uid, &notice).await.unwrap(), true);
+    assert_eq!(restored["outcome"], "UNSTABLE");
+    for key in ["deliverySequence", "readAt", "occurredAt"] {
+        assert_eq!(restored[key], original[key]);
+    }
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyhow::Result<()> {
+    let f = Fixture::open().await?;
+    let app = App {
+        signing: None,
+        pools: None,
+        shutdown: Default::default(),
+        inbox_signals: Default::default(),
+        exporter: None,
+        oauth: None,
+        pool: f.pool.clone(),
+        store: storage::Store::Local(PathBuf::new()),
+        origin: String::new(),
+        hashers: Arc::new(tokio::sync::Semaphore::new(1)),
+    };
+    let token = secret();
+    query("INSERT INTO sessions(account_id,token_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
+        .bind(f.uid).bind(digest(&token)).execute(&f.pool).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", format!("Bearer {token}").parse()?);
+    let r = Request {
+        employee: None,
+        app: &app,
+        headers: &headers,
+        rid: "test",
+        query: "",
+        method: "POST",
+        body: b"{}",
+    };
+    let a = app.inbox_signals.subscribe(f.uid);
+    let b = app.inbox_signals.subscribe(f.uid);
+    let (_, until, first) = revision(&r, Some(&a)).await.unwrap();
+    let mut lock = f.pool.begin().await?;
+    query("SELECT id FROM notification_cursors WHERE account_id=? FOR UPDATE")
+        .bind(f.uid)
+        .fetch_one(&mut *lock)
+        .await?;
+    let (_, next, second) = tokio::time::timeout(Duration::from_secs(1), revision(&r, Some(&b)))
+        .await?
+        .unwrap();
+    assert_eq!(until, next);
+    assert_eq!(first, second);
+    query("UPDATE sessions SET deleted=1 WHERE account_id=?")
+        .bind(f.uid)
+        .execute(&f.pool)
+        .await?;
+    assert!(matches!(revision(&r, Some(&b)).await, Err(Fault(401, _))));
+    lock.rollback().await?;
+    drop((a, b));
+    assert!(app.inbox_signals.0.lock().unwrap().is_empty());
+    Ok(())
+}

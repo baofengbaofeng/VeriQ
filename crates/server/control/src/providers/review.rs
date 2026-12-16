@@ -82,7 +82,7 @@ pub(super) async fn change(
     let state: &str = row.try_get("state")?;
     let id: i64 = row.get("id");
     if cancel {
-        if state == "RUNNING" {
+        if state == "RUNNING" && !calls::expire_locked(&mut tx, id).await? {
             query("UPDATE workspace_generations SET state='CANCELLED',result=JSON_OBJECT('errorCode','AI_CANCELLED_UPSTREAM_UNKNOWN') WHERE id=?").bind(id).execute(&mut *tx).await?;
             audit(&mut tx, a.w, &a.uid.to_string(), "ai.cancelled", gid, r.rid).await?;
         }

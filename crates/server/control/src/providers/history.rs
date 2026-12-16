@@ -284,3 +284,23 @@ pub(super) async fn read(
         .collect::<Result<Vec<_>>>()?;
     Ok(envelope(items, page, n, total))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_hours_stay_on_utc_boundaries() {
+        for now in [
+            time::macros::datetime!(2026-03-01 00:00),
+            time::macros::datetime!(2026-03-08 07:35),
+            time::macros::datetime!(2026-11-01 06:35),
+        ] {
+            let times = buckets("24H", now, None).unwrap();
+            assert_eq!(times.len(), 24);
+            let end = now.replace_minute(0).unwrap();
+            assert_eq!(times[0], end - TimeDelta::hours(23));
+            assert_eq!(times[23], end);
+        }
+    }
+}

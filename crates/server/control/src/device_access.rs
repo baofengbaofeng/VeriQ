@@ -49,12 +49,7 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
         "lastSeenAt":v.get::<Option<PlainDateTime>,_>("last_seen").map(timestamp)
     })
 }
-pub(super) async fn browser(
-    db: &mut Db,
-    r: &Request<'_>,
-    a: &Access,
-    did: &str,
-) -> Result<Response> {
+async fn browser(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<Response> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Update {
@@ -133,7 +128,100 @@ struct Delivery {
     allow_credential_delivery: bool,
 }
 
+// Plan selection and locked submission use the same predicates. Environment
+// administration never confers implicit permission to run on a private device.
+fn plan_scope(lock: bool) -> String {
+    let suffix = if lock { " FOR SHARE" } else { "" };
+    format!("{SCOPE} AND d.deleted=0 AND d.enrolled=1 AND dp.managed=1
+        AND dp.credential_delivery=1 AND d.engine=?
+        AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1{suffix})")
+}
+
+pub(super) async fn eligible(db: &mut Db, a: &Access, devices: &Value) -> Result<Vec<String>> {
+    let sql = format!("SELECT d.public_id {} AND d.public_id IN
+        (SELECT did FROM JSON_TABLE(?,'$[*]' COLUMNS(did VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS selected)
+        ORDER BY d.id FOR SHARE", plan_scope(true));
+    Ok(query_scalar(&sql)
+        .bind(a.uid)
+        .bind(a.w)
+        .bind(false)
+        .bind(editor_engine())
+        .bind(devices)
+        .fetch_all(db)
+        .await?)
+}
+
+pub(super) fn selected_ids(ids: Option<&str>, limit: usize) -> Result<Option<String>> {
+    let Some(raw) = ids else { return Ok(None) };
+    checked(raw.len() < 37 * limit, INVALID)?;
+    let mut seen = std::collections::HashSet::new();
+    for id in raw.split(',') {
+        let parsed = Uuid::parse_str(id).map_err(|_| INVALID)?;
+        checked(
+            parsed.to_string() == id && seen.insert(id) && seen.len() <= limit,
+            INVALID,
+        )?;
+    }
+    Ok(Some(raw.to_owned()))
+}
+
+fn directory_order(sort: &str, environment: bool) -> Result<String> {
+    match sort {
+        "" => return Ok("d.id DESC".into()),
+        "name:asc" => return Ok("d.name,d.id DESC".into()),
+        "name:desc" => return Ok("d.name DESC,d.id DESC".into()),
+        _ => preferences::validate_sort("runtimes", sort)?,
+    }
+    let mut order = Vec::new();
+    let mut unique = false;
+    for term in sort.split(',') {
+        let (field, direction) = term.split_once(':').ok_or(INVALID)?;
+        let expression = match field {
+            "createdAt" => {
+                unique = true;
+                "d.id"
+            }
+            "lastSeenAt" => "d.last_seen",
+            "trust" => "dp.managed",
+            "sharing" if environment => {
+                "CASE WHEN dp.workspace_access THEN 2 WHEN JSON_LENGTH(dp.member_ids)>0 THEN 1 ELSE 0 END"
+            }
+            "sharing" => {
+                "CASE WHEN dp.workspace_access THEN 2 WHEN dp.owner_id=viewer.id AND JSON_LENGTH(dp.member_ids)>0 THEN 1 ELSE 0 END"
+            }
+            _ => return Err(INVALID),
+        };
+        let direction = if direction == "asc" { "ASC" } else { "DESC" };
+        order.push(format!("{expression} {direction}"));
+    }
+    if !unique {
+        order.push("d.id DESC".to_owned());
+    }
+    Ok(order.join(","))
+}
+
+mod manage;
+// Every device operation borrows the authorization transaction. Scope and
+// owner checks for browser settings and grants stay with their locked reads.
 pub(super) async fn handle(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    path: &[&str],
+) -> Result<Response> {
+    match (r.method, path) {
+        ("GET" | "PUT", [id, "browser"]) => browser(db, r, a, id).await,
+        ("GET", [] | [_]) | ("PUT", [_, "grants" | "trust" | "credential-delivery"]) => {
+            directory_or_grants(db, r, a, path).await
+        }
+        ("POST", [] | [_, "revoke"]) | ("GET" | "PUT", [_, "quota"]) => {
+            manage::administer(db, r, a, path).await
+        }
+        _ => Err(MISSING),
+    }
+}
+
+async fn directory_or_grants(
     db: &mut Db,
     r: &Request<'_>,
     a: &Access,
@@ -148,6 +236,8 @@ pub(super) async fn handle(
             q: Option<String>,
             exclude_status: Option<String>,
             include_revoked: Option<bool>,
+            purpose: Option<String>,
+            ids: Option<String>,
             sort: Option<String>,
         }
         let input: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
@@ -158,13 +248,15 @@ pub(super) async fn handle(
             (1..=10000000).contains(&page) && (1..=100).contains(&size) && search.len() <= 512,
             INVALID,
         )?;
-        let order = match input.sort.as_deref() {
-            None | Some("" | "createdAt:desc") => "d.id DESC",
-            Some("createdAt:asc") => "d.id",
-            Some("name:asc") => "d.name,d.id DESC",
-            Some("name:desc") => "d.name DESC,d.id DESC",
-            Some("lastSeenAt:asc") => "d.last_seen,d.id DESC",
-            Some("lastSeenAt:desc") => "d.last_seen DESC,d.id DESC",
+        let order = directory_order(input.sort.as_deref().unwrap_or_default(), a.environment)?;
+        let ids = selected_ids(input.ids.as_deref(), 20)?;
+        let for_plan = match input.purpose.as_deref() {
+            None => false,
+            Some("PLAN") => {
+                checked(a.edit && a.execute && !a.archived, FORBIDDEN)?;
+                checked(input.include_revoked != Some(true), INVALID)?;
+                true
+            }
             _ => return Err(INVALID),
         };
         let excl = input.exclude_status.as_deref().unwrap_or("");
@@ -177,22 +269,26 @@ pub(super) async fn handle(
         } else {
             "d.deleted=0"
         };
-        let cond=format!("{SCOPE} AND {active} AND LOCATE(LOWER(?),LOWER(d.name))>0 AND
-            CASE WHEN d.deleted=1 THEN 'REVOKED' WHEN d.enrolled=0 THEN 'PENDING' WHEN d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND THEN 'ONLINE' ELSE 'OFFLINE' END <> ?");
-        let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
-            .bind(a.uid)
-            .bind(a.w)
-            .bind(a.environment)
-            .bind(&search)
-            .bind(excl)
-            .fetch_one(&mut *db)
-            .await?;
-        let rows = query(&format!("{FIELDS}{cond} ORDER BY {order} LIMIT ? OFFSET ?"))
-            .bind(a.uid)
-            .bind(a.w)
-            .bind(a.environment)
-            .bind(&search)
-            .bind(excl)
+        let scope = if for_plan {
+            plan_scope(false)
+        } else {
+            SCOPE.to_owned()
+        };
+        let cond=format!("{scope} AND {active} AND LOCATE(LOWER(?),LOWER(d.name))>0 AND
+            CASE WHEN d.deleted=1 THEN 'REVOKED' WHEN d.enrolled=0 THEN 'PENDING' WHEN d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND THEN 'ONLINE' ELSE 'OFFLINE' END <> ?
+            AND (? IS NULL OR FIND_IN_SET(d.public_id,?))");
+        let bind = |sql| {
+            let q = query(sql)
+                .bind(a.uid)
+                .bind(a.w)
+                .bind(!for_plan && a.environment);
+            let q = if for_plan { q.bind(editor_engine()) } else { q };
+            q.bind(&search).bind(excl).bind(&ids).bind(&ids)
+        };
+        let count = format!("SELECT COUNT(*) AS n{cond}");
+        let data = format!("{FIELDS}{cond} ORDER BY {order} LIMIT ? OFFSET ?");
+        let total: i64 = bind(&count).fetch_one(&mut *db).await?.try_get("n")?;
+        let rows = bind(&data)
             .bind(size)
             .bind((page - 1) * size)
             .fetch_all(&mut *db)
@@ -370,4 +466,43 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     Ok(response(
         json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_sort_accepts_preference_orders_without_using_hidden_grants() {
+        for field in ["trust", "sharing", "lastSeenAt", "createdAt", "name"] {
+            for direction in ["asc", "desc"] {
+                assert!(directory_order(&format!("{field}:{direction}"), false).is_ok());
+            }
+        }
+        let order = directory_order("sharing:desc,trust:asc,lastSeenAt:desc", false).unwrap();
+        assert!(order.contains("dp.owner_id=viewer.id"));
+        assert!(order.ends_with("DESC,dp.managed ASC,d.last_seen DESC,d.id DESC"));
+        assert_eq!(directory_order("", true).unwrap(), "d.id DESC");
+        for bad in [
+            "trust:asc,trust:desc",
+            "trust:asc,name:desc",
+            "sharing:",
+            "id:asc",
+            "trust:ASC",
+            "trust:asc,sharing:asc,createdAt:desc,lastSeenAt:desc,trust:desc",
+        ] {
+            assert!(directory_order(bad, false).is_err());
+        }
+    }
+
+    #[test]
+    fn selected_ids_are_unique_and_bounded() {
+        let ids = [id(), id()];
+        assert!(selected_ids(Some(&ids.join(",")), 2).is_ok());
+        assert!(selected_ids(Some(&ids.join(",")), 1).is_err());
+        assert!(selected_ids(Some(&format!("{0},{0}", ids[0])), 2).is_err());
+        for bad in ["", "not-a-uuid", ","] {
+            assert!(selected_ids(Some(bad), 20).is_err());
+        }
+    }
 }

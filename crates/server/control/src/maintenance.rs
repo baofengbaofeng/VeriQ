@@ -3,234 +3,8 @@ use anyhow::ensure;
 use std::process::Stdio;
 use tokio::{io::AsyncWriteExt, process::Command};
 
-const DDL: &str = concat!(
-    include_str!("../../../../database/mysql/migrations/0001_initial/up.sql"),
-    "\n",
-    include_str!("../../../../database/mysql/assets.sql"),
-    "\n",
-    include_str!("../../../../database/mysql/intelligence.sql"),
-    "\n",
-    include_str!("../../../../database/mysql/identity.sql"),
-    "\n",
-    include_str!("../../../../database/mysql/delivery.sql"),
-    "\n",
-    include_str!("../../../../database/mysql/plans.sql")
-);
-const DEVICE_ACCESS: &str =
-    include_str!("../../../../database/mysql/migrations/0002_device_access/up.sql");
-const UPLOADS: &str = include_str!("../../../../database/mysql/migrations/0003_uploads/up.sql");
-const SOURCE_RECEIPTS: &str =
-    include_str!("../../../../database/mysql/migrations/0004_source_receipts/up.sql");
-const WORKSPACE_CHANGES: &str =
-    include_str!("../../../../database/mysql/migrations/0005_workspace_changes/up.sql");
-const REVIEWS: &str =
-    include_str!("../../../../database/mysql/migrations/0006_publication_reviews/up.sql");
-const GENERATED_CASES: &str =
-    include_str!("../../../../database/mysql/migrations/0007_generated_cases/up.sql");
-const WORKSPACE_KEYS: &str =
-    include_str!("../../../../database/mysql/migrations/0008_workspace_keys/up.sql");
-const OBSERVATIONS: &str =
-    include_str!("../../../../database/mysql/migrations/0009_client_audit/up.sql");
-const NOTIFICATIONS: &str =
-    include_str!("../../../../database/mysql/migrations/0010_notifications/up.sql");
-const EMPLOYEES: &str = include_str!("../../../../database/mysql/migrations/0011_employees/up.sql");
-const MEMBER_ROLES: &str =
-    include_str!("../../../../database/mysql/migrations/0012_member_roles/up.sql");
-const ROLE_POLICY: &str =
-    include_str!("../../../../database/mysql/migrations/0013_role_policy/up.sql");
-const SERVICE_ACCOUNTS: &str =
-    include_str!("../../../../database/mysql/migrations/0014_service_accounts/up.sql");
-const DEVICE_CREDENTIALS: &str =
-    include_str!("../../../../database/mysql/migrations/0015_device_credentials/up.sql");
-const REQUIREMENT_DOCUMENTS: &str =
-    include_str!("../../../../database/mysql/migrations/0016_requirement_documents/up.sql");
-const RESOURCE_DRAFTS: &str =
-    include_str!("../../../../database/mysql/migrations/0017_resource_drafts/up.sql");
-const RESOURCE_VERSIONS: &str =
-    include_str!("../../../../database/mysql/migrations/0018_resource_versions/up.sql");
-const EXECUTION_BINDINGS: &str =
-    include_str!("../../../../database/mysql/migrations/0019_execution_bindings/up.sql");
-const FIXTURE_BINDINGS: &str =
-    include_str!("../../../../database/mysql/migrations/0020_fixture_bindings/up.sql");
-const CONSOLE_PLANS: &str =
-    include_str!("../../../../database/mysql/migrations/0021_console_plans/up.sql");
-const EXECUTION_TOKENS: &str =
-    include_str!("../../../../database/mysql/migrations/0022_execution_tokens/up.sql");
-const MANUAL_SOURCES: &str =
-    include_str!("../../../../database/mysql/migrations/0023_manual_sources/up.sql");
-const DEFECT_DETAILS: &str =
-    include_str!("../../../../database/mysql/migrations/0024_defect_details/up.sql");
-const EDITOR_QUERIES: &str =
-    include_str!("../../../../database/mysql/migrations/0025_editor_queries/up.sql");
-const HTTP_SAMPLES: &str =
-    include_str!("../../../../database/mysql/migrations/0026_http_preview_samples/up.sql");
-const DATABASE_OBSERVATIONS: &str =
-    include_str!("../../../../database/mysql/migrations/0027_database_observations/up.sql");
-const DATASET_READS: &str =
-    include_str!("../../../../database/mysql/migrations/0028_dataset_reads/up.sql");
-const WORKSPACE_PROVIDERS: &str =
-    include_str!("../../../../database/mysql/migrations/0029_workspace_providers/up.sql");
-const ASSISTANT: &str = include_str!("../../../../database/mysql/migrations/0030_assistant/up.sql");
-const ASSISTANT_APPROVALS: &str =
-    include_str!("../../../../database/mysql/migrations/0031_assistant_approvals/up.sql");
-const OFFLINE_PACKAGES: &str =
-    include_str!("../../../../database/mysql/migrations/0032_offline_packages/up.sql");
-const OFFLINE_UPLOADS: &str =
-    include_str!("../../../../database/mysql/migrations/0033_offline_uploads/up.sql");
-const DRAFT_TRIALS: &str =
-    include_str!("../../../../database/mysql/migrations/0034_draft_trials/up.sql");
-const WORKER_ISOLATION: &str =
-    include_str!("../../../../database/mysql/migrations/0035_worker_isolation/up.sql");
-const ASSISTANT_FILES: &str =
-    include_str!("../../../../database/mysql/migrations/0036_assistant_files/up.sql");
-const INBOX_STREAM: &str =
-    include_str!("../../../../database/mysql/migrations/0037_inbox_stream/up.sql");
-const ATTACHMENT_UPLOADS: &str =
-    include_str!("../../../../database/mysql/migrations/0038_attachment_uploads/up.sql");
-const OFFLINE_LIFECYCLE: &str =
-    include_str!("../../../../database/mysql/migrations/0039_offline_lifecycle/up.sql");
-const CLAIM_PROGRESS: &str =
-    include_str!("../../../../database/mysql/migrations/0040_claim_progress/up.sql");
-const EXECUTION_EVIDENCE: &str =
-    include_str!("../../../../database/mysql/migrations/0041_execution_evidence/up.sql");
-const ATTEMPT_SOURCES: &str =
-    include_str!("../../../../database/mysql/migrations/0042_attempt_sources/up.sql");
-const MIGRATIONS: [(i64, &str); 47] = [
-    (1, DDL),
-    (2, DEVICE_ACCESS),
-    (3, UPLOADS),
-    (4, SOURCE_RECEIPTS),
-    (5, WORKSPACE_CHANGES),
-    (6, REVIEWS),
-    (7, GENERATED_CASES),
-    (8, WORKSPACE_KEYS),
-    (9, OBSERVATIONS),
-    (10, NOTIFICATIONS),
-    (11, EMPLOYEES),
-    (12, MEMBER_ROLES),
-    (13, ROLE_POLICY),
-    (14, SERVICE_ACCOUNTS),
-    (15, DEVICE_CREDENTIALS),
-    (16, REQUIREMENT_DOCUMENTS),
-    (17, RESOURCE_DRAFTS),
-    (18, RESOURCE_VERSIONS),
-    (19, EXECUTION_BINDINGS),
-    (20, FIXTURE_BINDINGS),
-    (21, CONSOLE_PLANS),
-    (22, EXECUTION_TOKENS),
-    (23, MANUAL_SOURCES),
-    (24, DEFECT_DETAILS),
-    (25, EDITOR_QUERIES),
-    (26, HTTP_SAMPLES),
-    (27, DATABASE_OBSERVATIONS),
-    (28, DATASET_READS),
-    (29, WORKSPACE_PROVIDERS),
-    (30, ASSISTANT),
-    (31, ASSISTANT_APPROVALS),
-    (32, OFFLINE_PACKAGES),
-    (33, OFFLINE_UPLOADS),
-    (34, DRAFT_TRIALS),
-    (35, WORKER_ISOLATION),
-    (36, ASSISTANT_FILES),
-    (37, INBOX_STREAM),
-    (38, ATTACHMENT_UPLOADS),
-    (39, OFFLINE_LIFECYCLE),
-    (40, CLAIM_PROGRESS),
-    (41, EXECUTION_EVIDENCE),
-    (42, ATTEMPT_SOURCES),
-    (
-        43,
-        include_str!("../../../../database/mysql/migrations/0043_analysis/up.sql"),
-    ),
-    (
-        44,
-        include_str!("../../../../database/mysql/migrations/0044_workspace_archives/up.sql"),
-    ),
-    (
-        45,
-        include_str!("../../../../database/mysql/migrations/0045_session_devices/up.sql"),
-    ),
-    (
-        46,
-        include_str!("../../../../database/mysql/migrations/0046_device_login/up.sql"),
-    ),
-    (
-        47,
-        include_str!("../../../../database/mysql/migrations/0047_assistant_notifications/up.sql"),
-    ),
-];
-pub async fn migrate(app: &App) -> anyhow::Result<()> {
-    let mut db = app.pool.acquire().await?;
-    let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
-    ensure!(v.starts_with("8."), "Requires MySQL 8");
-    let held: i64 = query_scalar("SELECT GET_LOCK(CONCAT('veriq:',DATABASE()),5)")
-        .fetch_one(&mut *db)
-        .await?;
-    ensure!(held == 1, "Migration locked");
-    db.close_on_drop();
-    let tables: Vec<String> = query_scalar(
-        "SELECT CONVERT(table_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs FROM information_schema.tables WHERE table_schema=DATABASE()",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    for t in &tables {
-        ensure!(
-            t == "effective_memberships"
-                || MIGRATIONS
-                    .iter()
-                    .any(|(_, sql)| sql.contains(&format!("CREATE TABLE IF NOT EXISTS {t} ("))),
-            "Unrecognized table, use an isolated empty database"
-        );
-    }
-    let mut installed = Vec::new();
-    if tables.iter().any(|t| t == "schema_versions") {
-        installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
-            "SELECT version,digest FROM schema_versions ORDER BY version",
-        )
-        .fetch_all(&mut *db)
-        .await?;
-    }
-    ensure!(installed.len() <= MIGRATIONS.len(), "Unsupported schema");
-    for (i, (version, sql)) in MIGRATIONS.into_iter().enumerate() {
-        if let Some((v, hash)) = installed.get(i) {
-            ensure!(
-                *v == version && hash == &digest(sql),
-                "Migration checksum mismatch"
-            );
-            continue;
-        }
-        sqlx::raw_sql(sql).execute(&mut *db).await?;
-        query("INSERT INTO schema_versions(version,digest) VALUES(?,?)")
-            .bind(version)
-            .bind(digest(sql))
-            .execute(&mut *db)
-            .await?;
-    }
-    Ok(())
-}
 pub async fn doctor(app: &App) -> anyhow::Result<()> {
-    let installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
-        "SELECT version,digest FROM schema_versions ORDER BY version",
-    )
-    .fetch_all(&app.pool)
-    .await?;
-    ensure!(
-        installed == MIGRATIONS.map(|(v, sql)| (v, digest(sql))),
-        "Unverified migration"
-    );
-    let n: i64 = query_scalar(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",
-    )
-    .fetch_one(&app.pool)
-    .await?;
-    ensure!(
-        n as usize
-            == 1 + MIGRATIONS
-                .iter()
-                .map(|(_, sql)| sql.matches("CREATE TABLE IF NOT EXISTS").count())
-                .sum::<usize>(),
-        "Table inventory mismatch"
-    );
+    migrations::verify(&app.pool).await?;
     // Verify the grants projection, including its predicate. Column inspection
     // alone would not detect replacing the view with a more permissive one.
     let valid_view:i64=query_scalar("SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
@@ -254,7 +28,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "fde38106d31176f23f6d58a874f1217378bc957b3c90441e7481d173d2ac617e",
+            == "00e07f2e61366ad73187342b2474b14be2bb121673c392cc2f68e39f47f93603",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -391,18 +165,24 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
 
 pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     let planned = veriq_plans::tick(&app.pool).await?;
+    if app.stopping() {
+        return Ok(planned);
+    }
     let mut revocations = app.pool.begin().await?;
     let stopped = plan_tokens::reconcile(&mut revocations)
         .await
         .map_err(|_| anyhow::anyhow!("plan grant check failed"))?;
     revocations.commit().await?;
+    if app.stopping() {
+        return Ok(planned || stopped);
+    }
     let mut tx = app.pool.begin().await?;
     // The locked rows are the shard lease. A process failure rolls back the whole batch.
     let expired=query("SELECT id,workspace_id,public_id,phase,job_id FROM attempts WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     for row in &expired {
         let pk: i64 = row.get("id");
         if row.get::<String, _>("phase") == "SETTLING" {
-            query("UPDATE attempts SET phase='CLOSED',outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *tx).await?;
+            query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *tx).await?;
             query("UPDATE jobs SET state='CLOSED' WHERE id=?")
                 .bind(row.get::<i64, _>("job_id"))
                 .execute(&mut *tx)
@@ -429,6 +209,9 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     }
     tx.commit().await?;
     for pool_id in drift_candidates(&app.pool).await? {
+        if app.stopping() {
+            break;
+        }
         if let Some((occupied, held)) = freeze_if_drifted(&app.pool, pool_id).await? {
             tracing::error!(target:"veriq",event="capacity.drift",pool_id,occupied,held);
         }
@@ -481,58 +264,76 @@ async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Optio
 // Settlement holds the primary row before changing the timeout index.
 // Never lock a range of the timeout index first, even for an empty range.
 async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
-    for (table, assignment) in [
-        (
-            "workspace_generations",
-            "result=JSON_OBJECT('errorCode','AI_GENERATION_EXPIRED')",
-        ),
-        ("assistant_turns", "error_code='AI_GENERATION_EXPIRED'"),
-    ] {
-        let due = "state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)";
-        let ids: Vec<i64> = query_scalar(&format!(
-            "SELECT id FROM {table} WHERE {due} ORDER BY deadline LIMIT 32"
-        ))
-        .fetch_all(pool)
+    providers::expire_due(pool).await?;
+    let ids: Vec<i64> = query_scalar(
+        "SELECT id FROM assistant_turns
+        WHERE state='RUNNING' AND deadline<=UTC_TIMESTAMP(6) ORDER BY deadline LIMIT 32",
+    )
+    .fetch_all(pool)
+    .await?;
+    for key in ids {
+        query(
+            "UPDATE assistant_turns FORCE INDEX (PRIMARY)
+            SET state='FAILED',error_code='AI_GENERATION_EXPIRED'
+            WHERE id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)",
+        )
+        .bind(key)
+        .execute(pool)
         .await?;
-        for key in ids {
-            query(&format!("UPDATE {table} FORCE INDEX (PRIMARY) SET state='FAILED',{assignment} WHERE id=? AND {due}")).bind(key).execute(pool).await?;
-        }
     }
     Ok(())
 }
 
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
-    if evidence::attempts::collect(&app.pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="evidence.collection_failed");
+    // Check admission between independently leased jobs. Once started each
+    // future owns its transaction or lease until completion or the deadline.
+    macro_rules! step {
+        ($work:expr, $event:literal) => {
+            if app.stopping() {
+                return Ok(false);
+            }
+            if $work.await.is_err() {
+                tracing::warn!(target:"veriq",event=$event);
+            }
+        };
     }
-    if reports::document::poll(&app.pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="report.poll_failed");
-    }
-    if expire_model_calls(&app.pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="agent.expiry_failed");
-    }
-    if providers::assistant::tasks::poll(app).await.is_err() {
-        tracing::warn!(target:"veriq",event="agent.poll_failed");
-    }
-    if tables::cleanup(&app.pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="editor.cleanup_failed");
-    }
-    if attachment_uploads::expire(&app.pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="attachment.cleanup_failed");
-    }
-    if uploads::cleanup(app).await.is_err() {
-        tracing::warn!(target:"veriq",event="upload.cleanup_failed");
+    step!(
+        evidence::attempts::collect(&app.pool),
+        "evidence.collection_failed"
+    );
+    step!(
+        reports::archive::retire(&app.pool),
+        "archive.cleanup_failed"
+    );
+    step!(reports::archive::poll(&app.pool), "archive.queue_failed");
+    step!(reports::document::poll(&app.pool), "report.poll_failed");
+    step!(expire_model_calls(&app.pool), "agent.expiry_failed");
+    step!(providers::assistant::tasks::poll(app), "agent.poll_failed");
+    step!(tables::cleanup(&app.pool), "editor.cleanup_failed");
+    step!(
+        attachment_uploads::expire(&app.pool),
+        "attachment.cleanup_failed"
+    );
+    step!(uploads::cleanup(app), "upload.cleanup_failed");
+    if app.stopping() {
+        return Ok(false);
     }
     let recovery = employees::deliver_reset(app).await.unwrap_or_else(|_| {
         tracing::error!(target:"veriq",event="recovery.unavailable");
         false
     });
+    if app.stopping() {
+        return Ok(false);
+    }
     let delivered = veriq_delivery::deliver(&app.pool)
         .await
         .unwrap_or_else(|_| {
             tracing::error!(target:"veriq",event="delivery.unavailable");
             false
         });
+    if app.stopping() {
+        return Ok(false);
+    }
     let mut tx = app.pool.begin().await?;
     let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
     query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;

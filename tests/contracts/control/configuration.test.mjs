@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -22,19 +23,27 @@ assert.equal(
 
 // Require every MySQL revision in both startup and disaster recovery.
 const recovery = readFileSync(join(root, "tests/integration/distributed/recovery.sh"), "utf8");
-const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
-const migrations = readdirSync(join(root, "database/mysql/migrations")).sort();
-assert.ok(migrations.length > 0);
-assert.ok(manifest.includes("const MIGRATIONS: [(i64, &str); " + migrations.length + "]"));
-for (const [i, migration] of migrations.entries()) {
-    assert.ok(migration.startsWith(String(i + 1).padStart(4, "0") + "_"), migration);
-    const path = "database/mysql/migrations/" + migration + "/up.sql";
-    assert.ok(manifest.includes(path), path);
-    assert.ok(recovery.includes(path.slice("database/mysql/".length, -4)), path);
-    assert.ok(readFileSync(join(root, path), "utf8").trim());
+const mysql = join(root, "database/mysql");
+const versions = readFileSync(join(mysql, "versions.tsv"), "utf8").trimEnd().split("\n");
+const migrations = readdirSync(join(mysql, "migrations")).sort();
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+// Independently pinned from the original 47 include_str inputs and separators.
+assert.equal(hash(versions.slice(0, 47).join("\n") + "\n"), "eb02ecc72ef28dbcbd7db0d28dad5dbca059c00095c63d3bc6600ba74dfd310d");
+assert.equal(versions.length, migrations.length);
+assert.ok(recovery.includes("database/mysql/versions.tsv"));
+for (const [i, row] of versions.entries()) {
+    const [version, checksum, ...paths] = row.split("\t");
+    assert.equal(version, String(i + 1));
+    assert.ok(migrations[i].startsWith(version.padStart(4, "0") + "_"));
+    assert.deepEqual(paths, [
+        "migrations/" + migrations[i] + "/up.sql",
+        ...(i === 0 ? ["assets.sql", "intelligence.sql", "identity.sql", "delivery.sql", "plans.sql"] : []),
+    ]);
+    assert.equal(hash(paths.map((path) => readFileSync(join(mysql, path), "utf8")).join("\n")), checksum);
 }
+const manifest = readFileSync(join(root, "crates/server/control/src/maintenance.rs"), "utf8");
 assert.ok(
-    manifest.includes("fde38106d31176f23f6d58a874f1217378bc957b3c90441e7481d173d2ac617e"),
+    manifest.includes("00e07f2e61366ad73187342b2474b14be2bb121673c392cc2f68e39f47f93603"),
     "Review the schema fingerprint when upgrading",
 );
 const installer = readFileSync(join(root, "deploy/standalone/install-oracle.sh"), "utf8");

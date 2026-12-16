@@ -133,7 +133,11 @@ export async function isolatedApi(run, captureStderr, { commitFault = false } = 
         }
         assert.equal(app.exitCode, null, "outage fixture could not bind its test port");
         assert.equal((await request("/ready")).status, 200);
-        return await run({ api, request, bucket, mysql });
+        const terminate = async (signal) => {
+            assert.ok(app.kill(signal));
+            assert.deepEqual(await exit, [0, null]);
+        };
+        return await run({ api, request, bucket, mysql, terminate });
     } finally {
         app.kill("SIGTERM");
         await exit;

@@ -37,7 +37,7 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
     checked(doc["run"]["state"] == "FINISHED", CONFLICT)?;
     let rows=query("SELECT j.public_id job,j.state,a.public_id aid,a.outcome,a.evidence,a.fence,
       b.headless,p.is_sensitive,v.public_id case_version,e.public_id env,
-      CAST(TIMESTAMPDIFF(MICROSECOND,a.created_at,a.updated_at) DIV 1000 AS SIGNED) elapsed,
+      CAST(TIMESTAMPDIFF(MICROSECOND,a.created_at,a.closed_at) DIV 1000 AS SIGNED) elapsed,
       CAST(EXISTS(SELECT 1 FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0) AS SIGNED) events,
       CAST(EXISTS(SELECT 1 FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='ARTIFACT' AND x.payload->>'$.name'='trace.zip') AS SIGNED) trace,
       (SELECT COUNT(*) FROM attempt_sources x WHERE x.attempt_id=a.id) expected,
@@ -76,7 +76,7 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
         }
         counts[5].0 += i64::from(acknowledged && recorded > 0);
         counts[5].1 += 1;
-        refs.push(json!({"job":job,"attempt":aid,"outcome":result,"elapsedMs":n("elapsed")?,"headless":row.get::<Option<i8>,_>("headless").map(|n|n==1),"caseVersion":row.get::<Option<String>,_>("case_version"),"environment":row.get::<Option<String>,_>("env"),"evidence":row.get::<&str,_>("evidence")}));
+        refs.push(json!({"job":job,"attempt":aid,"outcome":result,"elapsedMs":row.try_get::<Option<i64>,_>("elapsed")?,"headless":row.get::<Option<i8>,_>("headless").map(|n|n==1),"caseVersion":row.get::<Option<String>,_>("case_version"),"environment":row.get::<Option<String>,_>("env"),"evidence":row.get::<&str,_>("evidence")}));
     }
     // The declared scope is the distinct, versioned requirements linked to scheduled publications.
     // Unmapped runs have unknown coverage. A skipped case cannot supply coverage.
@@ -115,13 +115,6 @@ async fn save(db: &mut Db, w: i64, run: i64, rid: &str, uid: i64, rev: i64) -> R
     query("INSERT INTO run_documents(workspace_id,run_id,revision,document,created_by,updated_by) VALUES(?,?,?,?,?,?)")
         .bind(w).bind(run).bind(rev).bind(&doc).bind(uid).bind(uid).execute(db).await?;
     Ok(doc)
-}
-const SETTLED: &str = "EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0) AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.state NOT IN ('CLOSED','SKIPPED')) AND NOT EXISTS(SELECT 1 FROM jobs j JOIN attempts a ON a.job_id=j.id LEFT JOIN attempt_sources s ON s.attempt_id=a.id WHERE j.run_id=r.id AND (a.capacity<>'RELEASED' OR a.phase<>'CLOSED' OR a.evidence NOT IN ('ACKNOWLEDGED','RETIRED') OR s.state IN ('WAITING','READING')))";
-async fn queue_archive(db: &mut Db, w: i64, run: i64, uid: i64) -> Result<()> {
-    query(&format!("SELECT r.id FROM runs r WHERE r.id=? AND r.workspace_id=? AND {SETTLED} AND NOT EXISTS(SELECT 1 FROM assistant_tasks t WHERE t.run_id=r.id AND t.state IN ('QUEUED','ANALYZING','FOLLOWING') AND t.deleted=0) FOR UPDATE"))
-      .bind(run).bind(w).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
-    query("INSERT INTO run_archives(workspace_id,run_id,state,created_by,updated_by) VALUES(?,?,'QUEUED',?,?) ON DUPLICATE KEY UPDATE state=IF(state='FAILED','QUEUED',state)").bind(w).bind(run).bind(uid).bind(uid).execute(db).await?;
-    Ok(())
 }
 pub(crate) async fn handle(
     db: &mut Db,
@@ -164,7 +157,7 @@ pub(crate) async fn handle(
             r.method == "POST" && r.query.is_empty() && parse::<Archive>(r.body)?.confirm,
             INVALID,
         )?;
-        queue_archive(db, a.w, run, a.uid).await?;
+        checked(archive::queue(db, a.w, run, a.uid).await?, CONFLICT)?;
         audit(db, a.w, &a.uid.to_string(), "run.archive", rid, r.rid).await?;
         return Ok(response(json!({"accepted":true})));
     }
@@ -217,55 +210,9 @@ pub(crate) async fn handle(
     Ok(response(doc))
 }
 
-async fn retire(pool: &MySqlPool) -> Result<()> {
-    let mut tx = pool.begin().await?;
-    let next=query("SELECT id,workspace_id,run_id FROM run_archives WHERE state='QUEUED' OR (state='CLEANING' AND lease_until<UTC_TIMESTAMP(6)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await?;
-    let Some(row) = next else { return Ok(()) };
-    let pk: i64 = row.get("id");
-    let keys:Vec<(i64,String)>=sqlx::query_as("SELECT x.id,x.storage_key FROM repository_snapshots x JOIN attempt_sources s ON x.source_id=s.id JOIN attempts a ON s.attempt_id=a.id JOIN jobs j ON j.id=a.job_id WHERE j.workspace_id=? AND j.run_id=? AND x.cleaned_at IS NULL").bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("run_id")).fetch_all(&mut *tx).await?;
-    query("UPDATE run_archives SET state='CLEANING',lease_until=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?").bind(pk).execute(&mut *tx).await?;
-    tx.commit().await?;
-    let mut ok = true;
-    for (key, storage) in keys {
-        let path = evidence::collectors::snapshot_path(&storage)?;
-        if let Err(err) = tokio::fs::remove_dir_all(&path).await
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            ok = false;
-            continue;
-        }
-        query("UPDATE repository_snapshots SET cleaned_at=UTC_TIMESTAMP(6) WHERE id=?")
-            .bind(key)
-            .execute(pool)
-            .await?;
-    }
-    query("UPDATE run_archives SET state=?,finished_at=IF(?,UTC_TIMESTAMP(6),NULL),lease_until=NULL WHERE id=? AND state='CLEANING'").bind(if ok{"ARCHIVED"}else{"FAILED"}).bind(ok).bind(pk).execute(pool).await?;
-    Ok(())
-}
 pub(crate) async fn poll(pool: &MySqlPool) -> Result<()> {
-    retire(pool).await?;
     let mut tx = pool.begin().await?;
-    if let Some(days) = std::env::var("VERIQ_AUTO_ARCHIVE_DAYS")
-        .ok()
-        .and_then(|s| s.parse::<i64>().ok())
-        .filter(|d| (1..=3650).contains(d))
-    {
-        let sql = format!(
-            "SELECT r.workspace_id,r.id FROM runs r JOIN run_documents d ON d.run_id=r.id AND d.revision=1 WHERE r.deleted=0 AND d.created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY AND NOT EXISTS(SELECT 1 FROM run_archives z WHERE z.run_id=r.id) AND {SETTLED} ORDER BY r.id LIMIT 1 FOR UPDATE SKIP LOCKED"
-        );
-        if let Some((w, run)) = sqlx::query_as(&sql)
-            .bind(days)
-            .fetch_optional(&mut *tx)
-            .await?
-        {
-            queue_archive(&mut tx, w, run, 0).await?;
-        }
-    }
-    // An incomplete upload is visible in a report but still blocks destructive archiving.
-    let reportable = SETTLED.replace(
-        "'ACKNOWLEDGED','RETIRED'",
-        "'ACKNOWLEDGED','RETIRED','INCOMPLETE'",
-    );
+    let reportable = archive::settled(true);
     let sql = format!(
         "SELECT r.id,r.workspace_id,w.public_id wid,r.public_id,r.created_by FROM runs r JOIN workspaces w ON w.id=r.workspace_id AND w.deleted=0 LEFT JOIN agent_profiles p ON p.workspace_id=r.workspace_id WHERE r.deleted=0 AND COALESCE(p.settings->>'$.autoReport','true')='true' AND NOT EXISTS(SELECT 1 FROM run_documents d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id) AND {reportable} ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED"
     );
@@ -278,6 +225,8 @@ pub(crate) async fn poll(pool: &MySqlPool) -> Result<()> {
         let profile = skills::current(&mut tx, w).await?;
         if matches!(doc["run"]["outcome"].as_str(),Some("FAILED"|"ERROR"|"UNSTABLE"))
             && profile["autoAnalyze"]==true && user>0
+            && query("SELECT id FROM run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
+                .bind(w).bind(run).fetch_optional(&mut *tx).await?.is_none()
             && auth::access(&mut tx,user,row.get("wid")).await.is_ok_and(|a|a.edit)
             && query("SELECT s.id FROM assistant_settings s JOIN workspace_providers p ON s.workspace_id=p.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) WHERE s.workspace_id=? AND p.enabled=1 AND p.deleted=0 AND s.deleted=0").bind(w).fetch_optional(&mut *tx).await?.is_some(){
             let cid=query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(id()).bind(format!("VeriQ · {rid}")).bind(user).bind(user).execute(&mut *tx).await?.last_insert_id();

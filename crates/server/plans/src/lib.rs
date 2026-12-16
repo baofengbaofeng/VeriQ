@@ -1,10 +1,12 @@
 //! Durable daily triggers. The control plane owns the transaction around dispatch.
 //! A scheduler tick consumes at most one trigger or sequential dependency.
+mod sequential;
 use jiff::{
     Timestamp,
     civil::Time as WallTime,
     tz::{AmbiguousOffset, TimeZone},
 };
+pub use sequential::retry;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -412,43 +414,9 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
         tx.commit().await?;
         return Ok(true);
     }
-    let waiting=query("SELECT j.id,j.workspace_id,j.run_id,j.created_by,j.public_id,a.outcome FROM jobs j
-        JOIN plan_runs pr ON pr.run_id=j.run_id AND pr.sequential=1
-        JOIN jobs prev ON prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1
-        JOIN attempts a ON a.job_id=prev.id AND a.fence=prev.fence
-        WHERE j.state='WAITING' AND prev.state='CLOSED' AND a.phase='CLOSED' AND a.capacity='RELEASED'
-        ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED")
-        .fetch_optional(&mut *tx).await?;
-    if let Some(row) = waiting {
-        let w: i64 = row.get("workspace_id");
-        let uid: i64 = row.get("created_by");
-        let passed = row.get::<Option<&str>, _>("outcome") == Some("PASSED")
-            && authorized(&mut tx, w, uid).await?;
-        if passed {
-            query("UPDATE jobs SET state='QUEUED' WHERE id=? AND state='WAITING'")
-                .bind(row.get::<i64, _>("id"))
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            query("UPDATE jobs SET state='SKIPPED' WHERE run_id=? AND state='WAITING'")
-                .bind(row.get::<i64, _>("run_id"))
-                .execute(&mut *tx)
-                .await?;
-        }
-        audit(
-            &mut tx,
-            w,
-            0,
-            if passed { "plan.advance" } else { "plan.skip" },
-            row.get("public_id"),
-            &id(),
-        )
-        .await?;
-        tx.commit().await?;
-        return Ok(true);
-    }
+    let advanced = sequential::advance(&mut tx).await?;
     tx.commit().await?;
-    Ok(false)
+    Ok(advanced)
 }
 
 #[cfg(test)]

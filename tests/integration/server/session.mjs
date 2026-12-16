@@ -46,6 +46,18 @@ await patch({ theme: "dark" }, { cookie, origin }, 403);
 await patch({ userId: data.accountId, language: "en" }, desktop, 422);
 await patch({ timeZone: "UTC+9" }, web, 422);
 await patch({ tableSort: { table: "runs", sort: "state:asc,state:desc" } }, desktop, 422);
+for (const sort of [
+    "unknown:asc",
+    "sharing:asc,sharing:desc",
+    "name:asc",
+    "trust:asc,sharing:desc,lastSeenAt:asc,createdAt:desc,trust:desc",
+]) {
+    await patch({ tableSort: { table: "runtimes", sort } }, desktop, 422);
+}
+const deviceSort = "trust:asc,sharing:desc,lastSeenAt:asc,createdAt:desc";
+await patch({ tableSort: { table: "runtimes", sort: deviceSort } });
+assert.equal((await (await send(prefs, undefined, desktop)).json()).sorts.runtimes, deviceSort);
+await patch({ tableSort: { table: "runtimes", sort: "" } }, desktop);
 await Promise.all([
     patch({ language: "zh", timeZone: "Asia/Shanghai" }),
     patch({ theme: "dark", tableSort: { table: "runs", sort: "state:asc" } }, desktop),

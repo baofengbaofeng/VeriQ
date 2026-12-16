@@ -52,14 +52,21 @@ impl Span {
     }
 }
 impl Export {
-    pub(super) fn configured() -> Result<Option<Self>> {
+    pub(super) fn configured(stop: &super::shutdown::Shutdown) -> Result<Option<Self>> {
         match std::env::var("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") {
-            Ok(value) => Ok(Some(Self::start(endpoint(&value)?)?)),
+            Ok(value) => Ok(Some(Self::tracked(
+                endpoint(&value)?,
+                Some(stop.enter().map_err(|_| anyhow::anyhow!("Stopping"))?),
+            )?)),
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(_) => anyhow::bail!("invalid OTLP endpoint"),
         }
     }
+    #[cfg(test)]
     fn start(url: Url) -> Result<Self> {
+        Self::tracked(url, None)
+    }
+    fn tracked(url: Url, admission: Option<super::shutdown::Admission>) -> Result<Self> {
         let client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -71,6 +78,7 @@ impl Export {
         let lost = Arc::new(AtomicU64::new(0));
         let failures = lost.clone();
         tokio::spawn(async move {
+            let _admission = admission;
             let mut batch = Vec::with_capacity(64);
             while rx.recv_many(&mut batch, 64).await > 0 {
                 let count = batch.len();

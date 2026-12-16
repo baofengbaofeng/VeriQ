@@ -1,3 +1,4 @@
+pub(crate) mod archive;
 mod ci;
 pub(crate) mod document;
 pub(super) use ci::ci;
@@ -7,7 +8,7 @@ use timeline::{artifacts, display};
 // Workspace report views. Filter and page the public projection before loading
 // the corresponding attempts. Never serialize a raw matrix or execution payload.
 use super::*;
-use console_plans::{FINAL_ATTEMPTS, OUTCOME};
+use run_query::{FINAL_ATTEMPTS, OUTCOME, STATE};
 use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
 
@@ -42,9 +43,6 @@ struct History {
 }
 
 use collection::{envelope, order, pagination, selection};
-pub(super) const STATE:&str="CAST(CASE WHEN COUNT(*)=COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) THEN 'FINISHED'
-    WHEN t.cancelled=1 OR MAX(tr.cancelled)=1 THEN 'CANCEL_REQUESTED' WHEN MAX(j.fence)>0 THEN 'RUNNING' ELSE 'QUEUED' END AS CHAR CHARACTER SET utf8mb4)";
-
 fn summary(where_clause: &str) -> String {
     format!("SELECT r.id,r.public_id,r.created_at,r.digest,w.public_id AS workspace,
         (SELECT state FROM run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS archive_state,
@@ -279,9 +277,12 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
     if ids.is_empty() {
         return Ok(history);
     }
-    let rows=query("SELECT a.public_id,a.job_id,a.fence,a.phase,a.outcome,a.capacity,a.evidence,a.created_at,a.updated_at,
+    let rows=query("SELECT a.public_id,a.job_id,a.fence,a.phase,a.outcome,a.capacity,a.evidence,a.created_at,a.closed_at,
         CAST(a.sequence_no+COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM execution_events result
             JOIN JSON_TABLE(result.payload,'$.result.steps[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
+            WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0)
+            +COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM execution_events result
+            JOIN JSON_TABLE(result.payload,'$.result.locations.steps[*].children[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
             WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0) AS SIGNED) AS sequence_no,d.public_id AS device,
         (SELECT MIN(e.created_at) FROM audit_events e WHERE e.workspace_id=a.workspace_id AND e.operation='activate' AND e.target=a.public_id) AS activated,
         (SELECT JSON_OBJECT('business',e.payload->>'$.result.businessOutcome','cleanup',e.payload->>'$.result.cleanupStatus')
@@ -306,7 +307,8 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
         }
         let fence: i64 = row.try_get("fence")?;
         let finished = if phase == "CLOSED" {
-            Some(timestamp(row.try_get("updated_at")?))
+            row.try_get::<Option<PlainDateTime>, _>("closed_at")?
+                .map(timestamp)
         } else {
             None
         };
@@ -522,7 +524,7 @@ pub(super) async fn stream(r: &Request<'_>, wid: &str, rid: &str) -> Result<Resp
             }
             // The SQL transaction and its pooled connection have been released
             // before backpressure, sleep or a potentially remote OAuth recheck.
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            tokio::select! { _=app.shutdown.wait()=>break, _=tokio::time::sleep(std::time::Duration::from_secs(2))=>{} }
             let mut req=Request{employee:None,app:&app,headers:&headers,rid:"report",method:"POST",query:"",body:b"{}"};
             let result:Result<_>=async{
                 req.verify_employee().await?;

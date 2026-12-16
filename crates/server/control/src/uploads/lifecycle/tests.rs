@@ -73,6 +73,8 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
     let app = App {
         signing: None,
         pools: None,
+        shutdown: shutdown::Shutdown::default(),
+        inbox_signals: Default::default(),
         exporter: None,
         oauth: None,
         pool: pool.clone(),

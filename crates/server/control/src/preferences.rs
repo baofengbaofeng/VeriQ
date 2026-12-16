@@ -15,47 +15,41 @@ struct Sort {
     table: String,
     sort: String,
 }
-impl Sort {
-    fn validate(&self) -> Result<()> {
-        let fields = FIELDS.get(&self.table).ok_or(INVALID)?;
-        if self.sort.is_empty() {
-            return Ok(());
-        }
-        let limit = if matches!(
-            self.table.as_str(),
-            "events" | "databaseEvidence" | "planDevices"
-        ) {
-            1
-        } else {
-            10
-        };
-        checked(self.sort.len() <= 2048, INVALID)?;
-        let mut seen = HashSet::new();
-        for term in self.sort.split(',') {
-            let (key, direction) = term.split_once(':').ok_or(INVALID)?;
-            let dynamic = fields.iter().any(|f| f == "order")
-                && key.strip_prefix("value.").is_some_and(|name| {
-                    name.len() <= 160
-                        && name
-                            .as_bytes()
-                            .first()
-                            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
-                        && name
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-                });
-            checked(
-                (dynamic || fields.iter().any(|f| f == key))
-                    && matches!(direction, "asc" | "desc")
-                    && seen.insert(key)
-                    && seen.len() <= limit,
-                INVALID,
-            )?;
-        }
-        Ok(())
+pub(super) fn validate_sort(table: &str, sort: &str) -> Result<()> {
+    let fields = FIELDS.get(table).ok_or(INVALID)?;
+    if sort.is_empty() {
+        return Ok(());
     }
+    let limit = if matches!(table, "events" | "databaseEvidence" | "planDevices") {
+        1
+    } else {
+        10
+    };
+    checked(sort.len() <= 2048, INVALID)?;
+    let mut seen = HashSet::new();
+    for term in sort.split(',') {
+        let (key, direction) = term.split_once(':').ok_or(INVALID)?;
+        let dynamic = fields.iter().any(|f| f == "order")
+            && key.strip_prefix("value.").is_some_and(|name| {
+                name.len() <= 160
+                    && name
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+                    && name
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+            });
+        checked(
+            (dynamic || fields.iter().any(|f| f == key))
+                && matches!(direction, "asc" | "desc")
+                && seen.insert(key)
+                && seen.len() <= limit,
+            INVALID,
+        )?;
+    }
+    Ok(())
 }
-
 // Account ownership and the exclusive PATCH lock both come from the authenticated session.
 pub(super) async fn handle(db: &mut Db, uid: i64, r: &Request<'_>) -> Result<Response> {
     let mut state = query_scalar::<_, Option<Value>>(
@@ -80,7 +74,7 @@ pub(super) async fn handle(db: &mut Db, uid: i64, r: &Request<'_>) -> Result<Res
                 )?,
                 "tableSort" => {
                     let sort: Sort = serde_json::from_value(value).map_err(|_| INVALID)?;
-                    sort.validate()?;
+                    validate_sort(&sort.table, &sort.sort)?;
                     let sorts = state["sorts"].as_object_mut().ok_or(BUSY)?;
                     if sort.sort.is_empty() {
                         sorts.remove(&sort.table);

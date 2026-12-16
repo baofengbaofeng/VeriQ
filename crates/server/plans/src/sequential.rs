@@ -1,0 +1,126 @@
+//! Dependency advancement and retries serialize on the run before touching jobs.
+use super::*;
+
+const NEW_RUN: PlanError = PlanError {
+    status: 409,
+    code: "RETRY_REQUIRES_NEW_RUN",
+};
+const STALE: PlanError = PlanError {
+    status: 409,
+    code: "STATE_CONFLICT",
+};
+
+/// The caller holds the current workspace execution grant through commit.
+pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
+    let (run,job):(i64,i64)=sqlx::query_as("SELECT r.id,j.id FROM attempts a
+        JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
+        JOIN runs r ON r.id=j.run_id AND r.workspace_id=j.workspace_id
+        WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0 AND r.deleted=0 FOR UPDATE OF r")
+        .bind(w).bind(aid).fetch_one(&mut *db).await?;
+    if query("SELECT id FROM run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
+        .bind(w)
+        .bind(run)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(NEW_RUN);
+    }
+    let row = query(
+        "SELECT fence,matrix_index FROM jobs WHERE id=? AND workspace_id=? AND run_id=?
+        AND deleted=0 AND publication_id IS NOT NULL AND state='CLOSED' FOR UPDATE",
+    )
+    .bind(job)
+    .bind(w)
+    .bind(run)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(STALE)?;
+    let current: i64 = row.get("fence");
+    if current.to_string()!=fence || query("SELECT id FROM console_triggers WHERE workspace_id=? AND run_id=? AND cancelled=1 FOR SHARE")
+        .bind(w).bind(run).fetch_optional(&mut *db).await?.is_some() {
+        return Err(STALE);
+    }
+    if query("SELECT j.id FROM plan_runs p JOIN jobs j ON j.run_id=p.run_id AND j.workspace_id=p.workspace_id
+        WHERE p.workspace_id=? AND p.run_id=? AND p.sequential=1 AND j.matrix_index>? AND j.deleted=0
+        AND j.state<>'WAITING' ORDER BY j.matrix_index LIMIT 1 FOR UPDATE OF j")
+        .bind(w).bind(run).bind(row.get::<i32,_>("matrix_index")).fetch_optional(&mut *db).await?.is_some(){
+        return Err(NEW_RUN);
+    }
+    query(
+        "SELECT id FROM attempts WHERE workspace_id=? AND public_id=? AND job_id=? AND fence=?
+        AND phase='CLOSED' AND capacity='RELEASED' AND deleted=0 FOR UPDATE",
+    )
+    .bind(w)
+    .bind(aid)
+    .bind(job)
+    .bind(current)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(STALE)?;
+    query("UPDATE jobs SET state='QUEUED' WHERE id=?")
+        .bind(job)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn advance(db: &mut Db) -> Result<bool> {
+    let candidate: Option<(i64, i32)> = sqlx::query_as(
+        "SELECT r.id,j.matrix_index FROM jobs j
+        JOIN plan_runs pr ON pr.run_id=j.run_id AND pr.sequential=1
+        JOIN runs r ON r.id=j.run_id AND r.workspace_id=j.workspace_id AND r.deleted=0
+        JOIN jobs prev ON prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1
+        JOIN attempts a ON a.job_id=prev.id AND a.fence=prev.fence
+        WHERE j.state='WAITING' AND j.deleted=0 AND prev.state='CLOSED' AND prev.deleted=0
+        AND a.phase='CLOSED' AND a.capacity='RELEASED' AND a.deleted=0
+        ORDER BY j.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((run, index)) = candidate else {
+        return Ok(false);
+    };
+    let jobs=query("SELECT id,workspace_id,created_by,public_id,fence,state FROM jobs
+        WHERE run_id=? AND matrix_index BETWEEN ? AND ? AND deleted=0 ORDER BY matrix_index FOR UPDATE")
+        .bind(run).bind(index-1).bind(index).fetch_all(&mut *db).await?;
+    let [prev, next] = jobs.as_slice() else {
+        return Ok(false);
+    };
+    if prev.get::<&str, _>("state") != "CLOSED" || next.get::<&str, _>("state") != "WAITING" {
+        return Ok(false);
+    }
+    let row = query(
+        "SELECT outcome FROM attempts WHERE job_id=? AND fence=? AND phase='CLOSED'
+        AND capacity='RELEASED' AND deleted=0 FOR SHARE",
+    )
+    .bind(prev.get::<i64, _>("id"))
+    .bind(prev.get::<i64, _>("fence"))
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(row) = row else { return Ok(false) };
+    let w: i64 = next.get("workspace_id");
+    let passed = row.get::<Option<&str>, _>("outcome") == Some("PASSED")
+        && authorized(db, w, next.get("created_by")).await?;
+    if passed {
+        query("UPDATE jobs SET state='QUEUED' WHERE id=? AND state='WAITING'")
+            .bind(next.get::<i64, _>("id"))
+            .execute(&mut *db)
+            .await?;
+    } else {
+        query("UPDATE jobs SET state='SKIPPED' WHERE run_id=? AND state='WAITING' AND deleted=0")
+            .bind(run)
+            .execute(&mut *db)
+            .await?;
+    }
+    audit(
+        db,
+        w,
+        0,
+        if passed { "plan.advance" } else { "plan.skip" },
+        next.get("public_id"),
+        &id(),
+    )
+    .await?;
+    Ok(true)
+}

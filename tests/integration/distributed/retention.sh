@@ -32,9 +32,15 @@ read -r target receipt < <(select_attempt "j.debug=1 AND a.outcome='PASSED'")
 read -r cited original < <(select_attempt 'EXISTS(SELECT 1 FROM defects d WHERE d.attempt_id=a.id)')
 read -r retest newer < <(select_attempt 'EXISTS(SELECT 1 FROM retests r WHERE r.attempt_id=a.id)')
 for id in "$target" "$receipt" "$cited" "$original" "$retest" "$newer"; do [[ $id =~ ^[a-f0-9-]{36}$ ]]; done
+read -r workspace run closed elapsed < <(db "SELECT w.public_id,r.public_id,
+    DATE_FORMAT(a.closed_at,'%Y-%m-%dT%H:%i:%s.%fZ'),TIMESTAMPDIFF(MICROSECOND,a.created_at,a.closed_at) DIV 1000
+    FROM attempts a JOIN workspaces w ON w.id=a.workspace_id JOIN jobs j ON j.id=a.job_id
+    JOIN runs r ON r.id=j.run_id WHERE a.public_id='$target'")
+[[ $elapsed =~ ^[0-9]+$ ]]
 check_report(){
+    [[ $(db "SELECT DATE_FORMAT(closed_at,'%Y-%m-%dT%H:%i:%s.%fZ') FROM attempts WHERE public_id='$target'") = "$closed" ]]
     if [[ -n ${VERIQ_B:-} ]]; then
-        node tests/integration/distributed/retention.mjs "$target" "$receipt" "${keys##*/}" "$1"
+        node tests/integration/distributed/retention.mjs "$target" "$receipt" "${keys##*/}" "$1" "$workspace" "$run" "$closed" "$elapsed"
     fi
 }
 state(){ db "SELECT evidence FROM attempts WHERE public_id='$target'"; }
@@ -57,6 +63,7 @@ for key in $keys; do
         [[ -s $VERIQ_STORE/$key ]]
     fi
 done
+check_report ACKNOWLEDGED
 # Crash-equivalent failure between deleting bytes and committing the result.
 db "DELIMITER //
 CREATE TRIGGER interrupt_retirement BEFORE UPDATE ON attempts FOR EACH ROW BEGIN
@@ -82,6 +89,7 @@ removed(){
 }
 removed
 retire "$target" "$receipt" --apply | grep -q RETIRED
+check_report RETIRED
 retire "$target" "$receipt" --apply | grep -q RETIRED
 [[ $(state) = RETIRED ]]
 check_report RETIRED

@@ -2,6 +2,7 @@
 //! authorization and matrix construction, but only daily plans have a clock.
 use super::*;
 use auth::Access;
+use device_access::eligible;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
@@ -28,6 +29,8 @@ struct Filter {
     q: String,
     sort: String,
     archived: Option<bool>,
+    purpose: Option<String>,
+    ids: Option<String>,
     overlap_policy: Option<String>,
     revision: Option<i64>,
 }
@@ -77,7 +80,7 @@ fn project(row: &MySqlRow, wid: &str) -> Result<Value> {
         "suiteVersionId":row.try_get::<&str,_>("suite")?,"suiteVersionNo":row.try_get::<i64,_>("suite_no")?,
         "environmentVersionId":axes["environmentVersionId"],"browsers":axes["browsers"],"roleKeys":axes["roleKeys"],"variables":axes["variables"],
         "runtimeIds":row.try_get::<Value,_>("devices")?,"maxCaseRetries":row.try_get::<i32,_>("retries")?,
-        "archived":row.try_get::<bool,_>("deleted")?,"overlapPolicy":row.try_get::<&str,_>("overlap_policy")?,
+        "enabled":row.try_get::<bool,_>("enabled")?,"archived":row.try_get::<bool,_>("deleted")?,"overlapPolicy":row.try_get::<&str,_>("overlap_policy")?,
         "revision":row.try_get::<i64,_>("revision")?}),
     )
 }
@@ -85,12 +88,23 @@ async fn list(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
     let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(f.revision.is_none(), INVALID)?;
     let (page, size, order) = fields(&f, false)?;
+    let ids = device_access::selected_ids(f.ids.as_deref(), 50)?;
+    let eligibility = match f.purpose.as_deref() {
+        None => "1=1",
+        Some("TOKEN") => {
+            checked(a.workspace && a.execute && !a.archived, FORBIDDEN)?;
+            plan_tokens::ELIGIBLE
+        }
+        _ => return Err(INVALID),
+    };
     let scope = format!(
-        "{FROM} AND LOCATE(?,p.name)>0 AND (? IS NULL OR p.deleted=?) AND (? IS NULL OR cp.overlap_policy=?)"
+        "{FROM} AND {eligibility} AND (? IS NULL OR FIND_IN_SET(p.public_id,?)) AND LOCATE(?,p.name)>0 AND (? IS NULL OR p.deleted=?) AND (? IS NULL OR cp.overlap_policy=?)"
     );
     let bind = |stmt| {
         query(stmt)
             .bind(a.w)
+            .bind(&ids)
+            .bind(&ids)
             .bind(&f.q)
             .bind(f.archived)
             .bind(f.archived)
@@ -120,18 +134,6 @@ async fn one(db: &mut Db, w: i64, pid: &str, write: bool) -> Result<MySqlRow> {
     };
     let sql = format!("{SELECT}{FROM} AND p.public_id=? {lock}");
     Ok(query(&sql).bind(w).bind(pid).fetch_one(db).await?)
-}
-async fn eligible(db: &mut Db, a: &Access, devices: &Value) -> Result<Vec<String>> {
-    let rows:Vec<String>=query_scalar("SELECT d.public_id FROM runtimes d
-        JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
-        JOIN accounts viewer ON viewer.id=? AND viewer.deleted=0
-        WHERE d.workspace_id=? AND d.deleted=0 AND d.enrolled=1 AND dp.managed=1 AND dp.credential_delivery=1 AND d.engine=?
-        AND d.public_id IN(SELECT did FROM JSON_TABLE(?,'$[*]' COLUMNS(did VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS selected)
-        AND (dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))
-        AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1 FOR SHARE)
-        ORDER BY d.id FOR SHARE")
-        .bind(a.uid).bind(a.w).bind(editor_engine()).bind(devices).fetch_all(db).await?;
-    Ok(rows)
 }
 async fn save(
     db: &mut Db,
@@ -228,7 +230,11 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
     let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     let (page, size, order) = fields(&f, true)?;
     checked(
-        f.archived.is_none() && f.overlap_policy.is_none() && f.q.is_empty(),
+        f.ids.is_none()
+            && f.purpose.is_none()
+            && f.archived.is_none()
+            && f.overlap_policy.is_none()
+            && f.q.is_empty(),
         INVALID,
     )?;
     let plan = one(db, a.w, pid, false).await?;
@@ -589,23 +595,6 @@ pub(super) async fn handle(
         _ => Err(MISSING),
     }
 }
-
-// Both the run and the inbox project the latest fence of each job. A successful
-// retry never discards the unsuccessful attempt. Higher ranks take precedence.
-pub(super) const OUTCOME:&str="CAST(ELT(MAX(CASE
-    WHEN a.outcome='FAILED' THEN 7
-    WHEN a.outcome='ERROR' THEN 6
-    WHEN a.outcome='INCOMPLETE' OR (j.state='CLOSED' AND a.outcome IS NULL) THEN 5
-    WHEN t.cancelled=1 OR tr.cancelled=1 OR a.outcome='CANCELLED' THEN 4
-    WHEN j.state='SKIPPED' THEN 3
-    WHEN j.fence>1 AND a.outcome='PASSED' AND EXISTS(
-        SELECT 1 FROM attempts old WHERE old.job_id=j.id AND old.fence<j.fence AND old.outcome IN ('ERROR','FAILED')
-    ) THEN 2
-    ELSE 1 END),'PASSED','UNSTABLE','SKIPPED','CANCELLED','INCOMPLETE','ERROR','FAILED') AS CHAR CHARACTER SET utf8mb4)";
-pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
-    LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.fence=j.fence
-    LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id
-    LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0";
 
 #[cfg(test)]
 mod proposal_tests {

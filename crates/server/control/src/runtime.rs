@@ -825,6 +825,14 @@ async fn lifecycle(
                 let result: veriq_worker_contract::CaseResult =
                     serde_json::from_value(event["result"].clone()).map_err(|_| INVALID)?;
                 checked(result.bounded(), INVALID)?;
+                if result.locations.is_some() {
+                    checked(
+                        reports::timeline::metadata::project(db, d.w, job, &result)
+                            .await?
+                            .is_some(),
+                        INVALID,
+                    )?;
+                }
                 checked(
                     query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
                         .bind(d.w)
@@ -912,7 +920,7 @@ async fn lifecycle(
                         <= a.get::<PlainDateTime, _>("server_time")
                 {
                     changed = true;
-                    query("UPDATE attempts SET phase='CLOSED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
                     query("UPDATE jobs SET state='CLOSED' WHERE id=?")
                         .bind(job)
                         .execute(&mut *db)
@@ -924,7 +932,7 @@ async fn lifecycle(
                 query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,proof,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(proof).bind(hash).execute(&mut *db).await?;
                 release(db, pk).await?;
                 if op == "reconcile" {
-                    query("UPDATE attempts SET phase='CLOSED',outcome=COALESCE(outcome,'INCOMPLETE'),capacity='RELEASED',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),capacity='RELEASED',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
                     query("UPDATE jobs SET state='CLOSED' WHERE id=?")
                         .bind(job)
                         .execute(&mut *db)
@@ -1049,7 +1057,7 @@ async fn lifecycle(
                     outcome
                 };
                 query("INSERT INTO completion_receipts(public_id,workspace_id,attempt_id,manifest,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(manifest).bind(hash).execute(&mut *db).await?;
-                query("UPDATE attempts SET phase='CLOSED',outcome=?,evidence=? WHERE id=?")
+                query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=?,evidence=? WHERE id=?")
                     .bind(outcome)
                     .bind(if verified {
                         "ACKNOWLEDGED"
@@ -1076,7 +1084,7 @@ async fn lifecycle(
     }
     let row=query("SELECT a.phase,a.capacity,a.cancel,a.expires_at,UTC_TIMESTAMP(6) AS now_utc,c.public_id AS receipt FROM attempts a LEFT JOIN completion_receipts c ON c.attempt_id=a.id WHERE a.id=?").bind(pk).fetch_one(db).await?;
     Ok(response(
-        json!({"phase":row.get::<String,_>("phase"),"capacity":row.get::<String,_>("capacity"),"cancel":row.get::<i8,_>("cancel")!=0,"expiresAt":timestamp(row.get("expires_at")),"serverTime":timestamp(row.get("now_utc")),"receipt":row.get::<Option<String>,_>("receipt")}),
+        json!({"locationVersion":1,"phase":row.get::<String,_>("phase"),"capacity":row.get::<String,_>("capacity"),"cancel":row.get::<i8,_>("cancel")!=0,"expiresAt":timestamp(row.get("expires_at")),"serverTime":timestamp(row.get("now_utc")),"receipt":row.get::<Option<String>,_>("receipt")}),
     ))
 }
 async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
@@ -1194,7 +1202,7 @@ pub(super) async fn verify_shutdown(
     let proof = json!({"scope":"external_verification","runtimeId":input.runtime_id,"attemptId":aid,"fencingToken":input.fencing_token,"evidenceId":input.evidence_id,"evidenceSha256":input.evidence_sha256,"reason":input.reason,"requestId":r.rid});
     query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(veriq_crypto::canonical_json(proof.clone()))).bind(proof).bind(access.uid).execute(&mut *db).await?;
     release(db, pk).await?;
-    query("UPDATE attempts SET phase='CLOSED',capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
+    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
     query("UPDATE jobs SET state='CLOSED' WHERE id=?")
         .bind(row.get::<i64, _>("job_id"))
         .execute(&mut *db)

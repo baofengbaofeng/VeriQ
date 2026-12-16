@@ -306,9 +306,13 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
     }
     query("UPDATE assistant_tasks SET state=?,outcome=?,error_code=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) WHERE id=?")
  .bind(state).bind(outcome).bind(code).bind(if pending.is_some(){95}else{3}).bind(pk).execute(&mut *tx).await?;
+    let admitted = pending
+        .map(|job| app.shutdown.enter().map(|guard| (job, guard)))
+        .transpose()?;
     tx.commit().await?;
-    if let Some(job) = pending {
+    if let Some((job, guard)) = admitted {
         tokio::spawn(async move {
+            let _guard = guard;
             if job.await.is_err() {
                 tracing::warn!(target:"veriq",event="agent.task_settlement_failed");
             }

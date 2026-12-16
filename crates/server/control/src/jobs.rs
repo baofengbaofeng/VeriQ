@@ -129,33 +129,24 @@ pub(super) async fn workspace(
                 fencing_token: String,
             }
             let body: Target = parse(r.body)?;
-            let row=query("SELECT a.id,a.job_id,a.fence,a.phase,a.capacity,j.fence AS current_fence,j.state FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.workspace_id=? AND a.public_id=? FOR UPDATE").bind(w).bind(aid).fetch_one(&mut *db).await?;
-            checked(
-                row.get::<i64, _>("fence") == row.get::<i64, _>("current_fence")
-                    && body.fencing_token == row.get::<i64, _>("fence").to_string(),
-                CONFLICT,
-            )?;
-            let phase: String = row.get("phase");
-            if *op == "cancel" {
+            if *op == "retry" {
+                veriq_plans::retry(db, w, aid, &body.fencing_token)
+                    .await
+                    .map_err(|e| Fault(e.status, e.code))?;
+            } else {
+                let row=query("SELECT a.id,a.job_id,a.fence,a.phase,a.capacity,j.fence AS current_fence,j.state FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.workspace_id=? AND a.public_id=? FOR UPDATE").bind(w).bind(aid).fetch_one(&mut *db).await?;
+                checked(
+                    row.get::<i64, _>("fence") == row.get::<i64, _>("current_fence")
+                        && body.fencing_token == row.get::<i64, _>("fence").to_string(),
+                    CONFLICT,
+                )?;
+                let phase: String = row.get("phase");
                 checked(
                     matches!(phase.as_str(), "CLAIMED" | "ACTIVATED" | "RUNNING"),
                     CONFLICT,
                 )?;
                 query("UPDATE attempts SET cancel=1 WHERE id=?")
                     .bind(row.get::<i64, _>("id"))
-                    .execute(&mut *db)
-                    .await?;
-            } else {
-                checked(
-                    phase == "CLOSED"
-                        && row.get::<String, _>("capacity") == "RELEASED"
-                        && row.get::<String, _>("state") == "CLOSED",
-                    CONFLICT,
-                )?;
-                checked(query("SELECT j.id FROM jobs j LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id WHERE j.id=? AND (t.cancelled=1 OR j.publication_id IS NULL) FOR SHARE")
-                    .bind(row.get::<i64,_>("job_id")).fetch_optional(&mut *db).await?.is_none(),CONFLICT)?;
-                query("UPDATE jobs SET state='QUEUED' WHERE id=?")
-                    .bind(row.get::<i64, _>("job_id"))
                     .execute(&mut *db)
                     .await?;
             }
@@ -287,7 +278,7 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     cursor=row.get("seq");
     yield Ok::<_,std::convert::Infallible>(Event::default().id(format!("{prefix}{cursor}")).data(json!({"operation":row.get::<String,_>("operation"),"target":row.get::<String,_>("target")}).to_string()));
     }
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::select! { _=app.shutdown.wait()=>break, _=tokio::time::sleep(Duration::from_secs(1))=>{} }
     }
     stream_lifetime.finish();
     };

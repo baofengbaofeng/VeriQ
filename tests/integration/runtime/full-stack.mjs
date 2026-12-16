@@ -352,6 +352,15 @@ try {
     const detail = await asset("get-defect", { id: defect.id });
     assert.equal(detail.state, "CLOSED");
     assert.equal(detail.retests[0].attemptId, passed.attemptId);
+    const firstEdit = await api(
+        defectDirectory + "/" + defect.id,
+        { revision: detail.revision, issueKey: "AUTO-1" },
+        200,
+        actor,
+        "PATCH",
+    );
+    assert.equal(firstEdit.retestCaseExecutionId, passed.jobId);
+    assert.equal((await api(defectDirectory + "/" + defect.id)).retestCaseExecutionId, passed.jobId);
     assert.equal((await api("reports/" + failed)).outcome, "FAILED");
     const dashboard = await asset("get-dashboard", { days: 7 });
     assert.ok(dashboard.requirements.covered >= 1);
@@ -362,7 +371,17 @@ try {
         "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated retest and dashboard history",
     );
     const trace = () => asset("get-trace", { id: requirement.id, historySize: 100 });
+    await asset("link-case", {
+        requirementId: requirement.id,
+        publicationId: publication.publicationId,
+        anchor: "spec.md#line:1",
+    });
     const original = await trace();
+    assert.equal(original.items.length, 2);
+    assert.deepEqual(original.items[0].automated, original.items[1].automated);
+    assert.deepEqual(original.items[0].manual, original.items[1].manual);
+    assert.ok(original.items[0].automated.some((row) => row.attemptId === failed));
+    assert.ok(original.items[0].manual.some((row) => row.manualId === manual.id));
     const summary = await api(root + "quality/dashboard?period=30D");
     assert.ok(summary.runs.failed >= 1);
     assert.ok(summary.runs.passed >= 1);

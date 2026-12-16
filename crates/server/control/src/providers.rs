@@ -4,6 +4,7 @@ use auth::Access;
 use collection::{envelope, order, pagination, selection};
 pub(super) mod assistant;
 mod calls;
+pub(super) use calls::expire_due;
 mod context;
 pub(crate) use context::sanitize;
 mod history;

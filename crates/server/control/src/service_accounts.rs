@@ -269,19 +269,10 @@ pub(super) struct Capabilities {
 
 impl Capabilities {
     pub(super) fn inventory(&self) -> Result<&'static str> {
-        let expected = match (self.os.as_str(), self.arch.as_str()) {
-            ("linux", "x64" | "x86_64") => ENGINE,
-            ("win32" | "windows", "x64" | "x86_64") => {
-                "node24-playwright1.65.0-chromium1254-win32-x64"
-            }
-            ("darwin" | "macos", "x64" | "x86_64") => {
-                "node24-playwright1.65.0-chromium1254-darwin-x64"
-            }
-            ("darwin" | "macos", "arm64" | "aarch64") => {
-                "node24-playwright1.65.0-chromium1254-darwin-arm64"
-            }
-            _ => return Err(INVALID),
-        };
+        let expected = veriq_worker_contract::engine::lookup(&self.os, &self.arch)
+            .map(|target| target.id)
+            .filter(|id| platform(id).is_some())
+            .ok_or(INVALID)?;
         checked(
             self.browsers == ["chromium"]
                 && (self.engine_version == env!("CARGO_PKG_VERSION")

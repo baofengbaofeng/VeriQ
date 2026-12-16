@@ -29,6 +29,7 @@ stop_services() {
 }
 trap stop_services EXIT
 trap 'exit 1' INT TERM
+node tests/integration/distributed/shutdown.mjs
 node tests/integration/runtime/offline.mjs
 for url in "$VERIQ_A" "$VERIQ_B"; do
     "$bin/veriq-server" --listen "${url#http://}" &

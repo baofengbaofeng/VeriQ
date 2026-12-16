@@ -31,7 +31,15 @@ for (const invalid of [
     { extra: 0 },
 ])
     await issue(email, invalid, 422);
-for (const q of ["?role=ADMIN,ADMIN", "?role=OWNER", "?status=disabled", "?sort=email:asc", "?page=0", "?q=name"])
+for (const q of [
+    "?role=ADMIN,ADMIN",
+    "?role=OWNER",
+    "?status=disabled",
+    "?sort=email:asc",
+    "?page=0",
+    "?unknown=name",
+    "?q=" + "x".repeat(255),
+])
     await list(q, 422);
 assert.equal((await list()).total, 0);
 const previous = await issue(email);
@@ -46,6 +54,8 @@ assert.equal(pending.total, 1);
 assert.equal(pending.items[0].id, fresh.id);
 assert.equal(Date.parse(fresh.expiresAt) - Date.parse(pending.items[0].createdAt), 7 * 86400000);
 assert.equal((await list("?size=1&page=3")).total, 2);
+assert.equal((await list("?q=" + encodeURIComponent(email.toUpperCase()))).total, 2);
+assert.equal((await list("?q=" + randomUUID())).total, 0);
 assert.equal((await list("?status=REVOKED")).items[0].id, previous.id);
 assert.ok(!JSON.stringify(await list()).includes("vq_link_"));
 await call(a, accept, null, { ...registration, token: code(previous) }, 403);

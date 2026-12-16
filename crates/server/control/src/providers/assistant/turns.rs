@@ -291,7 +291,12 @@ impl Call {
 }
 
 type Pending = tokio::task::JoinHandle<Result<Value>>;
-async fn respond(start: Value, job: Option<Pending>, stream: bool) -> Result<Response> {
+async fn respond(
+    stop: crate::shutdown::Shutdown,
+    start: Value,
+    job: Option<Pending>,
+    stream: bool,
+) -> Result<Response> {
     if !stream {
         return Ok(response(match job {
             Some(job) => job.await.map_err(|_| BUSY)??,
@@ -301,7 +306,7 @@ async fn respond(start: Value, job: Option<Pending>, stream: bool) -> Result<Res
     let events = async_stream::stream! {
     let stream_lifetime=crate::traffic::Stream::open();
     yield Ok::<_,std::convert::Infallible>(Event::default().event("start").data(start.to_string()));
-    let result=match job{Some(job)=>job.await.unwrap_or(Err(BUSY)),None=>Ok(start)};
+    let result=match job{Some(job)=>tokio::select!{_=stop.wait()=>return, value=job=>value.unwrap_or(Err(BUSY))},None=>Ok(start)};
     match result{
     Ok(turn)=>{
     // Only stream approved, durably settled text. Never expose raw vendor
@@ -449,7 +454,7 @@ pub(super) async fn start(
             Fault(409, "IDEMPOTENCY_CONFLICT"),
         )?;
         tx.commit().await?;
-        return respond(dto(&row)?, None, stream).await;
+        return respond(r.app.shutdown.clone(), dto(&row)?, None, stream).await;
     }
     checked(
         session.get::<i8, _>("archived") == 0,
@@ -516,6 +521,7 @@ pub(super) async fn start(
     )
     .await?;
     let initial = detail(&mut tx, w, u, c, &tid).await?;
+    let guard = r.app.shutdown.enter()?;
     tx.commit().await?;
     let call = Call {
         w,
@@ -536,6 +542,7 @@ pub(super) async fn start(
     let rid = r.rid.to_owned();
     let job = tokio::spawn(
         async move {
+            let _guard = guard;
             let mut reply = lease.invoke(&key, body).await;
             let mut proposal = None;
             if let Some(v) = &mut reply {
@@ -566,5 +573,5 @@ pub(super) async fn start(
         }
         .in_current_span(),
     );
-    respond(initial, Some(job), stream).await
+    respond(r.app.shutdown.clone(), initial, Some(job), stream).await
 }

@@ -106,11 +106,8 @@ pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> 
     let mut attempts = vec![];
     for row in rows {
         let aid: String = row.get("public_id");
-        let mut projection = reports::timeline::events(db, row.get("id"), &aid, "").await?;
-        let frames = projection["items"].as_array_mut().ok_or(BUSY)?;
-        let more = frames.len() > 30;
-        frames.truncate(30);
-        attempts.push(json!({"attemptId":aid,"jobId":row.get::<String,_>("job"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<String,_>("evidence"),"events":frames,"hasMore":more||projection["hasMore"]==true}));
+        let sample = reports::timeline::query::sample(db, row.get("id"), &aid).await?;
+        attempts.push(json!({"attemptId":aid,"jobId":row.get::<String,_>("job"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<String,_>("evidence"),"events":sample.items,"hasMore":sample.more}));
     }
     let profile = skills::current(db, w).await?;
     let mut out = json!({"runId":run,"attempts":attempts});

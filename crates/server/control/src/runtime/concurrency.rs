@@ -29,6 +29,8 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     let app = App {
         signing: None,
         pools: None,
+        shutdown: shutdown::Shutdown::default(),
+        inbox_signals: Default::default(),
         exporter: None,
         oauth: None,
         pool: pool.clone(),
@@ -210,6 +212,8 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
     let app = App {
         signing: None,
         pools: None,
+        shutdown: shutdown::Shutdown::default(),
+        inbox_signals: Default::default(),
         exporter: None,
         oauth: None,
         pool: pool.clone(),
@@ -284,6 +288,8 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     let app = App {
         signing: None,
         pools: None,
+        shutdown: shutdown::Shutdown::default(),
+        inbox_signals: Default::default(),
         exporter: None,
         oauth: None,
         pool: pool.clone(),

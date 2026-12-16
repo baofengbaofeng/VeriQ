@@ -1,8 +1,7 @@
 //! Aggregate a workspace snapshot on one connection. Use the report outcome
 //! calculation once per formal run, not once per job, attempt or attachment.
 use super::*;
-use console_plans::{FINAL_ATTEMPTS, OUTCOME};
-use reports::STATE;
+use run_query::{FINAL_ATTEMPTS, OUTCOME, STATE};
 use time::Duration;
 
 #[derive(Default, Deserialize)]

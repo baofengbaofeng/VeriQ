@@ -35,12 +35,9 @@ pub(super) async fn authorize(db: &mut Db, a: &Access, rid: &str) -> Result<Scop
           .bind(a.w).bind(run).fetch_all(&mut *db).await?;
     }
     if a.environment && profile["logs"] == true {
-        let files =
-            reports::timeline::artifacts(db, a.w, run, None, "kinds=TRACE&states=AVAILABLE&size=2")
-                .await?;
-        for file in files["items"].as_array().ok_or(BUSY)? {
+        for file in reports::timeline::query::trace_ids(db, a.w, run).await? {
             if let Some(trace)=sqlx::query_as("SELECT a.public_id,f.object_key,f.digest FROM artifacts f JOIN attempts a ON a.id=f.attempt_id AND a.workspace_id=f.workspace_id AND a.deleted=0 JOIN attempt_evidence_policies p ON p.attempt_id=a.id AND p.workspace_id=a.workspace_id AND p.is_sensitive=0 WHERE f.workspace_id=? AND f.public_id=? AND f.size_bytes BETWEEN 1 AND 16777216 AND f.deleted=0 FOR SHARE")
-            .bind(a.w).bind(file["id"].as_str().ok_or(BUSY)?).fetch_optional(&mut *db).await? {scope.traces.push(trace)}
+            .bind(a.w).bind(file).fetch_optional(&mut *db).await? {scope.traces.push(trace)}
         }
     }
     Ok(scope)

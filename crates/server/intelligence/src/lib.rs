@@ -110,6 +110,19 @@ pub async fn dispatch(
     action: &str,
     input: Value,
 ) -> Result<Value> {
+    dispatch_tracked(pool, token_hash, workspace, actor, action, input, ()).await
+}
+
+/// Keep the caller's admission alive until detached model settlement ends.
+pub async fn dispatch_tracked(
+    pool: &MySqlPool,
+    token_hash: Vec<u8>,
+    workspace: i64,
+    actor: i64,
+    action: &str,
+    input: Value,
+    admission: impl Send + 'static,
+) -> Result<Value> {
     let mut tx = pool.begin().await?;
     let a = authorize(&mut tx, &token_hash, workspace, actor).await?;
     let mut pending = None;
@@ -125,6 +138,7 @@ pub async fn dispatch(
     if let Some(task) = pending {
         let pool = pool.clone();
         tokio::spawn(async move {
+            let _admission = admission;
             if task.execute(&pool, a, &token_hash).await.is_err() {
                 tracing::error!(target:"veriq",event="model.settlement_failed",workspace_id=workspace);
             }

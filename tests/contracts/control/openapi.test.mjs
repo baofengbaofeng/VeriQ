@@ -392,3 +392,74 @@ for (const input of submitDocument.oneOf) {
 }
 const editDocument = spec.paths[documentRoute + "/{id}"].patch.requestBody.content["application/json"].schema;
 assert.equal(editDocument.properties.markdown.maxLength, 65536);
+
+// Exercise actual wire examples against both the server and consumer schemas.
+{
+    const { createRequire } = await import("node:module");
+    const require = createRequire(join(root, "packages/contracts/package.json"));
+    const Ajv = require("ajv/dist/2020");
+    const ajv = new Ajv({ strict: false });
+    require("ajv-formats")(ajv);
+    const { $defs } = JSON.parse(readFileSync(join(root, "packages/contracts/schemas/platform-v1.schema.json")));
+    const validate = (name) => ajv.compile({ $defs, $ref: "#/$defs/" + name });
+    const id = "405c7cd4-c25b-4448-92f8-f5b398c9a0cd";
+    const inline = { name: "rules.md", mediaType: "text/markdown", dataBase64: "eA==" };
+    const staged = { name: "other.md", mediaType: "text/markdown", uploadId: id, sha256: "a".repeat(64) };
+    const input = { requestId: id, title: "Rule", key: "RULE" };
+    for (const valid of [ajv.compile(submitDocument), validate("RequirementDocumentImport")]) {
+        for (const file of [inline, staged]) assert.ok(valid({ ...input, file }));
+        assert.ok(valid({ ...input, files: [inline, staged] }));
+        for (const patch of [
+            { title: undefined },
+            { title: " " },
+            { key: "rule" },
+            { files: [staged] },
+            { file: undefined },
+            { file: { ...inline, ...staged } },
+            { file: { ...inline, extra: true } },
+            { file: { ...staged, sha256: undefined } },
+            { file: { ...inline, mediaType: undefined } },
+        ])
+            assert.equal(valid({ ...input, file: inline, ...patch }), false);
+        for (const n of [180, 181, 255, 256]) {
+            const name = "测".repeat(n - 3) + ".md";
+            assert.equal(valid({ ...input, file: { ...staged, name } }), n <= 255);
+        }
+    }
+    const defect = { requestId: id, manualExecutionId: id, title: "Issue", description: "Details" };
+    const direct = { name: inline.name, dataBase64: inline.dataBase64 };
+    const reference = { name: staged.name, uploadId: id, sha256: staged.sha256 };
+    for (const valid of [ajv.compile(operation("test-defects")), validate("TestDefectCreate")]) {
+        for (const attachments of [undefined, [], [direct, reference]]) assert.ok(valid({ ...defect, attachments }));
+        for (const item of [inline, staged, { ...direct, ...reference }, { ...reference, sha256: undefined }])
+            assert.equal(valid({ ...defect, attachments: [item] }), false);
+        assert.equal(valid({ ...defect, caseExecutionId: id }), false);
+    }
+    const validDetails = validate("AgentAttachmentDetailsDTO");
+    const validDefect = validate("DefectAttachmentDTO");
+    const validUpload = validate("AgentAttachmentUpload");
+    const validLegacy = validate("AgentAttachmentDTO");
+    for (const n of [180, 181, 255, 256]) {
+        const name = "文".repeat(n - 3) + ".md";
+        const details = { name, mediaType: "text/markdown", sizeBytes: 1 };
+        assert.equal(validDetails({ ...details, attachmentId: id }), n <= 255);
+        assert.equal(validDefect({ name, id, sizeBytes: 1 }), n <= 255);
+        assert.equal(validUpload({ ...inline, name }), n <= 255);
+        assert.equal(validLegacy(details), n <= 180);
+    }
+    const location = validate("RequirementLocation");
+    for (const line of [24999, 25000, 25001, 0, -1, 0.5])
+        assert.equal(location({ line }), Number.isInteger(line) && line > 0);
+}
+
+// Authorization uses method-specific keys. Telemetry may independently collapse paths.
+{
+    const control = join(root, "crates/server/control/src");
+    const entry = readFileSync(join(control, "lib.rs"), "utf8");
+    const check = entry.slice(entry.indexOf("fn check_operation("), entry.indexOf("async fn recheck("));
+    assert.ok(check.includes("routes::permission_key("));
+    assert.ok(!check.includes("route_label("));
+    const authorized = readFileSync(join(control, "auth/authorized.rs"), "utf8");
+    assert.equal(authorized.match(/device_access::handle\(/g)?.length, 1);
+    assert.ok(!authorized.includes("device_access::browser("));
+}

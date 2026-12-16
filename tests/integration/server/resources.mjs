@@ -183,8 +183,24 @@ for (const [kind, model] of Object.entries(documentSamples)) {
     assert.deepEqual(stored.content, content);
     if (kind === "DATASET") {
         assert.equal(resource.datasetSummary.entryCount, 1);
-        content.document.source.rows[0].values.name = 1;
-        await update(b, root + "/" + resource.id + "/draft", "PUT", { content, revision: 1 }, 422);
+        const target = root + "/" + resource.id + "/draft";
+        const fieldDraft = (field) => ({
+            kind,
+            document: {
+                ...model,
+                fields: { [field]: model.fields.name },
+                source: { kind: "STATIC", rows: [{ key: "r".repeat(160), values: { [field]: "Emmy" } }] },
+            },
+        });
+        const mistyped = structuredClone(content);
+        mistyped.document.source.rows[0].values.name = 1;
+        for (const invalid of [mistyped, fieldDraft("a".repeat(101)), fieldDraft("api_key")]) {
+            await update(b, target, "PUT", { content: invalid, revision: 1 }, 422);
+            assert.deepEqual(await call(a, target, token), stored);
+        }
+        const valid = fieldDraft("a".repeat(100));
+        await update(a, target, "PUT", { content: valid, revision: 1 }, 200);
+        assert.deepEqual((await call(b, target, token)).content, valid);
     }
 }
 assert.equal((await call(b, root + "?size=100", token)).total, 8);
@@ -254,6 +270,13 @@ const catalogProof = await validate(catalogPath);
 await call(b, detail + "/publish", token, { ...catalogProof, revision: 2 }, 409);
 const firstVersion = await publish(catalogPath, catalogProof);
 assert.equal(firstVersion.versionNo, 1);
+const same = await preview(catalogPath);
+assert.equal(same.candidateVersionId, firstVersion.id);
+assert.equal(same.documentHash, firstVersion.sha256);
+const replacementProof = await validate(catalogPath);
+assert.notEqual(replacementProof.validationReceiptId, catalogProof.validationReceiptId);
+await call(a, catalogPath + "/publish", token, replacementProof, 409);
+assert.deepEqual((await versions(catalogPath)).items, [firstVersion]);
 assert.deepEqual(firstVersion.content, catalogContent);
 const options = await call(b, base + "/resource-version-options?kind=ELEMENT_CATALOG", token);
 assert.equal(options.total, 1);
