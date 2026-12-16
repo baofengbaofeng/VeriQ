@@ -137,8 +137,24 @@ window.addEventListener("load", async () => {
         await bridge.local({ operation: "onlineStop" });
         await bridge.local({ operation: "onlineStart" });
         check((await bridge.state()).agent.pid === replacement.pid, "resume without respawn");
+        const fingerprint = "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9";
+        const trust = (revision, revoked = false) =>
+            bridge.local({
+                operation: "trust",
+                issuer: {
+                    issuerId: "qa",
+                    revision,
+                    keys: [{ keyId: "fixture", algorithm: "Ed25519", publicKey: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=", fingerprint, revoked }],
+                },
+                fingerprint,
+            });
+        check((await trust(1).then(() => "unexpected", String)) === "AGENT_BUSY", "issuer locked");
         await bridge.lifecycle("stop");
         check((await bridge.state()).agent.pid === 0, "second stop");
+        check((await trust(1)) == null, "issuer confirmed");
+        check((await trust(1).then(() => "unexpected", String)) === "ISSUER_NOT_TRUSTED", "issuer replay");
+        check((await trust(2, true)) == null, "issuer revoked");
+        check((await trust(3).then(() => "unexpected", String)) === "ISSUER_NOT_TRUSTED", "issuer rollback");
         await bridge.logout();
         for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) > 0; i++) {
             await new Promise((resolve) => setTimeout(resolve, 20));

@@ -174,3 +174,31 @@ impl Retention {
             .all(|day| (1..=3650).contains(day))
     }
 }
+
+/// Selected offline verification key. The profile lock serializes revocation,
+/// key rotation and use. A revoked pin cannot fall back to an operator file.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OfflineTrust {
+    pub server: String,
+    pub workspace: String,
+    pub device: String,
+    pub user: String,
+    pub issuer: String,
+    pub revision: u64,
+    pub fingerprint: String,
+    pub key: Option<String>,
+    pub revoked: std::collections::BTreeSet<String>,
+}
+
+impl OfflineTrust {
+    pub const FILE: &'static str = "offline-issuer.json";
+    pub const MAX: u64 = 80 * 1024;
+    pub fn matches(&self, server: &str, workspace: &str, device: &str, user: &str) -> bool {
+        self.server == server
+            && self.workspace == workspace
+            && self.device == device
+            && self.user == user
+            && self.revision > 0
+    }
+}

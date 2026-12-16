@@ -8,6 +8,7 @@ mod console;
 mod enrollment;
 mod guides;
 mod ipc;
+mod issuer;
 mod lifecycle;
 mod operations;
 mod preview;
@@ -714,6 +715,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             doctor,
             local_report,
             prune_cache,
+            issuer::trust_issuer,
             connection::configure,
             connection::directory,
             console::preferences,

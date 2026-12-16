@@ -96,6 +96,9 @@ const api: Partial<DesktopBridge> = {
             if (!agent?.device) return denied();
             return agent.device;
         }
+        if (request.operation === "trust") {
+            return invoke("trust_issuer", { issuer: request.issuer, fingerprint: request.fingerprint });
+        }
         if (request.operation === "pruneCache") {
             const { workspaceId: workspace, operation: _operation, ...policy } = request;
             return invoke("prune_cache", { workspace, policy });

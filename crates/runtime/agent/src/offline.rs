@@ -63,19 +63,81 @@ fn verify(raw: &[u8], key: &[u8]) -> Result<(Package, String)> {
     Ok((p, digest(bytes)))
 }
 
+fn verification_key(
+    root: &std::path::Path,
+    server: &str,
+    workspace: &str,
+    device: &str,
+    user: &str,
+    operator: Option<PathBuf>,
+) -> Result<Vec<u8>> {
+    use veriq_desktop_contract::OfflineTrust;
+    let file = root.join(OfflineTrust::FILE);
+    let operator_key = || -> Result<Vec<u8>> {
+        let path = operator.as_ref().context("missing offline trust anchor")?;
+        let meta = path.symlink_metadata()?;
+        ensure!(meta.is_file() && meta.len() == 32, "invalid operator key");
+        Ok(fs::read(path)?)
+    };
+    match file.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return operator_key(),
+        Ok(meta) if meta.is_file() && meta.len() <= OfflineTrust::MAX => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                ensure!(
+                    meta.uid() == rustix::process::geteuid().as_raw()
+                        && meta.nlink() == 1
+                        && meta.mode() & 0o077 == 0,
+                    "insecure offline trust anchor"
+                );
+            }
+            #[cfg(windows)]
+            veriq_platform_native::private_path(&file, false)?;
+        }
+        _ => anyhow::bail!("invalid offline trust anchor"),
+    }
+    let trusted: OfflineTrust = serde_json::from_slice(&fs::read(&file)?)?;
+    ensure!(
+        trusted.matches(server, workspace, device, user),
+        "offline issuer scope mismatch"
+    );
+    let key = hex::decode(trusted.key.context("revoked offline issuer")?)?;
+    ensure!(
+        key.len() == 32
+            && digest(&key) == trusted.fingerprint
+            && !trusted.revoked.contains(&trusted.fingerprint),
+        "invalid offline issuer"
+    );
+    if operator.is_some() {
+        ensure!(operator_key()? == key, "offline trust anchors disagree");
+    }
+    Ok(key)
+}
+
 pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     ensure!(
         fs::metadata(&path)?.len() <= 768 * 1024,
         "package too large"
     );
-    let key = fs::read(env::var("VERIQ_OFFLINE_PUBLIC_KEY")?)?;
-    let (p, hash) = verify(&fs::read(path)?, &key)?;
     let api = Api::new(env::var("VERIQ_SERVER")?, String::new())?;
+    let device = env::var("VERIQ_DEVICE")?;
+    let workspace = env::var("VERIQ_WORKSPACE")?;
+    let user = env::var("VERIQ_USER").unwrap_or_else(|_| "local".into());
+    let key = verification_key(
+        &root,
+        &api.server,
+        &workspace,
+        &device,
+        &user,
+        env::var_os("VERIQ_OFFLINE_PUBLIC_KEY").map(PathBuf::from),
+    )?;
+    let (p, hash) = verify(&fs::read(path)?, &key)?;
     ensure!(
         p.server == api.server
-            && p.runtime_id.to_string() == env::var("VERIQ_DEVICE")?
-            && p.workspace_id.to_string() == env::var("VERIQ_WORKSPACE")?
-            && p.user == env::var("VERIQ_USER").unwrap_or_else(|_| "local".into()),
+            && p.runtime_id.to_string() == device
+            && p.workspace_id.to_string() == workspace
+            && p.user == user,
         "scope mismatch"
     );
     let supervisor = env::var_os("VERIQ_SUPERVISOR")
@@ -233,4 +295,32 @@ pub async fn sync(rt: Runtime) -> Result<()> {
             .await?;
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod trust_tests {
+    use super::*;
+    #[test]
+    fn provisioned_trust_cannot_be_bypassed_by_command_environment() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join(veriq_desktop_contract::OfflineTrust::FILE);
+        let key = [7; 32];
+        let operator = dir.path().join("key.pub");
+        fs::write(&operator, key)?;
+        let mut value = json!({"issuer":"issuer","revision":1,"key":hex::encode(key),"fingerprint":digest(key),
+            "server":"s","workspace":"w","device":"d","user":"u","revoked":[]});
+        profile::persist(&file, &value.to_string())?;
+        let load = |user, anchor| verification_key(dir.path(), "s", "w", "d", user, anchor);
+        assert_eq!(load("u", None)?, key);
+        assert!(load("other", None).is_err());
+        fs::write(&operator, [2; 32])?;
+        assert!(load("u", Some(operator.clone())).is_err());
+        fs::write(&operator, key)?;
+        value["revoked"] = json!([digest(key)]);
+        profile::persist(&file, &value.to_string())?;
+        assert!(load("u", Some(operator.clone())).is_err());
+        profile::persist(&file, "{}")?;
+        assert!(load("u", Some(operator)).is_err());
+        Ok(())
+    }
 }

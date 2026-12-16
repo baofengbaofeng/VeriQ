@@ -1,6 +1,14 @@
 import { credentialGuidance } from "./credential-status";
 
 const guidance: Record<string, readonly [string, string]> = {
+    INVALID_ISSUER: [
+        "签发者信息无效，请核对密钥格式和 SHA-256 指纹。",
+        "Invalid issuer. Check the key format and SHA-256 fingerprint.",
+    ],
+    ISSUER_NOT_TRUSTED: [
+        "请核对签发者、密钥指纹、修订号和当前设备。已吊销的密钥不能重新启用。",
+        "Check the issuer, fingerprint, revision and device. Revoked keys cannot be trusted again.",
+    ],
     INVALID_RECORDING_DRAFT: [
         "这份本机草稿的数据不完整。原记录已保留，可以打开其他草稿。",
         "This local draft contains incomplete data. Its original record is retained. You can open another draft.",

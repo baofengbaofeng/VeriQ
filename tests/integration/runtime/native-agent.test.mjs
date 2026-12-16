@@ -284,9 +284,20 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "stopped",
             "restarted paused then resumed",
             "resume without respawn",
+            "issuer locked",
             "second stop",
+            "issuer confirmed",
+            "issuer replay",
+            "issuer revoked",
+            "issuer rollback",
             "preview closed",
         ]);
+        const pin = JSON.parse(await readFile(join(root, "offline-issuer.json"), "utf8"));
+        assert.deepEqual(pin, {
+            issuer: "qa", revision: 2, key: null, server: origin, user: owner, device, workspace,
+            fingerprint: "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+            revoked: ["21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"],
+        });
         assert.equal(child.exitCode, 0);
         const saved = (await readdir(root)).filter((f) => f.startsWith("veriq-evidence-"));
         assert.equal(saved.length, 2);
