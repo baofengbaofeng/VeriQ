@@ -39,9 +39,6 @@ const runtime = {
 const paged = (items = []) => ({ items, page: 1, size: 10, total: items.length, totalPages: +!!items.length });
 const base = `/workspaces/${workspace.id}`;
 const data = {
-    "/auth/session": { user, csrfToken: "fixture" },
-    "/account": user,
-    "/workspaces": paged([workspace]),
     [`${base}/quality/dashboard`]: {
         days: 30,
         startDay: "2026-11-03",
@@ -52,12 +49,9 @@ const data = {
         requirements: { total: 0, linked: 0 },
         trend: [],
     },
-    [base]: workspace,
-    [`${base}/runtimes`]: paged([runtime]),
-    [`${base}/runtimes/${runtime.id}`]: runtime,
     "/notifications": { ...paged(), unreadCount: 0, readThrough: "0", deliveryThrough: "0", deliveryRevision: "0" },
 };
-// Use the original employee and device under the control API response format.
+// Project account and device data using the Rust HTTP response shapes.
 function controlResponse(path, current) {
     const membership = {
         workspaceId: workspace.id,
@@ -123,45 +117,34 @@ async function serve(route, dist, state) {
         const path = url.pathname.slice(7);
         const error = (status, code) => route.fulfill({ status, json: { code, message: code } });
         if (request.method() !== "GET") return error(405, "METHOD_NOT_ALLOWED");
-        if (state.control) {
-            if (path === `${base}/devices` && url.searchParams.has("q")) {
-                await state.loading.promise;
-                return route.fulfill({ json: paged() });
-            }
-            const response = controlResponse(path, state.route);
-            if (response) return route.fulfill(response);
-            if (path === "/notifications/stream") return route.fulfill({ status: 204 });
-            if (path === `${base}/quality/dashboard`) return route.fulfill({ json: data[path] });
-            const collection = path.startsWith(`${base}/`) ? path.slice(base.length) : path;
-            if (
-                [
-                    "/account/sessions",
-                    "/admin/audit",
-                    "/admin/users",
-                    "/ai/generations",
-                    "/ai/generations/usage",
-                    "/ai/providers",
-                    "/audit",
-                    "/execution-plans",
-                    "/manual-tests",
-                    "/requirement-documents",
-                    "/resources",
-                    "/runs",
-                    "/test-defects",
-                ].includes(collection)
-            )
-                return route.fulfill({ json: paged() });
-            throw new Error(`Missing control fixture for ${path}`);
-        }
-        if (path === "/auth/session" && guest.includes(state.route)) return error(401, "UNAUTHENTICATED");
-        if (path === "/notifications/stream") return route.fulfill({ status: 204 });
-        if (path.endsWith(`/${runtime.id}`) && !Object.hasOwn(data, path)) return error(404, "NOT_FOUND");
-        if (path.endsWith("/runtimes") && url.searchParams.has("q")) {
+        if (path === `${base}/devices` && url.searchParams.has("q")) {
             await state.loading.promise;
-            return route.fulfill({ json: { code: "OK", data: paged() } });
+            return route.fulfill({ json: paged() });
         }
-        const value = path === "/setup" ? { initialized: state.route !== "/setup" } : (data[path] ?? paged());
-        return route.fulfill({ json: { code: "OK", data: value } });
+        const response = controlResponse(path, state.route);
+        if (response) return route.fulfill(response);
+        if (path === "/notifications/stream") return route.fulfill({ status: 204 });
+        if (path === `${base}/quality/dashboard`) return route.fulfill({ json: data[path] });
+        const collection = path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+        if (
+            [
+                "/account/sessions",
+                "/admin/audit",
+                "/admin/users",
+                "/ai/generations",
+                "/ai/generations/usage",
+                "/ai/providers",
+                "/audit",
+                "/execution-plans",
+                "/manual-tests",
+                "/requirement-documents",
+                "/resources",
+                "/runs",
+                "/test-defects",
+            ].includes(collection)
+        )
+            return route.fulfill({ json: paged() });
+        throw new Error(`Missing control fixture for ${path}`);
     }
     if (url.pathname === "/component-preview/data") return route.fulfill({ json: paged() });
     const path = resolve(dist, request.isNavigationRequest() ? "index.html" : `.${url.pathname}`);
@@ -205,23 +188,12 @@ async function deviceJourney(page, profile, capture, state) {
     await capture(page, profile, "device-empty", "Release empty filtered page");
 }
 
-export async function captureWeb({
-    playwright,
-    root,
-    repository = root,
-    clock,
-    profiles,
-    environment,
-    capture,
-    control = false,
-    subset = false,
-}) {
+export async function captureWeb({ playwright, root, repository, clock, profiles, environment, capture }) {
     const dist = resolve(root, "web/dist");
     const pages = await readFile(resolve(repository, "tests/e2e/WEB-PAGES.md"), "utf8");
     const routes = [...pages.matchAll(/^\| `(\/[^\x60]*)`/gm)].map((m) => m[1]);
     assert(routes.includes("/runtimes") && routes.includes("/login"));
-    // Compare the archived original and candidate under identical software
-    // rasterization. Preserve the historical default renderer independently.
+    // Use identical software rendering settings when comparing two independent captures.
     if (process.env.VERIQ_VISUAL_SOFTWARE === "1") {
         environment.chromiumArgs = [
             "--disable-gpu",
@@ -252,7 +224,7 @@ export async function captureWeb({
                 reducedMotion: "reduce",
             });
             page.setDefaultTimeout(30000);
-            const state = { control, loading: Promise.withResolvers() };
+            const state = { loading: Promise.withResolvers() };
             await page.route("**/*", (route) => serve(route, dist, state));
             await page.clock.setFixedTime(new Date(clock));
             await page.addInitScript(({ language, theme }) => {
@@ -263,7 +235,7 @@ export async function captureWeb({
                 console.error("pageerror", state.route, error.message);
                 errors.push(state.route);
             });
-            for (const route of !subset && profile === profiles[0] ? inventory : primary) {
+            for (const route of profile === profiles[0] ? inventory : primary) {
                 state.route = route;
                 const path = route.replace(/:\w+/, runtime.id);
                 await page.goto(origin + path, { waitUntil: "networkidle" });
@@ -282,8 +254,7 @@ export async function captureWeb({
                 const name = route.slice(1).replace(/:\w+/, "missing").replaceAll("/", "-") || "root";
                 await capture(page, profile, name, `Navigate ${route}`);
                 if (profile !== profiles[0]) continue;
-                if (route === "/runtimes" && (!subset || process.env.VERIQ_VISUAL_DEVICE_JOURNEY === "1"))
-                    await deviceJourney(page, profile, capture, state);
+                if (route === "/runtimes") await deviceJourney(page, profile, capture, state);
                 if (route === "/login") {
                     await page.keyboard.press("Tab");
                     await page.keyboard.press("Enter");

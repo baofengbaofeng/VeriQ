@@ -1,29 +1,17 @@
-/**
- * Capture into a fresh directory. The same driver runs against the archived original and a candidate.
- * Neither path reads a user's profile. See baseline.sh for a clean build of the pinned original.
- */
+// Capture the current Web or Tauri renderer into a fresh directory.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { captureWeb } from "./web/scenarios/routes.mjs";
-import { captureDesktop } from "./desktop/scenarios/workbench.mjs";
 import { capturePanel } from "./desktop/scenarios/panel.mjs";
 
 const [target, directory, output] = process.argv.slice(2);
-if (
-    !["web", "web-reference", "web-control", "web-all-control", "desktop", "panel"].includes(target) ||
-    !directory ||
-    !output
-) {
-    throw Error(
-        "Usage: node tests/visual/capture.mjs web|web-reference|web-control|web-all-control|desktop|panel <built source root> <new output directory>",
-    );
-}
-const root = existsSync(resolve(directory, "apps/web/package.json")) ? resolve(directory, "apps") : resolve(directory);
+if (!["web", "panel"].includes(target) || !directory || !output)
+    throw Error("Usage: node tests/visual/capture.mjs web|panel <built repository root> <new output directory>");
+const root = resolve(directory, "apps");
 const require = createRequire(join(root, "web/package.json"));
 const playwright = require("playwright-core");
 const clock = "2026-12-02T12:30:00.000Z";
@@ -31,7 +19,6 @@ const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const fingerprint = async (path) => hash(await readFile(path));
 const font = (pattern) => fingerprint(execFileSync("fc-match", ["-f", "%{file}", pattern], { encoding: "utf8" }));
 const environment = {
-    reference: "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
     system: (await readFile("/etc/os-release", "utf8")).match(/^PRETTY_NAME=(.*)$/m)[1],
     architecture: process.arch,
     playwright: require("playwright-core/package.json").version,
@@ -150,23 +137,6 @@ async function capture(page, profile, name, interaction) {
     console.log(key);
 }
 
-const run = {
-    web: captureWeb,
-    "web-reference": captureWeb,
-    "web-control": captureWeb,
-    "web-all-control": captureWeb,
-    desktop: captureDesktop,
-    panel: capturePanel,
-}[target];
-await run({
-    playwright,
-    root,
-    repository: resolve(directory),
-    clock,
-    profiles,
-    environment,
-    capture,
-    control: target === "web-control" || target === "web-all-control",
-    subset: target === "web-reference" || target === "web-control",
-});
+const run = target === "web" ? captureWeb : capturePanel;
+await run({ playwright, root, repository: resolve(directory), clock, profiles, environment, capture });
 await writeFile(join(output, "inventory.json"), `${JSON.stringify({ environment, inventory }, null, 4)}\n`);

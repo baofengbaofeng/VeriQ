@@ -2,35 +2,28 @@
  * Compare the lossless PNG and the accessible tree, keyboard focus and measured boxes separately.
  * Nothing is masked. A new entry may only ship after its exact bounds have been reviewed under UI05.
  */
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
-const [target, directory] = process.argv.slice(2);
-if (!["web", "web-control", "desktop", "panel"].includes(target) || !directory)
-    throw Error("Usage: node tests/visual/compare.mjs web|web-control|desktop|panel <capture directory>");
-const path = target === "panel" ? "desktop/concurrency" : `${target}/baseline`;
-const original = fileURLToPath(new URL(target === "web-control" ? "./web/baseline" : `./${path}`, import.meta.url));
+const [target, directory, reference, ...extra] = process.argv.slice(2);
+if (!directory || extra.length || !(target === "panel" ? !reference : target === "web" && reference))
+    throw Error("Usage: node tests/visual/compare.mjs panel <capture> | web <capture> <independent capture>");
+const original = target === "panel" ? fileURLToPath(new URL("./desktop/concurrency", import.meta.url)) : reference;
+if ((await realpath(original)) === (await realpath(directory))) throw Error("Use two distinct capture directories");
 const manifest = async (dir) => JSON.parse(await readFile(join(dir, "inventory.json"), "utf8"));
 const expected = await manifest(original);
 const actual = await manifest(directory);
-// The Rust transport probe checks exactly nine unchanged references. Never
-// modify the full baseline or infer the required subset from candidate output.
-const subset = target === "web-control";
-if (subset) {
-    const keys = ["language-menu-en-light-1280-1x"];
-    for (const profile of ["en-light-1280-1x", "zh-dark-1440-1x", "zh-light-1024-1x", "en-dark-1280-2x"]) {
-        keys.push(`login-${profile}`, `runtimes-${profile}`);
-    }
-    expected.inventory = Object.fromEntries(keys.map((key) => [key, expected.inventory[key]]));
-}
+const count = target === "panel" ? 17 : 52;
+if (Object.keys(expected.inventory).length !== count) throw Error(`Expected ${count} ${target} states`);
 const changes = [];
 if (!isDeepStrictEqual(expected.environment, actual.environment))
     changes.push("Environment, font or native lifecycle mismatch");
 const files = new Set(["inventory.json"]);
 for (const [name, entry] of Object.entries(expected.inventory)) {
+    if (!/^[a-z0-9-]+$/.test(name)) throw Error("Invalid snapshot name");
     if (actual.inventory[name]?.interaction !== entry.interaction) changes.push(`${name} interaction changed`);
     for (const type of ["png", "structure"]) {
         const filename = name + (type === "png" ? ".png" : ".txt");
@@ -45,7 +38,7 @@ for (const [name, entry] of Object.entries(expected.inventory)) {
 }
 if (!isDeepStrictEqual(new Set(Object.keys(expected.inventory)), new Set(Object.keys(actual.inventory))))
     changes.push("Scenario inventory changed");
-for (const root of subset ? [directory] : [original, directory]) {
+for (const root of [original, directory]) {
     if (!isDeepStrictEqual(new Set(await readdir(root)), files)) changes.push(`File inventory changed in ${root}`);
 }
 if (changes.length) throw Error([...new Set(changes)].join("\n"));
