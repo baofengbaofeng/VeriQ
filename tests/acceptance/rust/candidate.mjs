@@ -17,7 +17,12 @@ async function hash(path) {
 }
 assert.equal(record.release, "BLOCKED");
 assert.match(record.functionalBase, /^[0-9a-f]{40}$/);
-assert.equal(record.audit.commit, record.functionalBase);
+assert.equal(record.buildInputs.server, record.functionalBase);
+assert.deepEqual(Object.keys(record.buildInputs).sort(), Object.keys(products).sort());
+assert.match(record.audit.commit, /^[0-9a-f]{40}$/);
+assert.deepEqual(record.audit.lockfiles, record.lockfiles);
+for (const revision of Object.values(record.buildInputs)) assert.match(revision, /^[0-9a-f]{40}$/);
+for (const test of record.tests.observability.tests) assert.ok(statSync(join(root, test)).isFile());
 assert.deepEqual(Object.keys(record.lockfiles).sort(), [
     "Cargo.lock",
     "apps/desktop/src-tauri/Cargo.lock",

@@ -1,5 +1,5 @@
 {
-  "functionalBase": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+  "functionalBase": "7e624ad15e2e3deb055e3ec1e7069d447ed60e93",
   "build": "Linux x64 development binaries with production Web and desktop renderer assets. Local validation with a disposable Ed25519 key.",
   "release": "BLOCKED",
   "distribution": "Internal validation only",
@@ -53,8 +53,8 @@
     },
     "server": {
       "archive": "veriq-server-0.1.0-linux-x64.tar.gz",
-      "sha256": "99b8783ee47f415cd33ca453b86fbd8f331dd25d531230ffc2dba04d126ebcdb",
-      "bytes": 172916963,
+      "sha256": "bd8f0d815838dc272c6ef35eed09c57c3134b5f24e5ecaf085c0ff10b31a8255",
+      "bytes": 172930907,
       "files": 2421,
       "components": 604,
       "roles": [
@@ -69,7 +69,7 @@
       "legacyFiles": [
         "engines/node_modules/playwright-core/lib/server/electron/loader.js"
       ],
-      "signature": "985afdc29846a2b9cbebbe97485fe25cdf3d24b0a2bd392a9c5615f6da2ef570"
+      "signature": "b583e3ea457f6023c9429489e16ff4ec36c27fe756709897be09b9744de79fec"
     }
   },
   "publicKeySha256": "1a0b1468ecbe8dffb258e143857ce734c3c25e84508c18a3d8efe2e1c1a51b03",
@@ -266,7 +266,7 @@
       "managed execution requires a matching provider and confirmed destruction"
     ],
     "rust": {
-      "workspace": 84,
+      "workspace": 85,
       "mysql": 13,
       "tauri": 44
     },
@@ -283,18 +283,34 @@
       "test": "tests/integration/server/control.mjs",
       "fault": "F18",
       "result": "Dropped the MySQL COMMIT reply on the isolated loopback API. HTTP 503, changed body 409 before any retry, identical run ID on two healthy APIs."
+    },
+    "observability": {
+      "tests": [
+        "tests/integration/server/control.mjs",
+        "tests/integration/server/stream.mjs"
+      ],
+      "verified": [
+        "quarantine age before manual release",
+        "empty polls excluded from successful claim durations",
+        "stream dropped on the serving node and resumed on the other API",
+        "compiler elapsed time in the compiler role log"
+      ]
     }
   },
   "native": {
-    "commit": "3f08618399f5ca00dd1a903d8c98fae4e529ba70",
-    "run": 49688294206,
+    "commit": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+    "run": 49696990525,
     "windows2025": "success",
     "macos15Intel": "success",
-    "macos15Arm": "success",
-    "rerun": 49696990525
+    "macos15Arm": "success"
   },
   "audit": {
     "commit": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+    "lockfiles": {
+      "Cargo.lock": "ad7ecbc29415bea94cf109c7d8e7336bda5ee4dabe31ea54c1c087e6ada4606c",
+      "apps/desktop/src-tauri/Cargo.lock": "983ebe21e6ac67feffc1aeeea0d38eb2976aa57741679ab3441632991f4d07cf",
+      "pnpm-lock.yaml": "892a762135b398a1e77b13d6a07dc4f9896f2615d123d32184118904c43fd4f5"
+    },
     "run": 49696990540,
     "desktop": "passed",
     "workspace": "passed",
@@ -306,5 +322,11 @@
     "The shared host allows four CPUs. A request for eight slots peaked at four. Keep the default at one. Eight-way browser execution remains unqualified.",
     "Linux ARM64 and Kata are unqualified.",
     "Separate hosts, Win11 and macOS device journeys, 168 hours, production signatures and notarization are deferred."
-  ]
+  ],
+  "buildInputs": {
+    "server": "7e624ad15e2e3deb055e3ec1e7069d447ed60e93",
+    "desktop": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+    "cli": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+    "runtime": "7a9fc8f3340c6071bd588e49183867b157c7f018"
+  }
 }
