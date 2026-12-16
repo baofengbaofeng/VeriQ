@@ -1,13 +1,13 @@
 {
-  "functionalBase": "85b9b9f7242b72b36ca015b23169a9831dfca3b3",
-  "build": "Linux x64 development binaries, production Web and Tauri renderer bundles, disposable Ed25519 key. Includes help changes in this commit. Bundles are local test artifacts.",
+  "functionalBase": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+  "build": "Linux x64 development binaries with production Web and desktop renderer assets. Local validation with a disposable Ed25519 key.",
   "release": "BLOCKED",
   "distribution": "Internal validation only",
   "archives": {
     "cli": {
       "archive": "veriq-cli-0.1.0-linux-x64.tar.gz",
-      "sha256": "81d566ffa18199cb2af699a1f13e3f8216f803457ca39246096fd2d263b5528d",
-      "bytes": 6160276,
+      "sha256": "12fcc4abc3d99d7a972fe49e72a9e4d4c16c6e798706324d1cf90875abffa7d5",
+      "bytes": 6160500,
       "files": 272,
       "components": 148,
       "roles": [
@@ -15,14 +15,14 @@
       ],
       "legacyDependencies": [],
       "legacyFiles": [],
-      "signature": "1c8fb5b7796f4b6656c5f2ea60229cd9618f9b60bc5743c87bff07a7cb5a5090"
+      "signature": "6d8645f476de25a5bf2e2724f0d940a3f61b81d802227e93f138418f2a1ffff4"
     },
     "desktop": {
       "archive": "veriq-desktop-0.1.0-linux-x64.tar.gz",
-      "sha256": "0a9bc1a7e798a189b9255a0134a37ed92655abc61132067cf24600fb1139f3ee",
-      "bytes": 452594088,
-      "files": 2633,
-      "components": 659,
+      "sha256": "e6e22aa06565d85c9a1c6ff3e17997e40106f2127aaef6bc4fa2a4f801facc0d",
+      "bytes": 452695232,
+      "files": 2641,
+      "components": 663,
       "roles": [
         "veriq-desktop",
         "veriq-agent",
@@ -33,14 +33,14 @@
       "legacyFiles": [
         "engines/node_modules/playwright-core/lib/server/electron/loader.js"
       ],
-      "signature": "412d08a86cf8adbbbb9129977b6e02a4c499990d774ac9e9a9dcbadde2eaba06"
+      "signature": "ee272707030d3be61c9adabb3c16f946b78a9d97b87c5521f6239e958df32ee4"
     },
     "runtime": {
       "archive": "veriq-runtime-0.1.0-linux-x64.tar.gz",
-      "sha256": "fb407d30b2d94bc951a2477ee4f25d76dac59dae27e74ea01c1958869af0cee7",
-      "bytes": 215386279,
-      "files": 1766,
-      "components": 240,
+      "sha256": "911d3d03b778e15bb0be9ebaf79334d9c1407e97b885e181fa50846fa9dd0c97",
+      "bytes": 215470550,
+      "files": 1796,
+      "components": 255,
       "roles": [
         "veriq-agent",
         "veriq-supervisor"
@@ -49,14 +49,14 @@
       "legacyFiles": [
         "engines/node_modules/playwright-core/lib/server/electron/loader.js"
       ],
-      "signature": "800bdd481ef23a5900c6c3cd65da3fccc675b23a8c2ad12ff7017f2aa679ac4d"
+      "signature": "f43bb2b60309be8538833cc813d8486727130091e3d9003a47164522cb44fd8e"
     },
     "server": {
       "archive": "veriq-server-0.1.0-linux-x64.tar.gz",
-      "sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0",
-      "bytes": 171633897,
-      "files": 2418,
-      "components": 603,
+      "sha256": "99b8783ee47f415cd33ca453b86fbd8f331dd25d531230ffc2dba04d126ebcdb",
+      "bytes": 172916963,
+      "files": 2421,
+      "components": 604,
       "roles": [
         "veriq-server",
         "veriq-admin",
@@ -69,13 +69,13 @@
       "legacyFiles": [
         "engines/node_modules/playwright-core/lib/server/electron/loader.js"
       ],
-      "signature": "789fff0335bb906db21e17c864a43b006e57029e2ba5f03f2d12ff0b048ab1a5"
+      "signature": "985afdc29846a2b9cbebbe97485fe25cdf3d24b0a2bd392a9c5615f6da2ef570"
     }
   },
-  "publicKeySha256": "15d6c83b085ddc5a2b538a8f76a7846b7b3d166431222399ecd7cadf17fa842b",
+  "publicKeySha256": "1a0b1468ecbe8dffb258e143857ce734c3c25e84508c18a3d8efe2e1c1a51b03",
   "lockfiles": {
-    "Cargo.lock": "1b3c88a6f65342fad17954950d2a239696da4adbeb51571507a0b768f6aed7ca",
-    "apps/desktop/src-tauri/Cargo.lock": "33d6590416032874bc3fe523944348306b9a06ce423bff2eeba89a32e31502ff",
+    "Cargo.lock": "ad7ecbc29415bea94cf109c7d8e7336bda5ee4dabe31ea54c1c087e6ada4606c",
+    "apps/desktop/src-tauri/Cargo.lock": "983ebe21e6ac67feffc1aeeea0d38eb2976aa57741679ab3441632991f4d07cf",
     "pnpm-lock.yaml": "892a762135b398a1e77b13d6a07dc4f9896f2615d123d32184118904c43fd4f5"
   },
   "scope": "Two API processes on one Linux host. Earlier load runs retain their own revisions in coverage.json. No new hardware certification.",
@@ -228,27 +228,82 @@
       "help",
       "stop",
       "uninstall"
-    ]
+    ],
+    "nativeHost": [
+      "native offline guide index, assets, catalog and nested article",
+      "Tauri host startup and 5 correlated HTTP records on stderr, six WebKitGTK renderer records",
+      "Tauri connection change, old service logout, no credential forwarding and signed-out restart",
+      "native attachment save, wrong scope, altered response, no overwrite and revocation during transfer",
+      "Tauri single and all-session revocation, active stream closure, rejected and successful password rotation",
+      "Tauri resources, device projection, revision guard, report stream, private sessions, split UTF-8 SSE, scope checks, handle reuse and pending cancellation",
+      "three Tauri processes, ordered edits and choices, revoked access, restart, scope and conflict checks",
+      "host-only enrollment, single-use challenge, restart, scoped credentials, snapshot and unbind",
+      "Tauri SIGKILL, same Agent PID and running Attempt, generation and slot after reopen",
+      "isolated screenshot and Playwright trace actions with dark theme and logout cleanup, confirmed stop, scope-checked restart and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads"
+    ],
+    "nativeAgent": [
+      "single-use offline grant, parallel slots, crash recovery and exact receipt replay",
+      "device rotation survives a lost stage acknowledgement and crash before confirmation",
+      "supervisor loss leaves an occupied quarantined slot across restart",
+      "signed local browser execution and account-scoped CLI round trip"
+    ],
+    "worker": [
+      "F04 Chromium A crashes while B keeps executing and delivers verified evidence",
+      "download evidence uses only generated names and requires operator opt-in",
+      "opt-in video is finalized before the attempt is sealed",
+      "START gate, cancellation before activation and missing engine",
+      "F05 a worker exceeding its V8 heap budget cannot terminate its sibling",
+      "F01–F03 classify assertions, exceptions and sudden worker death",
+      "F06 F23 deadline kills unresponsive worker and adopted detached descendant",
+      "F08 agent disconnect closes the gate and saves a recovery receipt",
+      "F24 stale grant after suspend cannot reach the browser",
+      "F22 cancellation of a running browser closes the worker and preserves the stop proof",
+      "Linux quotas cannot silently fall back to an ordinary directory",
+      "managed provider rejects incomplete settings and mutable images before launch"
+    ],
+    "workerSkipped": [
+      "delegated cgroup v2 applies quotas before READY and disappears after shutdown",
+      "managed execution requires a matching provider and confirmed destruction"
+    ],
+    "rust": {
+      "workspace": 84,
+      "mysql": 13,
+      "tauri": 44
+    },
+    "stability": 11,
+    "contracts": 7,
+    "supervisorIdle": {
+      "test": "tests/stability/supervisor-idle.test.mjs",
+      "scope": "One unassigned Linux Supervisor through the ten-second PREPARE timeout. An idle Agent starts no Supervisor.",
+      "peakKiB": 9612,
+      "samples": 96,
+      "sampledMs": 10048
+    },
+    "lostCommitReply": {
+      "test": "tests/integration/server/control.mjs",
+      "fault": "F18",
+      "result": "Dropped the MySQL COMMIT reply on the isolated loopback API. HTTP 503, changed body 409 before any retry, identical run ID on two healthy APIs."
+    }
   },
   "native": {
-    "run": 49682621185,
+    "commit": "3f08618399f5ca00dd1a903d8c98fae4e529ba70",
+    "run": 49688294206,
     "windows2025": "success",
     "macos15Intel": "success",
-    "macos15Arm": "cancelled"
+    "macos15Arm": "success",
+    "rerun": 49696990525
   },
   "audit": {
-    "run": 49688294291,
+    "commit": "7a9fc8f3340c6071bd588e49183867b157c7f018",
+    "run": 49696990540,
     "desktop": "passed",
-    "workspace": [
-      "RUSTSEC-2023-0071",
-      "RUSTSEC-2026-0543",
-      "RUSTSEC-2026-0555"
-    ]
+    "workspace": "passed",
+    "transitiveReview": "object_store 0.14.2 still resolves chrono 0.4.46. Track upstream maintenance under RUSTSEC-2026-0543."
   },
   "limits": [
     "Playwright includes its upstream electron/loader.js adapter. No Electron runtime, Python distribution or node-gyp dependency in the four inventories.",
     "Chromium, headless shell and FFmpeg license declarations need distribution review.",
-    "Eight requested slots reached a peak of four in the recorded shared-host run. Keep the default at one.",
+    "The shared host allows four CPUs. A request for eight slots peaked at four. Keep the default at one. Eight-way browser execution remains unqualified.",
     "Linux ARM64 and Kata are unqualified.",
     "Separate hosts, Win11 and macOS device journeys, 168 hours, production signatures and notarization are deferred."
   ]

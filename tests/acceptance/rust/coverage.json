@@ -1,5 +1,6 @@
 {
   "baseline": "49dd5d4b2da6aa91d94f5a3c6a580e3c34ea5e1d",
+  "scope": "Historical checkpoints at the revisions below. Read candidate.json for the subsequent Linux rerun, native build references, dependency audit and current archive hashes. release-manifest.json pairs the source and knowledge revisions.",
   "revision": "2672d659196dacfca0861e7f0e5717c8a166cbce",
   "release": "BLOCKED",
   "deferredVerification": ["Two independent API hosts", "Windows 11 and macOS full-stack acceptance", "168-hour soak", "Production signing and notarization"],

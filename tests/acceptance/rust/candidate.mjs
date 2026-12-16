@@ -5,7 +5,7 @@ import { createReadStream, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../../..");
-const json = path => JSON.parse(readFileSync(join(root, path), "utf8"));
+const json = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const record = json("tests/acceptance/rust/candidate.json");
 const products = json("distribution/products.json");
 const [folder, key] = process.argv.slice(2);
@@ -16,6 +16,22 @@ async function hash(path) {
     return h.digest("hex");
 }
 assert.equal(record.release, "BLOCKED");
+assert.match(record.functionalBase, /^[0-9a-f]{40}$/);
+assert.equal(record.audit.commit, record.functionalBase);
+assert.deepEqual(Object.keys(record.lockfiles).sort(), [
+    "Cargo.lock",
+    "apps/desktop/src-tauri/Cargo.lock",
+    "pnpm-lock.yaml",
+]);
+const idle = record.tests.supervisorIdle;
+assert.equal(idle.test, "tests/stability/supervisor-idle.test.mjs");
+assert.ok(idle.samples >= 20 && idle.sampledMs >= 9000);
+assert.ok(idle.peakKiB > 0 && idle.peakKiB <= 20 * 1024);
+assert.ok(record.tests.worker.some((test) => test.startsWith("F05 ")));
+assert.equal(record.tests.lostCommitReply.fault, "F18");
+for (const entry of [idle, record.tests.lostCommitReply]) assert.ok(statSync(join(root, entry.test)).isFile());
+for (const test of record.tests.workerSkipped) assert.ok(!record.tests.worker.includes(test));
+for (const path of ["workspace", "mysql", "tauri"]) assert.ok(record.tests.rust[path] > 0);
 assert.deepEqual(Object.keys(record.archives).sort(), Object.keys(products).sort());
 if (folder) assert.equal(await hash(key), record.publicKeySha256);
 for (const [kind, product] of Object.entries(products)) {
@@ -24,7 +40,9 @@ for (const [kind, product] of Object.entries(products)) {
     assert.equal(info.archive, `veriq-${kind}-${product.version}-linux-x64.tar.gz`);
     assert.deepEqual(info.roles, product.roles);
     assert.deepEqual(info.legacyDependencies, []);
-    assert.ok(info.legacyFiles.every(p => p === "engines/node_modules/playwright-core/lib/server/electron/loader.js"));
+    assert.ok(
+        info.legacyFiles.every((p) => p === "engines/node_modules/playwright-core/lib/server/electron/loader.js"),
+    );
     assert.match(info.sha256, /^[0-9a-f]{64}$/);
     if (!folder) continue;
     const file = join(folder, info.archive);
