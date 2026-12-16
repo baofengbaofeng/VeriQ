@@ -25,6 +25,7 @@ const db = (sql) =>
 const [workspaceId, environmentId, run, attemptId, job] =
     db(`SELECT w.public_id,e.public_id,r.public_id,a.public_id,j.public_id
  FROM jobs j JOIN workspaces w ON j.workspace_id=w.id JOIN attempts a ON a.job_id=j.id JOIN runs r ON r.id=j.run_id
+ JOIN attempt_evidence_policies safe ON safe.workspace_id=j.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
  JOIN execution_bindings b ON b.job_id=j.id JOIN resource_versions v ON v.id=b.environment_version
  JOIN authoring_resources e ON e.id=v.resource_id
  WHERE e.archived=0 AND e.deleted=0 AND v.deleted=0 AND b.deleted=0 AND a.deleted=0 AND j.deleted=0 ORDER BY a.id LIMIT 1`).split(
@@ -117,6 +118,16 @@ try {
     const root = base + "runs/" + run + "/database-evidence",
         check = root + "/verify-v2";
     const list = root + "?attemptId=" + attemptId + "&includeObservedAt=true&caseExecutionId=" + job;
+    // Restoring the workspace policy must not expose earlier protected attempts.
+    const [protectedRun, protectedAttempt] = db(`SELECT r.public_id,a.public_id FROM attempts a
+        JOIN attempt_evidence_policies p ON p.workspace_id=a.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=1
+        JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id
+        JOIN execution_bindings b ON b.job_id=j.id JOIN resource_versions v ON v.id=b.environment_version
+        JOIN authoring_resources e ON e.id=v.resource_id
+        WHERE e.public_id='${environmentId}' AND j.deleted=0 AND a.deleted=0 ORDER BY a.id LIMIT 1`).split("\t");
+    assert.ok(protectedAttempt);
+    const hidden = await call(base + "runs/" + protectedRun + "/database-evidence?attemptId=" + protectedAttempt);
+    assert.deepEqual(hidden, { items: [], plans: [] });
     const plans = await call(list);
     assert.equal(plans.plans[0].attemptId, attemptId);
     assert.deepEqual(plans.plans[0].rules, ["paid", "pending"]);

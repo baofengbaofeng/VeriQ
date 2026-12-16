@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export async function business(secret, fixtureSecret) {
@@ -16,7 +16,8 @@ export async function business(secret, fixtureSecret) {
         prepared = [];
     let refuseCleanup = false,
         duplicateLink = false,
-        hold = false;
+        hold = false,
+        pause;
     const server = createServer(async (req, res) => {
         if (req.headers.authorization === "Bearer " + fixtureSecret) {
             res.setHeader("content-type", "application/json");
@@ -56,6 +57,12 @@ export async function business(secret, fixtureSecret) {
         }
         if (req.url === "/") {
             hits.push("page");
+            if (pause) {
+                const gate = pause;
+                pause = undefined;
+                gate.arrived.resolve();
+                await gate.release.promise;
+            }
             if (hold) {
                 hold = false;
                 hits.push("awaiting cancellation");
@@ -81,6 +88,10 @@ export async function business(secret, fixtureSecret) {
     return {
         hits,
         prepared,
+        pauseNextPage() {
+            pause = { arrived: Promise.withResolvers(), release: Promise.withResolvers() };
+            return pause;
+        },
         blockNextPage: () => {
             hold = true;
         },
@@ -115,7 +126,8 @@ export async function exercise({
 }) {
     // This regression checks the explicit protected mode, including zero raw attachments.
     const policy = base + "/quality/evidence-policy";
-    const { revision } = await call(a, policy, token);
+    const { revision, sensitive } = await call(a, policy, token);
+    assert.equal(sensitive, false, "expected a fresh test workspace");
     await update(a, policy, "PUT", { revision, sensitive: true }, 200);
     const path = base + "/runs";
     const ciReport = async (runPath, bearer, outcome, passed) => {
@@ -242,6 +254,7 @@ export async function exercise({
         stdio: ["ignore", "pipe", "pipe"],
     });
     const exit = once(agent, "exit");
+    let ordinaryAttempt;
     const diagnostics = [];
     for (const stream of [agent.stdout, agent.stderr]) stream.on("data", (bytes) => diagnostics.push(bytes));
     const inspect = (bytes) =>
@@ -283,6 +296,11 @@ export async function exercise({
         assert.equal(report.outcome, "PASSED");
         const summary = (report) => report.events.find((e) => e.type === "CASE_RESULT").result;
         assert.equal(summary(report).cleanupStatus, "NOT_REQUIRED");
+        assert.equal(summary(report).locations.v, 1);
+        assert.deepEqual(
+            summary(report).locations.steps.map((step) => step.node),
+            [1, 2],
+        );
         assert.equal(summary(report).businessOutcome, "PASSED");
         assert.deepEqual(
             summary(report).steps.map((s) => s.status),
@@ -306,6 +324,22 @@ export async function exercise({
             assert.equal(summary(receipt).truncated, false);
         }
         assert.ok(rows.every((r) => r.outcome === "PASSED" && r.capacity === "RELEASED"));
+        const retryAttempt = (item, status) =>
+            call(
+                a,
+                base + "/attempts/" + item.attemptId + "/retry",
+                token,
+                { fencingToken: item.fencingToken },
+                status,
+            );
+        await retryAttempt(rows[0], 409);
+        assert.deepEqual((await call(b, path + "/" + scheduled.runId, token)).items, rows);
+        for (const host of [a, b]) {
+            const accepted = await call(host, path + "/" + scheduled.runId + "/archive", token, { confirm: true });
+            assert.equal(accepted.accepted, true);
+        }
+        await retryAttempt(rows[1], 409);
+        assert.deepEqual((await call(b, path + "/" + scheduled.runId, token)).items, rows);
         const lifecycle = ["identity", "fixture identity", "prepare", "page", "clicked", "fixture identity", "cleanup"];
         assert.deepEqual(fixture.hits, ["identity", "page", "clicked", ...lifecycle, ...lifecycle]);
         console.log("PASS independent fixture authorization, prepare, namespace and verified cleanup");
@@ -792,6 +826,51 @@ export async function exercise({
             "PASS console plan revision, device pinning, matrix preview, concurrent replay, reject, skip, queue and cancellation",
         );
         await live.verify(poll);
+        const manualConfig = { ...planConfig, name: "Manual retry " + randomUUID(), matrix: [entry] };
+        const manual = await call(a, create, token, manualConfig);
+        fixture.failReadOnce();
+        const target = await call(a, base + "/plans/trigger", token, {
+            planId: manual.planId,
+            revision: 1,
+            requestId: randomUUID(),
+        });
+        const terminal = () =>
+            poll(async () => {
+                const state = await read(target);
+                return state.state === "FINISHED" && state;
+            });
+        const initial = await terminal();
+        assert.ok(["FAILED", "ERROR"].includes(initial.outcome));
+        assert.equal(initial.items.length, 1);
+        const notices = () =>
+            call(
+                b,
+                "notifications?kinds=RUN_FINISHED&deliveryOrder=true&q=" + encodeURIComponent(manualConfig.name),
+                token,
+            );
+        const prior = await notices();
+        const [delivered] = prior.items;
+        assert.equal(delivered.runId, target.runId);
+        assert.equal(delivered.outcome, initial.outcome);
+        const gate = fixture.pauseNextPage();
+        try {
+            await retryAttempt(initial.items[0], 200);
+            await Promise.race([
+                gate.arrived.promise,
+                sleep(30000, undefined, { ref: false }).then(() => assert.fail("Retry did not reach the page")),
+            ]);
+            assert.equal((await read(target)).state, "RUNNING");
+            assert.equal((await notices()).total, 0);
+            await call(a, "notifications/" + delivered.id + "/read", token, {}, 404);
+        } finally {
+            gate.release.resolve();
+        }
+        assert.equal((await terminal()).outcome, "UNSTABLE");
+        const restored = await notices();
+        assert.equal(restored.items.length, 1);
+        assert.deepEqual(restored.items[0], { ...delivered, outcome: "UNSTABLE" });
+        assert.notEqual(restored.deliveryRevision, prior.deliveryRevision);
+        console.log("PASS manual retry hides the old completion and restores its original delivery");
         fixture.refuseCleanup();
         const failure = await call(b, path, token, {
             ...request,
@@ -814,6 +893,19 @@ export async function exercise({
         console.log(
             "PASS sequential editor plan revalidates pins, rejects unauthorized rows and deduplicates triggers",
         );
+        // Keep the protected attempts immutable. Subsequent database evidence tests
+        // need a separate attempt collected under the original workspace policy.
+        const restoredPolicy = await call(b, policy, token);
+        assert.equal(restoredPolicy.sensitive, true);
+        await update(a, policy, "PUT", { revision: restoredPolicy.revision, sensitive }, 200);
+        const ordinary = await call(b, path, token, { ...request, requestId: randomUUID() });
+        const ordinaryResult = await poll(async () => {
+            const { items } = await read(ordinary);
+            return items[0].phase === "CLOSED" && items[0];
+        });
+        assert.equal(ordinaryResult.outcome, "PASSED");
+        ordinaryAttempt = ordinaryResult.attemptId;
+        assert.ok(ordinaryAttempt);
     } finally {
         agent.kill("SIGTERM");
         const [code] = await exit;
@@ -821,9 +913,13 @@ export async function exercise({
             inspect(Buffer.concat(diagnostics));
             for (const file of await readdir(profile, { recursive: true, withFileTypes: true })) {
                 if (!file.isFile()) continue;
-                assert.ok(
-                    !["trace.zip", "video.webm", "screenshot.png", "downloads.tar", "test.mjs"].includes(file.name),
-                );
+                const ordinaryRoot = ordinaryAttempt && join(profile, "execution", "attempts", ordinaryAttempt);
+                if (!ordinaryRoot || !file.parentPath.startsWith(ordinaryRoot + sep)) {
+                    assert.ok(
+                        !["trace.zip", "video.webm", "screenshot.png", "downloads.tar", "test.mjs"].includes(file.name),
+                        "unexpected protected file " + file.name,
+                    );
+                }
                 inspect(await readFile(join(file.parentPath, file.name)));
             }
             assert.equal(code, 0, "Agent shutdown failed");
