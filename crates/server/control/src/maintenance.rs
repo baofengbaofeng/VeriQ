@@ -87,7 +87,11 @@ const INBOX_STREAM: &str =
     include_str!("../../../../database/mysql/migrations/0037_inbox_stream/up.sql");
 const ATTACHMENT_UPLOADS: &str =
     include_str!("../../../../database/mysql/migrations/0038_attachment_uploads/up.sql");
-const MIGRATIONS: [(i64, &str); 38] = [
+const OFFLINE_LIFECYCLE: &str =
+    include_str!("../../../../database/mysql/migrations/0039_offline_lifecycle/up.sql");
+const CLAIM_PROGRESS: &str =
+    include_str!("../../../../database/mysql/migrations/0040_claim_progress/up.sql");
+const MIGRATIONS: [(i64, &str); 40] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -126,6 +130,8 @@ const MIGRATIONS: [(i64, &str); 38] = [
     (36, ASSISTANT_FILES),
     (37, INBOX_STREAM),
     (38, ATTACHMENT_UPLOADS),
+    (39, OFFLINE_LIFECYCLE),
+    (40, CLAIM_PROGRESS),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -222,7 +228,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "90e6b553d05c494ff652c39d214693f5d433818fd98a0d276f764458ba5dcc6c",
+            == "87d56c94233075467cd416c1b80d9a4e89aa6a8634af0f98753d9fc268c10686",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

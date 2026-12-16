@@ -138,24 +138,24 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         .await
         .unwrap();
     let mut tx = sqlx::Connection::begin(&mut db).await.unwrap();
-    let (index, pools) = select_capacity(&mut tx, &d, &candidates)
-        .await
-        .unwrap()
-        .unwrap();
+    let Capacity::Available(index, pools) =
+        select_capacity(&mut tx, &d, &candidates).await.unwrap()
+    else {
+        panic!("an unrestricted job remains available");
+    };
     assert_eq!((index, pools.len()), (2, 5));
     hold_capacity(&mut tx, d.w, 10, &pools).await.unwrap();
-    let (index, pools) = select_capacity(&mut tx, &d, &candidates)
-        .await
-        .unwrap()
-        .unwrap();
+    let Capacity::Available(index, pools) =
+        select_capacity(&mut tx, &d, &candidates).await.unwrap()
+    else {
+        panic!("an unrestricted job remains available");
+    };
     assert_eq!((index, pools.len()), (3, 4));
     hold_capacity(&mut tx, d.w, 11, &pools).await.unwrap();
-    assert!(
-        select_capacity(&mut tx, &d, &candidates)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(matches!(
+        select_capacity(&mut tx, &d, &candidates).await.unwrap(),
+        Capacity::CommonLimit
+    ));
     let counts: (i64, i64) =
         sqlx::query_as("SELECT COUNT(*), CAST(SUM(occupied) AS SIGNED) FROM capacity_pools")
             .fetch_one(&mut *tx)
@@ -168,12 +168,12 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert!(
+    assert!(matches!(
         select_capacity(&mut tx, &d, &candidates[..3])
             .await
-            .unwrap()
-            .is_none()
-    );
+            .unwrap(),
+        Capacity::PageBlocked
+    ));
     release(&mut tx, 11).await.unwrap();
     for name in [
         "0:browser".into(),
@@ -186,12 +186,10 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
             .execute(&mut *tx)
             .await
             .unwrap();
-        assert!(
-            select_capacity(&mut tx, &d, &candidates)
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(matches!(
+            select_capacity(&mut tx, &d, &candidates).await.unwrap(),
+            Capacity::CommonLimit
+        ));
     }
     assert_eq!(
         query_scalar::<_, i64>("SELECT COUNT(*) FROM capacity_reservations WHERE state='RELEASED'")
@@ -248,4 +246,257 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
         ));
     }
     tx.rollback().await.unwrap();
+}
+
+async fn poll_claim(app: &App, db: &mut Db, d: &Device, key: &str) -> Result<Option<Value>> {
+    let body = serde_json::to_vec(&json!({
+        "requestId": key, "runtimeId": d.did, "sessionEpoch": d.epoch.to_string(), "availableSlots": 1,
+        "capabilities": {"os":"linux","arch":"x86_64","engineId":ENGINE,"headless":true,"isolation":"L2"}
+    })).unwrap();
+    let request = Request {
+        employee: None,
+        app,
+        rid: "claim test",
+        headers: &HeaderMap::new(),
+        body: &body,
+        query: "",
+        method: "POST",
+    };
+    let result = claim(db, &request, d).await?;
+    if result.status() == StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    assert_eq!(result.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(result.into_body(), 4096)
+        .await
+        .unwrap();
+    Ok(Some(serde_json::from_slice(&bytes).unwrap()))
+}
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Result<()> {
+    let url = std::env::var("VERIQ_TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("_test"));
+    let pool = MySqlPool::connect(&url).await?;
+    let app = App {
+        signing: None,
+        pools: None,
+        exporter: None,
+        oauth: None,
+        pool: pool.clone(),
+        store: storage::Store::Local(PathBuf::new()),
+        origin: String::new(),
+        hashers: Arc::new(tokio::sync::Semaphore::new(1)),
+    };
+    let mut seed = pool.begin().await?;
+    let w = query("INSERT INTO workspaces(public_id,name) VALUES(UUID(),'claim progress')")
+        .execute(&mut *seed)
+        .await?
+        .last_insert_id() as i64;
+    let owner =
+        query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')")
+            .execute(&mut *seed)
+            .await?
+            .last_insert_id() as i64;
+    query("INSERT INTO memberships(workspace_id,account_id,role) VALUES(?,?,'OWNER')")
+        .bind(w)
+        .bind(owner)
+        .execute(&mut *seed)
+        .await?;
+    let token = secret();
+    let runtime = query(
+        "INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled,quota)
+        VALUES(?,UUID(),'claim progress',?,?,1,2)",
+    )
+    .bind(w)
+    .bind(digest(&token))
+    .bind(ENGINE)
+    .execute(&mut *seed)
+    .await?
+    .last_insert_id() as i64;
+    query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(?,?,?,JSON_ARRAY())")
+        .bind(w).bind(runtime).bind(owner).execute(&mut *seed).await?;
+    let busy = id();
+    let busy_pool = format!("4:{busy}");
+    query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES(?,1,1)")
+        .bind(&busy_pool)
+        .execute(&mut *seed)
+        .await?;
+    // The first 200 jobs require one saturated resource. Only job 201
+    // can run, and only this device is enrolled in the workspace.
+    for (resource, count) in [(Some(&busy), 200), (None, 1)] {
+        let compilation = query(
+            "INSERT INTO compilations(
+            workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
+            VALUES(?,UUID(),'fixture','test',JSON_ARRAY(),60000,'PASSED',?,?)",
+        )
+        .bind(w)
+        .bind(ENGINE)
+        .bind(owner)
+        .execute(&mut *seed)
+        .await?
+        .last_insert_id();
+        let publication = query(
+            "INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,
+            script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by)
+            VALUES(?,UUID(),?,1,'fixture','test',?,JSON_OBJECT(),JSON_ARRAY(),?,60000,?,?)",
+        )
+        .bind(w)
+        .bind(compilation)
+        .bind(digest("test"))
+        .bind(resource)
+        .bind(ENGINE)
+        .bind(owner)
+        .execute(&mut *seed)
+        .await?
+        .last_insert_id();
+        let run = query(
+            "INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id,created_by)
+            VALUES(?,UUID(),UUID(),?,?,?)",
+        )
+        .bind(w)
+        .bind(digest("run"))
+        .bind(publication)
+        .bind(owner)
+        .execute(&mut *seed)
+        .await?
+        .last_insert_id();
+        let mut jobs = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) ",
+        );
+        jobs.push_values(0..count, |mut row, index| {
+            row.push_bind(w)
+                .push_bind(id())
+                .push_bind(run)
+                .push_bind(publication)
+                .push_bind(index)
+                .push("JSON_OBJECT()")
+                .push("'QUEUED'")
+                .push_bind(owner);
+        });
+        jobs.build().execute(&mut *seed).await?;
+    }
+    let ids: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id,public_id FROM jobs WHERE workspace_id=? ORDER BY id")
+            .bind(w)
+            .fetch_all(&mut *seed)
+            .await?;
+    seed.commit().await?;
+
+    let mut first = pool.begin().await?;
+    let device = presence(&app, &mut first, &token).await?;
+    let empty = id();
+    assert!(
+        poll_claim(&app, &mut first, &device, &empty)
+            .await?
+            .is_none()
+    );
+    // A second session can lock the very next page during this poll.
+    let mut other = pool.begin().await?;
+    query("SELECT id FROM jobs WHERE id=? FOR UPDATE NOWAIT")
+        .bind(ids[100].0)
+        .fetch_one(&mut *other)
+        .await?;
+    other.rollback().await?;
+    first.commit().await?;
+
+    // Replaying a committed 204 and rolling back a new poll must leave the
+    // next fresh request at the same position after the first hundred jobs.
+    let mut aborted = pool.begin().await?;
+    assert!(
+        poll_claim(&app, &mut aborted, &device, &empty)
+            .await?
+            .is_none()
+    );
+    assert!(
+        poll_claim(&app, &mut aborted, &device, &id())
+            .await?
+            .is_none()
+    );
+    // A different capability still starts at the head. A transaction
+    // owning the only free job must prevent any grant on this pass.
+    assert!(next_job(&mut aborted, &device, 1, false).await?.is_none());
+    let mut contender = pool.begin().await?;
+    query("SELECT id FROM jobs WHERE id=? FOR UPDATE NOWAIT")
+        .bind(ids[200].0)
+        .fetch_one(&mut *contender)
+        .await?;
+    query("SET innodb_lock_wait_timeout=1")
+        .execute(&mut *aborted)
+        .await?;
+    assert!(
+        poll_claim(&app, &mut aborted, &device, &id())
+            .await?
+            .is_none()
+    );
+    contender.rollback().await?;
+    aborted.rollback().await?;
+    let mut tx = pool.begin().await?;
+    assert!(poll_claim(&app, &mut tx, &device, &id()).await?.is_none());
+    let position: (i64, i64) =
+        sqlx::query_as("SELECT after_job,through_job FROM claim_progress WHERE runtime_id=?")
+            .bind(runtime)
+            .fetch_one(&mut *tx)
+            .await?;
+    assert_eq!(position, (ids[199].0, ids[200].0));
+
+    // New arrivals cannot extend the current pass. Its first free job
+    // should win once, then a freed earlier job gets the next turn.
+    query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by)
+        SELECT workspace_id,UUID(),run_id,publication_id,1,payload,'QUEUED',created_by FROM jobs WHERE id=?")
+        .bind(ids[200].0).execute(&mut *tx).await?;
+    let winning = id();
+    let free = poll_claim(&app, &mut tx, &device, &winning).await?.unwrap();
+    assert_eq!(free["jobId"], ids[200].1);
+    let replay = poll_claim(&app, &mut tx, &device, &winning).await?.unwrap();
+    assert_eq!(free["attemptId"], replay["attemptId"]);
+    assert_ne!(free["leaseToken"], replay["leaseToken"]);
+    query("UPDATE capacity_pools SET occupied=0 WHERE pool_key=?")
+        .bind(&busy_pool)
+        .execute(&mut *tx)
+        .await?;
+    let old = poll_claim(&app, &mut tx, &device, &id()).await?.unwrap();
+    assert_eq!(old["jobId"], ids[0].1);
+    assert!(poll_claim(&app, &mut tx, &device, &id()).await?.is_none());
+    let counts: (i64,i64) = sqlx::query_as(
+        "SELECT COUNT(DISTINCT attempt_id),COUNT(*) FROM capacity_reservations WHERE workspace_id=? AND state='HELD'",
+    ).bind(w).fetch_one(&mut *tx).await?;
+    assert_eq!(counts, (2, 9));
+    tx.rollback().await?;
+
+    let mut cleanup = pool.begin().await?;
+    for table in [
+        "claim_receipts",
+        "claim_progress",
+        "device_permissions",
+        "runtimes",
+        "jobs",
+        "runs",
+        "publications",
+        "compilations",
+        "memberships",
+    ] {
+        query(&format!("DELETE FROM {table} WHERE workspace_id=?"))
+            .bind(w)
+            .execute(&mut *cleanup)
+            .await?;
+    }
+    query("DELETE FROM capacity_pools WHERE pool_key IN (?,?,?,?)")
+        .bind(busy_pool)
+        .bind(format!("1:{w}"))
+        .bind(format!("2:{}", device.did))
+        .bind(format!("3:{w}:default"))
+        .execute(&mut *cleanup)
+        .await?;
+    query("DELETE FROM accounts WHERE id=?")
+        .bind(owner)
+        .execute(&mut *cleanup)
+        .await?;
+    query("DELETE FROM workspaces WHERE id=?")
+        .bind(w)
+        .execute(&mut *cleanup)
+        .await?;
+    cleanup.commit().await?;
+    Ok(())
 }

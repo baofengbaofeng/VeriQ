@@ -1,5 +1,6 @@
 //! Stop-bound evidence transfers. Serialize reservations on the attempt, never
 //! hold a database lock while touching storage, and reauthorize every commit.
+mod lifecycle;
 use super::*;
 use std::collections::BTreeMap;
 use tokio::sync::Semaphore;
@@ -147,8 +148,13 @@ impl Upload {
                 WHERE o.workspace_id=? AND o.runtime_id=? AND o.public_id=? AND f.digest=UNHEX(?)
                 AND o.deleted=0 AND p.deleted=0 AND dp.deleted=0 AND m.deleted=0 AND f.deleted=0
                 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
-                FOR UPDATE").bind(d.w).bind(d.pk).bind(receipt).bind(hash).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
-            return Self::decode(&row);
+                FOR UPDATE").bind(d.w).bind(d.pk).bind(receipt).bind(hash)
+                .fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+            let upload = Self::decode(&row)?;
+            if !upload.sealed && (!upload.chunks.is_empty() || r.method == "PUT") {
+                lifecycle::activity(db, &upload, &d, r.rid).await?;
+            }
+            return Ok(upload);
         }
         let a = runtime::attempt(
             db,
@@ -222,9 +228,14 @@ pub(super) async fn dispatch(r: &Request<'_>, target: Target<'_>, hash: &str) ->
         )?;
         return append(r, target, hash, offset, sum).await;
     }
+    checked(matches!(r.method, "GET" | "POST"), MISSING)?;
     checked(r.body.is_empty(), INVALID)?;
     let mut tx = r.app.pool.begin().await?;
     let upload = Upload::load(&mut tx, r, target, hash).await?;
+    checked(
+        r.method != "POST" || upload.offset == upload.total,
+        CONFLICT,
+    )?;
     tx.commit().await?;
     match r.method {
         "GET" => Ok(upload.status()),
@@ -253,6 +264,7 @@ async fn append(
     if let Some(reserved) = u.chunks.get(index) {
         checked(reserved == sum, CONFLICT)?;
         if offset < u.offset {
+            tx.commit().await?;
             return Ok(u.status());
         }
     } else {
@@ -269,10 +281,15 @@ async fn append(
     }
     tx.commit().await?;
     r.app.store.put(&u.key(index), r.body).await?;
+    if matches!(target, Target::Offline(_)) {
+        lifecycle::after_write(&r.app.pool, &u).await?;
+    }
     let mut tx = r.app.pool.begin().await?;
     let mut current = Upload::load(&mut tx, r, target, hash).await?;
     checked(
-        current.pk == u.pk && current.chunks.get(index) == Some(&u.chunks[index]),
+        current.pk == u.pk
+            && current.namespace == u.namespace
+            && current.chunks.get(index) == Some(&u.chunks[index]),
         CONFLICT,
     )?;
     if current.offset == offset {
@@ -323,12 +340,19 @@ async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Res
         let bytes = assemble(&r.app.store, &u, hash).await?;
         r.app.store.put(&key, &bytes).await?;
     }
+    if matches!(target, Target::Offline(_)) {
+        lifecycle::after_write(&r.app.pool, &u).await?;
+    }
     let mut tx = r.app.pool.begin().await?;
     let mut current = Upload::load(&mut tx, r, target, hash).await?;
-    checked(current.pk == u.pk && current.chunks == u.chunks, CONFLICT)?;
+    checked(
+        current.pk == u.pk && current.namespace == u.namespace && current.chunks == u.chunks,
+        CONFLICT,
+    )?;
     if !current.sealed
         && let Target::Offline(receipt) = target
     {
+        lifecycle::sealed(&mut tx, &u, receipt, r.rid).await?;
         query("UPDATE offline_uploads SET sealed=1,object_key=?,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?")
             .bind(&key).bind(u.pk).execute(&mut *tx).await?;
         audit(
@@ -372,8 +396,10 @@ async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Res
 // Retain the cursor and digests for retries. Only remove private staging
 // keys, and keep a retry deadline if the worker or the object store fails.
 pub(super) async fn cleanup(app: &App) -> Result<()> {
-    cleanup_one(app, false).await?;
-    cleanup_one(app, true).await
+    let attempts = cleanup_one(app, false).await;
+    let sealed = cleanup_one(app, true).await;
+    let interrupted = lifecycle::cleanup(app).await;
+    attempts.and(sealed).and(interrupted)
 }
 async fn cleanup_one(app: &App, offline: bool) -> Result<()> {
     let mut tx = app.pool.begin().await?;

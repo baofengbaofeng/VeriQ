@@ -64,13 +64,25 @@ impl Cursor {
         );
         Ok(())
     }
-    async fn record(&self, rt: &Runtime, a: &Assignment, hash: &str) -> Result<()> {
+    // Reclamation can restart an unsealed offline prefix. Only accept a verified
+    // prefix for the same pending report, never rewind an online or sealed file.
+    async fn record(
+        &self,
+        db: &sqlx::SqlitePool,
+        attempt: uuid::Uuid,
+        hash: &str,
+        receipt: Option<uuid::Uuid>,
+    ) -> Result<()> {
         let written=sqlx::query("INSERT INTO upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) VALUES(?,?,?,?,?,?)
            ON CONFLICT(attempt,sha256) DO UPDATE SET confirmed_bytes=excluded.confirmed_bytes, chunks=excluded.chunks,
            sealed=excluded.sealed,updated_at=CURRENT_TIMESTAMP WHERE size_bytes=excluded.size_bytes AND
-           confirmed_bytes<=excluded.confirmed_bytes AND sealed<=excluded.sealed")
-           .bind(a.attempt_id.to_string()).bind(hash).bind(self.size as i64).bind(self.offset as i64)
-           .bind(serde_json::to_string(&self.chunks)?).bind(self.complete).execute(&rt.db.0).await?;
+           sealed<=excluded.sealed AND (confirmed_bytes<=excluded.confirmed_bytes OR
+           (sealed=0 AND EXISTS(SELECT 1 FROM offline_queue o JOIN offline_receipts r ON r.attempt=o.attempt
+              WHERE o.attempt=upload_queue.attempt AND o.receipt IS NULL AND o.deleted=0 AND r.deleted=0
+                AND r.receipt=?)))")
+           .bind(attempt.to_string()).bind(hash).bind(self.size as i64).bind(self.offset as i64)
+           .bind(serde_json::to_string(&self.chunks)?).bind(self.complete).bind(receipt.map(|id|id.to_string()))
+           .execute(db).await?;
         ensure!(written.rows_affected() == 1, "upload cursor regressed");
         Ok(())
     }
@@ -97,7 +109,7 @@ pub(super) async fn transfer(
     let mut state = rt.api.transfer(a, hash, Operation::Query, receipt).await?;
     state.validate(file.size)?;
     if state.complete {
-        return state.record(rt, a, hash).await;
+        return state.record(&rt.db.0, a.attempt_id, hash, receipt).await;
     }
     let mut input = crate::executor::open(&dir.join("evidence").join(&file.name)).await?;
     ensure!(
@@ -143,7 +155,7 @@ pub(super) async fn transfer(
             );
         }
         if state.offset == end {
-            state.record(rt, a, hash).await?;
+            state.record(&rt.db.0, a.attempt_id, hash, receipt).await?;
         }
         offset = end;
     }
@@ -157,7 +169,7 @@ pub(super) async fn transfer(
         sealed.complete && sealed.chunks == sums,
         "evidence not sealed"
     );
-    sealed.record(rt, a, hash).await
+    sealed.record(&rt.db.0, a.attempt_id, hash, receipt).await
 }
 
 pub(super) async fn manifest(
@@ -180,6 +192,57 @@ pub(super) async fn manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn rewind_only_a_matching_pending_offline_receipt() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("profile");
+        let _guard = crate::profile::lock(&root)?;
+        let db = crate::journal::Journal::open(&root).await?.0;
+        let attempt = uuid::Uuid::new_v4();
+        let receipt = uuid::Uuid::new_v4();
+        let hash = "a".repeat(64);
+        sqlx::query(
+            "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started)
+            VALUES(1,?,'{}','CLOSED','now')",
+        )
+        .bind(attempt.to_string())
+        .execute(&db)
+        .await?;
+        sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES('package',?,'hash')")
+            .bind(attempt.to_string())
+            .execute(&db)
+            .await?;
+        sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+            .bind(attempt.to_string())
+            .bind(receipt.to_string())
+            .execute(&db)
+            .await?;
+        let mut cursor = Cursor {
+            size: CHUNK as u64 + 1,
+            offset: CHUNK as u64,
+            complete: false,
+            chunks: vec![hash.clone()],
+            chunk_size: CHUNK,
+        };
+        cursor.record(&db, attempt, &hash, Some(receipt)).await?;
+        cursor.chunks.clear();
+        cursor.offset = 0;
+        for invalid in [None, Some(uuid::Uuid::new_v4())] {
+            assert!(cursor.record(&db, attempt, &hash, invalid).await.is_err());
+        }
+        cursor.record(&db, attempt, &hash, Some(receipt)).await?;
+        sqlx::query("UPDATE upload_queue SET sealed=1,confirmed_bytes=size_bytes")
+            .execute(&db)
+            .await?;
+        assert!(
+            cursor
+                .record(&db, attempt, &hash, Some(receipt))
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
     #[test]
     fn refuse_incomplete_or_forged_acknowledgments() {
         let mut cursor = Cursor {

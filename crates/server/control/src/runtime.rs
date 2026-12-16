@@ -119,16 +119,22 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     tx.commit().await?;
     Ok(result)
 }
+enum Capacity {
+    CommonLimit,
+    PageBlocked,
+    Available(usize, Vec<i64>),
+}
+
 // All candidates share the first four limits. Acquire them once in canonical
 // order and retain the locks through the attempt, audit and receipt writes.
 async fn select_capacity(
     db: &mut Db,
     d: &Device,
     candidates: &[Option<String>],
-) -> Result<Option<(usize, Vec<i64>)>> {
+) -> Result<Capacity> {
     use std::collections::BTreeMap;
     if candidates.is_empty() {
-        return Ok(None);
+        return Ok(Capacity::PageBlocked);
     }
     let common = [
         (String::from("0:browser"), 4),
@@ -159,7 +165,7 @@ async fn select_capacity(
     .fetch_all(&mut *db)
     .await?;
     if pools.len() != common.len() {
-        return Ok(None);
+        return Ok(Capacity::CommonLimit);
     }
 
     // Nothing after the first unrestricted candidate can win. Lock the
@@ -206,9 +212,9 @@ async fn select_capacity(
             let Some(pk) = resources[key] else { continue };
             pools.push(pk);
         }
-        return Ok(Some((i, pools)));
+        return Ok(Capacity::Available(i, pools));
     }
-    Ok(None)
+    Ok(Capacity::PageBlocked)
 }
 
 async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Result<()> {
@@ -234,6 +240,166 @@ async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Resu
     insert.build().execute(&mut *db).await?;
     Ok(())
 }
+
+// The device row is already locked. Each capability combination advances
+// independently, and a replay bypasses this scan and leaves progress intact.
+async fn next_job(
+    db: &mut Db,
+    d: &Device,
+    level: i8,
+    editor: bool,
+) -> Result<Option<(MySqlRow, Vec<i64>)>> {
+    let previous: (i64, i64) = sqlx::query_as(
+        "SELECT after_job,through_job FROM claim_progress
+         WHERE workspace_id=? AND runtime_id=? AND isolation_level=? AND editor_enabled=?",
+    )
+    .bind(d.w)
+    .bind(d.pk)
+    .bind(level)
+    .bind(editor)
+    .fetch_optional(&mut *db)
+    .await?
+    .unwrap_or_default();
+
+    // A fixed upper bound guarantees a return to earlier jobs even while new
+    // jobs arrive. A disappeared tail simply ends this pass on an empty page.
+    let (after, mut through) = previous;
+    if through == 0 {
+        let Some(last) = query_scalar(
+            "SELECT id FROM jobs WHERE workspace_id=? AND state='QUEUED' ORDER BY id DESC LIMIT 1",
+        )
+        .bind(d.w)
+        .fetch_optional(&mut *db)
+        .await?
+        else {
+            return Ok(None);
+        };
+        through = last;
+    }
+
+    // Bound discovery before the permission joins. Only these primary keys
+    // can be locked, even if every candidate is ineligible or already locked.
+    let page: Vec<i64> = query_scalar(
+        "SELECT id FROM jobs WHERE workspace_id=? AND state='QUEUED' AND id>? AND id<=?
+         ORDER BY id LIMIT 100",
+    )
+    .bind(d.w)
+    .bind(after)
+    .bind(through)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut jobs = query(
+        "SELECT j.id,j.fence,COALESCE(p.resource_key,tr.resource_key) AS resource_key
+         FROM JSON_TABLE(?, '$[*]' COLUMNS(job_id BIGINT PATH '$')) AS page_ids
+         STRAIGHT_JOIN jobs j FORCE INDEX (PRIMARY) ON j.id=page_ids.job_id
+         LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
+         LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id
+             AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
+         WHERE j.workspace_id=? AND j.minimum_isolation<=? AND j.state='QUEUED'
+             AND COALESCE(p.engine,tr.engine)=? AND (p.deleted=0 OR (tr.runtime_id=? AND tr.cancelled=0))
+             AND NOT EXISTS(
+                 SELECT 1 FROM console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
+                     AND (route.cancelled=1 OR route.deleted=1 OR NOT JSON_CONTAINS(route.devices,JSON_QUOTE(?))
+                         OR EXISTS(
+                             SELECT 1 FROM console_triggers earlier JOIN jobs prev
+                                 ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
+                             WHERE earlier.workspace_id=route.workspace_id AND earlier.plan_id=route.plan_id
+                                 AND earlier.id<route.id AND prev.state NOT IN ('CLOSED','SKIPPED'))))
+             AND EXISTS (
+                 SELECT 1 FROM device_permissions dp
+                 LEFT JOIN execution_delegations gd ON gd.workspace_id=dp.workspace_id AND gd.run_id=j.run_id
+                 LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
+                 LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
+                 JOIN effective_memberships m ON m.workspace_id=dp.workspace_id
+                     AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0
+                     AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
+                     AND (j.debug=0 OR JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')))
+                     AND (gd.id IS NULL OR (
+                         gd.deleted=0 AND gt.deleted=0 AND gs.account_id=j.created_by AND gs.disabled=0 AND gs.deleted=0
+                         AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision
+                         AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
+                         AND EXISTS(
+                             SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0
+                                 AND NOT EXISTS(
+                                     SELECT 1 FROM account_security iss
+                                     WHERE iss.account_id=issuer.id AND iss.disabled=1))))
+                 JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(
+                     SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
+                 WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0 AND (?<3 OR dp.managed=1)
+                     AND NOT EXISTS(
+                         SELECT 1 FROM fixture_bindings f JOIN asset_versions sa
+                             ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
+                         JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
+                         WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id
+                             AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1))
+                     AND ((p.id IS NOT NULL AND COALESCE(JSON_CONTAINS(p.inventory,'true', '$.editor'),0)=0)
+                         OR (?=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
+                             SELECT 1 FROM execution_bindings b JOIN asset_versions s
+                                 ON s.workspace_id=b.workspace_id AND s.id=b.credential_version AND s.deleted=0
+                             JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id
+                                 AND adapter.id=b.adapter_version AND adapter.deleted=0
+                             WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0)))
+                     AND NOT EXISTS(
+                         SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id
+                             AND owner_sec.disabled=1)
+                     AND (dp.owner_id=u.id OR dp.workspace_access=1
+                         OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
+             AND NOT EXISTS (
+                 SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0
+                     AND NOT EXISTS(
+                         SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
+                         WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED'
+                             AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
+         ORDER BY j.id FOR UPDATE OF j SKIP LOCKED",
+    )
+    .bind(sqlx::types::Json(&page))
+    .bind(d.w)
+    .bind(level)
+    .bind(&d.engine)
+    .bind(d.pk)
+    .bind(&d.did)
+    .bind(d.pk)
+    .bind(level)
+    .bind(editor)
+    .fetch_all(&mut *db)
+    .await?;
+
+    // A common limit applies to the entire queue. Keep this page for the
+    // next poll with capacity. Otherwise advance past the winner or the
+    // entire blocked page, including jobs skipped because of concurrent locks.
+    let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
+    let (selected, visited) = match select_capacity(db, d, &candidates).await? {
+        Capacity::CommonLimit => return Ok(None),
+        Capacity::PageBlocked => (None, page.last().copied().unwrap_or(through)),
+        Capacity::Available(index, pools) => {
+            let job = jobs.swap_remove(index);
+            let visited = job.get::<i64, _>("id");
+            (Some((job, pools)), visited)
+        }
+    };
+    let next = if visited == through {
+        (0, 0)
+    } else {
+        (visited, through)
+    };
+    if next != previous {
+        query(
+            "INSERT INTO claim_progress(workspace_id,runtime_id,isolation_level,editor_enabled,after_job,through_job)
+             VALUES(?,?,?,?,?,?) AS progress
+             ON DUPLICATE KEY UPDATE after_job=progress.after_job,through_job=progress.through_job",
+        )
+        .bind(d.w)
+        .bind(d.pk)
+        .bind(level)
+        .bind(editor)
+        .bind(next.0)
+        .bind(next.1)
+        .execute(db)
+        .await?;
+    }
+    Ok(selected)
+}
+
 async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let c: Claim = parse(r.body)?;
     let request = c.request_id.to_string();
@@ -271,40 +437,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             && cap.headless,
         Fault(422, "INCOMPATIBLE_ENGINE"),
     )?;
-    let jobs=query("SELECT j.id,j.fence,COALESCE(p.resource_key,tr.resource_key) AS resource_key FROM jobs j LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
- WHERE j.workspace_id=? AND j.minimum_isolation<=? AND j.state='QUEUED' AND COALESCE(p.engine,tr.engine)=? AND (p.deleted=0 OR (tr.runtime_id=? AND tr.cancelled=0))
- AND NOT EXISTS(SELECT 1 FROM console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
-   AND (route.cancelled=1 OR route.deleted=1 OR NOT JSON_CONTAINS(route.devices,JSON_QUOTE(?))
-     OR EXISTS(SELECT 1 FROM console_triggers earlier JOIN jobs prev ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
-        WHERE earlier.workspace_id=route.workspace_id AND earlier.plan_id=route.plan_id AND earlier.id<route.id AND prev.state NOT IN ('CLOSED','SKIPPED'))))
- AND EXISTS (SELECT 1 FROM device_permissions dp
- LEFT JOIN execution_delegations gd ON gd.workspace_id=dp.workspace_id AND gd.run_id=j.run_id
- LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
- LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
- JOIN effective_memberships m ON m.workspace_id=dp.workspace_id AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) AND (j.debug=0 OR JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')))
- AND (gd.id IS NULL OR (gd.deleted=0 AND gt.deleted=0 AND gs.account_id=j.created_by AND gs.disabled=0 AND gs.deleted=0
-    AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
-    AND EXISTS(SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
-        SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1))))
- JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
- WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0 AND (?<3 OR dp.managed=1)
- AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
- JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
- WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1))
- AND ((p.id IS NOT NULL AND COALESCE(JSON_CONTAINS(p.inventory,'true', '$.editor'),0)=0) OR (?=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
- SELECT 1 FROM execution_bindings b JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version AND s.deleted=0
- JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version AND adapter.deleted=0
- WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0)))
- AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
- AND NOT EXISTS (
- SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0 AND NOT EXISTS(
- SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
- WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED' AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
- ORDER BY j.id LIMIT 100 FOR UPDATE OF j SKIP LOCKED").bind(d.w).bind(level).bind(&d.engine).bind(d.pk).bind(&d.did).bind(d.pk).bind(level).bind(cap.editor_protocol==Some(2)).fetch_all(&mut *db).await?;
     let mut granted = None;
-    let candidates: Vec<Option<String>> = jobs.iter().map(|j| j.get("resource_key")).collect();
-    if let Some((index, pools)) = select_capacity(db, d, &candidates).await? {
-        let j = &jobs[index];
+    if let Some((j, pools)) = next_job(db, d, level, cap.editor_protocol == Some(2)).await? {
         let job: i64 = j.get("id");
         let fence = j.get::<i64, _>("fence") + 1;
         query("UPDATE jobs SET state='CLAIMED',fence=? WHERE id=?")
