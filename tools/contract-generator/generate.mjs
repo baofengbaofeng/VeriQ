@@ -135,6 +135,19 @@ paths[api + "me"].get.parameters.push({
     description: "Restrict memberships to this workspace. An absent or revoked grant returns an empty array.",
     schema: { type: "string", format: "uuid" },
 });
+{
+    const stream = paths[api + "events"].get;
+    const schema = { type: "string", pattern: "^(v2[.][a-f0-9]{64}[.])?[0-9]{1,19}$" };
+    stream.parameters.push(
+        { name: "workspaceId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        { name: "after", in: "query", schema },
+        { name: "Last-Event-ID", in: "header", schema },
+    );
+    stream.description =
+        "Resume with the last event ID for this workspace and account. Last-Event-ID overrides after. " +
+        "Numeric cursors replay from the beginning to recover gaps. Deduplicate replays by the new event ID.";
+    stream.responses[200].content = { "text/event-stream": { schema: { type: "string" } } };
+}
 const report = paths[api + "reports/{id}"].get;
 report.parameters.push(
     { name: "after", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },

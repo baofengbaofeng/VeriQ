@@ -37,7 +37,7 @@ async function* events(res) {
             const frame = buffer.slice(0, index);
             buffer = buffer.slice(index + 2);
             if (frame.startsWith(":")) continue;
-            const id = /^id: *(\d+)$/m.exec(frame)?.[1];
+            const id = /^id: *(v2\.[a-f0-9]{64}\.\d+)$/m.exec(frame)?.[1];
             const payload = /^data: *(.*)$/m.exec(frame)?.[1];
             assert.ok(id && payload);
             const data = JSON.parse(payload);
@@ -53,25 +53,31 @@ async function disconnects() {
     assert.equal(response.status, 200);
     return Number((await response.text()).match(/^veriq_sse_disconnects_total (\d+)$/m)[1]);
 }
+const seq = (id) => BigInt(id.split(".")[2]);
 const before = await disconnects();
 const first = events(await open(a));
 const { value: checkpoint } = await first.next();
 const { value: inFlight } = await first.next();
-assert.ok(BigInt(inFlight.id) > BigInt(checkpoint.id));
+assert.ok(seq(inFlight.id) > seq(checkpoint.id));
 await first.return();
 const until = Date.now() + 10000;
 while ((await disconnects()) === before) {
     assert.ok(Date.now() < until, "SSE disconnect was not observed on the serving node");
     await new Promise((resolve) => setTimeout(resolve, 100));
 }
+for (const bad of ["v3.0", "v2." + "0".repeat(64) + ".1", checkpoint.id + "99999999"])
+    assert.equal((await open(b, bad)).status, 422);
+const legacy = events(await open(a, "10001"));
+assert.deepEqual((await legacy.next()).value, checkpoint);
+await legacy.return();
 const resumed = events(await open(b, checkpoint.id));
 assert.deepEqual((await resumed.next()).value, inFlight);
 await post("logout", {}, session.token);
-let cursor = BigInt(inFlight.id);
+let cursor = seq(inFlight.id);
 for await (const event of resumed) {
     // The last authorized batch may already be buffered at logout.
-    assert.ok(BigInt(event.id) > cursor);
-    cursor = BigInt(event.id);
+    assert.ok(seq(event.id) > cursor);
+    cursor = seq(event.id);
 }
 assert.equal((await open(a, cursor.toString())).status, 401);
 console.log("PASS SSE cross-process cursor replay, ordered delivery, scope and live revocation");

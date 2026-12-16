@@ -83,7 +83,9 @@ const WORKER_ISOLATION: &str =
     include_str!("../../../../database/mysql/migrations/0035_worker_isolation/up.sql");
 const ASSISTANT_FILES: &str =
     include_str!("../../../../database/mysql/migrations/0036_assistant_files/up.sql");
-const MIGRATIONS: [(i64, &str); 36] = [
+const INBOX_STREAM: &str =
+    include_str!("../../../../database/mysql/migrations/0037_inbox_stream/up.sql");
+const MIGRATIONS: [(i64, &str); 37] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -120,6 +122,7 @@ const MIGRATIONS: [(i64, &str); 36] = [
     (34, DRAFT_TRIALS),
     (35, WORKER_ISOLATION),
     (36, ASSISTANT_FILES),
+    (37, INBOX_STREAM),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
@@ -216,7 +219,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "e2d5eebe3bf00ee95071776231ed5749ae4069f876411ef50b949f5b264b66ac",
+            == "7d4123ae30cbaa0a79edfcb18b30490b7aa476f22802dabc3fcad78cf97a9719",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -489,6 +492,7 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
     let mut tx = app.pool.begin().await?;
     let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
     query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
+    sequence_inbox(&mut tx, row.get("event_id")).await?;
     query("UPDATE outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))
         .execute(&mut *tx)
@@ -645,4 +649,83 @@ mod tests {
             .await
             .unwrap();
     }
+}
+
+// Keep head locks until the enclosing delivery transaction commits. Each event has at
+// most one inbox entry per recipient. A retried delivery must not consume a sequence.
+async fn sequence_inbox(db: &mut Db, event: i64) -> anyhow::Result<()> {
+    query(
+        "INSERT INTO inbox_stream_heads(workspace_id,account_id,last_seq)
+        SELECT i.workspace_id,i.account_id,1 FROM inbox i
+        LEFT JOIN inbox_stream_items s ON s.inbox_id=i.id
+        WHERE i.event_id=? AND s.inbox_id IS NULL ORDER BY i.workspace_id,i.account_id
+        ON DUPLICATE KEY UPDATE last_seq=inbox_stream_heads.last_seq+1",
+    )
+    .bind(event)
+    .execute(&mut *db)
+    .await?;
+    query(
+        "INSERT INTO inbox_stream_items(workspace_id,account_id,seq,inbox_id)
+        SELECT i.workspace_id,i.account_id,h.last_seq,i.id FROM inbox i
+        JOIN inbox_stream_heads h USING(workspace_id,account_id)
+        LEFT JOIN inbox_stream_items s ON s.inbox_id=i.id
+        WHERE i.event_id=? AND s.inbox_id IS NULL",
+    )
+    .bind(event)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn stream_follows_commit_order_across_inverted_inbox_ids() -> anyhow::Result<()> {
+    let url = std::env::var("VERIQ_TEST_DATABASE_URL")?;
+    assert!(url.ends_with("_test"));
+    let pool = MySqlPool::connect(&url).await?;
+    let w = query("INSERT INTO workspaces(public_id,name) VALUES(UUID(),'stream')")
+        .execute(&pool)
+        .await?
+        .last_insert_id() as i64;
+    let u =
+        query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')")
+            .execute(&pool)
+            .await?
+            .last_insert_id() as i64;
+    async fn insert(db: &mut Db, w: i64, u: i64) -> anyhow::Result<i64> {
+        let e = query(
+            "INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key)
+            VALUES(UUID(),?,'test','complete',UUID(),UUID())",
+        )
+        .bind(w)
+        .execute(&mut *db)
+        .await?
+        .last_insert_id() as i64;
+        query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) VALUES(UUID(),?,?,?)")
+            .bind(w)
+            .bind(e)
+            .bind(u)
+            .execute(db)
+            .await?;
+        Ok(e)
+    }
+    let mut slow = pool.begin().await?;
+    let first = insert(&mut slow, w, u).await?;
+    let mut fast = pool.begin().await?;
+    let second = insert(&mut fast, w, u).await?;
+    sequence_inbox(&mut fast, second).await?;
+    fast.commit().await?;
+    sequence_inbox(&mut slow, first).await?;
+    sequence_inbox(&mut slow, first).await?;
+    slow.commit().await?;
+    let events: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT seq,event_id FROM inbox_stream_items s
+        JOIN inbox i ON i.id=s.inbox_id WHERE s.workspace_id=? AND s.account_id=? ORDER BY seq",
+    )
+    .bind(w)
+    .bind(u)
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(events, [(1, second), (2, first)]);
+    Ok(())
 }

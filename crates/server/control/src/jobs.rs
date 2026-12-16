@@ -221,6 +221,14 @@ pub(super) async fn report(
         json!({"attemptId":aid,"debug":row.get::<bool,_>("debug"),"jobId":row.get::<String,_>("job"),"runId":row.get::<String,_>("run"),"publicationId":row.get::<String,_>("publication"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"capacity":row.get::<String,_>("capacity"),"evidence":row.get::<String,_>("evidence"),"manifest":row.get::<Option<Value>,_>("manifest"),"proof":row.get::<Option<Value>,_>("proof"),"receipt":row.get::<Option<String>,_>("receipt"),"events":events,"eventCount":count,"nextCursor":next,"hasMore":next<count,"artifacts":artifacts,"datasetReads":reads}),
     ))
 }
+fn stream_number(s: &str) -> Result<i64> {
+    checked(
+        s.len() <= 19 && s.bytes().all(|c| c.is_ascii_digit()),
+        INVALID,
+    )?;
+    s.parse().map_err(|_| INVALID)
+}
+
 pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -229,19 +237,33 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
         after: Option<String>,
     }
     let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
-    let mut cursor: i64 = header(r.headers, "last-event-id")
+    let resume = header(r.headers, "last-event-id")
         .or(f.after.as_deref())
-        .unwrap_or("0")
-        .parse()
-        .map_err(|_| INVALID)?;
-    checked(cursor >= 0, INVALID)?;
+        .unwrap_or("0");
     let app = r.app.clone();
     let headers = r.headers.clone();
     let wid = f.workspace_id.to_string();
     checked(r.scope().is_none_or(|s| s == wid), FORBIDDEN)?;
     let mut tx = app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
-    auth::access(&mut tx, uid, &wid).await?;
+    let grant = auth::access(&mut tx, uid, &wid).await?;
+    let prefix = format!("v2.{:x}.", Sha256::digest(format!("{wid}/{uid}")));
+    let mut cursor = if let Some(seq) = resume.strip_prefix(&prefix) {
+        let seq = stream_number(seq)?;
+        let head: Option<i64> = query_scalar(
+            "SELECT last_seq FROM inbox_stream_heads WHERE workspace_id=? AND account_id=?",
+        )
+        .bind(grant.w)
+        .bind(uid)
+        .fetch_optional(&mut *tx)
+        .await?;
+        checked(seq <= head.unwrap_or(0), INVALID)?;
+        seq
+    } else {
+        // Numeric cursors tracked allocation order and cannot prove a contiguous prefix.
+        stream_number(resume)?;
+        0
+    };
     tx.commit().await?;
     let stream = async_stream::stream! {
     let stream_lifetime=crate::traffic::Stream::open();
@@ -253,14 +275,17 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     let current=auth::actor(&mut tx,&request).await?;
     checked(uid==current,FORBIDDEN)?;
     let a=auth::access(&mut tx,uid,&wid).await?;
-    let events=query("SELECT i.id,e.operation,e.target FROM inbox i JOIN audit_events e ON i.event_id=e.id WHERE i.workspace_id=? AND i.account_id=? AND i.deleted=0 AND i.id>? ORDER BY i.id LIMIT 50").bind(a.w).bind(uid).bind(cursor).fetch_all(&mut *tx).await?;
+    let events=query("SELECT s.seq,e.operation,e.target FROM inbox_stream_items s
+        JOIN inbox i ON i.id=s.inbox_id AND i.workspace_id=s.workspace_id AND i.account_id=s.account_id
+        JOIN audit_events e ON i.event_id=e.id
+        WHERE s.workspace_id=? AND s.account_id=? AND i.deleted=0 AND s.seq>? ORDER BY s.seq LIMIT 50").bind(a.w).bind(uid).bind(cursor).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(events)
     }.await;
     let Ok(events)=result else{break};
     for row in events{
-    cursor=row.get("id");
-    yield Ok::<_,std::convert::Infallible>(Event::default().id(cursor.to_string()).data(json!({"operation":row.get::<String,_>("operation"),"target":row.get::<String,_>("target")}).to_string()));
+    cursor=row.get("seq");
+    yield Ok::<_,std::convert::Infallible>(Event::default().id(format!("{prefix}{cursor}")).data(json!({"operation":row.get::<String,_>("operation"),"target":row.get::<String,_>("target")}).to_string()));
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
     }

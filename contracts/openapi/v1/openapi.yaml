@@ -679,10 +679,43 @@
             "cookie": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(v2[.][a-f0-9]{64}[.])?[0-9]{1,19}$"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "pattern": "^(v2[.][a-f0-9]{64}[.])?[0-9]{1,19}$"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -694,7 +727,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Resume with the last event ID for this workspace and account. Last-Event-ID overrides after. Numeric cursors replay from the beginning to recover gaps. Deduplicate replays by the new event ID."
       }
     },
     "/api/v1/reports/{id}": {
