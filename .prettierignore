@@ -2,6 +2,3 @@
 # check verifies every byte, so Prettier must not reformat them.
 packages/contracts/src/api.generated.ts
 packages/contracts/src/types.generated.ts
-
-# Historical migration snapshots are frozen by the Python migration definitions; keep the checked-out
-# bytes and the independent structure check.

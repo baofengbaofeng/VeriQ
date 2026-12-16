@@ -1,2 +1,2 @@
-/target
-/gen
+# Tauri generates platform-specific schemas here. Cargo targets are ignored at the repository root.
+/gen/
