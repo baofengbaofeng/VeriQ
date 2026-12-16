@@ -43,6 +43,50 @@
       "artifact_sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0",
       "exit_code": 0,
       "evidence": "tests/acceptance/rust/archive-verification.txt"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "cli",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "81d566ffa18199cb2af699a1f13e3f8216f803457ca39246096fd2d263b5528d",
+      "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
+      "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
+      "exit_code": 0,
+      "evidence": "tests/acceptance/rust/installation-verification.txt"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "desktop",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "0a9bc1a7e798a189b9255a0134a37ed92655abc61132067cf24600fb1139f3ee",
+      "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
+      "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
+      "exit_code": 0,
+      "evidence": "tests/acceptance/rust/installation-verification.txt"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "runtime",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "fb407d30b2d94bc951a2477ee4f25d76dac59dae27e74ea01c1958869af0cee7",
+      "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
+      "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
+      "exit_code": 0,
+      "evidence": "tests/acceptance/rust/installation-verification.txt"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "server",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0",
+      "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
+      "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
+      "exit_code": 0,
+      "evidence": "tests/acceptance/rust/installation-verification.txt"
     }
   ]
 }

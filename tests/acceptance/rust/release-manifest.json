@@ -1,7 +1,7 @@
 {
   "kb_commit": "4620ccdb312c79357f4e55eee9815d0f8ca1eb96",
   "source_commit": "06c423907126ca570410095584cb85b02bdbc49b",
-  "scope": "Development package identity only. Verification of existing Linux archives, not a reproducibility or production signing claim. Archive file names, test public key fingerprint and dependency locks are in candidate.json.",
+  "scope": "Linux x64 development archive identity and installation smoke tests. All four products share one integration run under Xvfb and a fresh MySQL schema. No production signing or reproducibility claim.",
   "release": "BLOCKED",
   "buildInputs": {
     "functionalBase": "85b9b9f7242b72b36ca015b23169a9831dfca3b3",
@@ -36,7 +36,9 @@
         "RUSTSEC-2026-0555"
       ]
     },
-    "nativeOfflineHelp": "WebKitGTK under Xvfb loaded packaged index, JS, stylesheet, catalog and nested settings article in a test-only WebView build."
+    "nativeOfflineHelp": "WebKitGTK under Xvfb loaded packaged index, JS, stylesheet, catalog and nested settings article in a test-only WebView build.",
+    "knowledgeCI": 49693461749,
+    "installation": "distribution/smoke-linux.sh with disposable MySQL 8.4, D-Bus, Xvfb and WebKitGTK. The active installation resisted removal. CLI queried the enrolled Agent. The Desktop opened its X11 window. All four uninstalls preserved operator data."
   },
   "limits": [
     "Playwright includes its upstream electron/loader.js adapter. No Electron runtime, Python distribution or node-gyp dependency in the four inventories.",
@@ -72,6 +74,34 @@
       "platform": "linux-x64",
       "check": "server",
       "command": "node tests/acceptance/rust/candidate.mjs \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "cli",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "81d566ffa18199cb2af699a1f13e3f8216f803457ca39246096fd2d263b5528d"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "desktop",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "0a9bc1a7e798a189b9255a0134a37ed92655abc61132067cf24600fb1139f3ee"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "runtime",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
+      "artifact_sha256": "fb407d30b2d94bc951a2477ee4f25d76dac59dae27e74ea01c1958869af0cee7"
+    },
+    {
+      "gate": "installation-smoke",
+      "platform": "linux-x64",
+      "check": "server",
+      "command": "dbus-run-session -- distribution/smoke-linux.sh \"$PACKAGES\" \"$TEST_PUBLIC_KEY\"",
       "artifact_sha256": "d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0"
     }
   ]
