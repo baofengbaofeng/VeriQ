@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * This file arms network exchange observers: matches requests and responses by rule and extracts assertable data:
  * removes all listeners when the step ends, so callers can understand the network path.
@@ -222,7 +223,7 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
         if (disposed || (fixedEnd !== undefined && Date.now() > fixedEnd)) return;
         if (
             url.origin !== new URL(ctx.apiBaseURL).origin ||
-            !ctx.allowedOrigins.includes(url.origin) ||
+            !isAllowedOrigin(ctx.allowedOrigins, url.origin) ||
             data.method !== spec.method ||
             url.pathname !== spec.path
         )

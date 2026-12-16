@@ -103,7 +103,7 @@ async fn project(
         WHERE e.workspace_id=? AND e.deleted=0 AND source.deleted=0 AND target.deleted=0),
         candidates AS (
         SELECT r.id,r.public_id,r.resource_key,r.kind,r.name,r.created_at,
-        IF(r.archived=1,'ARCHIVED',IF(p.id IS NULL,'DRAFT','PUBLISHED')) AS state,d.created_at AS draft_at,d.id AS draft_id,
+        IF(r.archived=1,'ARCHIVED',IF(p.id IS NULL,'DRAFT','PUBLISHED')) AS state,d.created_at AS draft_at,d.id AS draft_id,d.revision AS draft_revision,
         p.version_no AS published_version,p.public_id AS latest_id,p.created_at AS published_at,q.draft_id AS published_draft
         FROM authoring_resources r JOIN authoring_drafts d ON d.workspace_id=r.workspace_id AND d.resource_id=r.id
         AND d.revision=(SELECT MAX(v.revision) FROM authoring_drafts v WHERE v.workspace_id=r.workspace_id AND v.resource_id=r.id AND v.deleted=0)
@@ -112,7 +112,7 @@ async fn project(
         LEFT JOIN draft_validations q ON q.workspace_id=r.workspace_id AND q.id=p.validation_id
         WHERE r.workspace_id=? AND r.deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM refs WHERE consumer=r.id AND target=?))
         AND (? IS NULL OR r.public_id=?) AND (? IS NULL OR r.kind=?)
-        AND (? IS NULL OR FIND_IN_SET(r.kind,?)=0) AND (? IS NULL OR r.resource_key=?)
+        AND (? IS NULL OR FIND_IN_SET(r.kind,?)=0) AND (? IS NULL OR UPPER(r.resource_key)=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',r.resource_key,r.name)))>0),
         matches AS (SELECT * FROM candidates WHERE (? IS NULL OR state=?) AND (? IS NULL OR state<>?)),
         chosen AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT ? OFFSET ?)
@@ -135,12 +135,14 @@ async fn project(
             continue;
         };
         let kind: String = row.try_get("kind")?;
-        let mut item = json!({"id":public,"workspaceId":wid,"kind":kind,"key":row.try_get::<String,_>("resource_key")?,
+        let mut item = json!({"id":public,"workspaceId":wid,"kind":kind,"key":row.try_get::<String,_>("resource_key")?.to_ascii_uppercase(),
             "name":row.try_get::<String,_>("name")?,"status":row.try_get::<String,_>("state")?});
         let time = timestamp(row.try_get("draft_at")?);
         let data: Value = row.try_get("summary")?;
-        let modified =
-            row.try_get::<Option<i64>, _>("published_draft")? != Some(row.try_get("draft_id")?);
+        let modified = match row.try_get::<Option<i64>, _>("published_draft")? {
+            Some(id) => id != row.try_get::<i64, _>("draft_id")?,
+            None => row.try_get::<i64, _>("draft_revision")? > 1,
+        };
         match kind.as_str() {
             "CASE" => {
                 item["caseSummary"] = json!({"draftStepCount":data["steps"],"draftUpdatedAt":time,"hasUnpublishedChanges":modified})

@@ -37,6 +37,7 @@ import { SourceEditor, SourceDiff } from "../../components/SourceEditor";
 import { FormDialog } from "../../components/FormDialog";
 import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { useEditorTranslationOptions } from "./i18n";
+import { sameDocument } from "./same-document";
 import type { EditorValues, VersionOption } from "./fields";
 import "./resources.css";
 import "./resource-console.css";
@@ -226,12 +227,10 @@ function ScopedResourceEditor({
         setReceiptError(null);
         return generation;
     };
-    const savedSerialized = useMemo(
-        () => (saved.content === initial.content ? initialText : pretty(saved.content)),
-        [saved.content, initial.content, initialText],
-    );
+    // MySQL and the API may reorder object keys on a successful write. Compare
+    // JSON values with the editor contract, preserving array order and scalar types.
+    const dirty = useMemo(() => !sameDocument(content, saved.content), [content, saved.content]);
     const jsonDirty = buffer !== jsonBaseline,
-        dirty = serialized !== savedSerialized,
         writable = !adapter.readOnly && resource.status !== "ARCHIVED" && editableRole(workspace, resource.kind);
     const canPublish = writable && hasWorkspacePermission(workspace, "publish");
     const publicationState = useRef({ canPublish, draft: saved, clean: !dirty && !jsonDirty });
@@ -244,7 +243,7 @@ function ScopedResourceEditor({
         if (!waiting) return;
         if (!canPublish) waiting.reject(new Error(t("readonly")));
         else if (!clean || saved.revision !== waiting.revision || saved.documentHash !== waiting.documentHash) {
-            waiting.reject(new ApiError("STALE_REVISION", "Draft changed before publication", 409, ""));
+            waiting.reject(new ApiError("STALE_REVISION", "STALE_REVISION", 409, ""));
         }
     }, [canPublish, saved, dirty, jsonDirty, t]);
     const jobId = validation?.jobId ?? "";
@@ -455,7 +454,11 @@ function ScopedResourceEditor({
                 if (signal.aborted) return;
                 let message = requestErrorMessage(e);
                 if (!feedback) showFailure(message);
-                if (e instanceof ApiError && e.status === 409 && e.code === "STALE_REVISION") {
+                if (
+                    e instanceof ApiError &&
+                    e.status === 409 &&
+                    ["STALE_REVISION", "REVISION_CONFLICT"].includes(e.code)
+                ) {
                     try {
                         const remote = await adapter.draft(resource.id, signal);
                         if (!signal.aborted) setConflict(remote);
@@ -739,7 +742,7 @@ function ScopedResourceEditor({
         const preview = await adapter.preview(resource.id, request);
         request.throwIfAborted();
         if (preview.revision !== saved.revision || preview.documentHash !== saved.documentHash)
-            throw new ApiError("STALE_REVISION", "Draft changed before validation", 409, "");
+            throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
         const queued = await adapter.validate(
             resource.id,
             { revision: saved.revision, sourceHash: preview.sourceHash },
@@ -793,7 +796,7 @@ function ScopedResourceEditor({
                 latest.sourceHash !== validated.sourceHash ||
                 latest.engineVersion !== validated.engineVersion
             ) {
-                throw new ApiError("STALE_REVISION", "Draft changed before publication", 409, "");
+                throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
             }
             return validated;
         } finally {
@@ -831,7 +834,7 @@ function ScopedResourceEditor({
                         state.draft.revision !== saved.revision ||
                         state.draft.documentHash !== saved.documentHash
                     ) {
-                        throw new ApiError("STALE_REVISION", "Draft changed before publication", 409, "");
+                        throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
                     }
                 }
                 const version = await adapter.publish(

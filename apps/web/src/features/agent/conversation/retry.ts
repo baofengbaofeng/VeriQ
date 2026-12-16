@@ -88,6 +88,7 @@ export async function agentSubmission(
         expectedProposalId?: string;
         attachments?: AttachmentReference<AgentSchemas["AgentAttachmentUpload"]>[];
         context?: AgentContext | null;
+        skillVersionIds?: string[];
         requirementAttachmentIds?: string[];
         delegationMode?: Exclude<AgentSchemas["AgentDelegationMode"], "AUTO">;
     },
@@ -107,7 +108,13 @@ export async function agentSubmission(
                 ? JSON.stringify([text, materials])
                 : text;
     const references = intent.requirementAttachmentIds;
-    const encoded = new TextEncoder().encode(references ? JSON.stringify([body, references]) : body);
+    const encoded = new TextEncoder().encode(
+        intent.skillVersionIds
+            ? JSON.stringify([body, references, intent.skillVersionIds])
+            : references
+              ? JSON.stringify([body, references])
+              : body,
+    );
     const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", encoded));
     const hash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const digest = intent.delegationMode ? `${hash}:${intent.delegationMode}` : hash;
@@ -127,6 +134,7 @@ export async function agentSubmission(
         ...(target ? { expectedProposalId: target } : {}),
         ...(attachments ? { attachments } : {}),
         ...(domain ? { domain } : {}),
+        ...(intent.skillVersionIds ? { skillVersionIds: intent.skillVersionIds } : {}),
         ...(references ? { requirementAttachmentIds: references } : {}),
         ...(requirementDocumentId ? { requirementDocumentId } : {}),
         ...(runId ? { runId } : {}),

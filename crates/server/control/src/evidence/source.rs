@@ -189,7 +189,7 @@ fn logs(
     )
 }
 
-async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value> {
+pub(super) async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value> {
     verify_commit(&batch(dir, commit).await?, commit, target)
 }
 mod repair;

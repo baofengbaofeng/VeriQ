@@ -95,6 +95,19 @@ pub async fn execute(
             cmd.env(key, value);
         }
     }
+    cmd.env("VERIQ_HEADLESS", if rt.headless { "1" } else { "0" });
+    if !rt.headless {
+        for key in [
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XDG_RUNTIME_DIR",
+            "XAUTHORITY",
+        ] {
+            if let Some(value) = env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+    }
     sandbox_env(&mut cmd);
     // Never kill the subreaper on drop. Closing stdin signals it to drain first.
     let mut child = cmd.spawn()?;

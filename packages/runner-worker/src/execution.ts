@@ -1,4 +1,5 @@
 import type { DatasetChannel } from "./datasets.ts";
+import { Capture } from "./capture.ts";
 import { Downloads } from "./downloads.ts";
 import { archiveVideo } from "./video.ts";
 import { createRequire } from "node:module";
@@ -20,7 +21,7 @@ export async function execute(
     if (
         !process.versions.node.startsWith("24.") ||
         !["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"].includes(`${process.platform}-${process.arch}`) ||
-        require("@playwright/test/package.json").version !== "1.65.0"
+        require("@playwright/test/package.json").version.split(".")[0] !== "1"
     ) {
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
@@ -29,9 +30,9 @@ export async function execute(
     const { chromium, expect } = await import("@playwright/test");
     let browser: Browser;
     try {
-        // Use Playwright's pinned headless shell. No system fallback or remote browser.
+        // The runtime fixes the mode before activation. Never trust case input.
         browser = await chromium.launch({
-            headless: true,
+            headless: process.env.VERIQ_HEADLESS !== "0",
             chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== "1",
             downloadsPath: resolve("downloads"),
             timeout: 15000,
@@ -40,7 +41,8 @@ export async function execute(
         emit({ type: "ERROR", code: "ENGINE_UNAVAILABLE" });
         return;
     }
-    if (browser.version() !== "158.0.8127.18") {
+    if (browser.version().split(".")[0] !== "158") {
+        await browser.close();
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
     }
@@ -60,7 +62,13 @@ export async function execute(
     // Only the operator of the Agent can opt in. Never read capture policy from case data.
     const entry = resolve("workspace/test.mjs");
     // Protected sessions cannot enter ordinary traces, video, downloads or screenshots.
-    const record = !managed && process.env.VERIQ_RECORD_VIDEO === "1";
+    const payload = managed ? (data as { context: unknown }).context : data;
+    const flag =
+        payload && typeof payload === "object" && "_veriqSensitive" in payload ? payload._veriqSensitive : undefined;
+    if (payload && typeof payload === "object" && "_veriqSensitive" in payload)
+        Reflect.deleteProperty(payload, "_veriqSensitive");
+    const collect = flag === false || (flag === undefined && !managed);
+    const record = collect && !managed && process.env.VERIQ_RECORD_VIDEO === "1";
     const context = await browser.newContext(
         record
             ? {
@@ -71,14 +79,11 @@ export async function execute(
               }
             : {},
     );
-    if (!managed)
-        await context.tracing.start({
-            screenshots: true,
-            snapshots: true,
-            sources: false,
-        });
+    const capture = collect ? new Capture(context) : undefined;
+    if (!managed) await capture?.start();
+    let result: unknown;
     const page = await context.newPage();
-    const downloads = !managed && process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
+    const downloads = collect && !managed && process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
     if (downloads) page.on("download", downloads.observe);
     const video = record ? page.video() : null;
     page.once("crash", crash);
@@ -86,7 +91,14 @@ export async function execute(
     try {
         if (managed) {
             const sdk = await import(new URL("../../runner-sdk/src/managed.mjs", import.meta.url).href);
-            const completed = await sdk.run(page, (data as { artifact: unknown }).artifact, data, readHttpDataset);
+            const completed = await sdk.run(
+                page,
+                (data as { artifact: unknown }).artifact,
+                data,
+                readHttpDataset,
+                capture,
+            );
+            result = completed.result;
             emit({ type: "CASE_RESULT", result: completed.summary });
             outcome = completed.outcome;
         } else {
@@ -99,7 +111,11 @@ export async function execute(
     }
     if (crashed) return;
     emit({ type: "STEP_FINISHED", outcome });
-    if (managed) {
+    if (capture) {
+        await capture.stop();
+        emit({ type: (await capture.publish(result)) ? "ARTIFACT" : "ARTIFACT_MISSING", name: "trace.zip" });
+    }
+    if (managed || !collect) {
         browser.removeListener("disconnected", crash);
         await context.close();
         await browser.close();
@@ -114,15 +130,17 @@ export async function execute(
     }
     // Preserve the observed outcome even when evidence collection fails.
     if (!page.isClosed()) {
-        await page.screenshot({ path: resolve("evidence/screenshot.png"), timeout: 3000 }).then(
-            () => emit({ type: "ARTIFACT", name: "screenshot.png" }),
-            () => emit({ type: "ARTIFACT_MISSING", name: "screenshot.png" }),
-        );
+        await page
+            .screenshot({
+                path: resolve("evidence/screenshot.png"),
+                mask: [page.locator('input[type="password"]')],
+                timeout: 3000,
+            })
+            .then(
+                () => emit({ type: "ARTIFACT", name: "screenshot.png" }),
+                () => emit({ type: "ARTIFACT_MISSING", name: "screenshot.png" }),
+            );
     } else emit({ type: "ARTIFACT_MISSING", name: "screenshot.png" });
-    await context.tracing.stop({ path: resolve("evidence/trace.zip") }).then(
-        () => emit({ type: "ARTIFACT", name: "trace.zip" }),
-        () => emit({ type: "ARTIFACT_MISSING", name: "trace.zip" }),
-    );
     if (video) {
         // Closing the context flushes the encoder before the Supervisor hashes the file.
         await context

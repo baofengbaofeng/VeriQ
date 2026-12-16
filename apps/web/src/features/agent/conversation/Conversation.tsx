@@ -1,3 +1,4 @@
+import { SkillPicker } from "../AgentPreferences";
 import { requirePresent } from "@veriq/contracts/required";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
@@ -219,6 +220,7 @@ function Thread({
     const recordAudit = useUiAudit();
     const presentation = useContext(AgentConversationPresentation);
     const { Frame = KeepElement, Viewport = KeepElement } = presentation ?? {};
+    const [skills, setSkills] = useState<string[]>();
     const [text, setText] = useState(() => draftState?.draft?.text ?? initialMessage);
     const [editedContext, setEditedContext] = useState(() => draftState?.draft?.editedContext);
     const draftContext = editedContext === undefined ? context : editedContext;
@@ -565,6 +567,7 @@ function Thread({
                 {
                     ...opts,
                     attachments,
+                    skillVersionIds: opts.confirmation ? undefined : skills,
                     requirementAttachmentIds:
                         !opts.confirmation && messageContext?.requirementDocumentId
                             ? requirementAttachmentIds
@@ -1320,6 +1323,15 @@ function Thread({
                         {messages}
                     </section>
                 </Viewport>
+                {execute && plan && (
+                    <SkillPicker
+                        workspace={workspace.id}
+                        text={text}
+                        selected={skills}
+                        change={setSkills}
+                        onText={setText}
+                    />
+                )}
                 {execute && (plan || canStageDraft || initialSourceAttachments !== undefined || canReviewProposal) && (
                     <AgentComposer
                         onSend={send}

@@ -94,7 +94,8 @@ const en = {
     requestLimit: "Maximum request USD",
     providerNameHint: "Use a name that identifies this configuration in the provider list.",
     adapterHint: "Choose the API protocol your provider supports.",
-    endpointHint: "Include the provider API's version path if needed.",
+    endpointHint:
+        "Enter any provider base URL, including the version path if needed. HTTP sends keys and model data in plain text. Use HTTPS on untrusted networks.",
     modelHint: "Enter the model ID supplied by your provider.",
     monthlyHint: "Limit this provider's monthly spending in the workspace.",
     inputRateHint: "Used to estimate the cost of tokens sent to the model.",
@@ -268,7 +269,8 @@ const zh: typeof en = {
     requestLimit: "单次预算 USD",
     providerNameHint: "用便于在提供方列表中识别此配置的名称。",
     adapterHint: "选择提供方 API 支持的协议。",
-    endpointHint: "按需包含提供方 API 的版本路径。",
+    endpointHint:
+        "可填任意提供方的服务地址，按需包含版本路径。HTTP 会明文传输密钥和模型数据，请在不可信网络中使用 HTTPS。",
     modelHint: "填写提供方指定的模型 ID。",
     monthlyHint: "限制此提供方在工作区内的每月支出。",
     inputRateHint: "用于估算发送给模型的 Token 费用。",

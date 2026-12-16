@@ -82,7 +82,11 @@ artifacts() {
     sql "SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM artifacts
         WHERE deleted=0 UNION ALL
         SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM offline_uploads
-        WHERE deleted=0 AND sealed=1 ORDER BY object_key"
+        WHERE deleted=0 AND sealed=1 UNION ALL
+        SELECT CONCAT('veriq/skills/',public_id,'/package'),
+               CAST(JSON_UNQUOTE(JSON_EXTRACT(manifest,'$.packageBytes')) AS UNSIGNED),
+               LOWER(HEX(content_hash)) FROM skill_versions
+        WHERE storage_kind='S3' ORDER BY object_key"
 }
 
 verify_object() {

@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * This file provides business authentication fixture helpers: assembles authorization headers and completes login
  * verification of a pinned identity on the page or request, dedicated to the auth path (CANCELLED).
@@ -159,7 +160,7 @@ export async function authenticateBusiness(
             route = async (r) => {
                 try {
                     const url = r.request().url();
-                    if (!context.execution.environment.allowedOrigins.includes(new URL(url).origin)) {
+                    if (!isAllowedOrigin(context.execution.environment.allowedOrigins, new URL(url).origin)) {
                         await r.abort();
                         return;
                     }

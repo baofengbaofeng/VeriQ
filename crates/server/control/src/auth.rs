@@ -44,6 +44,13 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
     let inserted=query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM accounts WHERE deleted=0 AND id=? AND password_hash=? AND NOT EXISTS (SELECT 1 FROM account_security sec WHERE sec.account_id=accounts.id AND sec.disabled=1)")
  .bind(digest(&token)).bind(web.then(||digest(&csrf))).bind(uid).bind(row.get::<String,_>("password_hash")).execute(&mut *tx).await?;
     checked(inserted.rows_affected() == 1, UNAUTH)?;
+    if let Some((family, version, platform)) =
+        header(r.headers, "user-agent").and_then(account::session_device)
+    {
+        query("INSERT INTO session_devices(session_id,browser,version,platform,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+            .bind(inserted.last_insert_id()).bind(family).bind(version).bind(platform).bind(uid).bind(uid)
+            .execute(&mut *tx).await?;
+    }
     let mut data = me(&mut tx, uid, &token, None).await?;
     tx.commit().await?;
     if !web {
@@ -136,7 +143,7 @@ async fn workspaces(
         WHERE m.account_id=? AND m.deleted=0 AND w.deleted=0 AND (? IS NULL OR w.public_id=?)
         AND (? IS NULL OR w.public_id<>?) AND (?='' OR FIND_IN_SET(m.role,?)>0)
         AND (LOCATE(LOWER(?),LOWER(w.name))>0 OR LOCATE(LOWER(?),LOWER(COALESCE(k.workspace_key,w.public_id)))>0)";
-    let rows=query(&format!("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
+    let rows=query(&format!("SELECT w.public_id,w.name,m.role,m.permissions,m.archived,IF(m.archived=1 AND IFNULL((SELECT JSON_CONTAINS(JSON_EXTRACT(p.roles,CONCAT('$.',m.role)),JSON_QUOTE('manage_environment')) FROM workspace_role_policies p WHERE p.workspace_id=m.workspace_id AND p.deleted=0),m.role IN ('OWNER','ADMIN')),1,0) AS archived_environment,w.created_at,COALESCE(k.workspace_key,w.public_id) AS directory_key,
         IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision
         {filter} ORDER BY w.id LIMIT ? OFFSET ?"))
         .bind(uid).bind(scope).bind(scope).bind(&exclude).bind(&exclude).bind(&role).bind(&role).bind(q).bind(q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
@@ -156,7 +163,7 @@ async fn workspaces(
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
 fn workspace(row: &MySqlRow) -> Value {
-    json!({"workspaceId":row.get::<String,_>("public_id"),"key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at")),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"permissions":row.get::<Value,_>("permissions"),"revision":row.get::<i64,_>("revision")})
+    json!({"workspaceId":row.get::<String,_>("public_id"),"archived":row.get::<i64,_>("archived")==1,"archivedEnvironment":row.get::<i64,_>("archived_environment")==1,"key":row.get::<String,_>("directory_key"),"createdAt":timestamp(row.get("created_at")),"name":row.get::<String,_>("name"),"role":row.get::<String,_>("role"),"permissions":row.get::<Value,_>("permissions"),"revision":row.get::<i64,_>("revision")})
 }
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,0) AS SIGNED) AS system_admin FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0 JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND a.id=?").bind(digest(token)).bind(uid).fetch_one(&mut *db).await?;
@@ -174,6 +181,8 @@ pub(super) struct Access {
     pub environment: bool,
     pub publish: bool,
     pub workspace: bool,
+    pub archived: bool,
+    pub archived_environment: bool,
     pub audit: bool,
     pub security_audit: bool,
     pub database_view: bool,
@@ -183,7 +192,7 @@ pub(super) struct Access {
     pub edit: bool,
 }
 pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
-    let m=query("SELECT w.id,m.role,m.permissions FROM workspaces w JOIN effective_memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+    let m=query("SELECT w.id,m.role,m.permissions,m.archived,IF(m.archived=1 AND IFNULL((SELECT JSON_CONTAINS(JSON_EXTRACT(p.roles,CONCAT('$.',m.role)),JSON_QUOTE('manage_environment')) FROM workspace_role_policies p WHERE p.workspace_id=m.workspace_id AND p.deleted=0),m.role IN ('OWNER','ADMIN')),1,0) AS archived_environment FROM workspaces w JOIN effective_memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
     let rights: Value = m.try_get("permissions")?;
     let has = |name: &str| {
         rights
@@ -198,6 +207,8 @@ pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
         environment: has("manage_environment"),
         publish: has("publish"),
         workspace: has("manage_workspace"),
+        archived: m.get::<i64, _>("archived") == 1,
+        archived_environment: m.get::<i64, _>("archived_environment") == 1,
         execute: has("execute"),
         edit: has("edit"),
         audit: has("read_audit"),
@@ -246,6 +257,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         };
         let uid = veriq_identity::service(&mut tx, digest(token), wid, operation).await?;
         let grant = access(&mut tx, uid, wid).await?;
+        checked(!grant.archived || r.method == "GET", FORBIDDEN)?;
         match rest {
             ["runs", rid, ..] => {
                 checked(query("SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
@@ -277,6 +289,10 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("POST", ["audit", source @ ("ui-events" | "desktop-events")]) => {
             client_audit::ingest(&mut tx, r, uid, *source == "desktop-events").await?
+        }
+        (_, ["account", "skills", tail @ ..]) => {
+            tx.commit().await?;
+            return skills::account(r, uid, tail).await;
         }
         ("GET", ["account", "sessions"]) => account::list(&mut tx, r, uid, token).await?,
         ("POST" | "DELETE", ["account", "sessions" | "password", ..]) => {
@@ -349,6 +365,7 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
             response(json!({}))
         }
         ("POST", ["workspaces"]) => organization::change(&mut tx, r, uid, None).await?,
+        ("DELETE", ["workspaces", wid]) => organization::archive(&mut tx, r, uid, wid).await?,
         ("PATCH", ["workspaces", wid]) => organization::change(&mut tx, r, uid, Some(wid)).await?,
         ("GET", ["workspaces"]) => {
             let filter: Directory = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
@@ -387,7 +404,15 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                     .ok_or(FORBIDDEN)?;
             }
             let mut a = access(&mut tx, uid, wid).await?;
+            checked(
+                !a.archived || r.method == "GET",
+                Fault(409, "WORKSPACE_ARCHIVED"),
+            )?;
             match (r.method,rest){
+ ("GET"|"PUT",["devices",did,"browser"])=>device_access::browser(&mut tx,r,&a,did).await?,
+ ("GET"|"POST",["runs",run,action @ ("document"|"archive")])=>reports::document::handle(&mut tx,r,&a,run,action).await?,
+ ("GET"|"PUT",["agent","profile"])=>skills::profile(&mut tx,r,&a,wid).await?,
+ (_,["skills",tail @ ..])=>{tx.commit().await?;return skills::workspace(r,&a,wid,tail).await},
  ("POST", ["requirement-documents"])=>{
     checked(a.edit,FORBIDDEN)?;
     checked(r.query.is_empty(),INVALID)?;
@@ -411,9 +436,23 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     tx.commit().await?;
     return resources::copies::copy(r,&a,wid).await
  },
+ ("GET"|"PUT",["quality","evidence-policy"])=>{
+    evidence::policy::handle(&mut tx,r,&a,wid).await?
+ },
  (_,["quality","evidence-connections",tail @ ..])=>{
     tx.commit().await?;
     return evidence::connections::handle(r,&a,wid,tail).await
+ },
+ ("GET",["runs",run,"system-logs"])=>{
+    checked(r.scope().is_none(),FORBIDDEN)?;
+    evidence::logs::list(&mut tx,&a,run,r.query).await?
+ },
+ ("POST",["runs",run,"system-logs","collect"])=>{
+    checked(r.scope().is_none() && a.execute && a.download,FORBIDDEN)?;
+    checked(r.query.is_empty() && parse::<Value>(r.body)?==json!({}),INVALID)?;
+    let targets=evidence::logs::targets(&mut tx,&a,run).await?;
+    tx.commit().await?;
+    return evidence::logs::refresh(r,&a,wid,run,targets).await
  },
  ("GET",["runs",run,"database-evidence"])=>{
     checked(a.database_view,FORBIDDEN)?;
@@ -465,7 +504,11 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
  (_, [route @ ("credentials"|"auth-adapters"),tail @ ..])=>environment_identity::handle(&mut tx,r,&a,wid,route,tail).await?,
  (_,["service-accounts",tail @ ..])=>service_accounts::handle(&mut tx,r,&a,wid,tail).await?,
  ("GET"|"PUT",["role-policy"])=>policy::handle(&mut tx,r,&a,wid).await?,
- ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,m.permissions,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("GET",[])=>response(workspace(&query("SELECT w.public_id,w.name,m.role,m.permissions,m.archived,IF(m.archived=1 AND IFNULL((SELECT JSON_CONTAINS(JSON_EXTRACT(p.roles,CONCAT('$.',m.role)),JSON_QUOTE('manage_environment')) FROM workspace_role_policies p WHERE p.workspace_id=m.workspace_id AND p.deleted=0),m.role IN ('OWNER','ADMIN')),1,0) AS archived_environment,w.created_at,COALESCE((SELECT k.workspace_key FROM workspace_keys k WHERE k.workspace_id=w.id),w.public_id) AS directory_key,IFNULL((SELECT MAX(c.revision) FROM workspace_changes c WHERE c.workspace_id=w.id),1) AS revision FROM effective_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE w.id=? AND m.account_id=?").bind(a.w).bind(uid).fetch_one(&mut *tx).await?)),
+ ("GET",["attempts",aid,"source-evidence"])=>{
+    checked(a.download && r.scope().is_none(),FORBIDDEN)?;
+    evidence::attempts::list(&mut tx,a.w,aid,r.query).await?
+ },
  ("GET",["attempts",aid,action @ ("history"|"artifacts")])=>reports::attempt(&mut tx,a.w,aid,action,r.query).await?,
  ("GET",["runs"])=>reports::read(&mut tx,a.w,&[],r.query).await?,
  ("GET",["runs",rid,format @ ("ci-report"|"junit")])=>reports::ci(&mut tx,r,a.w,rid,format).await?,

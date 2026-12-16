@@ -16,6 +16,7 @@ struct Page {
     page: Option<i64>,
     size: Option<i64>,
     role: String,
+    q: String,
     status: String,
     sort: String,
 }
@@ -84,6 +85,7 @@ async fn list(db: &mut Db, w: i64, args: &str) -> Result<Response> {
     checked(
         (1..=10000000).contains(&page)
             && (1..=100).contains(&size)
+            && p.q.chars().count() <= 254
             && matches!(
                 p.status.as_str(),
                 "" | "PENDING" | "ACCEPTED" | "REVOKED" | "EXPIRED"
@@ -125,11 +127,11 @@ async fn list(db: &mut Db, w: i64, args: &str) -> Result<Response> {
     let rows=query(&format!("WITH candidates AS (
       SELECT l.id,l.public_id,l.email,l.role,l.created_at,l.expires_at,{status} AS state
       FROM access_links l LEFT JOIN effective_memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
-      WHERE l.workspace_id=? AND l.purpose='INVITE' AND (?='' OR FIND_IN_SET(l.role,?)>0)
+      WHERE l.workspace_id=? AND l.purpose='INVITE' AND LOCATE(LOWER(?),LOWER(l.email))>0 AND (?='' OR FIND_IN_SET(l.role,?)>0)
     ), matching AS (SELECT * FROM candidates WHERE ?='' OR state=?),
     windowed AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order}) AS position_no FROM matching ORDER BY {order} LIMIT ? OFFSET ?)
     SELECT totals.n,windowed.* FROM (SELECT COUNT(*) AS n FROM matching) totals LEFT JOIN windowed ON TRUE ORDER BY position_no"))
-        .bind(w).bind(&p.role).bind(&p.role).bind(&p.status).bind(&p.status).bind(size).bind((page-1)*size)
+        .bind(w).bind(p.q.trim()).bind(&p.role).bind(&p.role).bind(&p.status).bind(&p.status).bind(size).bind((page-1)*size)
         .fetch_all(db).await?;
     let total: i64 = rows.first().ok_or(BUSY)?.try_get("n")?;
     let items:Vec<_>=rows.iter().filter(|row|row.get::<Option<i64>,_>("id").is_some()).map(|row|json!({

@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-pub(super) const GUIDE: &str = r#"Return only the visible answer. For an explicit draft request only, you may instead return a JSON object with reply and proposal. Set proposal.type to SAVE_RESOURCE_DRAFT, include resource {kind,key,name,content} where content is a complete VeriQ resource draft. For an edit include resourceId and revision together. For a batch use SAVE_RESOURCE_DRAFTS with 2 to 5 single drafts in items. Never invent references. All drafts require human review."#;
+pub(super) const GUIDE: &str = r#"Return only the visible answer. For an explicit draft request only, you may instead return a JSON object with reply and proposal. Set proposal.type to SAVE_RESOURCE_DRAFT, include resource {kind,key,name,content} where key must use uppercase ASCII letters, digits, underscores, dots or hyphens and content is a complete VeriQ resource draft. For an edit include resourceId and revision together. For a batch use SAVE_RESOURCE_DRAFTS with 2 to 5 single drafts in items. Never invent references. All drafts require human review. For an explicit execution-plan request you may also propose SAVE_PLAN with plan {name,suiteVersionId,environmentVersionId,browsers,runtimeIds,roleKeys,variables,overlapPolicy,maxCaseRetries}, SAVE_PLAN with planId and plan {name,revision} to rename, or TRIGGER_PLAN with planId and planRevision. Use only supplied identifiers. Do not include receipts or previous values. Nothing is executed until the employee confirms."#;
 const COLLISION: Fault = Fault(409, "IDEMPOTENCY_CONFLICT");
 const STALE: Fault = Fault(409, "AGENT_PROPOSAL_SUPERSEDED");
 pub(super) fn draft_phrase(text: &str) -> bool {
@@ -21,6 +21,27 @@ pub(super) fn draft_phrase(text: &str) -> bool {
             | "确认保存"
             | "确认保存草稿"
     )
+}
+
+fn matches_phrase(text: &str, action: &str) -> bool {
+    let normalized = text
+        .trim()
+        .trim_end_matches(['.', '!', '。', '！'])
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "confirm" | "confirm action" | "确认" | "确认操作" => true,
+        "confirm plan" => action == "SAVE_PLAN",
+        "confirm run" | "确认执行" | "确认运行" => action == "TRIGGER_PLAN",
+        "confirm save" | "确认保存" => {
+            action == "SAVE_PLAN" || action.starts_with("SAVE_RESOURCE_DRAFT")
+        }
+        _ => draft_phrase(text) && action.starts_with("SAVE_RESOURCE_DRAFT"),
+    }
+}
+pub(super) fn action_phrase(text: &str) -> bool {
+    ["SAVE_PLAN", "TRIGGER_PLAN", "SAVE_RESOURCE_DRAFT"]
+        .iter()
+        .any(|kind| matches_phrase(text, kind))
 }
 
 #[derive(Deserialize)]
@@ -149,7 +170,9 @@ pub(super) async fn extract(text: &str, secret: &str) -> Result<Option<(String, 
         INVALID,
     )?;
     let output: Output = serde_json::from_value(raw).map_err(|_| INVALID)?;
-    prepare(&output.proposal).await?;
+    if !crate::console_plans::plan_proposal(&output.proposal) {
+        prepare(&output.proposal).await?;
+    }
     Ok(Some((output.reply, output.proposal)))
 }
 
@@ -185,7 +208,7 @@ pub(super) async fn confirm(
     wid: &str,
     sid: &str,
     tid: &str,
-    phrase: Option<(String, Vec<u8>)>,
+    phrase: Option<(String, Vec<u8>, String)>,
 ) -> Result<Response> {
     checked(a.edit, FORBIDDEN)?;
     let (w, u) = (a.w, a.uid);
@@ -199,7 +222,15 @@ pub(super) async fn confirm(
         Fault(409, "AGENT_CONFIRM_TARGET_REQUIRED"),
     )?;
     let hash = digest(veriq_crypto::canonical_json(preview["proposal"].clone()));
-    let batch = if preview.get("receipt").is_none() {
+    let plan = crate::console_plans::plan_proposal(&preview["proposal"]);
+    if let Some((_, _, text)) = &phrase {
+        checked(
+            matches_phrase(text, preview["proposal"]["type"].as_str().ok_or(INVALID)?),
+            Fault(422, "AGENT_CONFIRM_TARGET_REQUIRED"),
+        )?;
+    }
+    let phrase = phrase.map(|(key, body, _)| (key, body));
+    let batch = if !plan && preview.get("receipt").is_none() {
         prepare(&preview["proposal"]).await?
     } else {
         Vec::new()
@@ -239,7 +270,7 @@ pub(super) async fn confirm(
     if let Some(record) = existing {
         checked(record.get::<Vec<u8>, _>("proposal_hash") == hash, STALE)?;
     } else {
-        checked(!batch.is_empty(), STALE)?;
+        checked(plan || !batch.is_empty(), STALE)?;
         let last:i64=query_scalar("SELECT id FROM assistant_turns WHERE workspace_id=? AND conversation_id=? AND deleted=0 AND routing->'$.taskId' IS NULL ORDER BY id DESC LIMIT 1")
             .bind(w).bind(c).fetch_one(&mut *tx).await?;
         checked(pk == last, STALE)?;
@@ -249,7 +280,12 @@ pub(super) async fn confirm(
             .bind(w).bind(row.get::<i64,_>("settings_revision")).bind(row.get::<i64,_>("provider_id")).bind(row.get::<i64,_>("provider_revision"))
             .fetch_optional(&mut *tx).await?.ok_or(Fault(409,"AI_PROVIDER_CHANGED"))?;
         transport::approved(wid, &settings)?;
-        let receipt = apply(&mut tx, &current, wid, r.rid, batch).await?;
+        let receipt = if plan {
+            crate::console_plans::apply_action(&mut tx, &current, wid, r.rid, &routing["proposal"])
+                .await?
+        } else {
+            apply(&mut tx, &current, wid, r.rid, batch).await?
+        };
         let (key, body) = phrase.unzip();
         query("INSERT INTO assistant_approvals(workspace_id,conversation_id,turn_id,request_key,request_hash,proposal_hash,receipt,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(w).bind(c).bind(pk).bind(key).bind(body).bind(hash).bind(receipt).bind(u).bind(u).execute(&mut *tx).await?;
@@ -257,7 +293,11 @@ pub(super) async fn confirm(
             &mut tx,
             w,
             &u.to_string(),
-            "agent.draft.confirmed",
+            if plan {
+                "agent.plan.confirmed"
+            } else {
+                "agent.draft.confirmed"
+            },
             tid,
             r.rid,
         )
@@ -285,6 +325,15 @@ mod tests {
         ] {
             assert!(!draft_phrase(s));
         }
+    }
+    #[test]
+    fn typed_confirmations_cannot_cross_action_boundaries() {
+        assert!(matches_phrase("确认执行！", "TRIGGER_PLAN"));
+        assert!(matches_phrase("confirm plan", "SAVE_PLAN"));
+        assert!(!matches_phrase("confirm run", "SAVE_PLAN"));
+        assert!(!matches_phrase("确认保存草稿", "SAVE_PLAN"));
+        assert!(!matches_phrase("confirm draft", "TRIGGER_PLAN"));
+        assert!(!matches_phrase("confirm run?", "TRIGGER_PLAN"));
     }
     #[tokio::test]
     async fn reject_model_receipts_untrusted_writes_and_sensitive_fields() {

@@ -4047,6 +4047,7 @@ dependencies = [
  "sqlx",
  "sqlx-mysql",
  "subtle",
+ "tempfile",
  "time",
  "tokio",
  "tower-http",
@@ -4061,6 +4062,7 @@ dependencies = [
  "veriq-plans",
  "veriq-telemetry",
  "veriq-worker-contract",
+ "zip",
 ]
 
 [[package]]

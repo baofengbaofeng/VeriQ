@@ -1,0 +1,58 @@
+.vq-document {
+    border: 1px solid var(--vq-border, #98a2b3);
+    border-radius: 8px;
+    padding: 16px;
+    min-width: 0;
+}
+.vq-doc-actions,
+.vq-doc-radar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.vq-doc-body {
+    height: 58vh;
+    overflow: auto;
+    position: relative;
+    overflow-wrap: anywhere;
+    line-height: 1.8;
+    scroll-behavior: smooth;
+}
+.vq-doc-body > section {
+    padding: 18px 8px;
+    border-bottom: 1px solid #98a2b350;
+}
+.vq-doc-body > section:last-child {
+    min-height: 100%;
+}
+.vq-doc-body h3 {
+    font-size: inherit;
+    margin-bottom: 10px;
+    font-weight: 700;
+}
+@media print {
+    body:has(.vq-doc-body) :not(:has(.vq-doc-body), .vq-doc-body, .vq-doc-body *) {
+        display: none !important;
+    }
+    body:has(.vq-doc-body) *:has(.vq-doc-body),
+    .vq-doc-body {
+        display: block !important;
+        overflow: visible !important;
+        height: auto !important;
+        max-height: none !important;
+        min-width: 0 !important;
+        width: auto !important;
+        position: static !important;
+        padding: 0 !important;
+        border: 0 !important;
+    }
+    .vq-doc-radar,
+    .vq-doc-body p {
+        break-inside: avoid;
+    }
+    .vq-doc-body > section:last-child {
+        min-height: 0;
+    }
+}

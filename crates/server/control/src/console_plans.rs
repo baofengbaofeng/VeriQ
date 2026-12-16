@@ -130,7 +130,7 @@ async fn eligible(db: &mut Db, a: &Access, devices: &Value) -> Result<Vec<String
         AND (dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))
         AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1 FOR SHARE)
         ORDER BY d.id FOR SHARE")
-        .bind(a.uid).bind(a.w).bind(ENGINE).bind(devices).fetch_all(db).await?;
+        .bind(a.uid).bind(a.w).bind(editor_engine()).bind(devices).fetch_all(db).await?;
     Ok(rows)
 }
 async fn save(
@@ -142,6 +142,22 @@ async fn save(
 ) -> Result<Response> {
     checked(a.edit && a.execute, FORBIDDEN)?;
     let input: Write = parse(r.body)?;
+    let saved = write_plan(db, a, wid, pid, r.rid, input).await?;
+    let mut reply = response(saved);
+    if pid.is_none() {
+        *reply.status_mut() = StatusCode::CREATED;
+    }
+    Ok(reply)
+}
+async fn write_plan(
+    db: &mut Db,
+    a: &Access,
+    wid: &str,
+    pid: Option<&str>,
+    rid: &str,
+    input: Write,
+) -> Result<Value> {
+    checked(a.edit && a.execute, FORBIDDEN)?;
     checked(
         pid.is_some() == input.revision.is_some()
             && policy(&input.overlap_policy)
@@ -161,7 +177,7 @@ async fn save(
         let row = one(db, a.w, key, true).await?;
         checked(
             !row.try_get::<bool, _>("deleted")? && input.revision == Some(row.try_get("revision")?),
-            CONFLICT,
+            Fault(409, "PLAN_REVISION_CONFLICT"),
         )?;
         Some(row.try_get::<i64, _>("id")?)
     } else {
@@ -202,14 +218,10 @@ async fn save(
             "plan.create"
         },
         &key,
-        r.rid,
+        rid,
     )
     .await?;
-    let mut reply = response(project(&one(db, a.w, &key, false).await?, wid)?);
-    if existing.is_none() {
-        *reply.status_mut() = StatusCode::CREATED
-    }
-    Ok(reply)
+    project(&one(db, a.w, &key, false).await?, wid)
 }
 async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<Response> {
     checked(a.execute, FORBIDDEN)?;
@@ -222,7 +234,7 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
     let plan = one(db, a.w, pid, false).await?;
     checked(
         !plan.try_get::<bool, _>("deleted")? && f.revision == Some(plan.try_get("revision")?),
-        CONFLICT,
+        Fault(409, "PLAN_REVISION_CONFLICT"),
     )?;
     let matrix: Value = plan.try_get("matrix")?;
     let devices = eligible(db, a, &plan.try_get("devices")?).await?;
@@ -242,7 +254,7 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
     }).collect();
     Ok(response(
         json!({"planId":pid,"revision":f.revision,"suiteVersionId":plan.try_get::<&str,_>("suite")?,
-        "environmentVersionId":matrix[0]["environmentVersionId"],"executionLocation":"CONNECTED_LOCAL","engineVersion":ENGINE,
+        "environmentVersionId":matrix[0]["environmentVersionId"],"executionLocation":"CONNECTED_LOCAL","engineVersion":editor_engine(),
         "items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
     ))
 }
@@ -263,17 +275,34 @@ pub(super) async fn trigger(
             && Uuid::parse_str(request).is_ok_and(|id| !id.is_nil()),
         INVALID,
     )?;
-    let hash = digest(veriq_crypto::canonical_json(json!([a.uid, pid, input])));
+    Ok(response(
+        start_plan(db, a, wid, pid, request, delegation, None).await?,
+    ))
+}
+
+async fn start_plan(
+    db: &mut Db,
+    a: &Access,
+    wid: &str,
+    pid: &str,
+    request: &str,
+    delegation: Option<(i64, i64)>,
+    expected: Option<i64>,
+) -> Result<Value> {
+    checked(a.execute, FORBIDDEN)?;
+    let hash = digest(veriq_crypto::canonical_json(json!([a.uid, pid, {}])));
     let plan = one(db, a.w, pid, true).await?;
     checked(
         !plan.try_get::<bool, _>("deleted")? && plan.try_get::<bool, _>("enabled")?,
         CONFLICT,
     )?;
-    let receipt = |decision: &str, rid: &str| {
-        response(
-            json!({"decision":decision,"runId":rid,"statusUrl":format!("/api/v1/workspaces/{wid}/runs/{rid}")}),
-        )
-    };
+    if let Some(revision) = expected {
+        checked(
+            plan.try_get::<i64, _>("revision")? == revision,
+            Fault(409, "PLAN_REVISION_CONFLICT"),
+        )?;
+    }
+    let receipt = |decision: &str, rid: &str| json!({"decision":decision,"runId":rid,"statusUrl":format!("/api/v1/workspaces/{wid}/runs/{rid}")});
     let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM console_triggers t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
         WHERE t.workspace_id=? AND t.request_key=? FOR SHARE").bind(a.w).bind(request).fetch_optional(&mut *db).await?;
     if let Some(row) = prior {
@@ -331,6 +360,137 @@ pub(super) async fn trigger(
     }
     Ok(receipt(decision, rid))
 }
+// The model may propose a new plan, rename an existing revision, or request one
+// run. Never take previous values, a decision, or a run identifier from the model.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Rename {
+    name: String,
+    revision: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", deny_unknown_fields)]
+enum PlanAction {
+    #[serde(rename = "SAVE_PLAN", rename_all = "camelCase")]
+    Save {
+        #[serde(default, deserialize_with = "required_when_present")]
+        plan_id: Option<Uuid>,
+        plan: Value,
+    },
+    #[serde(rename = "TRIGGER_PLAN", rename_all = "camelCase")]
+    Trigger { plan_id: Uuid, plan_revision: i64 },
+}
+
+fn plan_action(value: &Value) -> Result<PlanAction> {
+    let action: PlanAction = serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
+    match &action {
+        PlanAction::Save {
+            plan_id: Some(_),
+            plan,
+        } => {
+            let input: Rename = serde_json::from_value(plan.clone()).map_err(|_| INVALID)?;
+            checked(
+                input.revision > 0
+                    && !input.name.trim().is_empty()
+                    && input.name.chars().count() <= 200,
+                INVALID,
+            )?;
+        }
+        PlanAction::Save {
+            plan_id: None,
+            plan,
+        } => {
+            let input: Write = serde_json::from_value(plan.clone()).map_err(|_| INVALID)?;
+            checked(
+                input.revision.is_none()
+                    && !input.name.trim().is_empty()
+                    && input.name.chars().count() <= 200
+                    && !input.runtime_ids.is_empty()
+                    && !input.role_keys.is_empty()
+                    && !input.browsers.is_empty()
+                    && policy(&input.overlap_policy)
+                    && input.max_case_retries <= 1,
+                INVALID,
+            )?;
+        }
+        PlanAction::Trigger { plan_revision, .. } => checked(*plan_revision > 0, INVALID)?,
+    }
+    Ok(action)
+}
+
+pub(crate) fn plan_proposal(value: &Value) -> bool {
+    matches!(value["type"].as_str(), Some("SAVE_PLAN" | "TRIGGER_PLAN"))
+}
+
+pub(crate) async fn review_action(
+    db: &mut Db,
+    a: &Access,
+    wid: &str,
+    value: &mut Value,
+) -> Result<()> {
+    checked(a.edit && a.execute, FORBIDDEN)?;
+    let (pid, rev) = match plan_action(value)? {
+        PlanAction::Save {
+            plan_id: Some(id),
+            plan,
+        } => (id, plan["revision"].as_i64().ok_or(INVALID)?),
+        PlanAction::Save { plan_id: None, .. } => return Ok(()),
+        PlanAction::Trigger {
+            plan_id,
+            plan_revision,
+        } => (plan_id, plan_revision),
+    };
+    let row = one(db, a.w, &pid.to_string(), false).await?;
+    checked(
+        !row.try_get::<bool, _>("deleted")? && row.try_get::<i64, _>("revision")? == rev,
+        CONFLICT,
+    )?;
+    if value["type"] == "SAVE_PLAN" {
+        let mut current = project(&row, wid)?;
+        let body = current.as_object_mut().ok_or(INVALID)?;
+        for field in ["id", "workspaceId", "archived", "suiteVersionNo"] {
+            body.remove(field);
+        }
+        value["previousPlan"] = current.clone();
+        current["name"] = value["plan"]["name"].clone();
+        value["plan"] = current;
+    }
+    Ok(())
+}
+
+pub(crate) async fn apply_action(
+    db: &mut Db,
+    a: &Access,
+    wid: &str,
+    rid: &str,
+    value: &Value,
+) -> Result<Value> {
+    // This value comes from the locked, reviewed turn. Updates always carry
+    // the full server-expanded plan and the revision that was shown.
+    if value["type"] == "SAVE_PLAN" {
+        let id = value["planId"].as_str();
+        checked(id.is_some() == value.get("previousPlan").is_some(), INVALID)?;
+        let input: Write = serde_json::from_value(value["plan"].clone()).map_err(|_| INVALID)?;
+        let saved = write_plan(db, a, wid, id, rid, input).await?;
+        return Ok(
+            json!({"type":"SAVE_PLAN","planId":saved["id"],"planRevision":saved["revision"]}),
+        );
+    }
+    let PlanAction::Trigger {
+        plan_id,
+        plan_revision,
+    } = plan_action(value)?
+    else {
+        return Err(INVALID);
+    };
+    let pid = plan_id.to_string();
+    let receipt = start_plan(db, a, wid, &pid, &id(), None, Some(plan_revision)).await?;
+    Ok(
+        json!({"type":"TRIGGER_PLAN","planId":pid,"planRevision":plan_revision,"decision":receipt["decision"],"runId":receipt["runId"]}),
+    )
+}
+
 pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Result<bool> {
     let jobs=query("SELECT id FROM jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(w).bind(pk).fetch_all(&mut *db).await?;
     if jobs.is_empty() {
@@ -446,3 +606,22 @@ pub(super) const FINAL_ATTEMPTS: &str = "FROM jobs j
     LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.fence=j.fence
     LEFT JOIN console_triggers t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id
     LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0";
+
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+    #[test]
+    fn model_cannot_forge_plan_receipts_or_unreviewed_edits() {
+        let id = id();
+        assert!(plan_action(&json!({"type":"TRIGGER_PLAN","planId":id,"planRevision":1})).is_ok());
+        for invalid in [
+            json!({"type":"TRIGGER_PLAN","planId":id,"planRevision":0}),
+            json!({"type":"TRIGGER_PLAN","planId":id,"planRevision":1,"runId":id}),
+            json!({"type":"SAVE_PLAN","planId":id,"plan":{"revision":1,"name":"x","runtimeIds":[id]}}),
+            json!({"type":"SAVE_PLAN","planId":id,"previousPlan":{},"plan":{"revision":1,"name":"x"}}),
+            json!({"type":"SAVE_PLAN","planId":id,"plan":{"revision":1,"name":"  "}}),
+        ] {
+            assert!(plan_action(&invalid).is_err());
+        }
+    }
+}

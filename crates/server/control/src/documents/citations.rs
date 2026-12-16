@@ -113,7 +113,7 @@ async fn list(
           (SELECT JSON_OBJECT('id',t.public_id,'outcome',t.outcome) FROM attempts t JOIN jobs j ON j.id=t.job_id AND j.workspace_id=t.workspace_id
             WHERE j.workspace_id=? AND j.publication_id=x.pid AND j.debug=0 AND j.deleted=0 AND t.deleted=0 AND t.outcome IS NOT NULL ORDER BY t.id DESC LIMIT 1) AS automated,
           (SELECT JSON_OBJECT('id',m.public_id,'outcome',m.outcome) FROM manual_tests m
-            WHERE m.workspace_id=? AND m.publication_id=x.pid AND m.deleted=0 AND m.outcome IS NOT NULL ORDER BY m.id DESC LIMIT 1) AS manual
+            WHERE m.workspace_id=? AND m.publication_id=x.pid AND m.deleted=0 AND m.outcome IS NOT NULL ORDER BY m.id DESC LIMIT 1) AS manual_evidence
         FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.pos"))
         .bind(a.w).bind(key).bind(revision).bind(selected).bind(selected).bind(f.q.trim()).bind(size).bind((n-1)*size).bind(a.w).bind(a.w).fetch_all(&mut *db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
@@ -136,7 +136,7 @@ async fn list(
             "caseName":row.try_get::<String,_>("title")?,"version":row.try_get::<i64,_>("revision")?,"status":status});
         for (column, field) in [
             ("automated", "automatedEvidence"),
-            ("manual", "manualEvidence"),
+            ("manual_evidence", "manualEvidence"),
         ] {
             if let Some(value) = row.try_get::<Option<Value>, _>(column)? {
                 item[field] = value;

@@ -14,12 +14,29 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Request a code and wait for approval in the employee's browser.
+    Login {
+        #[arg(long)]
+        name: String,
+    },
+    /// Inspect this credential without starting a device or renewing presence.
+    Status,
+    /// Verify this device's single workspace binding.
+    Workspace {
+        #[command(subcommand)]
+        command: DeviceWorkspace,
+    },
+    /// Revoke this device and remove its private token file.
+    Logout,
     /// Read a single-use service enrollment token from stdin. Create VERIQ_TOKEN_FILE.
     Enroll {
         #[arg(long)]
         name: String,
         #[arg(long)]
         share_with_workspace: bool,
+        /// Request the four-slot server node profile. Trust and credential delivery stay disabled.
+        #[arg(long)]
+        server_node: bool,
     },
     /// Use VERIQ_EMPLOYEE_TOKEN_FILE or a scoped CI credential.
     Me,
@@ -154,6 +171,12 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()?;
     Ok(())
 }
+#[derive(Subcommand)]
+enum DeviceWorkspace {
+    List,
+    Use { workspace: Uuid },
+}
+
 fn workspace() -> Result<Uuid> {
     Ok(env::var("VERIQ_WORKSPACE")?.parse()?)
 }
@@ -310,10 +333,15 @@ async fn execute(op: Command) -> Result<Value> {
         Command::Local { command } => {
             return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
         }
+        Command::Login { name } => return enroll::login(name).await,
+        Command::Status => return enroll::identity(false, None).await,
+        Command::Workspace { command } => return enroll::identity(false, Some(command)).await,
+        Command::Logout => return enroll::identity(true, None).await,
         Command::Enroll {
             name,
             share_with_workspace,
-        } => return enroll::run(name, share_with_workspace).await,
+            server_node,
+        } => return enroll::run(name, share_with_workspace, server_node).await,
         Command::Me => ("me".into(), None),
         Command::CiReport { run, .. } => (
             format!("workspaces/{}/runs/{run}/ci-report", workspace()?),

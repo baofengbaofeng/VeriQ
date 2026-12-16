@@ -10,10 +10,16 @@
     <body class="guide-article">
         <article lang="en">
             <h1>Settings &amp; diagnostics</h1>
+            <h2>Browser mode</h2>
             <p>
-                Before signing in, click the gear at the top right. In Agent or Web mode, open your account menu at
-                the bottom left and choose <strong>Desktop settings</strong>. The same dialog opens over your current
-                view.
+                Use Execution devices in the Web console to change Headless for a registered device. Managed server
+                agents default to headless mode. Desktop agents default to a visible browser. Windowed mode needs a
+                working display. Check runtime health before retrying. The packaged Chromium runtime does not require a
+                separate installation of Chrome. A trace can include page snapshots in either mode.
+            </p>
+            <p>
+                Before signing in, click the gear at the top right. In Agent or Web mode, open your account menu at the
+                bottom left and choose <strong>Desktop settings</strong>. The same dialog opens over your current view.
                 Save any drafts first. Changing connections ends the current desktop session and requires a new sign-in.
             </p>
             <h2>What you see</h2>
@@ -71,13 +77,28 @@
                 opened separately and the local profile is retained.
             </p>
             <h2>Concurrency &amp; resources</h2>
-            <p>Open this section in Desktop settings or the Concurrency panel. Start with one slot. Set the local limit and concurrent transfers separately (1–8), then reserve memory and disk in MiB. Save and check the effective limit on the panel.</p>
-            <p>Administrator quotas and resource pressure can reduce intake. Lowering a limit lets active tasks finish. If settings changed in another window, reload and review the latest values before saving.</p>
+            <p>
+                Open this section in Desktop settings or the Concurrency panel. Start with one slot. Set the local limit
+                and concurrent transfers separately (1–8), then reserve memory and disk in MiB. Save and check the
+                effective limit on the panel.
+            </p>
+            <p>
+                Administrator quotas and resource pressure can reduce intake. Lowering a limit lets active tasks finish.
+                If settings changed in another window, reload and review the latest values before saving.
+            </p>
         </article>
         <article lang="zh-CN">
             <h1>设置与诊断</h1>
-            <p>未登录时点击右上角齿轮。登录后在 Agent 或网页模式下，点击左下角用户菜单中的<strong>客户端设置</strong>。
-                两个入口都在当前界面弹出同一窗口。变更连接后需重新登录，请先保存草稿。</p>
+            <h2>浏览器模式</h2>
+            <p>
+                在 Web 控制台“执行设备”里切换已注册设备的 Headless。服务端受管 Agent 默认开启，桌面 Agent
+                默认关闭。窗口模式需要可用的图形环境。切换后检查设备健康状态再重试。运行时自带 Chromium，无需另装
+                Chrome。两种模式的 Trace 均可包含页面快照。
+            </p>
+            <p>
+                未登录时点击右上角齿轮。登录后在 Agent 或网页模式下，点击左下角用户菜单中的<strong>客户端设置</strong>。
+                两个入口都在当前界面弹出同一窗口。变更连接后需重新登录，请先保存草稿。
+            </p>
             <h2>页面信息</h2>
             <dl>
                 <dt>连接</dt>
@@ -102,33 +123,35 @@
                 <li>
                     在安装版设备
                     <code>employee-qa-desktop</code>
-                    上点击<strong>运行自检</strong>，查看返回状态和版本详情。若执行中断，可点击<strong
-                    >恢复中断执行</strong>并查看恢复结果。
+                    上点击<strong>运行自检</strong>，查看返回状态和版本详情。若执行中断，可点击<strong>恢复中断执行</strong>并查看恢复结果。
                 </li>
                 <li>
                     清理前核对当前绑定的本机工作区，停止在线领取、执行和打开的证据查看器。
-                    若符合工作区的保留需要，可采用示例策略：成功原始证据
-                    14 天、失败原始证据 30 天、执行元数据 90 天、未访问资源包 14 天、批量上限 50。
+                    若符合工作区的保留需要，可采用示例策略：成功原始证据 14 天、失败原始证据 30 天、执行元数据 90
+                    天、未访问资源包 14 天、批量上限 50。
                 </li>
                 <li>
                     点击<strong>核对并清理一批</strong>，在系统确认窗口检查范围。根据返回的数量判断是否还需处理下一批。
                 </li>
                 <li>
-                    计划升级或回滚时，先确保后台空闲，并处置未知或隔离的进程。点击<strong>准备已验证升级或回滚</strong
-                    >，选择管理员提供的签名
+                    计划升级或回滚时，先确保后台空闲，并处置未知或隔离的进程。点击<strong>准备已验证升级或回滚</strong>，选择管理员提供的签名
                     JSON 更新清单，安装器应位于同一目录。核对系统确认内容，等待准备完成且工作台退出后，再手动打开 VeriQ
                     展示的已验证安装器。
                 </li>
             </ol>
             <h2>结果与影响</h2>
             <p>
-                自检显示实际检查结果。
-                保留期清理可退休已过期材料，未回传结果、活动执行和未知或隔离进程的材料仍受保护。
+                自检显示实际检查结果。 保留期清理可退休已过期材料，未回传结果、活动执行和未知或隔离进程的材料仍受保护。
                 升级准备会核验清单及安装器并等待后台停止。安装器单独启动，本机档案保留。
             </p>
             <h2>并发与资源</h2>
-            <p>从「桌面设置」或并发面板进入。先从一个槽位开始，分别设置本机上限和传输并发（1–8），按 MiB 预留内存与磁盘。保存后返回面板核对实际可接单数。</p>
-            <p>管理员配额和资源压力都会限制接单。降低上限不会中止已开始的任务。若其他窗口更新了配置，先重新加载并核对最新值再保存。</p>
+            <p>
+                从「桌面设置」或并发面板进入。先从一个槽位开始，分别设置本机上限和传输并发（1–8），按 MiB
+                预留内存与磁盘。保存后返回面板核对实际可接单数。
+            </p>
+            <p>
+                管理员配额和资源压力都会限制接单。降低上限不会中止已开始的任务。若其他窗口更新了配置，先重新加载并核对最新值再保存。
+            </p>
         </article>
     </body>
 </html>

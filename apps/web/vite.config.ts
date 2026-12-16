@@ -20,6 +20,9 @@ export default defineConfig({
     build: { manifest: true },
     server: {
         host: "127.0.0.1",
+        // An isolated Playwright server runs a fixed checkout. A reconnect of the development
+        // socket must not reload the editor between a validation receipt and publication.
+        hmr: process.env.VERIQ_TEST_WEB_PORT ? false : undefined,
         // Match the published HTML response so the first session request can include full versions.
         headers: { "Accept-CH": "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version" },
         // The fixed port matches the existing browser origin configuration and fails explicitly when the port is

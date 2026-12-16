@@ -2,8 +2,13 @@
 //! selected defect after external I/O. Receipt, attachment and audit commit together.
 use super::*;
 use source::Selection;
+pub(super) mod attempts;
+pub(crate) mod collectors;
 pub(super) mod connections;
+mod destinations;
+pub(super) mod logs;
 pub(super) mod observations;
+pub(super) mod policy;
 mod source;
 pub(super) use source::context as repair_context;
 

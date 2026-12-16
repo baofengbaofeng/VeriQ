@@ -31,7 +31,7 @@ import { Input, Textarea } from "../src/components/Input";
 import { Select, SelectItem } from "../src/components/Select";
 import { Sheet } from "../src/components/Sheet";
 import { TableActionCell, TableActionHeader } from "../src/components/TableActions";
-import { AgentModelControls } from "../src/features/agent/ModelSettings";
+import { AgentPreferences } from "../src/features/agent/AgentPreferences";
 import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
@@ -364,12 +364,7 @@ function AgentFixture({ conversation = false, panel = false }: { conversation?: 
                 ) : conversation ? (
                     conversationView
                 ) : (
-                    <AgentModelControls
-                        workspace={workspace}
-                        owner="synthetic-owner"
-                        adapter={adapter}
-                        providers={providers}
-                    />
+                    <AgentPreferences workspace={workspace} owner="synthetic-owner" />
                 )}
             </OperationFeedbackProvider>
         </QueryClientProvider>

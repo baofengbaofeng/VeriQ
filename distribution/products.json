@@ -1,8 +1,18 @@
 {
     "server": {
         "version": "0.1.0",
-        "roles": ["veriq-server", "veriq-admin", "veriq-worker", "veriq-scheduler", "veriq-compiler", "veriq-mcp"],
-        "packages": ["compiler", "runner-sdk"]
+        "roles": [
+            "veriq-server",
+            "veriq-admin",
+            "veriq-worker",
+            "veriq-scheduler",
+            "veriq-compiler",
+            "veriq-mcp",
+            "veriq-agent",
+            "veriq-supervisor",
+            "veriq"
+        ],
+        "packages": ["compiler", "runner-sdk", "runner-worker"]
     },
     "runtime": {
         "version": "0.1.0",

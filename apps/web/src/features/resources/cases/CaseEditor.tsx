@@ -473,8 +473,9 @@ export function CaseEditor({
                         <div className={caseFlow ? "vq-case-basics" : "vq-fields"}>
                             <Field
                                 name="content.document.caseKey"
+                                uppercase
                                 label={tx("用例 Key / Case key")}
-                                hint={tx("Use a stable key such as check_profile.")}
+                                hint={tx("Use a stable key such as CHECK_PROFILE.")}
                             />
                             <Field
                                 name="content.document.title"

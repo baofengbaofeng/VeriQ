@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 90
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8
         env:
           MYSQL_ROOT_PASSWORD: local-ci-only
           MYSQL_DATABASE: veriq_install_ci_test
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.22.3
+          node-version: 24
       - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0

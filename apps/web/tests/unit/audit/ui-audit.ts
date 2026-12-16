@@ -2,6 +2,7 @@ import { requirePresent } from "@veriq/contracts/required";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { auditMessages } from "../../../src/features/audit/audit-messages";
 import { auditActions, browserAuditRoute, UiAuditQueue } from "../../../src/features/audit/ui-audit";
 
 const alice = "70bc3123-115c-44ee-9fa2-20a07da4960c";
@@ -66,5 +67,15 @@ test("route classification omits raw IDs, authentication URLs and unknown paths"
     const openapi = JSON.parse(
         readFileSync(new URL("../../../../../packages/contracts/openapi/platform.yaml", import.meta.url), "utf8"),
     );
-    assert.deepEqual(new Set(auditActions), new Set(openapi.components.schemas.UiAuditEvent.properties.action.enum));
+    const { UiAuditEvent, DesktopAuditEvent } = openapi.components.schemas;
+    assert.deepEqual(new Set(auditActions), new Set(UiAuditEvent.properties.action.enum));
+    for (const event of [UiAuditEvent, DesktopAuditEvent]) {
+        for (const action of event.properties.action.enum) {
+            const labels = auditMessages["Audit action " + action];
+            assert.ok(
+                labels?.every((label) => label.trim() && label !== action),
+                action,
+            );
+        }
+    }
 });

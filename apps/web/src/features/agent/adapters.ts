@@ -163,7 +163,12 @@ export function agentErrorCode(error: unknown): string | undefined {
  */
 export function agentWorkspaceReadDenied(error: unknown): boolean {
     const code = agentErrorCode(error);
-    return code === "AUTHENTICATION_REQUIRED" || code === "WORKSPACE_FORBIDDEN" || code === "WORKSPACE_NOT_FOUND";
+    return (
+        code === "FORBIDDEN" ||
+        code === "AUTHENTICATION_REQUIRED" ||
+        code === "WORKSPACE_FORBIDDEN" ||
+        code === "WORKSPACE_NOT_FOUND"
+    );
 }
 
 /**

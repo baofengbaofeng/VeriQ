@@ -63,13 +63,7 @@ impl Import {
     fn input(self, files: Vec<Upload>) -> Result<Value> {
         checked(
             !self.request_id.is_nil()
-                && !self.key.is_empty()
-                && self.key.len() <= 160
-                && self.key.bytes().enumerate().all(|(i, c)| {
-                    c.is_ascii_alphabetic()
-                        || c == b'_'
-                        || (i > 0 && (c.is_ascii_digit() || matches!(c, b'.' | b'-')))
-                })
+                && resources::valid_key(&self.key)
                 && !self.title.trim().is_empty()
                 && self.title.chars().count() <= 200
                 && !self.title.chars().any(char::is_control),

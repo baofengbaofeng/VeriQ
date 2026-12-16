@@ -28,7 +28,7 @@ struct Issue {
     purpose: String,
 }
 
-fn name(value: &str) -> Result<&str> {
+pub(super) fn name(value: &str) -> Result<&str> {
     checked(
         !value.trim().is_empty()
             && value.chars().count() <= 160
@@ -153,6 +153,15 @@ pub(super) async fn handle(
         .last_insert_id();
         query("INSERT INTO service_accounts(workspace_id,account_id,name,created_by,updated_by) VALUES(?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(display).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        providers::assistant::forms::record(
+            db,
+            r,
+            a,
+            "CI_PLAN_TOKENS",
+            "service_account.created",
+            &public,
+        )
+        .await?;
         audit(db, a.w, &actor, "service_account.created", &public, r.rid).await?;
         return Ok(created(
             json!({"id":public,"workspaceId":wid,"name":display,"disabled":false}),
@@ -244,12 +253,14 @@ pub(super) async fn handle(
 struct Enrollment {
     name: String,
     shared_with_workspace: bool,
+    #[serde(default)]
+    server_node: bool,
     capabilities: Capabilities,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Capabilities {
+pub(super) struct Capabilities {
     os: String,
     arch: String,
     engine_version: String,
@@ -257,7 +268,7 @@ struct Capabilities {
 }
 
 impl Capabilities {
-    fn inventory(&self) -> Result<&'static str> {
+    pub(super) fn inventory(&self) -> Result<&'static str> {
         let expected = match (self.os.as_str(), self.arch.as_str()) {
             ("linux", "x64" | "x86_64") => ENGINE,
             ("win32" | "windows", "x64" | "x86_64") => {
@@ -313,8 +324,15 @@ pub(super) async fn enroll(r: &Request<'_>) -> Result<Response> {
         .bind(w).bind(issuer).bind(revision).fetch_optional(&mut *db).await?.is_some(),UNAUTH)?;
     let did = id();
     let token = secret();
-    let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,engine,enrolled,created_by,updated_by)
-        VALUES(?,?,?,?,?,1,?,?)").bind(w).bind(display).bind(&did).bind(digest(&token)).bind(engine).bind(owner).bind(owner)
+    // Seed shared ceilings only for a new pool. Leave occupancy, freezes and
+    // any previously configured workspace limit intact.
+    if payload.server_node {
+        for key in [format!("1:{w}"), format!("3:{w}:default")] {
+            query("INSERT INTO capacity_pools(pool_key,ceiling) VALUES(?,4) ON DUPLICATE KEY UPDATE id=id").bind(key).execute(&mut *db).await?;
+        }
+    }
+    let runtime=query("INSERT INTO runtimes(workspace_id,name,public_id,token_hash,engine,enrolled,quota,created_by,updated_by)
+        VALUES(?,?,?,?,?,1,?,?,?)").bind(w).bind(display).bind(&did).bind(digest(&token)).bind(engine).bind(if payload.server_node{4}else{1}).bind(owner).bind(owner)
         .execute(&mut *db).await?.last_insert_id();
     query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,workspace_access,member_ids,created_by,updated_by)
         VALUES(?,?,?,?,JSON_ARRAY(),?,?)").bind(w).bind(runtime).bind(owner).bind(payload.shared_with_workspace)

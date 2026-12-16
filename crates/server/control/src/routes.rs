@@ -67,6 +67,11 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", "agent-seen"] => "/api/v1/notifications/agent-seen",
         ["notifications", "stream"] => "/api/v1/notifications/stream",
         ["runtime", "enrollments", "service"] => "/api/v1/runtime/enrollments/service",
+        ["runtime", "enrollments"] => "/api/v1/runtime/enrollments",
+        ["runtime", "enrollments", "inspect"] => "/api/v1/runtime/enrollments/inspect",
+        ["runtime", "enrollments", "poll"] => "/api/v1/runtime/enrollments/poll",
+        ["runtime", "self"] => "/api/v1/runtime/self",
+        ["runtime", "logout"] => "/api/v1/runtime/logout",
         ["auth", "invitations", "accept"] => "/api/v1/auth/invitations/accept",
         ["admin", "users"] => "/api/v1/admin/users",
         ["auth", "password-reset"] => "/api/v1/auth/password-reset",
@@ -79,6 +84,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["account", "preferences"] => "/api/v1/account/preferences",
         ["logout"] => "/api/v1/logout",
         ["desktop", "authorize"] => "/api/v1/desktop/authorize",
+        ["account", "skills"] => "/api/v1/account/skills",
         ["runtime", "claims"] => "/api/v1/runtime/claims",
         ["runtime", "offline"] => "/api/v1/runtime/offline",
         ["runtime", "presence"] => "/api/v1/runtime/presence",
@@ -92,6 +98,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", _, "read"] => "/api/v1/notifications/{id}/read",
         ["notifications", _, "accept"] => "/api/v1/notifications/{id}/accept",
         ["workspaces", _, "service-accounts"] => "/api/v1/workspaces/{id}/service-accounts",
+        ["runtime", "enrollments", _, "approve"] => "/api/v1/runtime/enrollments/{id}/approve",
         ["workspaces", _, "role-policy"] => "/api/v1/workspaces/{id}/role-policy",
         ["workspaces", _, "invitations"] => "/api/v1/workspaces/{id}/invitations",
         ["admin", "users", _] => "/api/v1/admin/users/{id}",
@@ -131,6 +138,12 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
             "/api/v1/workspaces/{id}/test-defects/execution-options"
         }
         ["workspaces", _, "quality", "dashboard"] => "/api/v1/workspaces/{id}/quality/dashboard",
+        ["workspaces", _, "agent", "profile"] => "/api/v1/workspaces/{id}/agent/profile",
+        ["workspaces", _, "skills"] => "/api/v1/workspaces/{id}/skills",
+        ["account", "skills", _] => "/api/v1/account/skills/{id}",
+        ["workspaces", _, "quality", "evidence-policy"] => {
+            "/api/v1/workspaces/{id}/quality/evidence-policy"
+        }
         ["workspaces", _, "quality", "evidence-connections"] => {
             "/api/v1/workspaces/{id}/quality/evidence-connections"
         }
@@ -272,8 +285,25 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "test-defects", _, "repair-context"] => {
             "/api/v1/workspaces/{id}/test-defects/{id}/repair-context"
         }
+        ["workspaces", _, "devices", _, "browser"] => {
+            "/api/v1/workspaces/{id}/devices/{id}/browser"
+        }
+        ["workspaces", _, "runs", _, "document"] => "/api/v1/workspaces/{id}/runs/{id}/document",
+        ["workspaces", _, "runs", _, "archive"] => "/api/v1/workspaces/{id}/runs/{id}/archive",
+        ["workspaces", _, "skills", _] => "/api/v1/workspaces/{id}/skills/{id}",
+        ["workspaces", _, "skills", _, "access"] => "/api/v1/workspaces/{id}/skills/{id}/access",
+        ["workspaces", _, "skills", _, "execute"] => "/api/v1/workspaces/{id}/skills/{id}/execute",
         ["workspaces", _, "quality", "evidence-connections", _] => {
             "/api/v1/workspaces/{id}/quality/evidence-connections/{id}"
+        }
+        ["workspaces", _, "runs", _, "system-logs"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/system-logs"
+        }
+        ["workspaces", _, "runs", _, "system-logs", "collect"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/system-logs/collect"
+        }
+        ["workspaces", _, "attempts", _, "source-evidence"] => {
+            "/api/v1/workspaces/{id}/attempts/{id}/source-evidence"
         }
         [
             "workspaces",
@@ -376,6 +406,16 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "agent", "sessions", _, "turns", _] => {
             "/api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}"
         }
+        [
+            "workspaces",
+            _,
+            "agent",
+            "sessions",
+            _,
+            "turns",
+            _,
+            "workspace-form",
+        ] => "/api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}/workspace-form",
         [
             "workspaces",
             _,

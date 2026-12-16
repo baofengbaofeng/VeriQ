@@ -263,6 +263,7 @@
     color: var(--vq-secondary);
 }
 .vq-sidebar-footer .vq-user-trigger {
+    position: relative;
     width: 100%;
     justify-content: flex-start;
     text-align: start;
@@ -270,7 +271,6 @@
     filter: none;
 }
 .vq-sidebar[data-collapsed="true"] .vq-user-trigger {
-    position: relative;
     justify-content: center;
     block-size: var(--vq-control-height);
     padding: 0;
@@ -989,7 +989,7 @@ tbody tr:hover td {
     color: var(--vq-profile-body);
     font-weight: 500;
 }
-.vq-workspace-form input {
+.vq-workspace-form input:where(:not(.vq-choice)) {
     font-weight: 500;
     border-radius: 8px;
 }

@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { accountApi } from "../src/features/accounts/adapters";
 import { workspaceApi } from "../src/features/workspaces/adapters";
 import { AgentWorkspaceView } from "../src/features/agent/AgentWorkspaceView";
-import { AgentModelControls } from "../src/features/agent/ModelSettings";
+import { AgentPreferences } from "../src/features/agent/AgentPreferences";
 import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
@@ -38,12 +38,7 @@ async function mount() {
         <StrictMode>
             <QueryClientProvider client={cache}>
                 <AppLocaleProvider>
-                    <AgentModelControls
-                        workspace={workspace}
-                        owner={session.user.id}
-                        adapter={new CloudAgentAdapter(workspaceId)}
-                        providers={new CloudAiAdapter(workspaceId)}
-                    />
+                    <AgentPreferences workspace={workspace} owner={session.user.id} />
                     <AgentWorkspaceView
                         workspace={workspace}
                         owner={session.user.id}

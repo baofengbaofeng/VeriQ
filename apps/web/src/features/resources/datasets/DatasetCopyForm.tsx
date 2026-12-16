@@ -190,7 +190,10 @@ function DatasetCopyFields({
                     required
                     disabled={busy}
                     maxLength={160}
-                    pattern="[A-Za-z_][A-Za-z0-9_.\-]*"
+                    onInput={(event) => {
+                        event.currentTarget.value = event.currentTarget.value.toUpperCase();
+                    }}
+                    pattern="[A-Z_][A-Z0-9_.\-]*"
                 />
             </Field>
             <Field htmlFor={nameId} label={t("columnName")} hint={t("copyNameHint")} required>

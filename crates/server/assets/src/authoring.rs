@@ -54,6 +54,31 @@ fn distinct(items: &Value, name: &str) -> Result<()> {
     }
     Ok(())
 }
+fn allowed_origin(origin: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(origin) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.origin().ascii_serialization() != origin
+    {
+        return false;
+    }
+    if !origin.contains('*') {
+        return true;
+    }
+    let Some(root) = parsed.host_str().and_then(|h| h.strip_prefix("*.")) else {
+        return false;
+    };
+    root.contains('.')
+        && !root.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        && root.split('.').all(|s| {
+            (1..=63).contains(&s.len())
+                && !s.starts_with('-')
+                && !s.ends_with('-')
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
+
 fn validate(kind: &str, content: &Value) -> Result<()> {
     let schema = SCHEMA.as_ref().ok_or(bad("SCHEMA_UNAVAILABLE"))?;
     if content["kind"] != kind || !portable(content, 0) || !schema.is_valid(content) {
@@ -68,7 +93,17 @@ fn validate(kind: &str, content: &Value) -> Result<()> {
             }
         }
         "ELEMENT_CATALOG" => distinct(&doc["elements"], "key")?,
-        "ENVIRONMENT" => distinct(&doc["roles"], "roleKey")?,
+        "ENVIRONMENT" => {
+            distinct(&doc["roles"], "roleKey")?;
+            if !doc["allowedOrigins"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .all(|s| s.as_str().is_some_and(allowed_origin))
+            {
+                return Err(INVALID);
+            }
+        }
         "DATASET" => {
             if let Some(fields) = doc["fields"].as_object() {
                 for field in fields.keys() {

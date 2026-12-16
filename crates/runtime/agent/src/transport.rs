@@ -15,6 +15,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use veriq_telemetry::TraceContext;
 
+fn default_ready() -> bool {
+    true
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Presence {
@@ -22,6 +25,9 @@ pub struct Presence {
     pub workspace_id: Uuid,
     pub session_epoch: String,
     pub quota: u32,
+    pub headless: Option<bool>,
+    #[serde(default = "default_ready")]
+    pub browser_ready: bool,
     #[serde(default)]
     rotation_due: bool,
     credential_version: Option<String>,
@@ -264,11 +270,16 @@ impl Api {
             .await?;
         let result = self
             .send(
-                self.control.post(self.path("presence")).json(&json!({})),
+                self.control
+                    .post(self.path("presence"))
+                    .json(&crate::inventory::browser_status().await),
                 "runtime.control_json",
             )
             .await?;
         let value = result.unwrap_or_default();
+        if let Some(mode) = value["headless"].as_bool() {
+            crate::inventory::requested(mode);
+        }
         if let Some(engine) = value.get("engineId") {
             ensure!(engine == crate::ENGINE, "enrollment engine mismatch");
         }
@@ -462,6 +473,12 @@ impl Api {
             .control
             .post(self.path(&format!("attempts/{}/{op}", a.attempt_id)))
             .json(&body);
+        // Activation prepares isolated source checkouts before any test code starts.
+        let req = if op == "activate" {
+            req.timeout(Duration::from_secs(25))
+        } else {
+            req
+        };
         Ok(serde_json::from_value(
             self.send(
                 req,

@@ -5,10 +5,12 @@ mod audit_read;
 mod auth;
 mod client_audit;
 mod collection;
+mod component_preview;
 mod console_plans;
 mod dashboard;
 mod defects;
 mod device_access;
+mod device_login;
 mod documents;
 mod employees;
 mod environment_identity;
@@ -39,6 +41,7 @@ mod routes;
 mod runtime;
 mod service_accounts;
 mod setup;
+mod skills;
 mod storage;
 mod tables;
 mod traffic;
@@ -70,6 +73,12 @@ use uuid::Uuid;
 type Db = MySqlConnection;
 type Result<T> = std::result::Result<T, Fault>;
 const ENGINE: &str = "node24-playwright1.65.0-chromium1254-linux-x64";
+// All control-plane roles in one installation use the same editor inventory.
+// Existing publications keep their exact engine, even if the default changes.
+fn editor_engine() -> &'static str {
+    static PIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PIN.get_or_init(|| std::env::var("VERIQ_EDITOR_ENGINE").unwrap_or_else(|_| ENGINE.to_owned()))
+}
 // An enrollment and a publication are independently bound to one approved
 // inventory. A caller cannot select its stop-proof scope in a claim.
 fn platform(engine: &str) -> Option<(&'static str, &'static str, &'static str)> {
@@ -193,6 +202,12 @@ pub struct App {
 }
 impl App {
     pub async fn connect() -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        tokio::task::spawn_blocking(evidence::attempts::reap).await?;
+        anyhow::ensure!(
+            platform(editor_engine()).is_some(),
+            "Invalid editor runtime inventory"
+        );
         let url = std::env::var("VERIQ_DATABASE_URL")?;
         let pool = MySqlPoolOptions::new()
             .max_connections(pools::Limits::configured()?.api)
@@ -247,6 +262,7 @@ impl App {
             pools::Limits::configured()?,
         )));
         let mut routes = Router::new()
+            .route("/component-preview/data", get(component_preview::read))
             .route("/live", get(|| async { "ok" }))
             .route(
                 "/ready",
@@ -496,6 +512,10 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
             ],
         ) => offline::download(r, wid, package, hash).await,
         ("POST", ["runtime", "enrollments", "service"]) => service_accounts::enroll(r).await,
+        ("POST", ["runtime", "enrollments", tail @ ..]) => device_login::handle(r, tail).await,
+        ("GET", ["runtime", "self"]) | ("POST", ["runtime", "logout"]) => {
+            runtime::identity(r).await
+        }
         (_, ["runtime", rest @ ..]) => runtime::dispatch(r, rest).await,
         ("GET", ["workspaces", wid, "attempts", aid, "artifacts", artifact]) => {
             storage::workspace_file(r, wid, aid, artifact).await

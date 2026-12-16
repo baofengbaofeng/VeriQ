@@ -38,7 +38,7 @@ pub(crate) async fn create(r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
         AND dp.deleted=0 AND dp.managed=1 AND dp.credential_delivery=1
         AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1 FOR SHARE)
         AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))) FOR SHARE")
-        .bind(uid).bind(a.w).bind(trial.runtime_ids[0].to_string()).bind(ENGINE).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
+        .bind(uid).bind(a.w).bind(trial.runtime_ids[0].to_string()).bind(editor_engine()).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
     // Lock the resource by public ID before joining its validation by primary
     // key. Taking a shared lock in the opposite order deadlocks concurrent
     // replays when both upgrade the same row for the snapshot.
@@ -48,7 +48,7 @@ pub(crate) async fn create(r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
         JOIN authoring_resources r ON r.workspace_id=q.workspace_id AND r.id=q.resource_id
         WHERE q.workspace_id=? AND c.public_id=? AND q.created_by=? AND q.bundle_hash=? AND q.receipt_id IS NOT NULL
         AND c.state='VALIDATED' AND c.engine=? AND r.kind='CASE' AND r.public_id=? AND q.deleted=0 AND c.deleted=0 AND r.deleted=0 FOR SHARE")
-        .bind(a.w).bind(&job).bind(uid).bind(bundle_hash).bind(ENGINE).bind(&resource_id).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        .bind(a.w).bind(&job).bind(uid).bind(bundle_hash).bind(editor_engine()).bind(&resource_id).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
     checked(
         s.draft == row.try_get::<i64, _>("draft_id")?
             && s.hash == row.try_get::<Vec<u8>, _>("source_hash")?
@@ -69,7 +69,7 @@ pub(crate) async fn create(r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
             VALUES(?,?,?,?,?,?,?,?,?,?,120000,?,?,?)")
             .bind(a.w).bind(pk).bind(device).bind(s.pk).bind(row.get::<i64,_>("id")).bind(&s.candidate)
             .bind(s.input["assets"][0]["document"]["title"].as_str().unwrap_or(&s.name))
-            .bind(&script).bind(digest(&script)).bind(resource).bind(ENGINE).bind(uid).bind(uid).execute(&mut *db).await?;
+            .bind(&script).bind(digest(&script)).bind(resource).bind(editor_engine()).bind(uid).bind(uid).execute(&mut *db).await?;
         trial.enqueue(db, a.w, uid, &run, pk, s.input).await?;
         audit(db, a.w, &uid.to_string(), "run.trial", &run, key).await?;
     }

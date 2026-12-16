@@ -125,3 +125,38 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
+
+.vq-test-evidence-policy {
+    padding: 14px 16px;
+    border: 1px solid #f59e0b;
+    border-radius: 12px;
+    background: #fffbeb;
+}
+[data-theme="dark"] .vq-test-evidence-policy {
+    border-color: rgb(245 158 11 / 30%);
+    background: rgb(245 158 11 / 10%);
+}
+.vq-test-evidence-policy h3 {
+    margin: 0 0 8px;
+    font-size: inherit;
+    font-weight: 600;
+}
+.vq-test-evidence-policy p {
+    margin: 4px 0;
+    line-height: 1.6;
+    color: var(--vq-secondary);
+}
+.vq-evidence-policy-actions {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+}
+.vq-evidence-policy-actions .check {
+    display: inline-flex;
+    gap: 6px;
+    width: auto;
+    flex: none;
+    white-space: nowrap;
+}

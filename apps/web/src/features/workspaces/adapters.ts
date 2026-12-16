@@ -10,7 +10,7 @@ type Schemas = PlatformComponents["schemas"];
  * permitted.
  * Selection state is held by WorkspaceProvider; this type itself contains no AbortSignal.
  */
-export type Workspace = Schemas["WorkspaceDTO"] & { revision?: number };
+export type Workspace = Schemas["WorkspaceDTO"] & { revision?: number; archivedEnvironment?: boolean };
 /**
  * MemberDTO alias representing a member's role within a Workspace; updates go through PUT
  * /workspaces/{ws}/members/{id}.
@@ -41,8 +41,8 @@ export const workspaceApi = {
             { name, ...(expectedRevision !== undefined && { expectedRevision }) },
             signal,
         ),
-    archiveWorkspace: (id: string, signal?: AbortSignal) =>
-        request<Schemas["Empty"]>(`/workspaces/${id}`, "DELETE", undefined, signal),
+    archiveWorkspace: (id: string, expectedRevision: number | undefined, signal?: AbortSignal) =>
+        request<Schemas["Empty"]>(`/workspaces/${id}`, "DELETE", { expectedRevision }, signal),
     members: (
         id: string,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/members">,

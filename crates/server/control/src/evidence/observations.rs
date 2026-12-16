@@ -7,7 +7,7 @@ use veriq_assets::DatabasePolicy;
 const STALE: Fault = Fault(409, "DATABASE_REQUEST_CONFLICT");
 const EXPIRED: Fault = Fault(410, "REPORT_EXPIRED");
 
-fn retention() -> Result<i64> {
+pub(crate) fn retention() -> Result<i64> {
     let days = std::env::var("VERIQ_METADATA_RETENTION_DAYS")
         .unwrap_or_else(|_| "90".into())
         .parse()
@@ -16,6 +16,7 @@ fn retention() -> Result<i64> {
     Ok(days)
 }
 pub(crate) async fn expire(db: &mut Db) -> Result<()> {
+    query("DELETE FROM attempt_sources WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY AND state IN ('READY','FAILED') AND NOT EXISTS (SELECT 1 FROM repository_snapshots rs WHERE rs.source_id=attempt_sources.id AND rs.cleaned_at IS NULL) AND EXISTS(SELECT 1 FROM attempts a WHERE a.id=attempt_sources.attempt_id AND a.capacity='RELEASED' AND a.phase='CLOSED' AND a.evidence IN ('ACKNOWLEDGED','RETIRED')) ORDER BY created_at LIMIT 32").bind(retention()?).execute(&mut *db).await?;
     query("DELETE FROM dataset_reads WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(&mut *db).await?;
     query("DELETE FROM database_observations WHERE created_at<UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY created_at LIMIT 32").bind(retention()?).execute(db).await?;
     Ok(())
@@ -28,7 +29,7 @@ struct Filter {
     #[serde(default)]
     include_observed_at: bool,
 }
-async fn run_pk(db: &mut Db, w: i64, run: &str) -> Result<i64> {
+pub(super) async fn run_pk(db: &mut Db, w: i64, run: &str) -> Result<i64> {
     let (pk,retained):(i64,i64)=sqlx::query_as("SELECT id,CAST(created_at>=UTC_TIMESTAMP(6)-INTERVAL ? DAY AS SIGNED) FROM runs WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
   .bind(retention()?).bind(w).bind(run).fetch_one(db).await?;
     checked(retained == 1, EXPIRED)?;
@@ -36,6 +37,7 @@ async fn run_pk(db: &mut Db, w: i64, run: &str) -> Result<i64> {
 }
 const BINDING:&str="FROM jobs j
  JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+ JOIN attempt_evidence_policies safe ON safe.workspace_id=a.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
  JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
  JOIN resource_versions v ON v.workspace_id=b.workspace_id AND v.id=b.environment_version AND v.deleted=0
  JOIN authoring_resources e ON e.workspace_id=v.workspace_id AND e.id=v.resource_id AND e.archived=0 AND e.deleted=0 AND e.kind='ENVIRONMENT'
@@ -43,6 +45,36 @@ const BINDING:&str="FROM jobs j
  AND c.settings->>'$.environmentId'=e.public_id";
 const FILTER: &str = " WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND (? IS NULL OR a.public_id=?) AND (? IS NULL OR j.public_id=?)";
 
+/// Reuse only verdict fields, never model inputs from observed business rows.
+pub(crate) async fn verdicts(db: &mut Db, a: &Access, run: i64) -> Result<Vec<Value>> {
+    if !a.database_view || policy::sensitive(db, a.w).await? {
+        return Ok(vec![]);
+    }
+    let wid: String =
+        query_scalar("SELECT public_id FROM workspaces WHERE id=? AND deleted=0 FOR SHARE")
+            .bind(a.w)
+            .fetch_one(&mut *db)
+            .await?;
+    let sql=format!("SELECT c.settings,JSON_OBJECT('attemptId',a.public_id,'object',o.result->>'$.object','outcome',o.result->>'$.outcome','truncated',o.result->'$.truncated') verdict {BINDING}
+ JOIN database_observations o ON o.workspace_id=c.workspace_id AND o.run_id=j.run_id AND o.attempt_id=a.id AND o.connection_id=c.id AND o.revision=c.revision
+ WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND o.deleted=0 AND o.result IS NOT NULL AND o.created_at>=UTC_TIMESTAMP(6)-INTERVAL ? DAY ORDER BY o.id DESC LIMIT 12 FOR SHARE");
+    let mut results = vec![];
+    for row in query(&sql)
+        .bind(a.w)
+        .bind(run)
+        .bind(retention()?)
+        .fetch_all(db)
+        .await?
+    {
+        if DatabasePolicy::parse(&row.get("settings"))?
+            .approved(&wid)
+            .is_ok()
+        {
+            results.push(row.try_get("verdict")?);
+        }
+    }
+    Ok(results)
+}
 pub(crate) async fn list(
     db: &mut Db,
     a: &Access,
@@ -52,6 +84,9 @@ pub(crate) async fn list(
 ) -> Result<Response> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     let pk = run_pk(db, a.w, run).await?;
+    if policy::sensitive(db, a.w).await? {
+        return Ok(response(json!({"items":[],"plans":[]})));
+    }
     let attempt = f.attempt_id.map(|v| v.to_string());
     let case = f.case_execution_id.map(|v| v.to_string());
     let read = |sql| {
@@ -170,7 +205,10 @@ struct Scope<'a> {
 impl Scope<'_> {
     async fn target(&self, db: &mut Db) -> Result<Target> {
         let now = connections::refresh(db, self.r, self.a, self.wid).await?;
-        checked(now.database_view && now.database_query, FORBIDDEN)?;
+        checked(
+            now.database_view && now.database_query && !policy::sensitive(db, now.w).await?,
+            FORBIDDEN,
+        )?;
         let run = run_pk(db, now.w, self.run).await?;
         let i = &self.input;
         let sql=format!("SELECT j.public_id,j.payload,a.id AS attempt,b.context_hash,c.id AS connection_pk,c.settings,c.sealed_secret,c.revision,v.public_id AS env {BINDING}

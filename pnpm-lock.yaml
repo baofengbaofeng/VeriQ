@@ -282,6 +282,9 @@ importers:
       canonicalize:
         specifier: 2.1.0
         version: 2.1.0
+      tldts:
+        specifier: 7.5.4
+        version: 7.5.4
     devDependencies:
       '@apidevtools/swagger-parser':
         specifier: 12.1.0
@@ -344,6 +347,9 @@ importers:
       '@playwright/test':
         specifier: 1.65.0
         version: 1.65.0
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
     devDependencies:
       '@types/node':
         specifier: 24.10.1

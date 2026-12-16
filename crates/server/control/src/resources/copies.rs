@@ -46,7 +46,7 @@ pub(crate) async fn catalog(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     for row in entries {
         if let Some(id) = row.try_get::<Option<String>, _>("public_id")? {
             items.push(json!({"versionId":id,"versionNo":row.try_get::<i64,_>("version_no")?,
-            "resourceId":row.try_get::<String,_>("resource_id")?,"key":row.try_get::<String,_>("resource_key")?,
+            "resourceId":row.try_get::<String,_>("resource_id")?,"key":row.try_get::<String,_>("resource_key")?.to_ascii_uppercase(),
             "name":row.try_get::<String,_>("name")?}));
         }
     }

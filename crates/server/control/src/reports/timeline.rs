@@ -137,7 +137,7 @@ struct Artifacts {
     kinds: String,
 }
 
-pub(super) async fn artifacts(
+pub(crate) async fn artifacts(
     db: &mut Db,
     w: i64,
     run: i64,

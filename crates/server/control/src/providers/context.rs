@@ -47,7 +47,7 @@ fn sensitive(field: &str) -> bool {
         || name == "token"
 }
 
-pub(super) fn sanitize(value: &mut Value, secret: &str) {
+pub(crate) fn sanitize(value: &mut Value, secret: &str) {
     match value {
         Value::String(v) => {
             let lower = v.to_ascii_lowercase();
@@ -93,7 +93,8 @@ fn bounded(v: &Value) -> Result<()> {
     checked(veriq_assets::portable(v, 0), INVALID)?;
     checked(v.to_string().len() <= 65536, LIMIT)
 }
-pub(super) async fn report(db: &mut Db, w: i64, run: &str) -> Result<Value> {
+pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> {
+    let w = a.w;
     let pk: i64 = query_scalar(
         "SELECT id FROM runs WHERE public_id=? AND workspace_id=? AND deleted=0 FOR SHARE",
     )
@@ -111,7 +112,30 @@ pub(super) async fn report(db: &mut Db, w: i64, run: &str) -> Result<Value> {
         frames.truncate(30);
         attempts.push(json!({"attemptId":aid,"jobId":row.get::<String,_>("job"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<String,_>("evidence"),"events":frames,"hasMore":more||projection["hasMore"]==true}));
     }
-    Ok(json!({"runId":run,"attempts":attempts}))
+    let profile = skills::current(db, w).await?;
+    let mut out = json!({"runId":run,"attempts":attempts});
+    if a.download && profile["logs"] == true && !evidence::policy::sensitive(db, w).await? {
+        let rows=query("SELECT a.public_id,c.kind,JSON_EXTRACT(s.evidence,'$.records[0 to 4]') records FROM jobs j
+        JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+        JOIN attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
+        JOIN attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
+        JOIN evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind IN ('LOCAL','SSH','ELK')
+        WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY a.id DESC,s.id LIMIT 8 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+        let mut logs = vec![];
+        for row in rows {
+            let records: Option<Value> = row.try_get("records")?;
+            if let Some(records) = records {
+                let mut text = records.to_string();
+                text.truncate(text.floor_char_boundary(1200));
+                logs.push(json!({"attemptId":row.get::<&str,_>("public_id"),"kind":row.get::<&str,_>("kind"),"excerpt":text}));
+            }
+        }
+        out["logs"] = Value::Array(logs);
+    }
+    if a.download && profile["database"] == true {
+        out["databaseVerdicts"] = Value::Array(evidence::observations::verdicts(db, a, pk).await?);
+    }
+    Ok(out)
 }
 async fn version(db: &mut Db, w: i64, id: &str) -> Result<(Value, Value)> {
     let row=query("SELECT r.public_id,r.kind,d.content,d.document_hash FROM resource_versions v
@@ -152,10 +176,11 @@ impl Input {
     pub(super) async fn build(
         &self,
         db: &mut Db,
-        w: i64,
+        a: &Access,
         secret: &str,
         revision: i64,
     ) -> Result<Value> {
+        let w = a.w;
         checked(
             matches!(
                 self.purpose.as_str(),
@@ -199,7 +224,7 @@ impl Input {
                 .run_id
                 .ok_or(Fault(422, "AI_RUN_REQUIRED"))?
                 .to_string();
-            context["report"] = report(db, w, &run).await?;
+            context["report"] = report(db, a, &run).await?;
             provenance.push(json!({"runId":run,"projection":"sanitized","attemptLimit":10,"eventsPerAttempt":30}));
         }
         sanitize(&mut context, secret);

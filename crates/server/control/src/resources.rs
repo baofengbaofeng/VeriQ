@@ -58,7 +58,9 @@ fn may_edit(a: &Access, kind: &str) -> Result<()> {
 fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 200 && !name.chars().any(char::is_control)
 }
-pub(super) fn valid_key(key: &str) -> bool {
+pub(super) use veriq_assets::valid_resource_key as valid_key;
+
+pub(super) fn valid_reference(key: &str) -> bool {
     (1..=160).contains(&key.len())
         && key.bytes().enumerate().all(|(i, c)| {
             c.is_ascii_alphabetic()

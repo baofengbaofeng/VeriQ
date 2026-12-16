@@ -248,9 +248,9 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "Use the credential reference key from Workspace settings.",
     ],
     "Use a stable key such as reader.": ["填写固定的 Key，例如 reader。", "Use a stable key such as reader."],
-    "Use a stable key such as check_profile.": [
-        "填写固定的 Key，例如 check_profile。",
-        "Use a stable key such as check_profile.",
+    "Use a stable key such as CHECK_PROFILE.": [
+        "填写固定的 Key，例如 CHECK_PROFILE。",
+        "Use a stable key such as CHECK_PROFILE.",
     ],
     "Choose the request method for cleanup.": [
         "选择清理夹具时使用的请求方法。",
@@ -903,7 +903,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "descriptor SHA-256:": ["描述文件 SHA-256：", "descriptor SHA-256:"],
     "保留文件 / Retained file": ["保留文件", "Retained file"],
     "bytes · SHA-256:": ["字节 · SHA-256：", "bytes · SHA-256:"],
-    "Generated TypeScript read only": ["生成的 TypeScript 只读源码", "Generated TypeScript read only"],
+    "Generated JavaScript read only": ["生成的 JavaScript 只读源码", "Generated JavaScript read only"],
     "引用影响 / Reference impact": ["引用影响", "Reference impact"],
     "没有已发布资源引用此资源 / No published dependents.": ["没有已发布资源引用此资源", "No published dependents."],
     "更多引用 / More dependents": ["更多引用", "More dependents"],

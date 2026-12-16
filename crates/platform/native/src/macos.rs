@@ -147,7 +147,10 @@ impl Guard {
         let n =
             unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
         if n <= 0
-            || !path[..n as usize].ends_with(b"/chrome-headless-shell")
+            || !(path[..n as usize].ends_with(b"/chrome-headless-shell")
+                || path[..n as usize].ends_with(
+                    b"/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+                ))
             || identity(pid)?.pbi_ppid != worker
         {
             return Err(io::Error::other("unexpected browser identity"));

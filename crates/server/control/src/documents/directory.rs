@@ -77,7 +77,7 @@ fn project(row: &MySqlRow, download: bool, full: bool) -> Result<Value> {
     } else {
         "MARKDOWN"
     };
-    let mut data = json!({"documentId":row.try_get::<String,_>("public_id")?,"key":row.try_get::<String,_>("asset_key")?,
+    let mut data = json!({"documentId":row.try_get::<String,_>("public_id")?,"key":row.try_get::<String,_>("asset_key")?.to_ascii_uppercase(),
         "title":row.try_get::<String,_>("title")?,"revision":row.try_get::<i64,_>("revision")?,
         "createdAt":timestamp(row.try_get("created_at")?),"parseStatus":"PARSED","attachmentCount":sources.len(),
         "linkedCaseCount":row.try_get::<i64,_>("cited")?,"originalAvailable":download,"sourceName":first,"sourceFormat":kind,
@@ -211,7 +211,7 @@ pub(crate) async fn options(
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
         selected AS (SELECT * FROM matches ORDER BY created_at DESC,public_id DESC LIMIT ? OFFSET ?)
         SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.created_at DESC,x.public_id DESC"))
-        .bind(a.w).bind(a.w).bind(f.exclude_archived.unwrap_or(false)).bind(&target).bind(&target).bind(&f.kind).bind(&f.kind).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(db).await?;
+        .bind(a.w).bind(a.w).bind(f.exclude_archived.unwrap_or(false)).bind(&target).bind(&target).bind(&f.kind).bind(&f.kind).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(&mut *db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
@@ -222,7 +222,18 @@ pub(crate) async fn options(
             "resourceKey":row.try_get::<Option<String>,_>("resource_key")?.unwrap_or_else(||id.clone()),"versionNo":row.try_get::<i64,_>("revision")?,"sha256":hex::encode(row.try_get::<Vec<u8>,_>("digest")?)}));
     }
     if detail {
-        return Ok(response(items.pop().ok_or(MISSING)?));
+        let mut option = items.pop().ok_or(MISSING)?;
+        // Only the exact selection needs a document. Resolve the frozen draft
+        // under the same workspace scope and leave legacy publications as metadata.
+        let content: Option<Value> = sqlx::query_scalar("SELECT d.content FROM resource_versions v
+            JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+            JOIN authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
+            WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND d.deleted=0")
+            .bind(a.w).bind(option["id"].as_str().ok_or(MISSING)?).fetch_optional(&mut *db).await?;
+        if let Some(document) = content {
+            option["content"] = document;
+        }
+        return Ok(response(option));
     }
     Ok(page(items, total, n, size))
 }

@@ -26,11 +26,16 @@ export function ErrorState({ error, retry }: { error: Error; retry?: () => void 
  * request identifier can still be cross-checked after the dialog migration.
  */
 export function requestErrorMessage(error: unknown) {
-    if (error instanceof ApiError)
+    if (error instanceof ApiError) {
+        const message = tx(error.message);
+        if (error.code === error.message && message !== error.code) {
+            return error.requestId ? message + " · " + error.requestId : message;
+        }
         return tx("{{value0}} · {{value1}} · Request {{value2}}", {
             value0: error.code,
-            value1: tx(error.message),
+            value1: message,
             value2: error.requestId,
         });
+    }
     return error instanceof Error ? tx(error.message) : tx("Operation failed");
 }

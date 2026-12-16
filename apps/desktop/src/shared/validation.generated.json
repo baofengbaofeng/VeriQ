@@ -6523,6 +6523,16 @@
         "RuntimeDTO": {
             "type": "object",
             "properties": {
+                "headless": {
+                    "oneOf": [
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "id": {
                     "$ref": "#/$defs/Id"
                 },
@@ -11248,6 +11258,14 @@
         "AgentTurnSubmit": {
             "type": "object",
             "properties": {
+                "skillVersionIds": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                        "$ref": "#/$defs/Id"
+                    }
+                },
                 "requestId": {
                     "$ref": "#/$defs/Id"
                 },

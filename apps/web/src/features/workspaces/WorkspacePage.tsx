@@ -1,3 +1,4 @@
+import { AgentPreferences } from "../agent/AgentPreferences";
 import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
 import { Tooltip } from "../../components/Tooltip";
@@ -210,6 +211,9 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
         ),
         "auth-credentials": tab === "auth-credentials" && <WorkspaceAuthentication workspace={ws} />,
         "ai-providers": tab === "ai-providers" && renderAiProviders(ws),
+        "agent-settings": tab === "agent-settings" && (
+            <AgentPreferences key={id} workspace={ws} owner={identity} signal={signal} />
+        ),
         "role-policy": tab === "role-policy" && canConfigurePermissions && (
             <RolePolicy workspaceId={id} identity={identity} signal={signal} archived={ws.archived} onSaved={refresh} />
         ),
@@ -475,7 +479,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                             onClick={(event) =>
                                 void a.submit(
                                     async (complete) => {
-                                        await workspaceApi.archiveWorkspace(id, signal);
+                                        await workspaceApi.archiveWorkspace(id, ws.revision, signal);
                                         complete("Workspace archived", () => setArchiveOpen(false));
                                         await refresh();
                                     },

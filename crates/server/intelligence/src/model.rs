@@ -26,10 +26,8 @@ pub(super) fn providers() -> Result<BTreeMap<String, Provider>> {
         )?;
         text(&p.model, 120)?;
         let url = Url::parse(&p.endpoint).map_err(|_| MODEL)?;
-        let local =
-            url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && p.token.is_empty();
         check(
-            (url.scheme() == "https" || local)
+            matches!(url.scheme(), "http" | "https")
                 && url.username().is_empty()
                 && url.password().is_none()
                 && url.query().is_none()

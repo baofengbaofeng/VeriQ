@@ -252,7 +252,8 @@ impl Context<'_> {
             },
         )?;
         readable(&title, 200)?;
-        if key.trim() != key
+        if (!matches!(kind.as_str(), "CREDENTIAL" | "AUTH_ADAPTER") && !valid_resource_key(&key))
+            || key.trim() != key
             || body.to_string().len()
                 > if kind == "DATASET" {
                     10 << 20
@@ -561,11 +562,7 @@ fn seal_bytes(scope: &str, workspace: i64, id: &str, bytes: &[u8]) -> Result<Vec
     );
     Ok(sealed)
 }
-pub(crate) fn connection_secret(
-    workspace: i64,
-    id: &str,
-    sealed: &[u8],
-) -> Result<Zeroizing<String>> {
+pub fn connection_secret(workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {
     open_scoped("evidence", workspace, id, sealed)
 }
 pub fn model_key(workspace: i64, id: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {

@@ -10,6 +10,19 @@
     <body class="guide-article">
         <article lang="en">
             <h1>Execution devices</h1>
+            <h2>Personal device login</h2>
+            <p>
+                Run <code>veriq login --name &quot;QA laptop&quot;</code> on the device. Check its name and capabilities
+                before approving its 12-character code. Select the workspace and sharing scope. Complete approval and
+                redemption within ten minutes. Each code works once.
+            </p>
+            <h2>Browser mode</h2>
+            <p>
+                Use Execution devices in the Web console to change Headless for a registered device. Managed server
+                agents default to headless mode. Desktop agents default to a visible browser. Windowed mode needs a
+                working display. Check runtime health before retrying. The packaged Chromium runtime does not require a
+                separate installation of Chrome. A trace can include page snapshots in either mode.
+            </p>
             <p>
                 Register execution devices, check the capabilities they report, and control which workspace members may
                 use them.
@@ -39,19 +52,17 @@
                 </dd>
                 <dt>Trust and credential delivery</dt>
                 <dd>
-                    In Device trust, select User registered or Managed. A workspace owner or administrator can
-                    approve credential delivery after the device is managed. Updating trust clears that approval.
+                    In Device trust, select User registered or Managed. A workspace owner or administrator can approve
+                    credential delivery after the device is managed. Updating trust clears that approval.
                 </dd>
                 <dt>Deployment service accounts</dt>
                 <dd>
                     Search by account name or use <strong>Filter → Status</strong> to show enabled or disabled accounts.
                     <strong>All</strong> clears the search and status filter. The list shows who created each account
-                    and
-                    when, its latest token issue time, the active token count, and how many non-revoked registered
-                    devices
-                    it owns. An authorized operator can create an account
-                    and issue a one-time enrollment token. Use <strong>Copy</strong> beside the token to copy it before
-                    closing the dialog. It expires after ten minutes and is passed to <code>VeriQ enroll-service</code>
+                    and when, its latest token issue time, the active token count, and how many non-revoked registered
+                    devices it owns. An authorized operator can create an account and issue a one-time enrollment token.
+                    Use <strong>Copy</strong> beside the token to copy it before closing the dialog. It expires after
+                    ten minutes and is passed to <code>VeriQ enroll-service</code>
                     through standard input.
                 </dd>
             </dl>
@@ -59,9 +70,8 @@
             <ol>
                 <li>
                     Start VeriQ login on the device named <code>QA Browser Runner</code>. In the target workspace, open
-                    <strong>New device approval</strong> above the device table and enter the code shown on that
-                    device, such as the format
-                    illustrated by <code>ABCD2345EFGH</code>.
+                    <strong>New device approval</strong> above the device table and enter the code shown on that device,
+                    such as the format illustrated by <code>ABCD2345EFGH</code>.
                 </li>
                 <li>
                     Choose <strong>Inspect device</strong>. Verify the name and reported capabilities, for example
@@ -81,10 +91,25 @@
                 from authenticating or running tests.
             </p>
             <h2>Adjust a device quota</h2>
-            <p>In device details, an authorized administrator can set Concurrency quota to an integer from 1 to 8. Start at 1 and check device capacity before increasing it. A lower quota allows active tasks to finish. Reload on a version conflict. Check local resource limits on the device.</p>
+            <p>
+                In device details, an authorized administrator can set Concurrency quota to an integer from 1 to 8.
+                Start at 1 and check device capacity before increasing it. A lower quota allows active tasks to finish.
+                Reload on a version conflict. Check local resource limits on the device.
+            </p>
         </article>
         <article lang="zh-CN">
             <h1>执行设备</h1>
+            <h2>个人设备登录</h2>
+            <p>
+                在设备上运行 <code>veriq login --name &quot;QA laptop&quot;</code>。核对设备名称和能力，输入 12
+                位批准码，再选择工作区和共享范围。请在十分钟内完成批准和兑换，每个授权只能领取一次。
+            </p>
+            <h2>浏览器模式</h2>
+            <p>
+                在 Web 控制台“执行设备”里切换已注册设备的 Headless。服务端受管 Agent 默认开启，桌面 Agent
+                默认关闭。窗口模式需要可用的图形环境。切换后检查设备健康状态再重试。运行时自带 Chromium，无需另装
+                Chrome。两种模式的 Trace 均可包含页面快照。
+            </p>
             <p>登记执行设备，核对设备上报的能力，并设置哪些工作区成员可使用设备。</p>
             <p>在当前标签页刷新时，只要仍有访问权限，就会继续停留在当前工作区。</p>
             <h2>设备信息与操作</h2>
@@ -111,28 +136,25 @@
                 <dt>部署服务账号</dt>
                 <dd>
                     可按账号名称搜索，或通过<strong>筛选 → 状态</strong>查看已启用或已禁用的账号。<strong>
-                    查看全部</strong>清除搜索和状态筛选。
+                        查看全部</strong
+                    >清除搜索和状态筛选。
                     列表显示创建时间、创建人、最近签发时间、有效令牌数和账号名下尚未被吊销的登记设备数。
                     有权限的人员可创建账号并签发一次性设备登记令牌。关闭弹窗前可用令牌右侧的<strong>复制</strong>
-                    按钮复制完整令牌。
-                    令牌十分钟后过期，通过标准输入传给 <code>VeriQ enroll-service</code>。
+                    按钮复制完整令牌。 令牌十分钟后过期，通过标准输入传给 <code>VeriQ enroll-service</code>。
                 </dd>
             </dl>
             <h2>结账浏览器执行设备审批示例</h2>
             <ol>
                 <li>
                     在名为 <code>QA Browser Runner</code> 的设备上启动 VeriQ
-                    登录。在目标工作区的设备表格上方点击「新增设备审批」，输入设备显示的审批码。码的格式示例为 <code>
-                    ABCD2345EFGH</code>。
+                    登录。在目标工作区的设备表格上方点击「新增设备审批」，输入设备显示的审批码。码的格式示例为
+                    <code> ABCD2345EFGH</code>。
                 </li>
                 <li>
                     选择「检查设备」，核对名称和上报能力，例如 <code>linux / x64</code> 和
                     <code>chromium</code>。选择「共享给所选成员」，再从工作区成员中选一名同事。
                 </li>
-                <li>
-                    选择「审批设备」，回到设备完成登记。
-                    在「已登记设备」中搜索设备并核对共享范围与上报状态。
-                </li>
+                <li>选择「审批设备」，回到设备完成登记。 在「已登记设备」中搜索设备并核对共享范围与上报状态。</li>
             </ol>
             <h2>操作结果与访问变更</h2>
             <p>
@@ -140,7 +162,10 @@
                 Worker。修改共享范围可能重置凭证投递批准。吊销后的设备无法进行身份验证或运行测试。
             </p>
             <h2>调整设备并发配额</h2>
-            <p>具有权限的管理员在设备详情里设置 1 至 8 的整数配额。从 1 开始，确认设备余量后再增加。降额时已开始的任务继续执行。版本冲突时请重新加载。本机资源限制在设备上核对。</p>
+            <p>
+                具有权限的管理员在设备详情里设置 1 至 8 的整数配额。从 1
+                开始，确认设备余量后再增加。降额时已开始的任务继续执行。版本冲突时请重新加载。本机资源限制在设备上核对。
+            </p>
         </article>
     </body>
 </html>

@@ -5,15 +5,22 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use console_plans::{FINAL_ATTEMPTS, OUTCOME};
 
 const DUE:&str="WITH due AS (
- SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS run_id,l.created_at AS happened
+ SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS assistant_turn_id,NULL AS run_id,l.created_at AS happened
  FROM access_links l JOIN accounts a ON l.email=a.email
  WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
  UNION ALL
- SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,t.updated_at
+ SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,NULL,t.updated_at
  FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0 AND c.deleted=0 AND m.deleted=0
  UNION ALL
- SELECT r.workspace_id,k.kind,NULL,NULL,r.id,
+ SELECT t.workspace_id,'AGENT_REPLY',NULL,NULL,t.id,NULL,t.updated_at
+ FROM assistant_turns t JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
+ JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
+ WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0
+ AND c.deleted=0 AND c.archived=0 AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit'))
+ AND t.routing->'$.taskId' IS NULL
+ UNION ALL
+ SELECT r.workspace_id,k.kind,NULL,NULL,NULL,r.id,
  IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM jobs j WHERE j.run_id=r.id))
  FROM plan_runs pr JOIN runs r ON r.id=pr.run_id JOIN effective_memberships m ON m.workspace_id=r.workspace_id
  CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
@@ -23,8 +30,8 @@ const DUE:&str="WITH due AS (
 )
 SELECT d.* FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
 WHERE NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=? AND n.kind=d.kind
- AND (n.link_id=d.link_id OR n.turn_id=d.turn_id OR n.run_id=d.run_id))
-ORDER BY happened,kind DESC,link_id,turn_id,run_id LIMIT 100";
+ AND (n.link_id=d.link_id OR n.turn_id=d.turn_id OR n.assistant_turn_id=d.assistant_turn_id OR n.run_id=d.run_id))
+ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id LIMIT 100";
 
 async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
     // This lock precedes the first consistent read. Reverse commit ordering
@@ -41,11 +48,12 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
         .bind(uid)
         .bind(uid)
         .bind(uid)
+        .bind(uid)
         .fetch_all(&mut *db)
         .await?;
     if !rows.is_empty() {
         let mut batch = sqlx::QueryBuilder::<sqlx::MySql>::new(
-            "INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,link_id,turn_id,run_id,occurred_at,created_by,updated_by) ",
+            "INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,link_id,turn_id,assistant_turn_id,run_id,occurred_at,created_by,updated_by) ",
         );
         batch.push_values(rows, |mut fields, row| {
             position += 1;
@@ -57,6 +65,7 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
                 .push_bind(row.get::<String, _>("kind"))
                 .push_bind(row.get::<Option<i64>, _>("link_id"))
                 .push_bind(row.get::<Option<i64>, _>("turn_id"))
+                .push_bind(row.get::<Option<i64>, _>("assistant_turn_id"))
                 .push_bind(row.get::<Option<i64>, _>("run_id"))
                 .push_bind(row.get::<PlainDateTime, _>("happened"))
                 .push_bind(uid)
@@ -80,7 +89,10 @@ const JOINS: &str = "
  LEFT JOIN effective_memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
  LEFT JOIN account_profiles profile ON profile.account_id=l.created_by AND profile.deleted=0
  LEFT JOIN turns t ON t.id=n.turn_id AND t.created_by=a.id AND t.deleted=0 AND t.state='COMPLETED'
- LEFT JOIN conversations c ON c.id=t.conversation_id AND c.created_by=a.id AND c.deleted=0
+ LEFT JOIN assistant_turns ast ON ast.id=n.assistant_turn_id AND ast.workspace_id=w.id AND ast.created_by=a.id
+ AND ast.deleted=0 AND ast.state='COMPLETED' AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit'))
+ LEFT JOIN conversations c ON c.id=COALESCE(t.conversation_id,ast.conversation_id) AND c.created_by=a.id AND c.workspace_id=w.id
+ AND c.deleted=0 AND (ast.id IS NULL OR c.archived=0)
  LEFT JOIN runs r ON r.id=n.run_id AND r.deleted=0
  LEFT JOIN plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
  LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
@@ -91,7 +103,7 @@ pub(super) const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED
 fn projection() -> String {
     format!("SELECT n.public_id,n.kind,n.sequence_no,n.occurred_at,n.read_at,w.public_id AS wid,w.name,n.link_id,
     l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
-    c.public_id AS session_id,c.title,t.public_id AS turn,LEFT(t.answer,160) AS preview,
+    c.public_id AS session_id,c.title,COALESCE(t.public_id,ast.public_id) AS turn,LEFT(COALESCE(t.answer,ast.answer),160) AS preview,
     p.name AS plan,r.public_id AS run,
     (SELECT {OUTCOME} {FINAL_ATTEMPTS} WHERE j.run_id=r.id AND j.workspace_id=r.workspace_id AND j.deleted=0) AS outcome  FROM account_notifications n {JOINS} {SCOPE}")
 }
@@ -197,7 +209,7 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     let order = f.order()?;
     let (revision, unread) = stats(db, uid, position).await?;
     let filter=" AND (?=0 OR n.read_at IS NULL) AND (?='' OR FIND_IN_SET(n.kind,?)>0)
-    AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',w.name,n.kind,p.name,c.title,profile.display_name,LEFT(t.answer,160))))>0";
+    AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',w.name,n.kind,p.name,c.title,profile.display_name,LEFT(COALESCE(t.answer,ast.answer),160))))>0";
     let total: i64 = query_scalar(&format!(
         "SELECT COUNT(*)  FROM account_notifications n {JOINS} {SCOPE}{filter}"
     ))
@@ -293,7 +305,7 @@ pub(super) async fn handle(
         ("POST", ["agent-seen"]) => {
             let input: Seen = parse(r.body)?;
             let key: String = query_scalar(&format!(
-                "SELECT n.public_id  FROM account_notifications n {JOINS} {SCOPE} AND w.public_id=? AND c.public_id=? AND t.public_id=?"
+                "SELECT n.public_id  FROM account_notifications n {JOINS} {SCOPE} AND w.public_id=? AND c.public_id=? AND COALESCE(t.public_id,ast.public_id)=?"
             ))
             .bind(uid)
             .bind(input.workspace_id.to_string())

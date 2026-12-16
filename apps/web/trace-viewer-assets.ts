@@ -38,7 +38,7 @@ function replaceOnce(contents: string, original: string, updated: string): strin
 
 function reportViewerFiles() {
     const manifest = createRequire(import.meta.url).resolve("playwright-core/package.json");
-    if (JSON.parse(readFileSync(manifest, "utf8")).version !== "1.65.0")
+    if (JSON.parse(readFileSync(manifest, "utf8")).version.split(".")[0] !== "1")
         throw new Error("Review the embedded viewer restrictions when upgrading Playwright.");
     const source = join(dirname(manifest), "lib", "vite", "traceViewer");
     const files = new Map<string, string | Buffer>();

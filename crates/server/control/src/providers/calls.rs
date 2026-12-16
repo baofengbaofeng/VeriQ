@@ -151,7 +151,7 @@ pub(super) async fn execute(
     let target = transport::approved(wid, &cfg)?;
     let key = veriq_assets::model_key(w, pid, &row.try_get::<Vec<u8>, _>("sealed_key")?)?;
     let record = if let Some(s) = &spec {
-        s.build(&mut tx, w, &key, revision).await?
+        s.build(&mut tx, a, &key, revision).await?
     } else {
         json!({})
     };
@@ -234,7 +234,7 @@ pub(super) async fn execute(
         && current
         && access.is_ok()
     {
-        spec.build(&mut tx, w, &key, revision)
+        spec.build(&mut tx, a, &key, revision)
             .await
             .is_ok_and(|now| now["contextHash"] == record["contextHash"])
     } else {

@@ -583,6 +583,7 @@ function RequirementImportDialog({
     const [busy, setBusy] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
     const [files, setFiles] = useState<{ file: File; id: number }[]>([]);
+    const [identifier, setIdentifier] = useState("");
     const [fileError, setFileError] = useState("");
     const replay = useRef<{ key: string; title: string; files: typeof files; id: string }>();
     const { showPending } = useOperationFeedback();
@@ -669,7 +670,9 @@ function RequirementImportDialog({
                         name="key"
                         required
                         maxLength={160}
-                        pattern="[A-Za-z_][A-Za-z0-9_.\-]*"
+                        pattern="[A-Z_][A-Z0-9_.\-]*"
+                        value={identifier}
+                        onChange={(event) => setIdentifier(event.target.value.toUpperCase())}
                         disabled={busy}
                     />
                 </Field>

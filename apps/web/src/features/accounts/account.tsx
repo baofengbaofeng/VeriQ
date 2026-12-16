@@ -12,6 +12,7 @@ import { useCollectionPage } from "../../components/collection-page";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useState, useContext, useLayoutEffect, useRef } from "react";
 import { Navigate } from "react-router-dom";
+import { PersonalSkills } from "../agent/SkillLibrary";
 import { accountApi, type AccountSessions } from "./adapters";
 import { ApiError } from "../../transport/api";
 import { Avatar, Button } from "../../components";
@@ -142,261 +143,268 @@ export function Account() {
             <h1 className="vq-visually-hidden" tabIndex={-1}>
                 {tx("Profile")}
             </h1>
-            <div className="vq-profile">
-                <section className="vq-profile-card vq-profile-summary">
-                    <Avatar name={user.displayName} size={80} />
-                    <div className="vq-profile-meta">
-                        <h3>{user.displayName}</h3>
-                        <p>{user.systemAdmin ? tx("System administrator") : tx("User")}</p>
-                    </div>
-                    <button
-                        type="button"
-                        className="vq-profile-edit"
-                        aria-haspopup="dialog"
-                        onClick={() => setShowPassword(!showPassword)}
-                    >
-                        <svg aria-hidden="true" width="18" height="18">
-                            <use href={`${adminIcons}#edit`} />
-                        </svg>
-                        {tx("Change password")}
-                    </button>
-                </section>
-                <section className="vq-profile-card">
-                    <h3>{tx("Personal information")}</h3>
-                    <dl>
-                        <div>
-                            <dt>{tx("Display name")}</dt>
-                            <dd>{user.displayName}</dd>
+            <PersonalSkills>
+                <div className="vq-profile">
+                    <section className="vq-profile-card vq-profile-summary">
+                        <Avatar name={user.displayName} size={80} />
+                        <div className="vq-profile-meta">
+                            <h3>{user.displayName}</h3>
+                            <p>{user.systemAdmin ? tx("System administrator") : tx("User")}</p>
                         </div>
-                        <div>
-                            <dt>{tx("Email")}</dt>
-                            <dd>{user.email}</dd>
-                        </div>
-                        <div>
-                            <dt>{tx("Permission")}</dt>
-                            <dd>{user.systemAdmin ? tx("System administrator") : tx("User")}</dd>
-                        </div>
-                    </dl>
-                </section>
-                <FormDialog
-                    open={showPassword}
-                    onOpenChange={setShowPassword}
-                    title={tx("Change password")}
-                    description={tx("After changing your password, sign in again with the new password.")}
-                    busy={a.busy}
-                >
-                    <form
-                        className="vq-password-form"
-                        onSubmit={(e) => {
-                            const v = values(e);
-                            const submitter = (e.nativeEvent as SubmitEvent).submitter;
-                            void a.submit(
-                                async (complete) => {
-                                    await accountApi.password({
-                                        currentPassword: v.currentPassword,
-                                        newPassword: v.newPassword,
-                                    });
-                                    complete(
-                                        "Password updated. Your previous sessions have been revoked. " +
-                                            "Sign in with your new password.",
-                                    );
-                                    await refresh();
-                                },
-                                { waitingFrom: submitter, dismissible: false },
-                            );
-                        }}
-                    >
-                        <Field
-                            name="currentPassword"
-                            label={tx("Current password")}
-                            type="password"
-                            hint={tx("Current password guidance")}
-                        />
-                        <Field
-                            name="newPassword"
-                            label={tx("New password (at least 12 characters)")}
-                            type="password"
-                            minLength={12}
-                            hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
-                        />
-                        <Button type="submit" size="regular" disabled={a.busy}>
-                            {tx("Change password and sign out")}
-                        </Button>
-                    </form>
-                </FormDialog>
-                <section className="vq-profile-card">
-                    <h3>{tx("Active sessions")}</h3>
-                    <DataTable
-                        label={tx("Active sessions")}
-                        view={sessionTable}
-                        searchLabel={tx("Search sessions")}
-                        pageSizeLabel={tx("Sessions per page")}
-                        pageSizes={[1, 5, 10, 20, 25, 50, 100]}
-                        paginationLabel={tx("Session table pagination")}
-                        busy={a.busy || !sessions || sessionReadFailed}
-                        exportColumns={[
-                            { label: tx("Session"), value: sessionLabel },
-                            { label: tx("Browser / System"), value: sessionDevice },
-                            { label: tx("Recent activity"), value: (session) => timeText(session.lastActiveAt) },
-                            { label: tx("Signed in"), value: (session) => timeText(session.createdAt) },
-                            { label: tx("Expires"), value: (session) => timeText(session.expiresAt) },
-                        ]}
-                        actions={
-                            <Button size="regular" tone="danger" disabled={a.busy} onClick={() => setRevokeOpen(true)}>
-                                {tx("Revoke all sessions and sign out")}
-                            </Button>
-                        }
-                    >
-                        {sessionReadFailed && (
-                            <div className="vq-account-session-read-error">
-                                <Notice error="Sessions could not be loaded." />
-                                <Button tone="secondary" onClick={() => void a.run(loadSessions)} disabled={a.busy}>
-                                    {tx("Retry sessions")}
-                                </Button>
+                        <button
+                            type="button"
+                            className="vq-profile-edit"
+                            aria-haspopup="dialog"
+                            onClick={() => setShowPassword(!showPassword)}
+                        >
+                            <svg aria-hidden="true" width="18" height="18">
+                                <use href={`${adminIcons}#edit`} />
+                            </svg>
+                            {tx("Change password")}
+                        </button>
+                    </section>
+                    <section className="vq-profile-card">
+                        <h3>{tx("Personal information")}</h3>
+                        <dl>
+                            <div>
+                                <dt>{tx("Display name")}</dt>
+                                <dd>{user.displayName}</dd>
                             </div>
-                        )}
-                        {(sessions || !sessionReadFailed) && (
-                            <TableViewport>
-                                <Table
-                                    appearance="standard"
-                                    className="vq-account-sessions-table"
-                                    aria-label={tx("Active sessions")}
-                                >
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">{tx("Session")}</th>
-                                            <th scope="col">{tx("Browser / System")}</th>
-                                            <th scope="col" className="vq-table-compact">
-                                                {tx("Recent activity")}
-                                            </th>
-                                            <th scope="col" className="vq-table-compact">
-                                                {tx("Signed in")}
-                                            </th>
-                                            <th scope="col" className="vq-table-compact">
-                                                {tx("Expires")}
-                                            </th>
-                                            <TableActionHeader scope="col" className="vq-account-session-action" />
-                                        </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={6}
-                                        loading={!sessions && !sessionReadFailed}
-                                        loadingLabel={tx("Loading sessions…")}
-                                    >
-                                        {sessionTable.filteredCount === 0 && (
-                                            <tr>
-                                                <TableStateCell colSpan={6}>
-                                                    {tx(
-                                                        sessionTable.search
-                                                            ? "No matching sessions."
-                                                            : "No active sessions.",
-                                                    )}
-                                                </TableStateCell>
-                                            </tr>
-                                        )}
-                                        {sessionTable.rows.map((session) => (
-                                            <tr key={session.id}>
-                                                <td>{sessionLabel(session)}</td>
-                                                <td>{sessionDevice(session)}</td>
-                                                <td>{sessionTime(session.lastActiveAt)}</td>
-                                                <td>{sessionTime(session.createdAt)}</td>
-                                                <td>{sessionTime(session.expiresAt)}</td>
-                                                <TableActionCell className="vq-account-session-action">
-                                                    {session.current ? (
-                                                        <Tooltip content={tx("This session")}>
-                                                            <button
-                                                                type="button"
-                                                                className="vq-icon-button vq-account-session-current"
-                                                                disabled
-                                                                aria-label={tx("This session")}
-                                                            >
-                                                                <svg
-                                                                    aria-hidden="true"
-                                                                    width="16"
-                                                                    height="16"
-                                                                    viewBox="0 0 24 24"
-                                                                    fill="none"
-                                                                >
-                                                                    <path
-                                                                        d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4m-4 4v2"
-                                                                        stroke="currentColor"
-                                                                        strokeWidth="1.5"
-                                                                        strokeLinecap="round"
-                                                                        strokeLinejoin="round"
-                                                                    />
-                                                                </svg>
-                                                            </button>
-                                                        </Tooltip>
-                                                    ) : (
-                                                        <ConfirmDialog
-                                                            title="Revoke session"
-                                                            trigger="Revoke session"
-                                                            triggerClassName={sessionRevokeClass}
-                                                            triggerIcon={
-                                                                <svg
-                                                                    aria-hidden="true"
-                                                                    width="16"
-                                                                    height="16"
-                                                                    viewBox="0 0 24 24"
-                                                                    fill="none"
-                                                                >
-                                                                    <path
-                                                                        d="M9 21H5V3h4M9 12h12M17 8l4 4-4 4"
-                                                                        stroke="currentColor"
-                                                                        strokeWidth="1.5"
-                                                                        strokeLinecap="round"
-                                                                        strokeLinejoin="round"
-                                                                    />
-                                                                </svg>
-                                                            }
-                                                            confirmClassName="vq-danger"
-                                                            confirmLabel={tx("Revoke session")}
-                                                            disabled={a.busy || sessionReadFailed}
-                                                            confirmAfterClose
-                                                            onConfirm={(trigger) => revokeSession(session, trigger)}
-                                                        >
-                                                            {[
-                                                                sessionDevice(session),
-                                                                `${tx("Signed in")} ${timeText(session.createdAt)}`,
-                                                            ]
-                                                                .filter(Boolean)
-                                                                .join(" · ")}{" "}
-                                                            {tx("Revoke session hint")}
-                                                        </ConfirmDialog>
-                                                    )}
-                                                </TableActionCell>
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        )}
-                    </DataTable>
-                    <ActionDialog
-                        open={revokeOpen}
-                        onOpenChange={setRevokeOpen}
-                        title={tx("Revoke all sessions and sign out")}
-                        description={tx("Revoke all sessions hint")}
-                        action={
-                            <Button
-                                size="regular"
-                                tone="danger"
-                                disabled={a.busy}
-                                onClick={() =>
-                                    void a.submit(async () => {
-                                        await accountApi.revokeOwn();
-                                        setRevokeOpen(false);
+                            <div>
+                                <dt>{tx("Email")}</dt>
+                                <dd>{user.email}</dd>
+                            </div>
+                            <div>
+                                <dt>{tx("Permission")}</dt>
+                                <dd>{user.systemAdmin ? tx("System administrator") : tx("User")}</dd>
+                            </div>
+                        </dl>
+                    </section>
+                    <FormDialog
+                        open={showPassword}
+                        onOpenChange={setShowPassword}
+                        title={tx("Change password")}
+                        description={tx("After changing your password, sign in again with the new password.")}
+                        busy={a.busy}
+                    >
+                        <form
+                            className="vq-password-form"
+                            onSubmit={(e) => {
+                                const v = values(e);
+                                const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                                void a.submit(
+                                    async (complete) => {
+                                        await accountApi.password({
+                                            currentPassword: v.currentPassword,
+                                            newPassword: v.newPassword,
+                                        });
+                                        complete(
+                                            "Password updated. Your previous sessions have been revoked. " +
+                                                "Sign in with your new password.",
+                                        );
                                         await refresh();
-                                    })
-                                }
-                            >
-                                {tx("Revoke all sessions and sign out")}
+                                    },
+                                    { waitingFrom: submitter, dismissible: false },
+                                );
+                            }}
+                        >
+                            <Field
+                                name="currentPassword"
+                                label={tx("Current password")}
+                                type="password"
+                                hint={tx("Current password guidance")}
+                            />
+                            <Field
+                                name="newPassword"
+                                label={tx("New password (at least 12 characters)")}
+                                type="password"
+                                minLength={12}
+                                hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
+                            />
+                            <Button type="submit" size="regular" disabled={a.busy}>
+                                {tx("Change password and sign out")}
                             </Button>
-                        }
-                    />
-                </section>
-                <Notice error={a.error} />
-            </div>
+                        </form>
+                    </FormDialog>
+                    <section className="vq-profile-card">
+                        <h3>{tx("Active sessions")}</h3>
+                        <DataTable
+                            label={tx("Active sessions")}
+                            view={sessionTable}
+                            searchLabel={tx("Search sessions")}
+                            pageSizeLabel={tx("Sessions per page")}
+                            pageSizes={[1, 5, 10, 20, 25, 50, 100]}
+                            paginationLabel={tx("Session table pagination")}
+                            busy={a.busy || !sessions || sessionReadFailed}
+                            exportColumns={[
+                                { label: tx("Session"), value: sessionLabel },
+                                { label: tx("Browser / System"), value: sessionDevice },
+                                { label: tx("Recent activity"), value: (session) => timeText(session.lastActiveAt) },
+                                { label: tx("Signed in"), value: (session) => timeText(session.createdAt) },
+                                { label: tx("Expires"), value: (session) => timeText(session.expiresAt) },
+                            ]}
+                            actions={
+                                <Button
+                                    size="regular"
+                                    tone="danger"
+                                    disabled={a.busy}
+                                    onClick={() => setRevokeOpen(true)}
+                                >
+                                    {tx("Revoke all sessions and sign out")}
+                                </Button>
+                            }
+                        >
+                            {sessionReadFailed && (
+                                <div className="vq-account-session-read-error">
+                                    <Notice error="Sessions could not be loaded." />
+                                    <Button tone="secondary" onClick={() => void a.run(loadSessions)} disabled={a.busy}>
+                                        {tx("Retry sessions")}
+                                    </Button>
+                                </div>
+                            )}
+                            {(sessions || !sessionReadFailed) && (
+                                <TableViewport>
+                                    <Table
+                                        appearance="standard"
+                                        className="vq-account-sessions-table"
+                                        aria-label={tx("Active sessions")}
+                                    >
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">{tx("Session")}</th>
+                                                <th scope="col">{tx("Browser / System")}</th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Recent activity")}
+                                                </th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Signed in")}
+                                                </th>
+                                                <th scope="col" className="vq-table-compact">
+                                                    {tx("Expires")}
+                                                </th>
+                                                <TableActionHeader scope="col" className="vq-account-session-action" />
+                                            </tr>
+                                        </thead>
+                                        <TableBody
+                                            columns={6}
+                                            loading={!sessions && !sessionReadFailed}
+                                            loadingLabel={tx("Loading sessions…")}
+                                        >
+                                            {sessionTable.filteredCount === 0 && (
+                                                <tr>
+                                                    <TableStateCell colSpan={6}>
+                                                        {tx(
+                                                            sessionTable.search
+                                                                ? "No matching sessions."
+                                                                : "No active sessions.",
+                                                        )}
+                                                    </TableStateCell>
+                                                </tr>
+                                            )}
+                                            {sessionTable.rows.map((session) => (
+                                                <tr key={session.id}>
+                                                    <td>{sessionLabel(session)}</td>
+                                                    <td>{sessionDevice(session)}</td>
+                                                    <td>{sessionTime(session.lastActiveAt)}</td>
+                                                    <td>{sessionTime(session.createdAt)}</td>
+                                                    <td>{sessionTime(session.expiresAt)}</td>
+                                                    <TableActionCell className="vq-account-session-action">
+                                                        {session.current ? (
+                                                            <Tooltip content={tx("This session")}>
+                                                                <button
+                                                                    type="button"
+                                                                    className="vq-icon-button vq-account-session-current"
+                                                                    disabled
+                                                                    aria-label={tx("This session")}
+                                                                >
+                                                                    <svg
+                                                                        aria-hidden="true"
+                                                                        width="16"
+                                                                        height="16"
+                                                                        viewBox="0 0 24 24"
+                                                                        fill="none"
+                                                                    >
+                                                                        <path
+                                                                            d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4m-4 4v2"
+                                                                            stroke="currentColor"
+                                                                            strokeWidth="1.5"
+                                                                            strokeLinecap="round"
+                                                                            strokeLinejoin="round"
+                                                                        />
+                                                                    </svg>
+                                                                </button>
+                                                            </Tooltip>
+                                                        ) : (
+                                                            <ConfirmDialog
+                                                                title="Revoke session"
+                                                                trigger="Revoke session"
+                                                                triggerClassName={sessionRevokeClass}
+                                                                triggerIcon={
+                                                                    <svg
+                                                                        aria-hidden="true"
+                                                                        width="16"
+                                                                        height="16"
+                                                                        viewBox="0 0 24 24"
+                                                                        fill="none"
+                                                                    >
+                                                                        <path
+                                                                            d="M9 21H5V3h4M9 12h12M17 8l4 4-4 4"
+                                                                            stroke="currentColor"
+                                                                            strokeWidth="1.5"
+                                                                            strokeLinecap="round"
+                                                                            strokeLinejoin="round"
+                                                                        />
+                                                                    </svg>
+                                                                }
+                                                                confirmClassName="vq-danger"
+                                                                confirmLabel={tx("Revoke session")}
+                                                                disabled={a.busy || sessionReadFailed}
+                                                                confirmAfterClose
+                                                                onConfirm={(trigger) => revokeSession(session, trigger)}
+                                                            >
+                                                                {[
+                                                                    sessionDevice(session),
+                                                                    `${tx("Signed in")} ${timeText(session.createdAt)}`,
+                                                                ]
+                                                                    .filter(Boolean)
+                                                                    .join(" · ")}{" "}
+                                                                {tx("Revoke session hint")}
+                                                            </ConfirmDialog>
+                                                        )}
+                                                    </TableActionCell>
+                                                </tr>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </TableViewport>
+                            )}
+                        </DataTable>
+                        <ActionDialog
+                            open={revokeOpen}
+                            onOpenChange={setRevokeOpen}
+                            title={tx("Revoke all sessions and sign out")}
+                            description={tx("Revoke all sessions hint")}
+                            action={
+                                <Button
+                                    size="regular"
+                                    tone="danger"
+                                    disabled={a.busy}
+                                    onClick={() =>
+                                        void a.submit(async () => {
+                                            await accountApi.revokeOwn();
+                                            setRevokeOpen(false);
+                                            await refresh();
+                                        })
+                                    }
+                                >
+                                    {tx("Revoke all sessions and sign out")}
+                                </Button>
+                            }
+                        />
+                    </section>
+                    <Notice error={a.error} />
+                </div>
+            </PersonalSkills>
         </section>
     );
 }

@@ -303,7 +303,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     return (
         <div className="vq-ai">
             {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
-            {(error || providers.error) && <p role="alert">{error || providers.error?.message}</p>}
+            {(error || providers.error) && <p role="alert">{tx(error || providers.error?.message || "")}</p>}
             {providers.error && (
                 <button type="button" onClick={() => void refreshProviders()}>
                     {tx("Retry")}

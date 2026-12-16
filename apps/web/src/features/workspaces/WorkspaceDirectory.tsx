@@ -101,16 +101,19 @@ export function WorkspaceDirectory({
     const credentialTab = params.get("tab") === "auth-credentials" && !!matchPath("/workspaces", location.pathname);
     const resourceList = resourceListPathForDetail(location.pathname);
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
-    const auditTarget = !!matchPath("/reports/audit", location.pathname) && params.has("workspaceId");
+    const reportTarget =
+        params.has("workspaceId") && ["/reports", "/reports/audit"].some((path) => matchPath(path, location.pathname));
     const qualityTarget =
         params.has("workspaceId") &&
         ["/quality/dashboard", "/resources/requirements"].some((path) => matchPath(path, location.pathname));
     const invalidTarget =
-        (formTarget || resourceList || auditTarget || qualityTarget || (credentialTab && params.has("workspaceId"))) &&
+        (formTarget || resourceList || reportTarget || qualityTarget || (credentialTab && params.has("workspaceId"))) &&
         !uuid.test(raw);
     const linked =
         formTarget || resourceList || credentialTab || linkedRoutes.some((path) => matchPath(path, location.pathname));
-    const candidate =
+    // Authorize explicit links by ID, including report lists without a run. The current
+    // directory page cannot establish membership or provide a safe fallback on denial.
+    const requested =
         linked && !invalidTarget && superseded.current !== location.key && uuid.test(raw) ? raw.toLowerCase() : "";
     const directory = useCollectionPage({
         queryKey: ["workspaces", user?.id],
@@ -124,16 +127,8 @@ export function WorkspaceDirectory({
         previousPath.current = location.pathname;
     }, [location.pathname, refetch, user]);
     const items = directory.isSuccess ? directory.data.items : [];
-    const requested =
-        !formTarget &&
-        matchPath("/reports", location.pathname) &&
-        !uuid.test(params.get("runId") ?? "") &&
-        !items.some((item) => item.id === candidate)
-            ? ""
-            : candidate;
     // Reopen the tab's last selection only after the directory or detail API confirms it for this employee.
-    const restoring =
-        !selected && !requested && !invalidTarget && !(candidate && directory.isPending) ? remembered : "";
+    const restoring = !selected && !requested && !invalidTarget ? remembered : "";
     const entryId = selected || restoring;
     const listed = items.find((item) => item.id === entryId);
     const target = useQuery({

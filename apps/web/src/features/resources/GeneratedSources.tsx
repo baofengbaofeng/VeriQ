@@ -184,10 +184,10 @@ function GeneratedSource({
             {source.data !== undefined && (
                 <SourceEditor
                     value={source.data}
-                    language="typescript"
+                    language="javascript"
                     readOnly
                     automaticTabNavigation
-                    label="Generated TypeScript read only"
+                    label="Generated JavaScript read only"
                 />
             )}
         </div>

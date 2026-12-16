@@ -91,7 +91,11 @@ const OFFLINE_LIFECYCLE: &str =
     include_str!("../../../../database/mysql/migrations/0039_offline_lifecycle/up.sql");
 const CLAIM_PROGRESS: &str =
     include_str!("../../../../database/mysql/migrations/0040_claim_progress/up.sql");
-const MIGRATIONS: [(i64, &str); 40] = [
+const EXECUTION_EVIDENCE: &str =
+    include_str!("../../../../database/mysql/migrations/0041_execution_evidence/up.sql");
+const ATTEMPT_SOURCES: &str =
+    include_str!("../../../../database/mysql/migrations/0042_attempt_sources/up.sql");
+const MIGRATIONS: [(i64, &str); 47] = [
     (1, DDL),
     (2, DEVICE_ACCESS),
     (3, UPLOADS),
@@ -132,11 +136,33 @@ const MIGRATIONS: [(i64, &str); 40] = [
     (38, ATTACHMENT_UPLOADS),
     (39, OFFLINE_LIFECYCLE),
     (40, CLAIM_PROGRESS),
+    (41, EXECUTION_EVIDENCE),
+    (42, ATTEMPT_SOURCES),
+    (
+        43,
+        include_str!("../../../../database/mysql/migrations/0043_analysis/up.sql"),
+    ),
+    (
+        44,
+        include_str!("../../../../database/mysql/migrations/0044_workspace_archives/up.sql"),
+    ),
+    (
+        45,
+        include_str!("../../../../database/mysql/migrations/0045_session_devices/up.sql"),
+    ),
+    (
+        46,
+        include_str!("../../../../database/mysql/migrations/0046_device_login/up.sql"),
+    ),
+    (
+        47,
+        include_str!("../../../../database/mysql/migrations/0047_assistant_notifications/up.sql"),
+    ),
 ];
 pub async fn migrate(app: &App) -> anyhow::Result<()> {
     let mut db = app.pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
-    ensure!(v.starts_with("8.4."), "Requires MySQL 8.4");
+    ensure!(v.starts_with("8."), "Requires MySQL 8");
     let held: i64 = query_scalar("SELECT GET_LOCK(CONCAT('veriq:',DATABASE()),5)")
         .fetch_one(&mut *db)
         .await?;
@@ -209,7 +235,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     // alone would not detect replacing the view with a more permissive one.
     let valid_view:i64=query_scalar("SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
         AND table_name='effective_memberships' AND security_type='INVOKER'
-        AND SHA2(REPLACE(view_definition,CONCAT(CHAR(96),DATABASE(),CHAR(96),'.'),''),256)='30615baf4cd43ddbadd69f3e86af57eff6f356368b7fb8197600eb6d98827429'")
+        AND SHA2(REPLACE(view_definition,CONCAT(CHAR(96),DATABASE(),CHAR(96),'.'),''),256)='b1d4937e86893030d9ceb62b976a43ee0144647615bbfd7c87e07467f94744b1'")
         .fetch_one(&app.pool).await?;
     ensure!(valid_view == 1, "Authorization view mismatch");
     // Hash the live column definitions as well as the migration ledger. Recreate
@@ -228,7 +254,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "87d56c94233075467cd416c1b80d9a4e89aa6a8634af0f98753d9fc268c10686",
+            == "fde38106d31176f23f6d58a874f1217378bc957b3c90441e7481d173d2ac617e",
         "Column inventory mismatch"
     );
     app.store.ready().await?;
@@ -476,10 +502,16 @@ async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
 }
 
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
+    if evidence::attempts::collect(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="evidence.collection_failed");
+    }
+    if reports::document::poll(&app.pool).await.is_err() {
+        tracing::warn!(target:"veriq",event="report.poll_failed");
+    }
     if expire_model_calls(&app.pool).await.is_err() {
         tracing::warn!(target:"veriq",event="agent.expiry_failed");
     }
-    if providers::assistant::tasks::poll(&app.pool).await.is_err() {
+    if providers::assistant::tasks::poll(app).await.is_err() {
         tracing::warn!(target:"veriq",event="agent.poll_failed");
     }
     if tables::cleanup(&app.pool).await.is_err() {

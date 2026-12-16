@@ -128,6 +128,7 @@ export function Field({
     password,
     choice,
     selectContentClassName,
+    uppercase = false,
     showUnlistedValue = false,
 }: {
     name: string;
@@ -143,6 +144,7 @@ export function Field({
     password?: boolean;
     choice?: EditorChoiceField;
     selectContentClassName?: string;
+    uppercase?: boolean;
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
@@ -241,9 +243,11 @@ export function Field({
                                 aria-required={!optional || undefined}
                                 type={password ? "password" : number ? "number" : "text"}
                                 value={
-                                    typeof field.value === "string" || typeof field.value === "number"
-                                        ? field.value
-                                        : ""
+                                    uppercase && typeof field.value === "string"
+                                        ? field.value.toUpperCase()
+                                        : typeof field.value === "string" || typeof field.value === "number"
+                                          ? field.value
+                                          : ""
                                 }
                                 onChange={(e) =>
                                     field.onChange(
@@ -253,7 +257,9 @@ export function Field({
                                               ? e.target.value === ""
                                                   ? undefined
                                                   : Number(e.target.value)
-                                              : e.target.value,
+                                              : uppercase
+                                                ? e.target.value.toUpperCase()
+                                                : e.target.value,
                                     )
                                 }
                             />

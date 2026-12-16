@@ -125,6 +125,97 @@ pub async fn inspect(db: &Journal, supervisor: &Path) -> Result<Value> {
         "browserRevision":1254,"platform":env::consts::OS,"arch":env::consts::ARCH}),
     )
 }
+
+static MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) fn requested(headless: bool) {
+    MODE.store(
+        if headless { 1 } else { 2 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+pub(crate) fn default_headless() -> bool {
+    match MODE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => env::var("VERIQ_HEADLESS").as_deref() != Ok("0"),
+    }
+}
+
+// Probe the same bundled Playwright build once per mode. No service credentials
+// or task material enter the probe. Failed launches are retried on presence.
+pub(crate) async fn browser_status() -> Value {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static READY: AtomicU8 = AtomicU8::new(0);
+    let headless = default_headless();
+    let mode = if headless { 1 } else { 2 };
+    let (shell, headed) = binaries();
+    let display = !cfg!(target_os = "linux")
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|key| env::var_os(key).is_some_and(|s| !s.is_empty()));
+    let isolated = matches!(env::var("VERIQ_ISOLATION").as_deref(), Ok("L3" | "L4"));
+    let available = headed && display && !isolated;
+    let health = if isolated {
+        "READY"
+    } else if headless && !shell {
+        "BROWSER_MISSING"
+    } else if !headless && !available {
+        "NO_DISPLAY"
+    } else if READY.load(Ordering::Relaxed) == mode || probe(headless).await {
+        READY.store(mode, Ordering::Relaxed);
+        "READY"
+    } else {
+        "LAUNCH_FAILED"
+    };
+    json!({"browser":{"headless":headless,"headedAvailable":available,"health":health}})
+}
+async fn probe(headless: bool) -> bool {
+    let bundle = veriq_platform_native::installation::engines();
+    let node = bundle
+        .as_ref()
+        .map(|b| b.node.clone())
+        .unwrap_or_else(|| PathBuf::from("node"));
+    let worker = bundle
+        .map(|b| b.worker)
+        .or_else(|| env::var_os("VERIQ_WORKER").map(PathBuf::from))
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../packages/runner-worker/src/main.ts")
+        });
+    let mut cmd = tokio::process::Command::new(node);
+    cmd.env_clear()
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for k in [
+        "HOME",
+        "PATH",
+        "SystemRoot",
+        "USERPROFILE",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "DISPLAY",
+        "XAUTHORITY",
+        "XDG_RUNTIME_DIR",
+        "WAYLAND_DISPLAY",
+        "VERIQ_TRUSTED_TESTS",
+    ] {
+        if let Some(v) = env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    if let Some(path) = cache() {
+        cmd.env("PLAYWRIGHT_BROWSERS_PATH", path);
+    }
+    cmd.arg("-e").arg(r#"
+const {chromium}=require('node:module').createRequire(process.argv[1])('@playwright/test');
+(async()=>{const b=await chromium.launch({headless:process.argv[2]==='1',chromiumSandbox:process.env.VERIQ_TRUSTED_TESTS!=='1',timeout:4500});
+try{const p=await b.newPage(); await p.setContent('<title>VeriQ</title>'); if(await p.title()!=='VeriQ'||!b.version().startsWith('158.'))process.exitCode=1}finally{await b.close()}})().catch(()=>process.exitCode=1)
+"#).arg(worker).arg(if headless{"1"}else{"0"});
+    matches!(tokio::time::timeout(Duration::from_secs(8),cmd.status()).await,Ok(Ok(s)) if s.success())
+}
 #[cfg(test)]
 mod tests {
     #[test]

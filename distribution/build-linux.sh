@@ -25,14 +25,14 @@ fi
 if [[ $product == all || $product == desktop ]]; then
     cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path apps/desktop/src-tauri/Cargo.toml
     pnpm --filter @veriq/runner-worker exec playwright install chromium
-elif [[ $product == runtime ]]; then
+elif [[ $product == runtime || $product == server ]]; then
     pnpm --filter @veriq/runner-worker exec playwright install --only-shell chromium
 fi
 for name in "${products[@]}"; do
     case $name in
         cli) cargo build --release --locked -p veriq ;;
         server)
-            cargo build --release --locked -p veriq-server -p veriq-mcp --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle --bins
+            cargo build --release --locked -p veriq-server -p veriq-mcp -p veriq-agent -p veriq-supervisor -p veriq --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle --bins
             pnpm --filter @veriq/web build
             ;;
         runtime)

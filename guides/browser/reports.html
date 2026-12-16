@@ -10,6 +10,25 @@
     <body class="guide-article">
         <article lang="en">
             <h1>Reports</h1>
+            <h2>Reading a report</h2>
+            <p>
+                A report link with a workspace ID opens that workspace after an access check, even if it is on
+                another directory page. If the workspace is unavailable, check the link or ask its owner for access.
+                Select another workspace explicitly to view its reports.
+            </p>
+            <p>
+                Open Report, then select a chapter to scroll inside the report. Check the result, scope, metrics,
+                defects and evidence before adopting a repair suggestion. Regenerate after evidence changes. Earlier
+                versions remain available. Archive only after investigation. Archiving removes the run’s repository
+                snapshots and prevents further source searches.
+            </p>
+            <p>
+                VQ-1 combines linked requirement coverage, execution completion, evidence completeness, agreement with
+                recorded results, repeatability and traceability. Weights are 20, 20, 20, 15, 15 and 10 percent. Missing
+                denominators are omitted. A score needs 50 percent available weight and a completed test. The score is
+                capped at 59.99 without evidence or traceability and 79.99 below 85 percent available weight. It does
+                not measure the probability of release success.
+            </p>
             <p>
                 Find an automated run and trace its outcome to a case, an Attempt, and the evidence captured during
                 execution.
@@ -25,77 +44,71 @@
                 </dd>
                 <dt>Run overview and execution attempts</dt>
                 <dd>
-                    The view icon opens a separate report page. The summary sits directly on the page and shows
-                    outcome, source, and status as separate badges. Individual cards show the gate at execution, the
-                    current gate, the case count, the
-                    first-pass and retry-pass counts, and infrastructure errors. Each gate card shows its own reasons.
-                    Execution attempts is the first report tab. Each row shows one case execution, diagnosis badges,
-                    and all its attempts. Search for a case execution ID or failure code. The Filter menu includes
-                    status, diagnostic type, and failure code. Counts beside failure codes cover the whole run.
-                    Selecting a failure keeps every retry of the matching case in its row. Click a numbered label to
-                    select that attempt in a new browser tab, or use the row’s view icon to open the case.
-                    Each attempt has its own vertical tab and an ordered table of retained events.
-                    Severity appears as a badge, and duration uses a split capsule for the value and unit. Scroll to the
+                    The view icon opens a separate report page. The summary sits directly on the page and shows outcome,
+                    source, and status as separate badges. Individual cards show the gate at execution, the current
+                    gate, the case count, the first-pass and retry-pass counts, and infrastructure errors. Each gate
+                    card shows its own reasons. Execution attempts is the first report tab. Each row shows one case
+                    execution, diagnosis badges, and all its attempts. Search for a case execution ID or failure code.
+                    The Filter menu includes status, diagnostic type, and failure code. Counts beside failure codes
+                    cover the whole run. Selecting a failure keeps every retry of the matching case in its row. Click a
+                    numbered label to select that attempt in a new browser tab, or use the row’s view icon to open the
+                    case. Each attempt has its own vertical tab and an ordered table of retained events. Severity
+                    appears as a badge, and duration uses a split capsule for the value and unit. Scroll to the
                     <strong>Request correlation</strong> column and select its view icon to open a popover with the
                     observer’s match rule, match count, and observation window in a borderless detail table. Each
                     matched request shows its method, status code, path, and request ID as separate fields. Use
                     <strong>Technical details</strong> to open read-only JSON in an editor that fills the drawer, or
                     <strong>Evidence</strong> to open its attachment table. The report includes tabs for
-                    <strong>Execution attempts</strong>, <strong>System logs</strong>, and <strong>All
-                    evidence</strong>. The log tab is available when
-                    the workspace has a configured log source. Select levels under <strong>Filter → Level</strong>.
-                    Scroll horizontally or hover to read a long message, or select the cell text to copy the original
-                    message. Select <strong>Recollect</strong> to collect again.
+                    <strong>Execution attempts</strong>, <strong>System logs</strong>, and
+                    <strong>All evidence</strong>. The log tab is available when the workspace has a configured log
+                    source. Select levels under <strong>Filter → Level</strong>. Scroll horizontally or hover to read a
+                    long message, or select the cell text to copy the original message. Select
+                    <strong>Recollect</strong> to collect again.
                 </dd>
                 <dt>Cases, Attempts, and evidence</dt>
                 <dd>
                     The Execution attempts table shows one row per case execution. Each attempt has a two-color label
                     with its number on the light side and its result on the dark side. A case awaiting its first attempt
                     is identified by its case execution ID. Filter the table by displayed status. Select an attempt to
-                    open its details in a new browser tab. The case name, recorded Chromium version, business,
-                    cleanup, evidence, and elapsed time appear as badges. Open Evidence or Technical details from
-                    that page for the selected attempt’s attachments or read-only JSON.
-                    Hover over an evidence row number to see the ID. With access to raw evidence, use Preview or
-                    Download.
-                    Evidence sizes use KB. HTML renders with scripts and external resources disabled. Complete JSON and
-                    XML files open with indentation in the read-only source editor. Text source files also open in the
-                    editor. Logs retain their original lines. Zooming a screenshot enlarges the dialog. Playwright Trace
-                    opens nearly full-screen and follows the console language and theme.
+                    open its details in a new browser tab. The case name, recorded Chromium version, business, cleanup,
+                    evidence, and elapsed time appear as badges. Open Evidence or Technical details from that page for
+                    the selected attempt’s attachments or read-only JSON. Hover over an evidence row number to see the
+                    ID. With access to raw evidence, use Preview or Download. Evidence sizes use KB. HTML renders with
+                    scripts and external resources disabled. Complete JSON and XML files open with indentation in the
+                    read-only source editor. Text source files also open in the editor. Logs retain their original
+                    lines. Zooming a screenshot enlarges the dialog. Playwright Trace opens nearly full-screen and
+                    follows the console language and theme.
                 </dd>
                 <dt>Analyze a report with Agent</dt>
                 <dd>
                     Open a new private conversation with the Run ID, outcome, gates, case counts, and a sample of failed
                     cases in an editable draft. Authorized, available failure logs and PNG screenshots can be added as
-                    removable attachments. The draft shows the first two files. Select <strong>Show all
-                    attachments</strong>
-                    to view or remove the others. Sending PNG screenshots requires a model with image input enabled.
-                    You can also remove the screenshots before selecting <strong>Send</strong>.
+                    removable attachments. The draft shows the first two files. Select
+                    <strong>Show all attachments</strong> to view or remove the others. Sending PNG screenshots requires
+                    a model with image input enabled. You can also remove the screenshots before selecting
+                    <strong>Send</strong>.
                 </dd>
                 <dt>Agent window</dt>
                 <dd>
                     Expand <strong>View context</strong> above the conversation for the run ID and gates. Use
                     <strong>History</strong> to search recent and archived conversations. The draft is kept when you
                     switch conversations. Open the menu next to <strong>New</strong> for rename, refresh, background
-                    tasks,
-                    and archive. The window remembers whether it is open when you reload the current browser tab.
+                    tasks, and archive. The window remembers whether it is open when you reload the current browser tab.
                     If an AI Provider is unconfigured, the window shows a setup message and the settings gear. The
                     conversation, history, new-session controls, and composer appear after configuration. Hover over or
-                    focus the attachment button for upload limits.
-                    Run status appears on the left as a VeriQ message after the first turn that references that run.
-                    Later status changes update the same message in place.
-                    In Agent replies, configuration lookup steps show the resource type, how many results were
-                    returned, and up to three names.
-                    <strong>Open full report</strong> and <strong>Analyze in background</strong> appear on the right
-                    when available.
+                    focus the attachment button for upload limits. Run status appears on the left as a VeriQ message
+                    after the first turn that references that run. Later status changes update the same message in
+                    place. In Agent replies, configuration lookup steps show the resource type, how many results were
+                    returned, and up to three names. <strong>Open full report</strong> and
+                    <strong>Analyze in background</strong> appear on the right when available.
                 </dd>
                 <dt>Run evidence</dt>
                 <dd>
                     The All evidence tab lists attachments from all case executions and retries of the run in execution
                     order, across pages. Search by case name or execution ID. The dropdown lists 100 cases at a time.
                     Each option shows the final group of its execution UUID, a middle dot, and the case name. Hover to
-                    see the full UUID and case name. A centered spinner appears while the picker reads cases.
-                    Search cases, Filter, and All share one row. Filter supports multiple evidence statuses and types.
-                    All
+                    see the full UUID and case name. A centered spinner appears while the picker reads cases. Search
+                    cases, Filter, and All share one row. Filter supports multiple evidence statuses and types. All
                     clears the case and evidence filters. Each row shows its source case execution and attempt. With
                     access to restricted evidence, use the Preview or Download icon at the right of the row. Preview
                     opens within the current report. Available files with a supported preview format show both icons.
@@ -135,6 +148,20 @@
         </article>
         <article lang="zh-CN">
             <h1>报告</h1>
+            <h2>阅读和归档报告</h2>
+            <p>
+                如果报告链接指定了工作区，系统会先核对你的访问权限，再打开该工作区的报告，即使它位于工作区列表的后续页面。
+                如果工作区不可用，请核对链接或联系工作区所有者。要查看其他工作区的报告，请手动切换工作区。
+            </p>
+            <p>
+                进入“报告”，点击横向章节在报告框内定位。核对整体结论、范围、指标、缺陷和证据后再采用修复建议。补充证据后重新生成，可查阅旧版本。待排查完成后再归档，归档会清理该任务的仓库快照，此后无法继续检索源码。
+            </p>
+            <p>
+                VQ-1 依次按 20%、20%、20%、15%、15%、10%
+                衡量已关联需求覆盖、执行完整性、证据完整性、结果一致性、可复现性和可追溯性。缺少分母的维度不参与加权。有效权重低于
+                50% 或无有效执行时不评分。证据或追溯为零时上限为 59.99，有效权重不足 85% 时上限为
+                79.99。分数不能用作发布成功概率。
+            </p>
             <p>查找自动化运行，并从运行结果追查到用例、执行尝试（Attempt）和当时采集的证据。</p>
             <h2>报告显示的信息</h2>
             <dl>
@@ -149,33 +176,27 @@
                     执行时门禁、当前门禁、用例数、首次通过数、重试通过数和基础设施错误数分别展示在独立卡片内。
                     两项门禁的原因分别显示在各自的卡片内。
                     「执行尝试」是报告的第一个页签。每行展示一个用例执行、关联诊断和完整的尝试链。可搜索用例执行 ID
-                    或失败代码。
-                    筛选支持状态、诊断类型和失败代码。失败代码旁的次数按整次运行统计，
+                    或失败代码。 筛选支持状态、诊断类型和失败代码。失败代码旁的次数按整次运行统计，
                     筛选后仍保留该用例的全部尝试。
-                    点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。点击标签会选中对应尝试，
-                    可用纵向页签切换。
+                    点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。点击标签会选中对应尝试， 可用纵向页签切换。
                     表格按顺序展示所选尝试的全部保留事件。点击「技术详情」在右推窗查看只读
                     JSON，编辑器会随右推窗内容区高度伸缩。点击「证据」查看该尝试的附件表。
                     严重程度以徽章展示。耗时胶囊分别显示数值和单位。预期依据、预期、实际和错误代码各占一列。
                     横向滚动到「请求关联」列，点击「查看关联请求」图标，可在浮窗的无边框详情表中查看观察器的匹配规则、
-                    匹配数和观察窗口。各匹配请求分字段展示请求方法、状态码、请求路径和请求
-                    ID。
-                    通过页签切换执行尝试、系统日志和全部证据。配置日志源后才会显示系统日志页签。
-                    「筛选 →
+                    匹配数和观察窗口。各匹配请求分字段展示请求方法、状态码、请求路径和请求 ID。
+                    通过页签切换执行尝试、系统日志和全部证据。配置日志源后才会显示系统日志页签。 「筛选 →
                     级别」支持多选。长消息可在表格中横向滚动或悬停查看，选中文字可复制原文。
                     点击「重新采集」可再次采集日志。
                 </dd>
                 <dt>用例、Attempt 与证据</dt>
                 <dd>
                     执行尝试表按用例执行分行。每次尝试使用双色圆角标签，左侧浅色显示尝试编号，右侧深色显示结果。
-                    等待首次执行的用例以用例执行
-                    ID 标识。
-                    可用「筛选 → 状态」筛选表格，点击「查看全部」清除筛选与搜索。
+                    等待首次执行的用例以用例执行 ID 标识。 可用「筛选 → 状态」筛选表格，点击「查看全部」清除筛选与搜索。
                     点击标签在新浏览器标签页打开对应尝试。用例名称、已记录的 Chromium 版本、业务、清理、
                     证据和耗时以徽章展示。
                     步骤与断言表按顺序展示已保留事件。点击「证据」或「技术详情」打开当前尝试的附件或只读 JSON。
-                    悬停在编号上可查看证据 ID。有原始证据权限时，可使用预览或下载图标。证据大小以 KB 显示。
-                    HTML 以页面形式预览，脚本和外部资源不可用。完整的 JSON 和 XML
+                    悬停在编号上可查看证据 ID。有原始证据权限时，可使用预览或下载图标。证据大小以 KB 显示。 HTML
+                    以页面形式预览，脚本和外部资源不可用。完整的 JSON 和 XML
                     在只读源码编辑器中缩进展示。文本源文件也使用只读编辑器，日志保留原始行。
                     放大截图时弹窗也会扩大。Playwright Trace 以四周留白的全屏弹窗打开，沿用控制台的语言和主题。
                 </dd>
@@ -183,7 +204,8 @@
                 <dd>
                     打开新的私有会话，输入框会填入运行 ID、结果、门禁、用例统计和失败用例样例。
                     可用且有权限读取的失败日志和 PNG 截图可作为附件加入草稿。默认显示前两个附件，点击<strong>
-                    显示全部附件</strong>
+                        显示全部附件</strong
+                    >
                     可查看或移除其他文件。发送 PNG 截图需要启用图片输入的模型，也可在点击<strong>发送</strong>
                     前移除截图。
                 </dd>
@@ -194,16 +216,15 @@
                     切换会话时保留各自草稿。<strong>新建</strong>右侧的更多菜单提供重命名、刷新、后台任务和归档。
                     当前浏览器标签页刷新后保留窗口的打开或关闭状态。未配置 AI Provider 时，窗口显示配置提示和设置齿轮。
                     配置后显示会话、历史、新建和输入框。悬停或聚焦附件按钮可查看上传限制。
-                    运行状态由「VeriQ」在左侧展示，跟在首次关联该运行的对话轮次之后。后续状态变化会更新原消息。
-                    Agent 回复中的配置查找步骤显示资源类型、返回数量和最多三个结果名称。
+                    运行状态由「VeriQ」在左侧展示，跟在首次关联该运行的对话轮次之后。后续状态变化会更新原消息。 Agent
+                    回复中的配置查找步骤显示资源类型、返回数量和最多三个结果名称。
                     支持的操作显示在消息右侧，可选择「打开完整报告」或「在后台分析」。
                 </dd>
                 <dt>运行证据</dt>
                 <dd>
-                    「全部证据」页签按执行顺序分页展示整次运行的附件，包含各个用例执行及其重试。
-                    搜索用例下拉框每批读取 100 条，可按名称或执行 ID 查找。下拉选项将执行 UUID 末组和名称以「 ·
-                    」分隔，悬停可查看完整 UUID 和名称。读取期间在下拉框中央显示加载图标。搜索用例、
-                    「筛选」和「查看全部」在同一行。
+                    「全部证据」页签按执行顺序分页展示整次运行的附件，包含各个用例执行及其重试。 搜索用例下拉框每批读取
+                    100 条，可按名称或执行 ID 查找。下拉选项将执行 UUID 末组和名称以「 · 」分隔，悬停可查看完整 UUID
+                    和名称。读取期间在下拉框中央显示加载图标。搜索用例、 「筛选」和「查看全部」在同一行。
                     「筛选」支持状态和类型多选，「查看全部」清除用例与证据筛选。
                     每条证据标明所属用例执行和尝试。有受限证据访问权限时，可直接使用行末的预览或下载图标。
                     预览在当前报告内打开，支持预览的可用文件才会显示预览图标。

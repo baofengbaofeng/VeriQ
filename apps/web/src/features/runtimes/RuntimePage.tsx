@@ -1,3 +1,4 @@
+import { BrowserMode } from "./BrowserMode";
 import { DeviceQuota } from "./DeviceQuota";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { Checkbox, Radio, DialogActions } from "@veriq/ui";
@@ -93,7 +94,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
         queryFn: ({ pageParam, signal: querySignal }) =>
             runtimeApi.list(
                 workspace.id,
-                { ...pageParam, excludeStatus },
+                { ...pageParam, excludeStatus, includeRevoked: true },
                 signal ? AbortSignal.any([signal, querySignal]) : querySignal,
             ),
     });
@@ -264,7 +265,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 writable={writable}
                 archived={workspace.archived}
                 canDeliver={canDeliver}
-                canSetQuota={workspace.role === "ADMIN" && !workspace.archived}
+                canSetQuota={hasWorkspacePermission(workspace, "manage_environment") && !workspace.archived}
             />
         );
         if (form)
@@ -282,6 +283,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     </Tooltip>
                 </td>
                 <td>{facts.location}</td>
+                <td>{runtime.headless == null ? "" : runtime.headless ? tx("Headless") : tx("Windowed")}</td>
                 <td>{facts.owner}</td>
                 <td>
                     <StatusTag tone={runtimeStatusTones[runtime.status]}>{facts.status}</StatusTag>
@@ -395,6 +397,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                         <th scope="col" className="vq-table-compact">
                                             {tx("Device location")}
                                         </th>
+                                        <th scope="col">{tx("Browser mode")}</th>
                                         <th scope="col" className="vq-table-compact">
                                             {tx("Device owner type")}
                                         </th>
@@ -420,7 +423,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                 >
                                     {runtimes.isSuccess && !runtimeRows.length && (
                                         <tr>
-                                            <TableStateCell colSpan={8}>{empty}</TableStateCell>
+                                            <TableStateCell colSpan={9}>{empty}</TableStateCell>
                                         </tr>
                                     )}
                                     {runtimeRows}
@@ -747,6 +750,13 @@ function RuntimeEntry({
                 description={tx("Review the registration, sharing and trust details for this device.")}
             >
                 {details}
+                {detailsOpen && active && (
+                    <BrowserMode
+                        workspace={runtime.workspaceId}
+                        id={runtime.id}
+                        allowed={!archived && (canSetQuota || runtime.canManage === true)}
+                    />
+                )}
                 {detailsOpen && active && canSetQuota && (
                     <DeviceQuota
                         key={runtime.workspaceId + runtime.id}

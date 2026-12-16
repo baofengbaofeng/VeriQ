@@ -1,4 +1,4 @@
-//! Only installation-approved HTTPS routes may receive a workspace credential.
+//! Public HTTP and HTTPS endpoints work without an installation entry. Private routes require explicit trust.
 //! Pool identities include the trust root, address pin and workspace. No request
 //! headers live on the client and in-flight pools cannot be evicted.
 use super::*;
@@ -14,13 +14,17 @@ pub(super) struct Target {
     base: String,
     address: Option<IpAddr>,
     ca_pem: Option<String>,
+    #[serde(skip)]
+    public_only: bool,
 }
 
-fn endpoint(base: &str) -> Result<Url> {
+pub(super) fn endpoint(base: &str) -> Result<Url> {
     let url = Url::parse(base).map_err(|_| INVALID)?;
     checked(
-        base.starts_with("https://")
-            && url.host_str().is_some()
+        base.split_once("://").is_some_and(|(scheme, rest)| {
+            matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                && !rest.starts_with('/')
+        }) && url.host_str().is_some()
             && !base.contains(['?', '#', '@', '%', '\\'])
             && !base.split('/').any(|s| matches!(s, "." | ".."))
             && base.bytes().all(|b| b.is_ascii_graphic())
@@ -31,16 +35,93 @@ fn endpoint(base: &str) -> Result<Url> {
 }
 pub(super) fn approved(wid: &str, cfg: &Value) -> Result<Target> {
     let base = cfg["baseURL"].as_str().ok_or(INVALID)?;
-    endpoint(base)?;
-    let raw = std::env::var("VERIQ_AI_TARGETS").map_err(|_| FORBIDDEN)?;
+    let url = endpoint(base)?;
+    const DENIED: Fault = Fault(403, "AI_ENDPOINT_DENIED");
+    // A deployment may atomically replace an operator-owned file as workspaces
+    // are provisioned. The path never comes from the request or the provider.
+    let raw = match (
+        std::env::var_os("VERIQ_AI_TARGETS_FILE"),
+        std::env::var_os("VERIQ_AI_TARGETS"),
+    ) {
+        (Some(file), None) => {
+            use std::io::Read;
+            let mut text = String::new();
+            let file = std::fs::File::open(file).map_err(|_| BUSY)?;
+            checked(file.metadata().map_err(|_| BUSY)?.is_file(), BUSY)?;
+            file.take(1_048_577)
+                .read_to_string(&mut text)
+                .map_err(|_| BUSY)?;
+            checked(text.len() <= 1_048_576, BUSY)?;
+            text
+        }
+        (None, Some(raw)) => raw.into_string().map_err(|_| BUSY)?,
+        (None, None) => "[]".to_owned(),
+        _ => return Err(BUSY),
+    };
     let entries: Vec<Target> = serde_json::from_str(&raw).map_err(|_| BUSY)?;
     checked(entries.len() <= 256, BUSY)?;
     let mut matched = entries
         .into_iter()
         .filter(|v| v.workspace_id == wid && cfg["adapter"] == v.adapter && base == v.base);
-    let target = matched.next().ok_or(Fault(403, "AI_ENDPOINT_DENIED"))?;
+    let Some(target) = matched.next() else {
+        let host = url.host_str().ok_or(INVALID)?.trim_matches(['[', ']']);
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            checked(public_address(ip), DENIED)?;
+        }
+        return Ok(Target {
+            workspace_id: wid.to_owned(),
+            adapter: cfg["adapter"].as_str().ok_or(INVALID)?.to_owned(),
+            base: base.to_owned(),
+            address: None,
+            ca_pem: None,
+            public_only: true,
+        });
+    };
     checked(matched.next().is_none(), BUSY)?;
     Ok(target)
+}
+// Filter the socket addresses used by the connection itself. A preliminary
+// DNS check followed by another lookup would leave a rebinding window.
+fn public_address(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v) => {
+            !v.is_private()
+                && !v.is_loopback()
+                && !v.is_link_local()
+                && !v.is_documentation()
+                && !matches!(
+                    v.octets(),
+                    [0, ..]
+                        | [224..=255, ..]
+                        | [100, 64..=127, ..]
+                        | [198, 18..=19, ..]
+                        | [192, 0, 0, _]
+                        | [192, 88, 99, _]
+                )
+        }
+        IpAddr::V6(v) => {
+            matches!(v.segments()[0], 0x2000..=0x3fff)
+                && !matches!(
+                    v.segments(),
+                    [0x2001, 0..=0x1ff, ..] | [0x2001, 0xdb8, ..] | [0x2002, ..] | [0x3fff, ..]
+                )
+        }
+    }
+}
+struct PublicDns;
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .filter(|addr| public_address(addr.ip()))
+                .collect();
+            if addresses.is_empty() {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
 }
 struct Pool {
     key: Vec<u8>,
@@ -66,7 +147,8 @@ impl Target {
                 self.adapter,
                 self.base,
                 self.address,
-                self.ca_pem
+                self.ca_pem,
+                self.public_only
             ])
             .to_string(),
         );
@@ -81,7 +163,7 @@ impl Target {
             pools.remove(i).ok_or(BUSY)?
         } else {
             let mut builder = Client::builder()
-                .https_only(true)
+                .https_only(parsed.scheme() == "https")
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
@@ -89,6 +171,9 @@ impl Target {
                 .connect_timeout(Duration::from_secs(5))
                 .pool_idle_timeout(Duration::from_secs(60))
                 .pool_max_idle_per_host(4);
+            if self.public_only {
+                builder = builder.dns_resolver(Arc::new(PublicDns));
+            }
             if let Some(ip) = self.address {
                 let host = parsed.host_str().ok_or(INVALID)?;
                 if let Ok(literal) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
@@ -190,7 +275,7 @@ mod tests {
     #[test]
     fn endpoint_is_not_a_credential_or_redirect_channel() {
         for url in [
-            "http://example.test",
+            "ftp://example.test",
             "https://user@example.test",
             "https://example.test/a/../b",
             "https://example.test?key=bad",
@@ -200,5 +285,66 @@ mod tests {
             assert!(endpoint(url).is_err());
         }
         assert!(endpoint("https://example.test:8443/openai/v1").is_ok());
+        assert!(endpoint("http://localhost:11434/v1").is_ok());
+        for address in [
+            "127.0.0.1",
+            "169.254.169.254",
+            "::1",
+            "::ffff:10.0.0.1",
+            "fc00::1",
+        ] {
+            assert!(!public_address(address.parse().unwrap()));
+        }
+        assert!(public_address("8.8.8.8".parse().unwrap()));
+        let config =
+            json!({"adapter":"OPENAI_COMPATIBLE","baseURL":"https://models.example.org/custom"});
+        assert!(approved("unlisted", &config).unwrap().public_only);
+        let mut http = config;
+        http["baseURL"] = json!("http://models.example.org/custom");
+        assert!(approved("unlisted", &http).unwrap().public_only);
+        http["baseURL"] = json!("http://127.0.0.1:11434/v1");
+        assert!(approved("unlisted", &http).is_err());
+    }
+
+    #[tokio::test]
+    async fn trusted_http_model_receives_key_without_following_redirects() {
+        use axum::{Json, Router, http::HeaderMap, response::Redirect, routing::post};
+        let model = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(|headers: HeaderMap| async move {
+                    assert_eq!(headers["authorization"], "Bearer local-test");
+                    Json(json!({"choices":[{"message":{"content":"ok"}}],
+                    "usage":{"prompt_tokens":2,"completion_tokens":1}}))
+                }),
+            )
+            .route(
+                "/other/chat/completions",
+                post(|| async { Redirect::temporary("/v1/chat/completions") }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, model).await.unwrap() });
+        let client = |path: &str| {
+            Target {
+                workspace_id: "test".into(),
+                adapter: "OPENAI_COMPATIBLE".into(),
+                base: format!("http://{address}/{path}"),
+                address: Some(address.ip()),
+                ca_pem: None,
+                public_only: false,
+            }
+            .acquire()
+            .unwrap()
+        };
+        let reply = client("v1").invoke("local-test", json!({})).await.unwrap();
+        assert_eq!(reply.text, "ok");
+        assert!(
+            client("other")
+                .invoke("local-test", json!({}))
+                .await
+                .is_none()
+        );
+        server.abort();
     }
 }

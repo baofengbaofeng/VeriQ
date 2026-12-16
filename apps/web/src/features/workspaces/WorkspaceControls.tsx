@@ -21,7 +21,7 @@ import "./workspace-management.css";
  * Selection and creation both submit to the same directory; a failed creation keeps the current form, and a
  * successful response provides the new entity without relying on it appearing on the first page.
  */
-export function WorkspaceControls({ visible }: { visible: boolean }) {
+export function WorkspaceControls({ visible, canCreate = false }: { visible: boolean; canCreate?: boolean }) {
     const { created } = useWorkspaceDirectory();
     const action = useAction();
     const [lifetime] = useState(() => new AbortController());
@@ -57,20 +57,22 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
     return (
         <>
             {visible && <WorkspaceCombobox />}
-            <Tooltip content={tx("Add workspace")}>
-                <button
-                    ref={trigger}
-                    className="vq-workspace-icon"
-                    aria-label={tx("Add workspace")}
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => setOpen(true)}
-                >
-                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-                        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                </button>
-            </Tooltip>
+            {canCreate && (
+                <Tooltip content={tx("Add workspace")}>
+                    <button
+                        ref={trigger}
+                        className="vq-workspace-icon"
+                        aria-label={tx("Add workspace")}
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => setOpen(true)}
+                    >
+                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                            <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                    </button>
+                </Tooltip>
+            )}
             <Link
                 className="vq-workspace-icon"
                 to="/workspaces"
@@ -82,7 +84,7 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
                 </svg>
             </Link>
             <FormDialog
-                open={open}
+                open={canCreate && open}
                 onOpenChange={setOpen}
                 title={tx("Add workspace")}
                 description={tx("One project is one Workspace. Membership controls access to its resources.")}

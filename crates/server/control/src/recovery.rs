@@ -19,22 +19,26 @@ fn entry(line: &str) -> Result<Entry<'_>> {
     let key = fields.next().unwrap_or_default();
     let size: u64 = fields.next().unwrap_or_default().parse()?;
     let hash = fields.next().unwrap_or_default();
-    let mut parts = key.split('/');
-    let workspace = parts.next().unwrap_or_default();
-    let attempt = parts.next().unwrap_or_default();
+    let uuid = |s: &str| Uuid::parse_str(s).is_ok_and(|id| id.to_string() == s);
+    let valid_key = match key.split('/').collect::<Vec<_>>().as_slice() {
+        ["veriq", "skills", id, "package"] => uuid(id) && (1..=10 * 1024 * 1024).contains(&size),
+        [workspace, attempt, digest] => {
+            workspace
+                .parse::<i64>()
+                .is_ok_and(|w| w > 0 && w.to_string() == *workspace)
+                && uuid(attempt)
+                && *digest == hash
+        }
+        _ => false,
+    };
     ensure!(
         fields.next().is_none()
             && size <= uploads::MAX_BYTES as u64
-            && workspace
-                .parse::<i64>()
-                .is_ok_and(|w| w > 0 && w.to_string() == workspace)
-            && Uuid::parse_str(attempt).is_ok_and(|id| id.to_string() == attempt)
+            && valid_key
             && hash.len() == 64
             && hash
                 .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            && parts.next() == Some(hash)
-            && parts.next().is_none(),
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
         "invalid artifact inventory"
     );
     Ok(Entry { key, size, hash })
@@ -155,6 +159,17 @@ mod tests {
         let attempt = Uuid::new_v4();
         let row = format!("10000/{attempt}/{hash}\t1\t{hash}");
         assert!(entry(&row).is_ok());
+        let package = format!("veriq/skills/{attempt}/package\t2\t{hash}");
+        assert!(entry(&package).is_ok());
+        for bad in [
+            package.replace(&attempt.to_string(), ".."),
+            package.replace("package", "package/extra"),
+            package.replace("skills", "other"),
+            package.replace("\t2\t", "\t10485761\t"),
+            package.replace("\t2\t", "\t0\t"),
+        ] {
+            assert!(entry(&bad).is_err());
+        }
         for bad in [
             row.replace("10000", ".."),
             row.replace(&attempt.to_string(), "other"),

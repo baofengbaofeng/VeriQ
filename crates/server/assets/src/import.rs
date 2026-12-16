@@ -318,6 +318,9 @@ fn text_runs(node: Node<'_, '_>) -> String {
 
 pub(crate) fn prepare_import(input: Value) -> Result<Value> {
     let request: Import = parse(input)?;
+    if !valid_resource_key(&request.key) {
+        return Err(INVALID);
+    }
     if !(1..=10).contains(&request.files.len()) {
         return Err(LIMIT);
     }
@@ -408,7 +411,7 @@ mod tests {
                     1,
                     "import-requirement",
                     json!({
-                        "key":"queue","title":"queue","expectedRevision":0,
+                        "key":"QUEUE","title":"queue","expectedRevision":0,
                         "files":[{"name":"spec.md","dataBase64":STANDARD.encode("ready")}]
                     }),
                 )

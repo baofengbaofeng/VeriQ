@@ -4,6 +4,65 @@
  * translate request parameters, technical identifiers, or user-created business names.
  */
 export const commonMessages: Record<string, readonly [string, string]> = {
+    AI_ENDPOINT_INVALID: [
+        "请输入有效的 HTTP 或 HTTPS 服务地址，勿包含凭证、查询参数或片段",
+        "Enter a valid HTTP or HTTPS base URL without credentials, query or fragment.",
+    ],
+    WORKSPACE_ARCHIVED: ["该工作区已归档，仅支持查看历史记录", "This workspace is archived and read-only."],
+    AI_ENDPOINT_FORBIDDEN: [
+        "当前工作区未获准访问该模型地址，请联系部署管理员",
+        "Ask your administrator to authorize this model endpoint for the workspace.",
+    ],
+    DATASET_UNAVAILABLE: [
+        "数据集不可用，请检查连接和读取权限",
+        "Dataset unavailable. Check connectivity and read access.",
+    ],
+    AI_ENDPOINT_DENIED: [
+        "该地址未获出站授权。使用内网服务时请联系部署管理员配置可信连接",
+        "This endpoint is not authorized. For private services, ask your administrator to configure a trusted connection.",
+    ],
+    AI_KEY_REQUIRED: ["请输入模型服务的 API 密钥", "Enter the provider API key."],
+    EVIDENCE_TARGET_NOT_APPROVED: [
+        "该证据来源尚未获准访问。请联系部署管理员核对工作区和连接配置，或先关闭连接后保存",
+        "This evidence target is not approved. Check the workspace and settings with your administrator, or disable the connection before saving.",
+    ],
+    EVIDENCE_SOURCE_UNAVAILABLE: [
+        "无法读取证据，请检查连接、凭证及读取权限",
+        "Cannot read evidence. Check connectivity, credentials and read access.",
+    ],
+    EVIDENCE_CONNECTION_CONFLICT: ["连接配置已更新，请刷新后重试", "The connection changed. Refresh and try again."],
+    TABLE_QUERY_LIMIT: [
+        "临时表查询已达到账号上限。请关闭不用的编辑器，稍后重试。",
+        "Your temporary table limit was reached. Close unused editors and try again later.",
+    ],
+    STALE_REVISION: [
+        "内容已被更新，请重新加载最新版本后再试",
+        "The content has changed. Reload the latest revision and try again.",
+    ],
+    PLAN_REVISION_CONFLICT: [
+        "执行计划已更新，请重新加载最新版本后再试",
+        "The plan has changed. Reload the latest revision and try again.",
+    ],
+    REVISION_CONFLICT: [
+        "内容已被更新，请重新加载最新版本后再试",
+        "The content has changed. Reload the latest revision and try again.",
+    ],
+    FORBIDDEN: [
+        "你没有执行此操作的权限，请联系管理员",
+        "You do not have permission to do this. Contact your administrator.",
+    ],
+    "Installation secret is invalid": ["安装密钥无效", "Installation secret is invalid"],
+    "Reset link is invalid or expired": ["密码重置链接无效或已过期，请重新申请", "Reset link is invalid or expired"],
+    "Email or password is incorrect": ["邮箱或密码错误", "Email or password is incorrect"],
+    STATE_CONFLICT: ["请求与已有数据冲突，请刷新后重试", "Request conflicts with existing data"],
+    INVALID_INPUT: ["请检查填写的内容及文件格式", "Check the entered values and file format"],
+    SKILL_SANDBOX_UNAVAILABLE: [
+        "安全执行环境不可用，请联系管理员",
+        "Contact an administrator to enable the secure execution environment",
+    ],
+    SKILL_TIMEOUT: ["脚本执行超时，请检查脚本", "The script timed out. Review the script"],
+    SKILL_EXECUTION_FAILED: ["脚本执行失败，请检查脚本和输入", "Check the script and its input"],
+    UNAVAILABLE: ["服务暂时不可用，请稍后重试", "The service is temporarily unavailable. Try again later."],
     "Original order": ["原始顺序", "Original order"],
     Sort: ["排序", "Sort"],
     Ascending: ["正序", "Ascending"],
@@ -219,9 +278,13 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "显示第 {{first}} 至 {{last}} 条，共 {{count}} 条",
         "Showing {{first}} to {{last}} of {{count}} entries",
     ],
+    "Allowed origin wildcard guidance": [
+        "填写完整来源，例如 https://*.example.com 可匹配 a.example.com、a.b.example.com 及更深的子域名。协议和端口必须一致，根域 https://example.com 需单独添加。请只授权可信域名。",
+        "Use a full origin. https://*.example.com allows a.example.com, a.b.example.com and deeper subdomains with the same scheme and port. Add https://example.com separately for the root. Allow only trusted domains.",
+    ],
     "Resource key format": [
-        "以字母或下划线开头，可包含数字、下划线和连字符。",
-        "Start with a letter or underscore. Digits, underscores and hyphens are also allowed.",
+        "以大写字母或下划线开头，最长 160 个字符。小写字母会自动转为大写。",
+        "Start with an uppercase letter or underscore. Lowercase letters are converted to uppercase. Maximum 160 characters.",
     ],
     Close: ["关闭", "Close"],
     OK: ["确定", "OK"],

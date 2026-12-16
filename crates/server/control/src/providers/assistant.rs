@@ -2,6 +2,7 @@
 use super::*;
 mod approval;
 mod files;
+pub(crate) mod forms;
 pub(crate) mod tasks;
 mod turns;
 
@@ -133,6 +134,7 @@ async fn change(
     } else {
         let input: Title = parse(r.body)?;
         checked(sid.is_none() || input.title.is_some(), INVALID)?;
+        let automatic_title = input.title.is_none();
         let title = input.title.unwrap_or_else(|| {
             time::OffsetDateTime::now_utc()
                 .format(time::macros::format_description!(
@@ -148,10 +150,15 @@ async fn change(
             INVALID,
         )?;
         if sid.is_none() {
-            query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(&public).bind(title).bind(u).bind(u).execute(&mut *db).await?;
+            let cid=query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(&public).bind(title).bind(u).bind(u).execute(&mut *db).await?.last_insert_id();
+            let mut pinned = skills::current(db, w).await?;
+            pinned["automaticTitle"] = json!(automatic_title);
+            query("INSERT INTO conversation_profiles(conversation_id,settings,created_by,updated_by) VALUES(?,?,?,?)").bind(cid).bind(pinned).bind(u).bind(u).execute(&mut *db).await?;
             "agent.session.created"
         } else {
             query("UPDATE conversations SET title=?,updated_by=? WHERE workspace_id=? AND public_id=? AND created_by=?").bind(title).bind(u).bind(w).bind(&public).bind(u).execute(&mut *db).await?;
+            query("UPDATE conversation_profiles p JOIN conversations c ON c.id=p.conversation_id SET p.settings=JSON_REMOVE(p.settings,'$.automaticTitle') WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=?")
+            .bind(w).bind(&public).bind(u).execute(&mut *db).await?;
             "agent.session.renamed"
         }
     };
@@ -192,6 +199,10 @@ pub(crate) async fn handle(
     }
     let current = auth::access(&mut tx, uid, wid).await?;
     checked(a.w == current.w && a.uid == uid, FORBIDDEN)?;
+    checked(
+        !current.archived || r.method == "GET",
+        Fault(409, "WORKSPACE_ARCHIVED"),
+    )?;
     let a = &current;
     let dto = match (r.method, tail) {
         ("GET" | "PUT", ["settings"]) if r.query.is_empty() => settings(&mut tx, r, a, wid).await?,

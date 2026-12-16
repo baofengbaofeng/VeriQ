@@ -151,6 +151,7 @@ test("workspace receipts preserve the immutable key, server timestamp and displa
         revision: 2,
         createdAt: data.createdAt,
         archived: false,
+        archivedEnvironment: false,
     };
     assert.deepEqual(controlView("/workspaces", "POST", data), expected);
     assert.deepEqual(controlView("/workspaces/w1", "PATCH", data), expected);

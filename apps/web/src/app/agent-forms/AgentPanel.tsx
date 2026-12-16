@@ -21,7 +21,7 @@ import { useUiAudit } from "../../features/audit/audit-context";
 import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
 import { useWebFormLauncher, webFormHref } from "./WebAgentFormHost";
 import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
-import { AgentModelControls } from "../../features/agent/ModelSettings";
+import { AgentSummary } from "../../features/agent/AgentPreferences";
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
 import { AgentPanelResizeHandle } from "./AgentPanelResizeHandle";
 import "./agent-panel.css";
@@ -152,15 +152,7 @@ export function AgentPanel() {
         setPanelOpen(false);
         if (notification) agentWindow?.clear();
     }
-    const model = activeWorkspace && (
-        <AgentModelControls
-            workspace={activeWorkspace}
-            owner={user.id}
-            adapter={adapters.agent}
-            providers={adapters.providers}
-            signal={signal}
-        />
-    );
+    const model = activeWorkspace && <AgentSummary workspace={activeWorkspace.id} owner={user.id} />;
     const body = (
         <div className="vq-agent-panel-body">
             {!activeWorkspace && <WorkspaceStatus inline />}

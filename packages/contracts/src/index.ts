@@ -11,6 +11,7 @@ import { pointerKey } from "./bindings.js";
 import { schemaValidator } from "./validators.js";
 import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
 
+export { isAllowedOrigin, validOriginRule } from "./origins.js";
 export type * from "./types.generated.js";
 export type { paths as PlatformPaths, components as PlatformComponents } from "./api.generated.js";
 export { attachmentBatchCount, attachmentBodyBytes, attachmentFileBytes } from "./attachment-limits.js";

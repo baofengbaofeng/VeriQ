@@ -230,7 +230,9 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
     query("INSERT INTO runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
         .bind(w).bind(pk).bind(digest(&next)).execute(&mut *tx).await.unwrap();
     let device = presence(&app, &mut tx, &key).await.unwrap();
-    let result = credentials::presence(&mut tx, &device).await.unwrap();
+    let result = credentials::presence(&mut tx, &device, b"{}")
+        .await
+        .unwrap();
     let bytes = axum::body::to_bytes(result.into_body(), 4096)
         .await
         .unwrap();

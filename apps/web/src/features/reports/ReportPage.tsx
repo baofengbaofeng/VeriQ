@@ -13,6 +13,8 @@ import { useCollectionPage, CollectionControls } from "../../components/collecti
  * Uses CloudReportAdapter(selected); subscriptions abort along with the Workspace signal.
  */
 
+import { Checkbox } from "@veriq/ui";
+import { RunDocument, ArchiveButton } from "./RunDocument";
 import { tx, useAppLocale } from "../../i18n/locale";
 import {
     useCallback,
@@ -32,6 +34,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { Auth } from "../accounts/auth-context";
 import { useUiAudit } from "../audit/audit-context";
+import { ErrorState } from "../../components/ErrorState";
+import { request } from "../../transport/api";
 import { ReportAnalysisButton } from "./ReportAnalysisButton";
 import { IconButton, Button } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
@@ -147,6 +151,11 @@ export function ReportPage({
                             diagnosticTarget={diagnosticTarget}
                             signal={signal}
                             rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                            sourceWorkspaceId={
+                                !reportAdapter && hasWorkspacePermission(workspace, "download")
+                                    ? workspace.id
+                                    : undefined
+                            }
                             evidenceWorkspaceId={
                                 !reportAdapter && hasWorkspacePermission(workspace, "view") ? workspace.id : undefined
                             }
@@ -174,6 +183,11 @@ export function ReportPage({
                         adapter={adapter}
                         signal={signal}
                         allowTableExport={canExportWorkspaceTable(workspace)}
+                        manage={
+                            adapter instanceof CloudReportAdapter &&
+                            !workspace.archived &&
+                            hasWorkspacePermission(workspace, "manage_workspace")
+                        }
                         filterable={!adapter.readOnly}
                         initial={position}
                         open={(id, current) => {
@@ -203,6 +217,7 @@ export function ReportWorkspaceView({
     auditAllowed = true,
     operationAudit,
     evidenceWorkspaceId,
+    sourceWorkspaceId,
     databaseAccess,
     canCollectSystemLogs = false,
     canAskAgent = false,
@@ -217,6 +232,7 @@ export function ReportWorkspaceView({
     auditAllowed?: boolean;
     operationAudit?: { identity: string; workspaceId: string };
     evidenceWorkspaceId?: string;
+    sourceWorkspaceId?: string;
     databaseAccess?: ReportDatabaseAccess | undefined;
     canCollectSystemLogs?: boolean;
     canAskAgent?: boolean;
@@ -251,6 +267,7 @@ export function ReportWorkspaceView({
                     signal={signal}
                     rawEvidenceAllowed={rawEvidenceAllowed}
                     evidenceWorkspaceId={evidenceWorkspaceId}
+                    sourceWorkspaceId={sourceWorkspaceId}
                     databaseAccess={databaseAccess}
                     canCollectSystemLogs={canCollectSystemLogs}
                     canAskAgent={canAskAgent}
@@ -265,6 +282,7 @@ export function ReportWorkspaceView({
 }
 
 function RunHistory({
+    manage,
     adapter,
     signal,
     allowTableExport,
@@ -276,6 +294,7 @@ function RunHistory({
     adapter: ReportAdapter;
     signal?: AbortSignal;
     allowTableExport: boolean;
+    manage?: boolean;
     filterable?: boolean;
     selected?: string;
     initial?: HistoryPosition;
@@ -287,7 +306,11 @@ function RunHistory({
     const t = useLabels();
     const [filters, setFilters] = useState(initial?.filters ?? emptyReportFilters);
     const [filterOpen, setFilterOpen] = useState(false);
-    const query = reportFilterQuery(filters);
+    const cloud = adapter instanceof CloudReportAdapter ? adapter.workspaceId : undefined;
+    const zh = useAppLocale().language === "zh";
+    const [chosen, choose] = useState<string[]>([]);
+    const [archived, archive] = useState("");
+    const query = { ...reportFilterQuery(filters), ...(archived ? { archived: archived === "true" } : {}) };
     const runs = useCollectionPage({
         sorting: {
             table: "runs",
@@ -300,6 +323,8 @@ function RunHistory({
     });
     const runView = { ...runs.view, rows: runs.isError ? [] : (runs.data?.items ?? []) };
     const reset = () => {
+        archive("");
+        choose([]);
         setFilters(emptyReportFilters);
         runView.setSearch("");
         if (!Object.keys(query).length && !runView.search && runView.page === 1) void runs.refetch();
@@ -323,6 +348,31 @@ function RunHistory({
                 busy={runs.isFetching || runs.isError}
                 beforeDownload={
                     <>
+                        {cloud && (
+                            <select
+                                aria-label={zh ? "归档状态" : "Archive status"}
+                                value={archived}
+                                onChange={(e) => {
+                                    archive(e.target.value);
+                                    choose([]);
+                                    runView.setSearch("");
+                                }}
+                            >
+                                <option value="">{zh ? "全部任务" : "All runs"}</option>
+                                <option value="true">{zh ? "已归档" : "Archived"}</option>
+                                <option value="false">{zh ? "未归档" : "Unarchived"}</option>
+                            </select>
+                        )}
+                        {manage && cloud && (
+                            <ArchiveButton
+                                ids={chosen}
+                                workspace={cloud}
+                                done={() => {
+                                    choose([]);
+                                    void runs.refetch();
+                                }}
+                            />
+                        )}
                         {filterable && <FilterDialogButton onClick={() => setFilterOpen(true)} />}
                         <TableResetButton onReset={reset} />
                     </>
@@ -374,6 +424,19 @@ function RunHistory({
                             {runView.rows.map((run) => (
                                 <tr key={run.id}>
                                     <td data-vq-identifier>
+                                        {manage && cloud && (
+                                            <Checkbox
+                                                aria-label={(zh ? "选择任务 " : "Select run ") + run.id}
+                                                checked={chosen.includes(run.id)}
+                                                onChange={() =>
+                                                    choose((old) =>
+                                                        old.includes(run.id)
+                                                            ? old.filter((i) => i !== run.id)
+                                                            : [...old, run.id],
+                                                    )
+                                                }
+                                            />
+                                        )}{" "}
                                         <UuidText>{run.id}</UuidText>
                                     </td>
                                     <td>
@@ -506,6 +569,7 @@ export function ReportView({
     signal,
     rawEvidenceAllowed = false,
     evidenceWorkspaceId,
+    sourceWorkspaceId,
     databaseAccess,
     showSystemLogs = false,
     canCollectSystemLogs = false,
@@ -518,6 +582,7 @@ export function ReportView({
     signal?: AbortSignal;
     rawEvidenceAllowed?: boolean;
     evidenceWorkspaceId?: string;
+    sourceWorkspaceId?: string;
     databaseAccess?: ReportDatabaseAccess;
     showSystemLogs?: boolean;
     canCollectSystemLogs?: boolean;
@@ -567,6 +632,7 @@ export function ReportView({
                 >
                     <DiagnosticAttempts
                         key={diagnosticKey}
+                        sourceWorkspaceId={sourceWorkspaceId}
                         databaseAccess={databaseAccess}
                         filter={diagnosticTarget}
                         adapter={adapter}
@@ -695,7 +761,7 @@ export function ReportView({
         </>
     );
 }
-type EvidenceTab = "attempts" | "system-logs" | "evidence" | "data-evidence";
+type EvidenceTab = "document" | "attempts" | "system-logs" | "evidence" | "data-evidence";
 type AttemptSelection = { caseExecutionId: string; attemptId: string };
 type ReportAttemptScope = {
     adapter: ReportAdapter;
@@ -703,6 +769,7 @@ type ReportAttemptScope = {
     generation: number;
     signal?: AbortSignal;
     rawEvidenceAllowed: boolean;
+    sourceWorkspaceId?: string;
     databaseAccess?: ReportDatabaseAccess;
 };
 
@@ -728,6 +795,8 @@ function ReportEvidenceTabs({
         if (workspaceId && showSystemLogs) setActive("system-logs");
     }, [workspaceId, showSystemLogs]);
     const tabs: { id: EvidenceTab; label: string }[] = [{ id: "attempts", label: t("attemptsTitle") }];
+    const zh = useAppLocale().language === "zh";
+    if (workspaceId) tabs.push({ id: "document", label: zh ? "报告" : "Report" });
     if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs") });
     if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("fileEvidence") });
     if (databaseAccess) tabs.push({ id: "data-evidence", label: t("dataEvidence") });
@@ -743,6 +812,13 @@ function ReportEvidenceTabs({
                 label={t("diagnosticTables")}
                 className="vq-settings-tabs"
             />
+            {workspaceId && (
+                <SettingsPanel tab="document" prefix={prefix} selected={selected}>
+                    {selected === "document" && (
+                        <RunDocument key={workspaceId + scope.runId} workspace={workspaceId} id={scope.runId} />
+                    )}
+                </SettingsPanel>
+            )}
             <SettingsPanel tab="attempts" prefix={prefix} selected={selected}>
                 <ReportAttempts
                     {...scope}
@@ -1054,6 +1130,7 @@ function DiagnosticAttempts({
     generation,
     signal,
     rawEvidenceAllowed,
+    sourceWorkspaceId,
     databaseAccess,
 }: ReportAttemptScope & { filter: ReportDiagnosticTarget }) {
     const t = useLabels();
@@ -1114,6 +1191,7 @@ function DiagnosticAttempts({
                         <SettingsPanel key={attempt.id} selected={current.attempt.id} tab={attempt.id} prefix={prefix}>
                             {attempt.id === current.attempt.id && (
                                 <AttemptDetails
+                                    sourceWorkspaceId={sourceWorkspaceId}
                                     databaseAccess={databaseAccess}
                                     adapter={adapter}
                                     runId={runId}
@@ -1666,6 +1744,7 @@ function ScopedAttemptDetails({
     generation,
     active,
     rawEvidenceAllowed,
+    sourceWorkspaceId,
     databaseAccess,
     presentation,
 }: AttemptDetailsProps & { active: AbortSignal }) {
@@ -1755,6 +1834,15 @@ function ScopedAttemptDetails({
         <>
             {databaseAccess && (
                 <ReportDatabaseEvidence access={databaseAccess} runId={runId} attemptId={attemptId} signal={active} />
+            )}
+            {sourceWorkspaceId && (
+                <AttemptSources
+                    key={attemptId}
+                    workspaceId={sourceWorkspaceId}
+                    attemptId={attemptId}
+                    active={active}
+                    generation={generation}
+                />
             )}
             <AttemptEvidenceTable
                 view={{ ...artifacts.view, rows: evidenceRows }}
@@ -1875,6 +1963,89 @@ function ScopedAttemptDetails({
                 </>
             )}
             {access.dialog}
+        </section>
+    );
+}
+
+type SourceSnapshot = {
+    name: string;
+    kind: "LOCAL" | "SSH" | "ELK" | "GIT";
+    state: "READY" | "FAILED" | "READING" | "WAITING";
+    evidence?: { commit?: string; branch?: string; truncated?: boolean; records?: unknown[] } | null;
+};
+
+function AttemptSources({
+    workspaceId,
+    attemptId,
+    active,
+    generation,
+}: {
+    workspaceId: string;
+    attemptId: string;
+    active: AbortSignal;
+    generation: number;
+}) {
+    const [page, setPage] = useState(1);
+    const path =
+        "/workspaces/" +
+        encodeURIComponent(workspaceId) +
+        "/attempts/" +
+        encodeURIComponent(attemptId) +
+        "/source-evidence";
+    const sources = useQuery({
+        queryKey: ["workspace", "attempt-sources", workspaceId, attemptId, page, generation],
+        gcTime: 0,
+        queryFn: ({ signal }) =>
+            request<{ items: SourceSnapshot[]; totalPages: number }>(
+                path + "?size=10&page=" + page,
+                "GET",
+                undefined,
+                AbortSignal.any([signal, active]),
+            ),
+        refetchInterval: (query) =>
+            query.state.data?.items.some((s) => s.state === "WAITING" || s.state === "READING") ? 3000 : false,
+    });
+    const title = tx("Evidence sources");
+    if (sources.error) return <ErrorState error={sources.error} retry={() => void sources.refetch()} />;
+    if (!sources.data?.items.length) return null;
+    return (
+        <section aria-label={title}>
+            <h3>{title}</h3>
+            {sources.data.items.map(({ name, kind, state, evidence }) => (
+                <details key={kind + ":" + name}>
+                    <summary>
+                        {name} · {kind === "GIT" ? tx("Git repository") : tx("Log source")} ·{" "}
+                        {state === "FAILED"
+                            ? tx("Source capture failed")
+                            : state === "READY"
+                              ? tx("Source captured")
+                              : tx("Waiting for source evidence")}
+                        {evidence?.commit && (
+                            <>
+                                {" "}
+                                · {evidence.branch} · <code>{evidence.commit}</code>
+                            </>
+                        )}
+                        {evidence?.truncated && <> · {tx("Partial log results")}</>}
+                    </summary>
+                    {evidence && (
+                        <SourceEditor
+                            label={name}
+                            value={JSON.stringify(evidence, null, 2)}
+                            readOnly
+                            compact
+                            automaticTabNavigation
+                        />
+                    )}
+                </details>
+            ))}
+            {sources.data.totalPages > 1 && (
+                <TablePagination
+                    view={{ page, pageCount: sources.data.totalPages, setPage }}
+                    label={title}
+                    busy={sources.isFetching}
+                />
+            )}
         </section>
     );
 }

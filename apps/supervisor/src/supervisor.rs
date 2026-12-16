@@ -88,12 +88,25 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
         "SystemRoot",
         "PATH",
         "VERIQ_TRUSTED_TESTS",
+        "VERIQ_HEADLESS",
         "VERIQ_RECORD_VIDEO",
         "VERIQ_RECORD_DOWNLOADS",
         "PLAYWRIGHT_BROWSERS_PATH",
     ] {
         if let Some(value) = env::var_os(key) {
             command.env(key, value);
+        }
+    }
+    if env::var("VERIQ_HEADLESS").as_deref() == Ok("0") {
+        for key in [
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XDG_RUNTIME_DIR",
+            "XAUTHORITY",
+        ] {
+            if let Some(value) = env::var_os(key) {
+                command.env(key, value);
+            }
         }
     }
     // Resolve the pinned cache from the supervisor's environment, before the

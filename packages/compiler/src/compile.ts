@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * This file compiles validated DSL snapshots into immutable TypeScript artifacts and assembles a
  * verifiable execution distribution closure; generated code must never embed the execution context.
@@ -587,7 +588,7 @@ export function assembleExecution(
         snapshot.environment.apiBaseURL,
         snapshot.environment.fixtureBaseURL,
     ].filter((v): v is string => !!v))
-        if (!origins.has(new URL(base).origin)) throw new Error("UNAUTHORIZED_ORIGIN");
+        if (!isAllowedOrigin(origins, new URL(base).origin)) throw new Error("UNAUTHORIZED_ORIGIN");
     if (new Set(snapshot.environment.roles.map((r) => r.roleKey)).size !== snapshot.environment.roles.length)
         throw new Error("DUPLICATE_ROLE");
     if (new Set(snapshot.secretVersions.map((s) => s.secretRef)).size !== snapshot.secretVersions.length)

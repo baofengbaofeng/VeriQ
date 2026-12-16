@@ -45,7 +45,7 @@ pub(super) async fn enqueue(
     checked(source.len() <= 12 * 1024 * 1024, INVALID)?;
     let cid = id();
     let pk=query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by) VALUES(?,?,?,?,JSON_ARRAY(),90000,'QUEUED',?,?)")
-        .bind(a.w).bind(&cid).bind(s.name).bind(source).bind(ENGINE).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+        .bind(a.w).bind(&cid).bind(s.name).bind(source).bind(editor_engine()).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
     query("INSERT INTO draft_validations(workspace_id,resource_id,draft_id,compilation_id,candidate_id,source_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)")
         .bind(a.w).bind(s.pk).bind(s.draft).bind(pk).bind(s.candidate).bind(s.hash).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     audit(
@@ -138,7 +138,7 @@ pub(crate) async fn publish(r: &Request<'_>, a: &Access, wid: &str, rid: &str) -
     checked(
         hash == row.try_get::<Vec<u8>, _>("bundle_hash")?
             && request.revision == row.try_get::<i64, _>("revision")?
-            && row.try_get::<&str, _>("engine")? == ENGINE,
+            && row.try_get::<&str, _>("engine")? == editor_engine(),
         CONFLICT,
     )?;
     let s = snapshot::load(db, a, wid, rid).await?;

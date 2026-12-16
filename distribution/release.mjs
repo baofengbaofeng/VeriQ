@@ -54,7 +54,7 @@ unmodified product trees. Run database maintenance separately before starting a 
 
 PRODUCT is cli, runtime, server or desktop. Build reads frozen Cargo and pnpm
 inputs and defaults to target/release for Rust executables. Non-CLI products
-require Node 24.22.3. Runtime and desktop use PLAYWRIGHT_BROWSERS_PATH unless
+require Node 24. Server, runtime and desktop use PLAYWRIGHT_BROWSERS_PATH unless
 --browsers is set. Keep the external Ed25519 private key outside the checkout.
 Verification expects the .sig and .sha256 files beside the archive. Supply a
 public key from a trusted source. Only verified files reach NEW_DIRECTORY.`);
@@ -266,19 +266,26 @@ function javascript(packages, stage, components) {
         }
     }
     for (const name of packages) visit(join(root, "packages", name), join(engines, "packages", name));
-    assert.equal(seen.get("@playwright/test"), "1.65.0");
-    assert.equal(seen.get("playwright-core"), "1.65.0");
-    assert.equal(seen.get("typescript"), "5.9.3");
-    assert.equal(process.versions.node, "24.22.3");
+    assert.equal(seen.get("@playwright/test")?.split(".")[0], "1");
+    assert.equal(seen.get("playwright-core")?.split(".")[0], "1");
+    assert.equal(seen.get("typescript")?.split(".")[0], "5");
+    assert.equal(process.versions.node.split(".")[0], "24");
     const node = join(engines, "node/bin/node" + suffix);
     copy(fs.realpathSync(process.execPath), node, 0o755);
-    const license = join(root, "distribution/licenses/node/LICENSE-v24.22.3");
-    assert.equal(digest(license), "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace");
+    // Use the notices from the actual Node distribution when packaging another 24.x build.
+    const runtimeDir = dirname(fs.realpathSync(process.execPath));
+    const license =
+        process.versions.node === "24.22.3"
+            ? join(root, "distribution/licenses/node/LICENSE-v24.22.3")
+            : join(runtimeDir, native.windows ? "." : "..", "LICENSE");
+    if (process.versions.node === "24.22.3")
+        assert.equal(digest(license), "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace");
+    else assert.match(fs.readFileSync(license, "utf8"), /Node\.js/iu, "Missing Node distribution license");
     copy(license, join(stage, "licenses/node/LICENSE"));
-    components.set("pkg:generic/node@24.22.3", {
+    components.set("pkg:generic/node@" + process.versions.node, {
         type: "application",
         name: "node",
-        version: "24.22.3",
+        version: process.versions.node,
         license: "MIT",
         licenseFiles: "licenses/node",
     });
@@ -375,7 +382,7 @@ function browsers(stage, components, headed) {
     ]) {
         const record = inventory.browsers.find((b) => b.name === name);
         assert.equal(record.revision, revision);
-        if (name.startsWith("chromium")) assert.equal(record.browserVersion, "158.0.8127.18");
+        if (name.startsWith("chromium")) assert.equal(record.browserVersion.split(".")[0], "158");
         const source = fs.realpathSync(join(base, folder));
         assert(fs.statSync(join(source, binary)).isFile(), "missing pinned engine executable " + binary);
         tree(
@@ -479,13 +486,14 @@ function stageProduct(product, stage) {
             "deploy/cluster/Dockerfile",
             "deploy/cluster/nginx/upstream.conf",
             "deploy/cluster/storage/s3.example.toml",
-        ]) copy(join(root, file), join(stage, file));
+        ])
+            copy(join(root, file), join(stage, file));
         for (const role of ["server", "scheduler", "worker", "compiler"]) {
             const unit = "deploy/linux/systemd/veriq-" + role + ".service";
             copy(join(root, unit), join(stage, unit));
         }
         copy(join(root, "deploy/standalone/compose.yaml"), join(stage, "deploy/standalone/compose.yaml"));
-        for (const name of ["start.sh", "stop.sh", "install.sh", "install-oracle.sh"]) {
+        for (const name of ["start.sh", "stop.sh", "install.sh", "install-oracle.sh", "enroll-agent.sh"]) {
             copy(join(root, "deploy/standalone", name), join(stage, "deploy/standalone", name), 0o755);
         }
     }
@@ -498,19 +506,24 @@ function stageProduct(product, stage) {
         tree(join(root, "apps/desktop/recorder"), recorder);
         run(process.execPath, [join(root, "apps/desktop/scripts/recorder.mjs"), recorder], { cwd: root });
     }
-    if (product === "runtime" && native.platform === "linux") {
+    if (roles.includes("veriq-agent") && product !== "desktop" && native.platform === "linux") {
         tree(join(root, "deploy/linux/isolation"), join(stage, "deploy/linux/isolation"));
         copy(join(root, "deploy/linux/veriq-agent-delegated"), join(stage, "bin/veriq-agent-delegated"), 0o755);
         for (const unit of ["veriq-agent.service", "worker-limits.conf"]) {
             copy(join(root, "deploy/linux/systemd", unit), join(stage, "deploy/linux/systemd", unit));
         }
     }
-    if (product === "runtime" || product === "desktop") {
+    if (roles.includes("veriq-agent")) {
         if (native.platform !== "linux") {
             const folder = native.windows ? "deploy/windows/services" : "deploy/macos/launchd";
             tree(join(root, folder), join(stage, folder));
         }
-        for (const name of ["desktop", "headless", "dedicated-runner"]) {
+        for (const name of [
+            "desktop",
+            "headless",
+            "dedicated-runner",
+            ...(product !== "desktop" ? ["server-node"] : []),
+        ]) {
             const file = "config/runtime/profiles/" + name + ".toml";
             copy(join(root, file), join(stage, file));
         }

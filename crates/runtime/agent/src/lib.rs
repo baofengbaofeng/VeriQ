@@ -48,6 +48,7 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 struct Runtime {
+    headless: bool,
     api: Api,
     device: Uuid,
     epoch: String,
@@ -112,6 +113,8 @@ impl Coordinator {
             Some("credential_rotation")
         } else if self.disk_retry.is_some() {
             Some("disk")
+        } else if self.inventory["browserReady"] == false {
+            Some("browser_unavailable")
         } else if self.paused {
             Some("paused")
         } else if records.iter().any(|r| r.phase == "QUARANTINED") {
@@ -152,6 +155,11 @@ impl Coordinator {
                 self.awaiting_confirmation = false;
                 self.last_seen = now;
                 self.quota = p.quota;
+                if let Some(headless) = p.headless {
+                    self.rt.headless = headless;
+                    self.inventory["headless"] = json!(headless);
+                }
+                self.inventory["browserReady"] = json!(p.browser_ready);
             }
         }
         if self.presence.is_none() && now >= self.next_presence && !self.rt.api.revoked() {
@@ -214,7 +222,20 @@ impl Coordinator {
                     id,
                     (
                         cancel,
-                        tokio::spawn(executor::execute(self.rt.for_attempt(), a, rx, None)),
+                        tokio::spawn(
+                            executor::execute(
+                                Runtime {
+                                    headless: serde_json::from_str::<serde_json::Value>(&request)?
+                                        ["capabilities"]["headless"]
+                                        .as_bool()
+                                        .context("claim mode")?,
+                                    ..self.rt.for_attempt()
+                                },
+                                a,
+                                rx,
+                                None,
+                            ),
+                        ),
                     ),
                 );
             }
@@ -387,7 +408,7 @@ impl Coordinator {
             let request = json!({"requestId":Uuid::new_v4(),"runtimeId":self.rt.device,
             "sessionEpoch":self.rt.epoch,"availableSlots":available,"capabilities":{
                 "os":env::consts::OS,"arch":env::consts::ARCH,"engineId":ENGINE,
-                "headless":true,"isolation":self.inventory["isolation"],"editorProtocol":2
+                "headless":self.rt.headless,"isolation":self.inventory["isolation"],"editorProtocol":2
             }})
             .to_string();
             self.rt.db.reserve(slot, &request).await?;
@@ -528,6 +549,9 @@ pub async fn run() -> Result<()> {
     let metrics = Metrics::read(&root, Metrics::default())?;
     let rotation = presence.rotation()?;
     let rt = Runtime {
+        headless: presence
+            .headless
+            .unwrap_or_else(inventory::default_headless),
         api,
         device: presence.runtime_id,
         epoch: presence.session_epoch,
@@ -560,6 +584,8 @@ pub async fn run() -> Result<()> {
     };
     let mut inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
     inventory["isolation"] = json!(isolation);
+    inventory["headless"] = json!(rt.headless);
+    inventory["browserReady"] = json!(presence.browser_ready);
     let now = Instant::now();
     let mut agent = Coordinator {
         snapshots,

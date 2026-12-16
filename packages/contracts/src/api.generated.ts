@@ -5773,6 +5773,7 @@ export interface components {
             publishedAt: components["schemas"]["Timestamp"];
         };
         RuntimeDTO: {
+            headless?: boolean | null;
             id: components["schemas"]["Id"];
             ownerId: components["schemas"]["Id"];
             name: string;
@@ -5963,6 +5964,7 @@ export interface components {
             requestId: components["schemas"]["Id"];
         };
         AgentTurnSubmit: {
+            skillVersionIds?: components["schemas"]["Id"][];
             requestId: components["schemas"]["Id"];
             expectedProposalId?: components["schemas"]["Id"];
             requirementDocumentId?: components["schemas"]["Id"];

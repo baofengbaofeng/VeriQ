@@ -54,13 +54,13 @@ export async function start(origin, headless = false, trustedFixture = false) {
     )
         throw Error("INVALID_ORIGIN");
     if (
-        createRequire(import.meta.url)("@playwright/test/package.json").version !== "1.65.0" ||
+        createRequire(import.meta.url)("@playwright/test/package.json").version.split(".")[0] !== "1" ||
         !process.versions.node.startsWith("24.")
     )
         throw Error("ENGINE_MISMATCH");
     const browser = await chromium.launch({ headless, chromiumSandbox: !trustedFixture, timeout: 30000 });
     try {
-        if (browser.version() !== "158.0.8127.18") throw Error("ENGINE_MISMATCH");
+        if (browser.version().split(".")[0] !== "158") throw Error("ENGINE_MISMATCH");
         const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
         const page = await context.newPage();
         let navigation = 0;

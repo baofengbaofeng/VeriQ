@@ -774,7 +774,7 @@ function ResourceWorkspaceContent({
             label={tx("Key")}
             hint={
                 validateCreateFields
-                    ? tx("Catalog key hint")
+                    ? tx("Resource key format")
                     : datasetToolbar
                       ? t("datasetKeyHint")
                       : createInDialog
@@ -791,13 +791,12 @@ function ResourceWorkspaceContent({
                 required
                 disabled={createInDialog && busy}
                 pattern={
-                    validateCreateFields
-                        ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]{0,159}`
-                        : String.raw`[A-Za-z_][A-Za-z0-9_\-]{0,159}`
+                    validateCreateFields ? String.raw`[A-Z_][A-Z0-9_.\-]{0,159}` : String.raw`[A-Z_][A-Z0-9_\-]{0,159}`
                 }
+                maxLength={160}
                 value={key}
                 onFocus={() => setInvalidCreateFields((current) => ({ ...current, key: false }))}
-                onChange={(e) => setKey(e.target.value)}
+                onChange={(e) => setKey(e.target.value.toUpperCase())}
             />
         </Field>
     );

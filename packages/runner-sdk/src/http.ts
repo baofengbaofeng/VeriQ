@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * This file provides business HTTP helpers: normalizes authorized URLs: and issues API requests that do not follow
  * redirects under a cancellation signal (http/INVALID_PATH).
@@ -59,7 +60,7 @@ export async function apiRequest(
                     const location = response.headers().location;
                     if (!location) throw new Error("INVALID_REDIRECT");
                     url = new URL(location, url);
-                    if (url.origin !== original.origin || !ctx.environment.allowedOrigins.includes(url.origin))
+                    if (url.origin !== original.origin || !isAllowedOrigin(ctx.environment.allowedOrigins, url.origin))
                         throw new Error("ORIGIN_NOT_ALLOWED");
                     authorizedURL(
                         url.pathname + url.search,

@@ -3,7 +3,7 @@ export interface Capabilities {
     os: "linux" | "macos" | "windows";
     arch: "x86_64" | "aarch64";
     engineId: string;
-    headless: true;
+    headless: boolean;
     editorProtocol?: 2;
     isolation: "L1" | "L2" | "L3" | "L4";
 }
@@ -88,8 +88,7 @@ export const claimSchema = {
                     "maxLength": 100
                 },
                 "headless": {
-                    "type": "boolean",
-                    "const": true
+                    "type": "boolean"
                 },
                 "editorProtocol": {
                     "type": "integer",

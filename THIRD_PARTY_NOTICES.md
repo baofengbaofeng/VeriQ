@@ -22,7 +22,7 @@ Web report replay builds from the Trace Viewer assets distributed by `playwright
 
 For web interface updates, `@radix-ui/react-dropdown-menu` 2.2.1, `@radix-ui/react-select` 2.4.1, and `@radix-ui/react-tooltip` 1.4.1 (MIT) were chosen, and the existing `@radix-ui/react-dialog` 1.3.1 (MIT) and `class-variance-authority` 0.7.1 (Apache-2.0) continue to be used.
 
-DOMPurify uses Apache-2.0. The test fixture uses cryptography under BSD-3-Clause.
+DOMPurify uses Apache-2.0.
 
 Account recovery tests use undici 7.30.2 (MIT) and tough-cookie 6.1.0 (BSD-3-Clause). Retain the upstream license texts for these packages and their dependencies when redistributing the tools.
 

@@ -18,7 +18,7 @@
                 "os": { "type": "string", "enum": ["linux", "macos", "windows"] },
                 "arch": { "type": "string", "enum": ["x86_64", "aarch64"] },
                 "engineId": { "type": "string", "minLength": 1, "maxLength": 100 },
-                "headless": { "type": "boolean", "const": true },
+                "headless": { "type": "boolean" },
                 "editorProtocol": { "type": "integer", "const": 2 },
                 "isolation": { "type": "string", "enum": ["L1", "L2", "L3", "L4"] }
             }

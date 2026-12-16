@@ -386,7 +386,7 @@ function WorkspaceConversation({
         if (signal.aborted || selection.controller.signal.aborted) {
             return;
         }
-        if (agentErrorCode(failure) !== "AGENT_SESSION_NOT_FOUND") {
+        if (!["AGENT_SESSION_NOT_FOUND", "NOT_FOUND"].includes(agentErrorCode(failure) ?? "")) {
             onWorkspaceReadDenied(failure);
             return;
         }

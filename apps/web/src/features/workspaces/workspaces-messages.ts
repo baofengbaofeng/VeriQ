@@ -50,6 +50,7 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     ],
     "Loading Workspaces…": ["正在加载工作区…", "Loading Workspaces…"],
     "Retry Workspaces": ["重试工作区列表", "Retry Workspaces"],
+    "Agent settings": ["Agent 设置", "Agent settings"],
     "AI providers": ["AI 提供方", "AI providers"],
     "Authentication and credentials": ["认证与凭证", "Authentication and credentials"],
     "Manage authentication and credentials": ["管理认证与凭证", "Manage authentication and credentials"],

@@ -44,7 +44,7 @@ test(
                     body: Buffer.concat(chunks).toString("utf8"),
                 });
                 records.add(owned);
-                response.writeHead(201, { "Content-Type": "application/json" });
+                response.writeHead(200, { "Content-Type": "application/json" });
                 response.write(" ");
                 committed();
                 await bodyReleased;
@@ -153,7 +153,7 @@ test(
                 },
                 { path, payload },
             );
-            assert.equal(created, 201);
+            assert.equal(created, 200);
             await assert.rejects(deniedCleanup, (failure) => {
                 assert.ok(failure instanceof AggregateError);
                 assert.equal(failure.cause, failure.errors[0]);

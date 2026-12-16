@@ -675,7 +675,7 @@ function Header({
                     <img className="vq-brand-dark" src={logoDark} alt="VeriQ" />
                 </Link>
             )}
-            {user && <WorkspaceControls visible />}
+            {user && <WorkspaceControls visible canCreate={user.systemAdmin} />}
             {user ? (
                 <div className="vq-header-agent">
                     {desktop?.controls}

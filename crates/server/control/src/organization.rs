@@ -164,3 +164,59 @@ pub(super) async fn change(
     audit(db, w, &uid.to_string(), action, &wid, r.rid).await?;
     receipt(db, uid, &wid, name, base + 1).await
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Archive {
+    expected_revision: i64,
+}
+
+pub(super) async fn archive(db: &mut Db, r: &Request<'_>, uid: i64, wid: &str) -> Result<Response> {
+    let data: Archive = parse(r.body)?;
+    checked(
+        (1..=9_007_199_254_740_991).contains(&data.expected_revision) && r.query.is_empty(),
+        INVALID,
+    )?;
+    Uuid::parse_str(wid).map_err(|_| INVALID)?;
+    let row = query("SELECT id,name FROM workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
+        .bind(wid)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(FORBIDDEN)?;
+    let a = auth::access(db, uid, wid).await?;
+    checked(a.owner && !a.archived, FORBIDDEN)?;
+    let revision:Option<i64>=query_scalar("SELECT revision FROM workspace_changes WHERE workspace_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
+        .bind(a.w).fetch_optional(&mut *db).await?;
+    checked(data.expected_revision == revision.unwrap_or(1), CONFLICT)?;
+    // Never retire authority required to stop an attempt, reconcile a model call or upload evidence.
+    for sql in [
+        "SELECT id FROM jobs WHERE workspace_id=? AND state NOT IN ('CLOSED','SKIPPED') AND deleted=0 LIMIT 1 FOR SHARE",
+        "SELECT id FROM attempts WHERE workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR SHARE",
+        "SELECT id FROM assistant_tasks WHERE workspace_id=? AND deleted=0 AND state IN ('QUEUED','ANALYZING','FOLLOWING') LIMIT 1 FOR SHARE",
+        "SELECT id FROM assistant_turns WHERE workspace_id=? AND state='RUNNING' LIMIT 1 FOR SHARE",
+        "SELECT id FROM workspace_generations WHERE workspace_id=? AND state='RUNNING' LIMIT 1 FOR SHARE",
+    ] {
+        checked(
+            query(sql)
+                .bind(a.w)
+                .fetch_optional(&mut *db)
+                .await?
+                .is_none(),
+            CONFLICT,
+        )?;
+    }
+    query("UPDATE execution_plans SET enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND enabled=1 AND deleted=0")
+        .bind(uid).bind(a.w).execute(&mut *db).await?;
+    query("UPDATE access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND purpose='INVITE' AND consumed_at IS NULL AND deleted=0")
+        .bind(uid).bind(a.w).execute(&mut *db).await?;
+    let next = data.expected_revision + 1;
+    query("INSERT INTO workspace_archives(workspace_id,revision,created_by,updated_by) VALUES(?,?,?,?)")
+        .bind(a.w).bind(next).bind(uid).bind(uid).execute(&mut *db).await?;
+    query("INSERT INTO workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+        .bind(a.w).bind(next).bind(Uuid::new_v4().to_string()).bind(digest(json!(["workspace.archive",wid,next]).to_string()))
+        .bind(row.get::<String,_>("name")).bind(uid).bind(uid).execute(&mut *db).await?;
+    providers::assistant::forms::record(db, r, &a, "WORKSPACE_ARCHIVE", "workspace.archive", wid)
+        .await?;
+    audit(db, a.w, &uid.to_string(), "workspace.archive", wid, r.rid).await?;
+    Ok(response(json!({})))
+}

@@ -43,6 +43,15 @@ fn declarations(files: Vec<Declaration>) -> Result<BTreeMap<String, i64>> {
     }
     Ok(plan)
 }
+pub(super) async fn check_capture(db: &mut Db, attempt: i64) -> Result<()> {
+    let sensitive: Option<i8> =
+        query_scalar("SELECT is_sensitive FROM attempt_evidence_policies WHERE attempt_id=?")
+            .bind(attempt)
+            .fetch_optional(db)
+            .await?;
+    checked(sensitive != Some(1), FORBIDDEN)
+}
+
 pub(super) async fn declare(
     db: &mut Db,
     d: &runtime::Device,
@@ -59,6 +68,9 @@ pub(super) async fn declare(
         .fetch_all(db)
         .await?;
         return checked(plan == rows.into_iter().collect(), CONFLICT);
+    }
+    if !plan.is_empty() {
+        check_capture(db, attempt).await?;
     }
     for (hash, size) in plan {
         query("INSERT INTO uploads(workspace_id,public_id,attempt_id,digest,size_bytes,chunks,created_by,cleanup_at)

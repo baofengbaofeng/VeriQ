@@ -1,6 +1,6 @@
 import type { PlatformComponents, PlatformPaths } from "@veriq/contracts";
 import { pageQueryString } from "../../lib/page-query";
-import { request } from "../../transport/api";
+import { ApiError, request } from "../../transport/api";
 
 type Schemas = PlatformComponents["schemas"];
 /**
@@ -42,8 +42,18 @@ type Directory = Omit<Schemas["AdminUsersDTO"], "items"> & {
 };
 export const accountApi = {
     setup: () => request<Schemas["SetupDTO"]>("/setup"),
-    initialize: (data: Schemas["SetupRequest"]) => request<Schemas["UserDTO"]>("/setup", "POST", data),
-    login: (data: Schemas["LoginRequest"]) => request<Session>("/auth/login", "POST", data),
+    initialize: (data: Schemas["SetupRequest"]) =>
+        request<Schemas["UserDTO"]>("/setup", "POST", data).catch((e: unknown) => {
+            if (e instanceof ApiError && e.status === 403)
+                throw new ApiError(e.code, "Installation secret is invalid", e.status, e.requestId);
+            throw e;
+        }),
+    login: (data: Schemas["LoginRequest"]) =>
+        request<Session>("/auth/login", "POST", data).catch((e: unknown) => {
+            if (e instanceof ApiError && e.status === 401)
+                throw new ApiError(e.code, "Email or password is incorrect", e.status, e.requestId);
+            throw e;
+        }),
     session: () => request<Session>("/auth/session"),
     logout: () => request<Schemas["Empty"]>("/auth/logout", "POST", {}),
     account: (signal?: AbortSignal) => request<User>("/account", "GET", undefined, signal),
@@ -55,7 +65,11 @@ export const accountApi = {
     password: (data: Schemas["ChangePasswordRequest"]) => request<Schemas["Empty"]>("/account/password", "POST", data),
     resetRequest: (email: string) => request<Schemas["Empty"]>("/auth/password-reset", "POST", { email }),
     resetConfirm: (data: Schemas["ResetPasswordRequest"]) =>
-        request<Schemas["Empty"]>("/auth/password-reset/confirm", "POST", data),
+        request<Schemas["Empty"]>("/auth/password-reset/confirm", "POST", data).catch((e: unknown) => {
+            if (e instanceof ApiError && e.status === 403)
+                throw new ApiError(e.code, "Reset link is invalid or expired", e.status, e.requestId);
+            throw e;
+        }),
     users: (options: UserListQuery = {}, signal?: AbortSignal) =>
         request<Directory>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
     createUser: (data: Schemas["CreateUserRequest"]) => request<User>("/admin/users", "POST", data),

@@ -1,0 +1,10 @@
+# Load as the existing veriq-agent service's EnvironmentFile, under its own OS user.
+# Enroll once with veriq enroll --name NODE --server-node --share-with-workspace.
+# A fresh profile is required. Never copy its credential to a second node.
+VERIQ_SERVER='https://veriq.example.org'
+VERIQ_PROFILE='/var/lib/veriq/agent/server-node'
+VERIQ_TOKEN_FILE='/var/lib/veriq/agent/server-node/device.token'
+VERIQ_LIMIT='4'
+VERIQ_RECORD_DOWNLOADS='0'
+VERIQ_RECORD_VIDEO='0'
+VERIQ_HEADLESS='1'

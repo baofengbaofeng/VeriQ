@@ -42,6 +42,55 @@ fn order(value: &str) -> Result<String> {
     Ok(terms.join(","))
 }
 
+// User-Agent is untrusted display metadata, never a device identity or authorization factor.
+pub(super) fn session_device(agent: &str) -> Option<(&'static str, &str, &'static str)> {
+    let (family, raw) = [
+        ("Edg/", "EDGE"),
+        ("OPR/", "OPERA"),
+        ("Firefox/", "FIREFOX"),
+        ("FxiOS/", "FIREFOX"),
+        ("Chromium/", "CHROMIUM"),
+        ("Chrome/", "CHROME"),
+        ("CriOS/", "CHROME"),
+        ("Version/", "SAFARI"),
+    ]
+    .into_iter()
+    .find_map(|(marker, name)| agent.split_once(marker).map(|(_, v)| (name, v)))?;
+    let version = raw
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()?;
+    if version.len() > 32 || version.split('.').any(str::is_empty) {
+        return None;
+    }
+    let platform = [
+        ("Windows", "WINDOWS"),
+        ("Android", "ANDROID"),
+        ("iPhone", "IOS"),
+        ("iPad", "IOS"),
+        ("Mac OS", "MACOS"),
+        ("CrOS", "CHROMEOS"),
+        ("Linux", "LINUX"),
+    ]
+    .into_iter()
+    .find_map(|(token, platform)| agent.contains(token).then_some(platform))
+    .unwrap_or("OTHER");
+    Some((family, version, platform))
+}
+
+#[test]
+fn session_metadata_discards_unrecognized_or_private_fields() {
+    assert_eq!(
+        session_device("Windows NT 10.0 Firefox/128.0 private"),
+        Some(("FIREFOX", "128.0", "WINDOWS"))
+    );
+    assert_eq!(
+        session_device("Android Linux Chrome/120.0 Edg/122.1"),
+        Some(("EDGE", "122.1", "ANDROID"))
+    );
+    assert_eq!(session_device("Firefox/private"), None);
+    assert_eq!(session_device("Unknown"), None);
+}
+
 pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) -> Result<Response> {
     checked(r.employee.is_none(), FORBIDDEN)?;
     let options: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
@@ -53,21 +102,35 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) ->
     )?;
     let q = options.q.trim().replace('-', "").to_ascii_lowercase();
     let sort = order(&options.sort)?;
+    let current = ["this session", "当前会话"]
+        .iter()
+        .any(|label| label.contains(&q));
+    let other = ["other session", "其他会话"]
+        .iter()
+        .any(|label| label.contains(&q));
     let filter = format!(
-        " FROM sessions s WHERE s.account_id=? AND s.deleted=0 AND s.expires_at>UTC_TIMESTAMP(6) AND LOCATE(?,{EXTERNAL})>0"
+        " FROM sessions s LEFT JOIN session_devices d ON d.session_id=s.id
+        WHERE s.account_id=? AND s.deleted=0 AND s.expires_at>UTC_TIMESTAMP(6)
+        AND (LOCATE(?,LOWER(CONCAT_WS(' ',{EXTERNAL},IF(d.browser='EDGE','Microsoft Edge',d.browser),d.version,'/',d.platform)))>0 OR IF(s.token_hash=?, ?, ?))"
     );
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(uid)
         .bind(&q)
+        .bind(digest(token))
+        .bind(current)
+        .bind(other)
         .fetch_one(&mut *db)
         .await?;
     let rows = query(&format!(
-        "SELECT {EXTERNAL} AS external_id,s.created_at,s.updated_at,s.expires_at,
+        "SELECT {EXTERNAL} AS external_id,d.browser,d.version,d.platform,s.created_at,s.updated_at,s.expires_at,
         CAST(s.token_hash=? AS SIGNED) AS is_current {filter} ORDER BY {sort} LIMIT ? OFFSET ?"
     ))
     .bind(digest(token))
     .bind(uid)
     .bind(&q)
+    .bind(digest(token))
+    .bind(current)
+    .bind(other)
     .bind(size)
     .bind((page - 1) * size)
     .fetch_all(db)
@@ -75,8 +138,14 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) ->
     let mut items = Vec::new();
     for row in rows {
         let id = Uuid::parse_str(row.get("external_id")).map_err(|_| BUSY)?;
-        items.push(json!({"id":id,"current":row.get::<i64,_>("is_current")==1,"createdAt":timestamp(row.get("created_at")),
-            "lastActiveAt":timestamp(row.get("updated_at")),"expiresAt":timestamp(row.get("expires_at"))}));
+        let mut item = json!({"id":id,"current":row.get::<i64,_>("is_current")==1,"createdAt":timestamp(row.get("created_at")),
+            "lastActiveAt":timestamp(row.get("updated_at")),"expiresAt":timestamp(row.get("expires_at"))});
+        if let Some(browser) = row.try_get::<Option<String>, _>("browser")? {
+            item["browser"] = json!(browser);
+            item["browserVersion"] = json!(row.get::<String, _>("version"));
+            item["operatingSystem"] = json!(row.get::<String, _>("platform"));
+        }
+        items.push(item);
     }
     Ok(response(
         json!({"items":items,"total":total,"totalPages":(total+size-1)/size,"page":page,"size":size}),

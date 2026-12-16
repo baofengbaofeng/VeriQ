@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * This file registers and executes the whole case: injects credentials/fixtures/lifecycle: orchestrates prepare and
  * cleanup and cancellation and produces CaseResult (register-case).
@@ -110,6 +111,12 @@ export type SdkEvent = { type: "STEP_FINISHED"; step: StepResult } | { type: "CA
  */
 export interface ExecutionOptions {
     datasetProtected?: boolean;
+    /** Trusted worker hook. Authentication and fixture secrets stay outside the recording. */
+    capture?: {
+        start(): Promise<void>;
+        stop(): Promise<void>;
+        protect(value: JsonValue): void;
+    };
     readHttpDataset?: HttpDatasetReader;
     /**
      * The trusted callback is responsible for closing the business BrowserContext; existing observers are always
@@ -184,7 +191,12 @@ export async function executeCase(
         cleanupStatus: "NOT_REQUIRED",
         steps: [],
     };
-    const evidence = new EvidencePolicy(options.datasetProtected);
+    const protectedDataset = options.datasetProtected === true && !options.capture;
+    const evidence = new EvidencePolicy(protectedDataset);
+    const protect = (value: JsonValue) => {
+        evidence.protect(value);
+        options.capture?.protect(value);
+    };
     const execution = structuredClone(options.execution);
     let ctx: StepContext | undefined,
         fixture: FixtureV1 | undefined,
@@ -198,7 +210,7 @@ export async function executeCase(
     let ssoStarted: number | undefined;
     const route = async (r: Route) => {
         const url = new URL(r.request().url());
-        if (!execution.environment.allowedOrigins.includes(url.origin)) {
+        if (!isAllowedOrigin(execution.environment.allowedOrigins, url.origin)) {
             originFailure = true;
             await r.abort("blockedbyclient");
         } else await r.continue();
@@ -208,7 +220,7 @@ export async function executeCase(
         execution,
         signal,
         fixtureInput,
-        protect: (value) => evidence.protect(value),
+        protect,
         onSsoStage: (stage) => (ssoStage = stage),
         onSsoOriginDenied: () => {
             originFailure = true;
@@ -218,7 +230,7 @@ export async function executeCase(
                   credentials: {
                       async resolve(reference, signal) {
                           const value = await requirePresent(options.credentials).resolve(reference, signal);
-                          evidence.protect(value);
+                          protect(value);
                           return value;
                       },
                   },
@@ -363,11 +375,12 @@ export async function executeCase(
                 options.signal,
             );
             token = prepared.cleanupToken;
-            evidence.protect(token);
+            protect(token);
             if (!fixtureSchemas.compile(fixture.outputSchema)(prepared.variables))
                 throw new Error("FIXTURE_OUTPUT_INVALID");
             variables = { ...variables, ...prepared.variables };
         }
+        await options.capture?.start();
         retryObservation = new RetryObservation(options.page.context(), plan.document.kind === "WRITE");
         stepOptions = {
             datasets: connectedDatasetResolver(
@@ -376,7 +389,7 @@ export async function executeCase(
                 execution.environmentVersionId,
                 options.readHttpDataset,
             ),
-            datasetProtected: options.datasetProtected === true,
+            datasetProtected: protectedDataset,
             onBusinessRequest: (method) => requirePresent(retryObservation).method(method),
             page: options.page,
             onEvent: async (event) => {
@@ -436,6 +449,7 @@ export async function executeCase(
         }
     } finally {
         ctx?.dispose();
+        await options.capture?.stop();
         const condition =
             result.businessOutcome === "CANCELLED"
                 ? "CANCELLED"

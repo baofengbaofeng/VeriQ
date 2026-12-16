@@ -22,6 +22,8 @@ export function controlInput(path: string, method: string, data: unknown) {
 }
 
 type Membership = {
+    archived?: boolean;
+    archivedEnvironment?: boolean;
     key?: string;
     revision?: number;
     workspaceId: string;
@@ -31,7 +33,9 @@ type Membership = {
     createdAt?: string;
 };
 type Device = {
+    headless?: boolean | null;
     runtimeId: string;
+    revoked?: boolean;
     name: string;
     online: boolean;
     engineId: string;
@@ -63,7 +67,8 @@ function workspace(item: Membership) {
         revision: item.revision,
         role: item.role,
         ...(item.permissions && { permissions: item.permissions }),
-        archived: false,
+        archived: item.archived === true,
+        archivedEnvironment: item.archivedEnvironment === true,
         createdAt: item.createdAt,
     };
 }
@@ -72,10 +77,11 @@ function device(item: Device, workspaceId: string) {
     return {
         workspaceId,
         id: item.runtimeId,
+        headless: item.headless,
         name: item.name,
         ownerId: item.ownerId,
         ownerType: item.ownerType,
-        status: item.enrolled === false ? "PENDING" : item.online ? "ONLINE" : "OFFLINE",
+        status: item.revoked ? "REVOKED" : item.enrolled === false ? "PENDING" : item.online ? "ONLINE" : "OFFLINE",
         location: "CONNECTED_LOCAL",
         sharedWithWorkspace: item.sharedWithWorkspace === true,
         sharedWithUserIds: item.sharedWithUserIds ?? [],
@@ -94,6 +100,7 @@ function device(item: Device, workspaceId: string) {
 export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
+        /^\/runtime\/enrollments\/(?:inspect|[^/]+\/approve)$/.test(route) ||
         /^\/workspaces\/[^/]+\/(?:members|invitations)(?:\/[^/]+)?$/.test(route) ||
         /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
         /^\/workspaces\/[^/]+\/service-accounts(?:\/[^/]+\/(?:disable|tokens(?:\/[^/]+\/revoke)?))?$/.test(route) ||
@@ -103,6 +110,8 @@ export function controlView(path: string, method: string, body: unknown) {
         ) ||
         route === "/auth/invitations/accept" ||
         route === "/desktop/authorize" ||
+        route.startsWith("/account/skills") ||
+        /^\/workspaces\/[^/]+\/(?:skills(?:\/|$)|devices\/[^/]+\/browser$)/.test(route) ||
         route === "/account/preferences" ||
         route === "/account/password" ||
         route === "/notifications" ||

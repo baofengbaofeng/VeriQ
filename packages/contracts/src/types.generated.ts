@@ -4050,6 +4050,7 @@ export interface FinishDTO {
  * via the `definition` "RuntimeDTO".
  */
 export interface RuntimeDTO {
+  headless?: boolean | null;
   id: Id;
   ownerId: Id;
   name: string;
@@ -6351,6 +6352,19 @@ export interface AgentRouting {
  * via the `definition` "AgentTurnSubmit".
  */
 export interface AgentTurnSubmit {
+  /**
+   * @maxItems 8
+   */
+  skillVersionIds?:
+    | []
+    | [Id]
+    | [Id, Id]
+    | [Id, Id, Id]
+    | [Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id];
   requestId: Id;
   expectedProposalId?: Id;
   requirementDocumentId?: Id;

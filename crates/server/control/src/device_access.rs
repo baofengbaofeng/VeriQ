@@ -2,7 +2,7 @@
 use super::*;
 use auth::Access;
 
-const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.enrolled,d.last_seen,d.quota,d.revision,
+const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.deleted,d.enrolled,d.last_seen,d.quota,d.revision,(SELECT headless FROM runtime_browsers WHERE runtime_id=d.id) as headless,
  CAST(EXISTS(SELECT 1 FROM claim_receipts cr WHERE cr.workspace_id=d.workspace_id
    AND cr.runtime_id=d.id AND cr.deleted=0) AS SIGNED) AS reported,
  CAST(IFNULL(d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online,
@@ -11,7 +11,7 @@ const SCOPE:&str=" FROM runtimes d
  JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
  JOIN accounts u ON u.id=dp.owner_id
  JOIN accounts viewer ON viewer.id=? AND viewer.deleted=0
- WHERE d.workspace_id=? AND d.deleted=0 AND
+ WHERE d.workspace_id=? AND
  (? OR dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))";
 
 fn project(v: &MySqlRow, a: &Access) -> Value {
@@ -39,9 +39,9 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
     };
     json!({
         "runtimeId":v.get::<String,_>("public_id"),"name":v.get::<String,_>("name"),
-        "engineId":engine,"capabilities":reported,"quota":v.get::<i32,_>("quota"),
+        "headless":v.get::<Option<i8>,_>("headless").map(|n|n==1),"engineId":engine,"capabilities":reported,"quota":v.get::<i32,_>("quota"),
         "revision":v.get::<i64,_>("revision"),"online":v.get::<i64,_>("online")!=0,
-        "enrolled":v.get::<bool,_>("enrolled"),"ownerId":v.get::<String,_>("owner"),
+        "revoked":v.get::<bool,_>("deleted"),"enrolled":v.get::<bool,_>("enrolled"),"ownerId":v.get::<String,_>("owner"),
         "ownerType":if v.get::<i64,_>("machine")==1 {"SERVICE_ACCOUNT"}else{"USER"},"canManage":own&&a.edit,
         "sharedWithWorkspace":v.get::<bool,_>("workspace_access"),"sharedWithUserIds":grants,
         "trustStatus":if v.get::<bool,_>("managed"){"MANAGED"}else{"USER_REGISTERED"},
@@ -49,15 +49,70 @@ fn project(v: &MySqlRow, a: &Access) -> Value {
         "lastSeenAt":v.get::<Option<PlainDateTime>,_>("last_seen").map(timestamp)
     })
 }
+pub(super) async fn browser(
+    db: &mut Db,
+    r: &Request<'_>,
+    a: &Access,
+    did: &str,
+) -> Result<Response> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update {
+        revision: i64,
+        headless: bool,
+    }
+    checked(r.query.is_empty() && r.scope().is_none(), INVALID)?;
+    let row = query(&format!(
+        "SELECT d.id,dp.owner_id {SCOPE} AND d.public_id=? FOR UPDATE"
+    ))
+    .bind(a.uid)
+    .bind(a.w)
+    .bind(a.environment)
+    .bind(did)
+    .fetch_one(&mut *db)
+    .await?;
+    let pk: i64 = row.get("id");
+    if r.method == "PUT" {
+        checked(
+            a.environment || (a.edit && row.get::<i64, _>("owner_id") == a.uid),
+            FORBIDDEN,
+        )?;
+        let input: Update = parse(r.body)?;
+        checked((0..=9007199254740990).contains(&input.revision), INVALID)?;
+        let changed=query("UPDATE runtime_browsers SET headless=?,health='SWITCHING',revision=revision+1,updated_by=? WHERE runtime_id=? AND revision=? AND (? OR headed_available=1)")
+            .bind(input.headless).bind(a.uid).bind(pk).bind(input.revision).bind(input.headless).execute(&mut *db).await?;
+        checked(changed.rows_affected() == 1, CONFLICT)?;
+        audit(
+            db,
+            a.w,
+            &a.uid.to_string(),
+            "device.browser.update",
+            did,
+            r.rid,
+        )
+        .await?;
+    } else {
+        checked(r.body.is_empty(), INVALID)?;
+    }
+    let data = query(
+        "SELECT headless,health,headed_available,revision FROM runtime_browsers WHERE runtime_id=?",
+    )
+    .bind(pk)
+    .fetch_optional(db)
+    .await?;
+    Ok(response(data.map(|v|json!({"headless":v.get::<i8,_>("headless")==1,"health":v.get::<String,_>("health"),"headedAvailable":v.get::<i8,_>("headed_available")==1,"revision":v.get::<i64,_>("revision")})).unwrap_or(json!({"health":"UNKNOWN"}))))
+}
 async fn one(db: &mut Db, a: &Access, did: &str) -> Result<Response> {
-    let v = query(&format!("{FIELDS}{SCOPE} AND d.public_id=?"))
-        .bind(a.uid)
-        .bind(a.w)
-        .bind(a.environment)
-        .bind(did)
-        .fetch_optional(db)
-        .await?
-        .ok_or(MISSING)?;
+    let v = query(&format!(
+        "{FIELDS}{SCOPE} AND d.deleted=0 AND d.public_id=?"
+    ))
+    .bind(a.uid)
+    .bind(a.w)
+    .bind(a.environment)
+    .bind(did)
+    .fetch_optional(db)
+    .await?
+    .ok_or(MISSING)?;
     Ok(response(project(&v, a)))
 }
 #[derive(Deserialize)]
@@ -92,6 +147,7 @@ pub(super) async fn handle(
             size: Option<i64>,
             q: Option<String>,
             exclude_status: Option<String>,
+            include_revoked: Option<bool>,
             sort: Option<String>,
         }
         let input: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
@@ -116,8 +172,13 @@ pub(super) async fn handle(
             matches!(excl, "" | "REVOKED" | "PENDING" | "ONLINE" | "OFFLINE"),
             INVALID,
         )?;
-        let cond=format!("{SCOPE} AND LOCATE(LOWER(?),LOWER(d.name))>0 AND
-            CASE WHEN d.enrolled=0 THEN 'PENDING' WHEN d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND THEN 'ONLINE' ELSE 'OFFLINE' END <> ?");
+        let active = if input.include_revoked == Some(true) {
+            "1=1"
+        } else {
+            "d.deleted=0"
+        };
+        let cond=format!("{SCOPE} AND {active} AND LOCATE(LOWER(?),LOWER(d.name))>0 AND
+            CASE WHEN d.deleted=1 THEN 'REVOKED' WHEN d.enrolled=0 THEN 'PENDING' WHEN d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND THEN 'ONLINE' ELSE 'OFFLINE' END <> ?");
         let total: i64 = query_scalar(&format!("SELECT COUNT(*){cond}"))
             .bind(a.uid)
             .bind(a.w)

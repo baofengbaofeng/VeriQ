@@ -6,6 +6,15 @@ pub(crate) fn key(hash: &[u8]) -> String {
     format!("c0/{}/{}", hex::encode(&hash[..2]), hex::encode(hash))
 }
 
+fn tool_major(version: &Value, expected: &str) -> bool {
+    let Some(text) = version.as_str() else {
+        return false;
+    };
+    let mut parts = text.split('.');
+    parts.next() == Some(expected)
+        && parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
 async fn stage(app: &App, output: &Value, source: &Value) -> Result<Vec<u8>> {
     checked(output["diagnostics"] == json!([]), INVALID)?;
     let bytes = output["bundle"].as_str().ok_or(INVALID)?.as_bytes();
@@ -14,8 +23,8 @@ async fn stage(app: &App, output: &Value, source: &Value) -> Result<Vec<u8>> {
         bundle["sourceHash"] == source["sourceHash"]
             && bundle["engineVersion"] == snapshot::VERSION
             && bundle["compilerVersion"] == snapshot::VERSION
-            && bundle["typescript"] == "5.9.3"
-            && bundle["node"] == "24.22.3"
+            && tool_major(&bundle["typescript"], "5")
+            && tool_major(&bundle["node"], "24")
             && bundle["files"]["source/context.js"].is_string()
             && bundle["cases"].is_array(),
         INVALID,
@@ -55,7 +64,7 @@ pub(crate) async fn finish(
         &&query("SELECT a.id FROM accounts a LEFT JOIN account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0 AND COALESCE(s.disabled,0)=0 FOR SHARE").bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let valid = allowed
         && !current.try_get::<bool, _>("archived")?
-        && current.try_get::<&str, _>("engine")? == ENGINE
+        && current.try_get::<&str, _>("engine")? == editor_engine()
         && current.try_get::<&str, _>("source")? == source
         && input["workspaceId"] == wid
         && input["validationTarget"]["versionId"] == current.try_get::<&str, _>("candidate_id")?
@@ -95,4 +104,14 @@ pub(crate) async fn finish(
     .map_err(|_| anyhow::anyhow!("audit failed"))?;
     tx.commit().await?;
     Ok(true)
+}
+
+#[test]
+fn accepts_toolchain_patch_changes_only_within_major() {
+    for version in ["24", "24.20.0", "24.22.3"] {
+        assert!(tool_major(&json!(version), "24"));
+    }
+    for version in ["240.1", "23.99.0", "24.x", "24..3", "24."] {
+        assert!(!tool_major(&json!(version), "24"));
+    }
 }

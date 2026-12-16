@@ -1,4 +1,29 @@
 export const qualityEvidenceMessages = {
+    "Source captured": ["已采集", "Captured"],
+    "Waiting for source evidence": ["等待采集", "Waiting for capture"],
+    "Source capture failed": ["采集失败，请检查证据连接", "Capture failed. Check the evidence connection"],
+    "Partial log results": ["日志不完整", "Partial log results"],
+    "Test data sensitivity": ["测试数据敏感性", "Test data sensitivity"],
+    "Test data contains sensitive information": ["测试数据包含敏感信息", "Test data contains sensitive information"],
+    "Test evidence raw warning": [
+        "默认不勾选。Playwright 在测试成功和失败时都会保留 Trace，截图等证据保留原始业务内容。Trace 可能包含页面文字、表单输入、网络请求和响应。可下载证据的成员可能看到这些内容，文件也会占用更多存储空间。系统可按授权查询数据库验证业务状态。启用 AI 分析后，选取的证据可能发送给工作区配置的模型提供方，请确认符合组织的数据安全要求。",
+        "Off by default. Playwright retains a trace for passing and failing tests. Screenshots and other evidence preserve business data. Traces may include page text, form input, network requests and responses. Members who can download evidence may see this information. Files also use more storage. Authorized database checks may verify business state. AI analysis may send selected evidence to the workspace model provider. Check your organization’s data policy.",
+    ],
+    "Test evidence sensitive guidance": [
+        "使用真实姓名、联系方式、订单或财务数据时请勾选。系统将对执行结果脱敏，并停止采集可能暴露原文的 Trace、截图、视频和下载文件。任务执行时或当前工作区启用保护时，系统禁止查询业务数据库进行错误定位，也不会在 AI、Agent、Skill 或报告分析中使用历史数据库证据。部分问题将无法进行数据层验证。两种模式均保护托管凭证和密钥，请勿将密钥直接写在用例中。",
+        "Enable this for real names, contact details, orders or financial data. Results are redacted and raw traces, screenshots, videos and downloads are suppressed. When protection applies to the original attempt or the current workspace, database diagnostics are blocked. AI, Agent, skills and reports cannot use earlier database evidence. Some findings may remain unverified. Both modes protect managed credentials and keys. Never enter secrets directly in test cases.",
+    ],
+    "Test evidence policy scope": [
+        "勾选后立即保存，取消勾选需再次确认。设置对新领取的执行任务和新签发的离线包生效。已开始的任务、已签发的离线包和历史证据不会改变。",
+        "Checking the box saves immediately. Clearing it requires confirmation. Changes apply to new attempts and newly issued offline packages. Active attempts, existing offline packages and historical evidence are unchanged.",
+    ],
+    "Disable sensitive data protection?": ["确认取消敏感数据保护？", "Disable sensitive data protection?"],
+    "Confirm raw test evidence": [
+        "新任务和新签发的离线包将保留 Playwright Trace 和原始业务证据。有下载权限的成员可能看到表单输入、页面内容和网络响应。请确认测试数据不含敏感信息。托管凭证和密钥仍受保护。",
+        "New attempts and newly issued offline packages will retain Playwright traces and original business evidence. Members with download access may see form input, page content and network responses. Confirm the test data is safe to share. Managed credentials and keys remain protected.",
+    ],
+    "Disable protection": ["确认取消保护", "Disable protection"],
+    "Test evidence policy saved": ["测试数据敏感性设置已保存", "Test data sensitivity saved"],
     "Database evidence details": ["数据证据详情", "Database evidence details"],
     "Evidence rows": ["证据数据行", "Evidence rows"],
     "No database evidence recorded.": ["暂无数据证据", "No database evidence recorded."],

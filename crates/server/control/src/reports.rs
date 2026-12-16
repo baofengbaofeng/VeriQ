@@ -1,4 +1,5 @@
 mod ci;
+pub(crate) mod document;
 pub(super) use ci::ci;
 pub(super) mod timeline;
 pub(super) use timeline::attempt;
@@ -30,6 +31,7 @@ struct History {
     size: Option<i64>,
     sort: String,
     q: String,
+    archived: Option<bool>,
     states: String,
     outcomes: String,
     sources: String,
@@ -45,6 +47,7 @@ pub(super) const STATE:&str="CAST(CASE WHEN COUNT(*)=COUNT(IF(j.state IN ('CLOSE
 
 fn summary(where_clause: &str) -> String {
     format!("SELECT r.id,r.public_id,r.created_at,r.digest,w.public_id AS workspace,
+        (SELECT state FROM run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS archive_state,
         'CONNECTED_LOCAL' AS source,{STATE} AS state,
         IF(MAX(j.debug)=1,'DEBUG',IF(MAX(d.id) IS NOT NULL,'HTTP_TRIGGER','MANUAL')) AS trigger_kind,
         COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
@@ -60,7 +63,7 @@ fn summary(where_clause: &str) -> String {
 fn project(row: &MySqlRow) -> Result<Value> {
     let state: &str = row.try_get("state")?;
     let mut v = json!({"id":row.try_get::<&str,_>("public_id")?,"workspaceId":row.try_get::<&str,_>("workspace")?,
-        "source":"CONNECTED_LOCAL","state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
+        "source":"CONNECTED_LOCAL","archiveState":row.try_get::<Option<String>,_>("archive_state")?,"state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
         "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":row.try_get::<&str,_>("trigger_kind")?});
     if state == "FINISHED" {
         v["outcome"] = json!(row.try_get::<&str, _>("result")?);
@@ -121,8 +124,11 @@ async fn history(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let to = f.to.map(veriq_clock::plain);
     let sql=format!("WITH snapshots AS ({}), classified AS (
         SELECT *,IF(state='FINISHED',result,'PENDING') AS outcome FROM snapshots),
-        matching AS (SELECT * FROM classified WHERE (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(outcome,?))
-            AND (?='' OR FIND_IN_SET(source,?)) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',public_id,state,source,outcome,trigger_kind)))>0),
+        matching AS (SELECT * FROM classified WHERE (? IS NULL OR COALESCE(archive_state='ARCHIVED',0)=?) AND (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(outcome,?))
+            AND (?='' OR FIND_IN_SET(source,?)) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',public_id,state,source,outcome,trigger_kind,
+                CASE source WHEN 'CONNECTED_LOCAL' THEN 'Connected local 联网本地'
+                            WHEN 'MANAGED_CLOUD' THEN 'Managed cloud 受管云端'
+                            WHEN 'OFFLINE_IMPORT' THEN 'Offline import 离线导入' END)))>0),
         selected AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matching ORDER BY {sort} LIMIT ? OFFSET ?)
         SELECT totals.found,s.* FROM (SELECT COUNT(*) AS found FROM matching) totals LEFT JOIN selected s ON TRUE ORDER BY s.pos",summary(times));
     let rows = query(&sql)
@@ -131,6 +137,8 @@ async fn history(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
         .bind(from)
         .bind(to)
         .bind(to)
+        .bind(f.archived)
+        .bind(f.archived)
         .bind(&f.states)
         .bind(&f.states)
         .bind(&f.outcomes)

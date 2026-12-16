@@ -10,6 +10,7 @@ export const settingsTabs = [
     { id: "members", label: "Members", icon: "admin" },
     { id: "auth-credentials", label: "Authentication and credentials", icon: "account" },
     { id: "ai-providers", label: "AI providers", icon: "ai-settings" },
+    { id: "agent-settings", label: "Agent settings", icon: "ai-settings" },
     { id: "role-policy", label: "Role permissions", icon: "admin" },
     { id: "evidence-sources", label: "Evidence sources", icon: "table" },
 ] as const;

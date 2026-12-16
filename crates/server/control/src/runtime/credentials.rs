@@ -63,7 +63,37 @@ pub(super) async fn stage(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Re
     ))
 }
 
-pub(super) async fn presence(db: &mut Db, d: &Device) -> Result<Response> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Heartbeat {
+    browser: Option<Health>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Health {
+    headless: bool,
+    headed_available: bool,
+    health: String,
+}
+pub(super) async fn presence(db: &mut Db, d: &Device, body: &[u8]) -> Result<Response> {
+    let input: Heartbeat = parse(body)?;
+    if let Some(b) = input.browser {
+        checked(
+            matches!(
+                b.health.as_str(),
+                "READY" | "LAUNCH_FAILED" | "NO_DISPLAY" | "BROWSER_MISSING"
+            ),
+            INVALID,
+        )?;
+        query("INSERT INTO runtime_browsers(runtime_id,headless,headed_available,health) VALUES(?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE headed_available=incoming.headed_available,health=IF(runtime_browsers.headless=incoming.headless,incoming.health,'SWITCHING')").bind(d.pk).bind(b.headless).bind(b.headed_available).bind(b.health).execute(&mut *db).await?;
+    }
+    let (mode, health) = sqlx::query_as::<_, (i8, String)>(
+        "SELECT headless,health FROM runtime_browsers WHERE runtime_id=?",
+    )
+    .bind(d.pk)
+    .fetch_optional(&mut *db)
+    .await?
+    .unwrap_or((1, "READY".into()));
     let row=query("SELECT w.public_id,COALESCE(c.current_version,1) AS generation,COALESCE(c.rotation_revision,0) AS serial,
         COALESCE(c.issued_at,s.consumed_at,d.created_at) AS issued_at,UTC_TIMESTAMP(6) AS clock
         FROM runtimes d JOIN workspaces w ON w.id=d.workspace_id
@@ -73,7 +103,7 @@ pub(super) async fn presence(db: &mut Db, d: &Device) -> Result<Response> {
     let due = row.get::<PlainDateTime, _>("clock") - row.get::<PlainDateTime, _>("issued_at")
         >= time::Duration::days(60);
     Ok(response(
-        json!({"runtimeId":d.did,"workspaceId":row.get::<String,_>("public_id"),"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":d.engine,
+        json!({"headless":mode==1,"browserReady":health=="READY","runtimeId":d.did,"workspaceId":row.get::<String,_>("public_id"),"quota":d.quota,"sessionEpoch":d.epoch.to_string(),"engineId":d.engine,
         "credentialVersion":row.get::<i64,_>("generation").to_string(),"rotationRevision":row.get::<i64,_>("serial").to_string(),"rotationDue":due}),
     ))
 }

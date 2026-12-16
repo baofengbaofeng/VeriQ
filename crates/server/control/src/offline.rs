@@ -66,7 +66,7 @@ fn inspection_pins(debug: bool, frozen: &Value) -> Result<Vec<Value>> {
             let id = v["id"].as_str().ok_or(denied)?;
             checked(
                 v["kind"] == "CREDENTIAL"
-                    && resources::valid_key(key)
+                    && resources::valid_reference(key)
                     && Uuid::parse_str(id).is_ok_and(|v| !v.is_nil()),
                 denied,
             )?;
@@ -168,7 +168,7 @@ pub(super) async fn handle(
     let issued: PlainDateTime = publication.get("issued");
     let expires = issued + time::Duration::seconds(input.valid_seconds);
     let package = id();
-    let data = json!({"secretVersions":pins,"publication":{
+    let data = json!({"_veriqSensitive":evidence::policy::sensitive(db,w).await?,"secretVersions":pins,"publication":{
         "resourceId":publication.get::<String,_>("compilation"),
         "versionNo":publication.get::<i64,_>("revision"),
         "publishedAt":timestamp(publication.get("created_at"))}});
@@ -225,6 +225,12 @@ pub(super) fn manifest(package: &MySqlRow, value: &Value) -> Result<()> {
             && m.script_sha256 == hex::encode(package.get::<Vec<u8>, _>("script_hash")),
         CONFLICT,
     )?;
+    if !m.artifacts.is_empty() {
+        let envelope: Value = package.try_get("envelope")?;
+        let signed: Value = serde_json::from_str(envelope["payload"].as_str().ok_or(CONFLICT)?)
+            .map_err(|_| CONFLICT)?;
+        checked(signed["data"]["_veriqSensitive"] != true, FORBIDDEN)?;
+    }
     let mut names = std::collections::BTreeSet::new();
     let mut hashes = std::collections::BTreeSet::new();
     checked(

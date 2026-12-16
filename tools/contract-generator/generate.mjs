@@ -262,6 +262,12 @@ for (const [method, route] of [
         properties: fields,
     });
 }
+path("delete", api + "workspaces/{wid}", "session", {
+    type: "object",
+    required: ["expectedRevision"],
+    additionalProperties: false,
+    properties: { expectedRevision: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
+});
 paths[api + "workspaces"].get.parameters.push(
     { name: "excludeId", in: "query", schema: { type: "string", format: "uuid" } },
     {
@@ -618,11 +624,73 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         }),
         "201",
     );
+    paths[exchange].post.requestBody.content["application/json"].schema.properties.serverNode = {
+        type: "boolean",
+        default: false,
+        description: "Start with quota four for a server node. No trust or credential delivery is implied.",
+    };
     paths[exchange].post.description =
         "One device per token. The engine version must match the installation release or the pinned engine ID for a supported OS and architecture. The device credential expires in 90 days or upon revocation.";
     paths[exchange].post.responses["201"].content = {
         "application/json": { schema: object({ runnerId: identifier, deviceToken: issuedSecret, expiresAt: date }) },
     };
+    const login = rt + "enrollments";
+    const userCode = { type: "string", pattern: "^[A-Z2-7]{12}$" };
+    const capabilities = paths[exchange].post.requestBody.content["application/json"].schema.properties.capabilities;
+    const loginResponse = (fields) => ({ "application/json": { schema: object(fields) } });
+    path("post", login, "public", object({ name: serviceName, capabilities }), "201");
+    paths[login].post.responses["201"].content = loginResponse({
+        id: identifier,
+        userCode,
+        deviceCode: issuedSecret,
+        intervalSeconds: { const: 5 },
+        verificationUrl: { type: "string", format: "uri" },
+        expiresAt: date,
+    });
+    path("post", login + "/inspect", "session", object({ userCode }));
+    paths[login + "/inspect"].post.responses[200].content = loginResponse({
+        id: identifier,
+        name: serviceName,
+        capabilities,
+    });
+    path(
+        "post",
+        login + "/{id}/approve",
+        "session",
+        object({
+            userCode,
+            workspaceId: identifier,
+            private: bool,
+            sharedWithUserIds: { type: "array", maxItems: 100, uniqueItems: true, items: identifier },
+        }),
+    );
+    paths[login + "/{id}/approve"].post.responses[200].content = loginResponse({ runtimeId: identifier });
+    path(
+        "post",
+        login + "/poll",
+        "public",
+        object({ deviceCode: { type: "string", pattern: "^[a-f0-9]{64}$", writeOnly: true } }),
+    );
+    paths[login + "/poll"].post.responses[202] = {
+        description: "Awaiting employee approval",
+        content: loginResponse({ status: { const: "PENDING" } }),
+    };
+    paths[login + "/poll"].post.responses[200].content = loginResponse({
+        runnerId: identifier,
+        deviceToken: issuedSecret,
+    });
+    path("get", rt + "self", "device");
+    path("post", rt + "logout", "device", object({}));
+    for (const [name, method] of [
+        ["self", "get"],
+        ["logout", "post"],
+    ])
+        paths[rt + name][method].responses[200].content = loginResponse({
+            runtimeId: identifier,
+            workspaceId: identifier,
+            status: { enum: ["ONLINE", "OFFLINE", "REVOKED"] },
+            trustStatus: { enum: ["MANAGED", "USER_REGISTERED"] },
+        });
     const policy = ws + "role-policy";
     const permissions = [
         "auto_database_evidence",
@@ -781,6 +849,7 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
     for (const [name, schema] of Object.entries({
         page: { type: "integer", minimum: 1, maximum: 10000000 },
         size: { type: "integer", minimum: 1, maximum: 100 },
+        q: { type: "string", maxLength: 254 },
         status: invitationStatus,
         role: { type: "array", minItems: 1, uniqueItems: true, items: invitedRole },
         sort: {
@@ -978,7 +1047,18 @@ paths[sessions].get.responses["200"].content = {
                         type: "object",
                         required: Object.keys(sessionFields),
                         additionalProperties: false,
-                        properties: sessionFields,
+                        properties: {
+                            ...sessionFields,
+                            browser: {
+                                type: "string",
+                                enum: ["EDGE", "OPERA", "FIREFOX", "CHROMIUM", "CHROME", "SAFARI", "OTHER"],
+                            },
+                            browserVersion: { type: "string", maxLength: 32 },
+                            operatingSystem: {
+                                type: "string",
+                                enum: ["WINDOWS", "ANDROID", "IOS", "MACOS", "CHROMEOS", "LINUX", "OTHER"],
+                            },
+                        },
                     },
                 },
                 page: { type: "integer" },
@@ -1057,7 +1137,7 @@ path("patch", api + "account/preferences", "session", {
     };
     const fields = {
         requestId: uuid,
-        key: { type: "string", maxLength: 160, pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+        key: { type: "string", maxLength: 160, pattern: "^[A-Z_][A-Z0-9_.-]*$" },
         title: { ...text, maxLength: 200 },
     };
     path("post", docs, "session", {
@@ -1114,7 +1194,7 @@ path("patch", api + "account/preferences", "session", {
         item = route + "/{id}",
         draft = item + "/draft";
     const name = { type: "string", maxLength: 200, pattern: "^(?=.*\\S)[^\\p{Cc}]+$" };
-    const key = { type: "string", maxLength: 160, pattern: "^[A-Za-z_][A-Za-z0-9_.-]*$" };
+    const key = { type: "string", maxLength: 160, pattern: "^[A-Z_][A-Z0-9_.-]*$" };
     const kind = {
         type: "string",
         enum: ["CASE", "ELEMENT_CATALOG", "ASSERTION", "DATASET", "FLOW", "FIXTURE", "SUITE", "ENVIRONMENT"],
@@ -1653,6 +1733,7 @@ for (const op of [
     const date = { type: "string", format: "date-time" };
     const flag = { type: "boolean", default: false };
     read("runs", {
+        archived: flag,
         ...table("createdAt|state|source|outcome"),
         states,
         outcomes: ["PENDING", ...results],
@@ -1844,6 +1925,95 @@ for (const op of [
         $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + name,
     });
     const evidenceJson = (name) => ({ "application/json": { schema: evidenceRef(name) } });
+    read("devices/{id}/browser");
+    path(
+        "put",
+        ws + "devices/{id}/browser",
+        "session",
+        closed({ headless: flag, revision: { type: "integer", minimum: 0, maximum: 9007199254740990 } }),
+    );
+    read("runs/{id}/document", { revision });
+    path(
+        "post",
+        ws + "runs/{id}/document",
+        "session",
+        closed({ revision: { type: "integer", minimum: 0, maximum: 9007199254740990 } }),
+    );
+    path("post", ws + "runs/{id}/archive", "session", closed({ confirm: { type: "boolean", const: true } }));
+    read("agent/profile");
+    path(
+        "put",
+        ws + "agent/profile",
+        "session",
+        closed({
+            revision: { type: "integer", minimum: 0, maximum: 9007199254740990 },
+            name: { type: "string", minLength: 1, maxLength: 80, pattern: "\\S" },
+            definition: { type: "string", maxLength: 4000 },
+            prompt: { type: "string", maxLength: 8000 },
+            autoAnalyze: flag,
+            autoReport: flag,
+            logs: flag,
+            repositories: flag,
+            database: flag,
+            defaultSkills: { type: "array", items: uuid, uniqueItems: true, maxItems: 8 },
+        }),
+    );
+    const skillVersion = "skills/{id}";
+    read("skills", { ...paging, q: { type: "string", maxLength: 200 }, manage: flag });
+    read(skillVersion);
+    path(
+        "post",
+        ws + skillVersion + "/access",
+        "session",
+        closed({ action: { type: "string", enum: ["SHARE", "UNSHARE", "APPROVE", "DISABLE", "ENABLE", "REQUEST"] } }),
+    );
+    path(
+        "post",
+        ws + skillVersion + "/execute",
+        "session",
+        closed({
+            script: { type: "string", minLength: 1, maxLength: 255 },
+            input: { type: "string", maxLength: 16384 },
+        }),
+    );
+    const personal = api + "account/skills";
+    path("get", personal);
+    for (const [name, schema] of Object.entries({
+        page: paging.page,
+        size: paging.size,
+        q: { type: "string", maxLength: 200 },
+        workspace: { type: "string", format: "uuid" },
+    }))
+        paths[personal].get.parameters.push({ name, in: "query", schema });
+    path(
+        "post",
+        personal,
+        "session",
+        closed({
+            code: { type: "string", pattern: "^[A-Z][A-Z0-9_]{0,63}$" },
+            name: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+            description: { type: "string", maxLength: 1000 },
+            format: { type: "string", enum: ["MD", "ZIP"] },
+            content: { type: "string", minLength: 4, maxLength: 13981016 },
+            revision: { type: "integer", minimum: 0, maximum: 9007199254740990 },
+        }),
+    );
+    path(
+        "put",
+        personal + "/{id}",
+        "session",
+        closed({ action: { type: "string", enum: ["ENABLE", "DISABLE", "DELETE"] }, revision }),
+    );
+    const evidencePolicy = "quality/evidence-policy";
+    const settings = closed({ sensitive: flag, revision: { type: "integer", minimum: 0, maximum: 9007199254740990 } });
+    read(evidencePolicy, {});
+    path("put", ws + evidencePolicy, "session", settings);
+    for (const method of ["get", "put"]) {
+        const operation = paths[ws + evidencePolicy][method];
+        operation.responses[200].content = { "application/json": { schema: settings } };
+        operation.description =
+            "Requires manage_workspace. Test evidence defaults to non-sensitive. Changes apply to new attempts and offline packages.";
+    }
     const connections = "quality/evidence-connections";
     read(connections, {
         ...table("kind|createdAt|enabled"),
@@ -1854,23 +2024,48 @@ for (const op of [
         ["post", "", 201],
         ["put", "/{id}", 200],
     ]) {
-        const request = closed(
-            {
-                name: { type: "string", minLength: 1, maxLength: 200 },
-                enabled: flag,
-                kind: { const: "DATABASE" },
-                settings: evidenceRef("EvidenceConnectionDatabaseSettings"),
-                secret: { type: "string", minLength: 1, maxLength: 4096, writeOnly: true },
-                ...(suffix && { revision: { type: "integer", minimum: 1 } }),
-            },
-            ["name", "enabled", "kind", "settings", suffix ? "revision" : "secret"],
-        );
+        const request = evidenceRef(suffix ? "EvidenceConnectionUpdate" : "EvidenceConnectionWrite");
         path(method, ws + connections + suffix, "session", request, code);
         const operation = paths[ws + connections + suffix][method];
         operation.responses[code].content = evidenceJson("EvidenceConnectionDTO");
         operation.description =
             "Requires workspace management and a registered read-only target. Existing credentials can only be retained for the same destination and principal.";
     }
+    const logs = "runs/{id}/system-logs";
+    read(logs, {
+        ...table("eventAt|level|createdAt"),
+        size: { ...paging.size, default: 25 },
+        levels: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 16 },
+            uniqueItems: true,
+            maxItems: 100,
+        },
+    }).responses[200].content = evidenceJson("SystemLogPageDTO");
+    path("post", ws + logs + "/collect", "session", closed({}));
+    paths[ws + logs + "/collect"].post.responses[200].content = evidenceJson("SystemLogCollectionDTO");
+    const sources = read("attempts/{id}/source-evidence", { page: paging.page, size: { ...paging.size, default: 25 } });
+    sources.description =
+        "Download permission required. Returns current authorized source snapshots in capture order, newest first. Invalid pages return 422 and pages beyond the end are empty.";
+    sources.responses[200].content = {
+        "application/json": {
+            schema: closed({
+                page: { type: "integer" },
+                size: { type: "integer" },
+                total: { type: "integer" },
+                totalPages: { type: "integer" },
+                items: {
+                    type: "array",
+                    items: closed({
+                        name: { type: "string" },
+                        kind: { enum: ["LOCAL", "SSH", "ELK", "GIT"] },
+                        state: { enum: ["WAITING", "READING", "READY", "FAILED"] },
+                        evidence: { type: ["object", "null"] },
+                    }),
+                },
+            }),
+        },
+    };
     const probeConnection = ws + connections + "/{id}/check";
     path("post", probeConnection, "session", closed({}));
     paths[probeConnection].post.responses[200].content = evidenceJson("EvidenceConnectionCheckDTO");
@@ -1907,7 +2102,7 @@ for (const op of [
     createProvider.responses[200] = { description: "Legacy alias lookup with an empty object" };
     createProvider.responses[201].content = aiJson("ProviderDTO");
     createProvider.description =
-        "Requires manage_workspace to create a provider. The HTTPS endpoint and adapter must be authorized by VERIQ_AI_TARGETS. The write-only key is required on creation and when switching endpoints.";
+        "Requires manage_workspace to create a provider. Any correctly formatted HTTP(S) base URL can be saved. Secure transport is checked before sending credentials. The write-only key is required on creation and when switching endpoints.";
     path("put", ws + providers + "/{id}", "session", aiRef("ProviderWrite"));
     paths[ws + providers + "/{id}"].put.responses[200].content = aiJson("ProviderDTO");
     path("delete", ws + providers + "/{id}");
@@ -1967,6 +2162,7 @@ for (const op of [
     read(sessionDetail).responses[200].content = aiJson("AgentSessionDTO");
     read(agentTurns, find).responses[200].content = aiJson("AgentTurnDTOPageEnvelope/properties/data");
     read(agentTurns + "/{turnId}").responses[200].content = aiJson("AgentTurnDTO");
+    read(agentTurns + "/{turnId}/workspace-form").responses[200].content = aiJson("AgentWorkspaceForm");
     read(agentTurns + "/{turnId}/attachments/{attachmentId}").responses[200].content = {
         "application/octet-stream": { schema: { type: "string", format: "binary" } },
     };
@@ -2061,7 +2257,7 @@ for (const op of [
         closed({
             sourceWorkspaceId: uuid,
             sourceDatasetVersionId: uuid,
-            key: { type: "string", pattern: "^[a-zA-Z_][a-zA-Z0-9_.-]{0,159}$" },
+            key: { type: "string", pattern: "^[A-Z_][A-Z0-9_.-]{0,159}$" },
             name: { ...source, maxLength: 200 },
         }),
         "201",
@@ -2278,10 +2474,22 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
             workspaceId: identity,
             quota: { type: "integer", minimum: 1, maximum: 8 },
             engineId: { type: "string" },
+            headless: { type: "boolean" },
+            browserReady: { type: "boolean" },
             rotationDue: { type: "boolean" },
         },
         "Acquire or refresh the device owner lease. Presenting the staged credential here atomically retires the old credential without changing the session epoch.",
     );
+    paths[rt + "presence"].post.requestBody.content["application/json"].schema = {
+        ...object({
+            browser: object({
+                headless: { type: "boolean" },
+                headedAvailable: { type: "boolean" },
+                health: { type: "string", enum: ["READY", "LAUNCH_FAILED", "NO_DISPLAY", "BROWSER_MISSING"] },
+            }),
+        }),
+        required: [],
+    };
     exchange(
         "session/renew",
         { ...state, nextTokenHash: { type: "string", pattern: "^[0-9a-f]{64}$", writeOnly: true } },
@@ -2410,6 +2618,7 @@ const deviceOutput = (() => {
         page,
         size,
         q: { type: "string", maxLength: 512, description: "At most 512 UTF-8 bytes" },
+        includeRevoked: { type: "boolean", default: false },
         excludeStatus: { enum: ["", "REVOKED", "PENDING", "ONLINE", "OFFLINE"] },
         sort: {
             enum: ["", "createdAt:asc", "createdAt:desc", "name:asc", "name:desc", "lastSeenAt:asc", "lastSeenAt:desc"],
@@ -2426,10 +2635,11 @@ const deviceOutput = (() => {
     return closed({
         runtimeId: uuid,
         name: { type: "string" },
+        headless: { oneOf: [{ type: "boolean" }, { type: "null" }] },
         engineId: { type: "string" },
         capabilities: {
             description:
-                "Platform of an accepted headless claim. Null without a receipt. Does not certify live availability.",
+                "Platform of an accepted browser claim. Null without a receipt. Does not certify live availability.",
             oneOf: [
                 { type: "null" },
                 closed({
@@ -2443,6 +2653,7 @@ const deviceOutput = (() => {
         revision: { type: "integer", minimum: 1 },
         online: bool,
         enrolled: bool,
+        revoked: bool,
         ownerId: uuid,
         ownerType: { enum: ["USER", "SERVICE_ACCOUNT"] },
         canManage: bool,

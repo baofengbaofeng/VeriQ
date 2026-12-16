@@ -2,11 +2,12 @@ import { TableActionCell, RowActions, TableActionHeader } from "../../../compone
 import { StatusTag } from "../../../components/StatusTag";
 import { Tooltip } from "../../../components/Tooltip";
 import { IconButton } from "../../../components/Button";
-import { UuidText } from "@veriq/ui";
+import { ActionDialog } from "../../../components/ActionDialog";
+import { Checkbox, UuidText } from "@veriq/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import "./quality-evidence.css";
 import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../../components/SettingsTabs";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, Select, SelectItem } from "../../../components";
 import { useCollectionPage } from "../../../components/collection-page";
 import { ErrorState } from "../../../components/ErrorState";
@@ -51,6 +52,14 @@ export function EvidenceConnections({
     const scope = `${path}/${lifetime?.generation ?? 0}/${archived}`;
     return (
         <div className="vq-workspace-secondary-layout">
+            {lifetime?.signal && (
+                <EvidencePolicy
+                    key={scope}
+                    path={`/workspaces/${encodeURIComponent(workspaceId)}/quality/evidence-policy`}
+                    signal={lifetime.signal}
+                    archived={archived}
+                />
+            )}
             <SettingsTabHeader
                 actions={
                     lifetime?.signal &&
@@ -97,6 +106,100 @@ export function EvidenceConnections({
                 </SettingsPanel>
             ))}
         </div>
+    );
+}
+
+type Policy = { sensitive: boolean; revision: number };
+
+function EvidencePolicy({ path, signal, archived }: { path: string; signal: AbortSignal; archived: boolean }) {
+    const heading = useId();
+    const description = useId();
+    const client = useQueryClient();
+    const action = useAction();
+    const [confirmation, setConfirmation] = useState<Policy>();
+    const trigger = useRef<HTMLInputElement>(null);
+    const queryKey = ["execution-evidence", path];
+    const policy = useQuery({
+        queryKey,
+        gcTime: 0,
+        queryFn: ({ signal: querySignal }) =>
+            request<Policy>(path, "GET", undefined, AbortSignal.any([signal, querySignal])),
+    });
+    const current = policy.isSuccess && policy.isFetchedAfterMount ? policy.data : undefined;
+    const save = (next: Policy) => {
+        setConfirmation(undefined);
+        if (signal.aborted || archived || action.busy || !current || next.revision !== current.revision) return;
+        void action.submit(
+            async (complete) => {
+                try {
+                    await client.cancelQueries({ queryKey });
+                    signal.throwIfAborted();
+                    const updated = await request<Policy>(path, "PUT", next, signal);
+                    if (signal.aborted) return;
+                    await client.cancelQueries({ queryKey });
+                    if (signal.aborted) return;
+                    client.setQueryData<Policy>(queryKey, (previous) =>
+                        previous && previous.revision > updated.revision ? previous : updated,
+                    );
+                    complete(tx("Test evidence policy saved"));
+                } catch (error) {
+                    if (!signal.aborted) await policy.refetch();
+                    throw error;
+                }
+            },
+            { signal, waitingFrom: trigger.current, dismissible: false },
+        );
+    };
+    return (
+        <section className="vq-test-evidence-policy" aria-labelledby={heading}>
+            <h3 id={heading}>{tx("Test data sensitivity")}</h3>
+            <div id={description}>
+                <p>{tx("Test evidence raw warning")}</p>
+                <p>{tx("Test evidence sensitive guidance")}</p>
+                <p>{tx("Test evidence policy scope")}</p>
+            </div>
+            {policy.isError ? (
+                <ErrorState error={policy.error} retry={() => void policy.refetch()} />
+            ) : current ? (
+                <div className="vq-evidence-policy-actions">
+                    <label className="check">
+                        <Checkbox
+                            ref={trigger}
+                            checked={current.sensitive}
+                            aria-describedby={description}
+                            disabled={archived || action.busy}
+                            onChange={(event) => {
+                                const next = { revision: current.revision, sensitive: event.target.checked };
+                                if (next.sensitive) save(next);
+                                else setConfirmation(next);
+                            }}
+                        />
+                        {tx("Test data contains sensitive information")}
+                    </label>
+                    {confirmation && (
+                        <ActionDialog
+                            open={confirmation.revision === current.revision}
+                            onOpenChange={(open) => {
+                                if (!open) setConfirmation(undefined);
+                            }}
+                            title={tx("Disable sensitive data protection?")}
+                            description={tx("Confirm raw test evidence")}
+                            action={
+                                <Button
+                                    tone="danger"
+                                    disabled={archived || action.busy}
+                                    onClick={() => save(confirmation)}
+                                >
+                                    {tx("Disable protection")}
+                                </Button>
+                            }
+                        />
+                    )}
+                </div>
+            ) : (
+                <p role="status">{tx("Loading")}</p>
+            )}
+        </section>
     );
 }
 

@@ -227,7 +227,7 @@ async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Resp
 }
 async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
     let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
-    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 ORDER BY w.id FOR UPDATE")
+    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 AND NOT EXISTS (SELECT 1 FROM workspace_archives ar WHERE ar.workspace_id=w.id) ORDER BY w.id FOR UPDATE")
     .bind(target).fetch_all(&mut *db).await?;
     for workspace in held {
         checked(

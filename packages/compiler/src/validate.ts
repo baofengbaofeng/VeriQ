@@ -1,3 +1,4 @@
+import { isAllowedOrigin, validOriginRule } from "@veriq/contracts";
 /**
  * Merges schema, digest, and dependency semantic checks for asset snapshots into an issue list, and
  * builds the typed execution plan used for source emission.
@@ -1114,11 +1115,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             );
             const allowed = new Set(a.document.allowedOrigins);
             for (const origin of allowed)
-                if (new URL(origin).origin !== origin) fail("INVALID_ALLOWED_ORIGIN", p + "/allowedOrigins");
+                if (!validOriginRule(origin)) fail("INVALID_ALLOWED_ORIGIN", p + "/allowedOrigins");
             for (const base of [a.document.baseURL, a.document.apiBaseURL, a.document.fixtureBaseURL].filter(
                 (v): v is string => !!v,
             ))
-                if (!allowed.has(new URL(base).origin)) fail("UNAUTHORIZED_ORIGIN", p);
+                if (!isAllowedOrigin(allowed, new URL(base).origin)) fail("UNAUTHORIZED_ORIGIN", p);
             try {
                 new Intl.DateTimeFormat(a.document.locale, {
                     timeZone: a.document.timezone,

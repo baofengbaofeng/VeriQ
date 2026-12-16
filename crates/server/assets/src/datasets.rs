@@ -388,6 +388,9 @@ pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
         return Err(INVALID);
     }
     let request: Import = parse(input)?;
+    if !valid_resource_key(&request.key) {
+        return Err(INVALID);
+    }
     readable(&request.key, 100)?;
     readable(&request.title, 200)?;
     if request.expected_revision < 0 {

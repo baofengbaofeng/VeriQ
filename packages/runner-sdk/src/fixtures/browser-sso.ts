@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * The business site initiates the fixed browser SSO entry, and after the native form completes login, reads the
  * already-pinned identity endpoint in the same Context.
@@ -89,7 +90,7 @@ export async function authenticateBrowserSso(
         config.idpOrigin !== idp.origin ||
         idp.origin === app ||
         idp.origin === api ||
-        ![idp.origin, app, api].every((origin) => allowed.includes(origin)) ||
+        ![idp.origin, app, api].every((origin) => isAllowedOrigin(allowed, origin)) ||
         !identity.allowedIdentityIds?.length
     )
         throw new Error("SSO_ORIGIN_NOT_ALLOWED");

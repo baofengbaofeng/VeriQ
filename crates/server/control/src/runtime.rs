@@ -102,15 +102,64 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     }
     let d = resolve_device(&mut tx, r, p == ["presence"]).await?;
     let result = match p {
-        ["presence"] => {
-            let _: Empty = parse(r.body)?;
-            credentials::presence(&mut tx, &d).await?
-        }
+        ["presence"] => credentials::presence(&mut tx, &d, r.body).await?,
         ["session", "renew"] => credentials::stage(&mut tx, r, &d).await?,
         ["claims"] => claim(&mut tx, r, &d).await?,
         ["attempts", aid, "datasets"] => {
             tx.commit().await?;
             return datasets::read(r, aid).await;
+        }
+        ["attempts", aid, "activate"] => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Activation {
+                session_epoch: String,
+                fencing_token: String,
+                lease_token: String,
+            }
+            let input: Activation = parse(r.body)?;
+            checked(input.session_epoch == d.epoch.to_string(), CONFLICT)?;
+            let row = attempt(
+                &mut tx,
+                &d,
+                aid,
+                &input.fencing_token,
+                Some(&input.lease_token),
+            )
+            .await?;
+            checked(
+                active(&row)
+                    && row.get::<String, _>("phase") == "CLAIMED"
+                    && row.get::<i8, _>("cancel") == 0,
+                CONFLICT,
+            )?;
+            let pk = row.get::<i64, _>("id");
+            permitted(&mut tx, pk, false).await?;
+            let mut sources = evidence::attempts::snapshot(&mut tx, d.w).await?;
+            if sources.is_empty() {
+                lifecycle(&mut tx, r, &d, aid, "activate").await?
+            } else {
+                tx.commit().await?;
+                let dirs = tokio::time::timeout(
+                    Duration::from_secs(20),
+                    evidence::attempts::prepare(d.w, &mut sources),
+                )
+                .await
+                .map_err(|_| BUSY)??;
+                tx = r.app.pool.begin().await?;
+                let current = device(&mut tx, r).await?;
+                checked(
+                    current.pk == d.pk && current.w == d.w && current.epoch == d.epoch,
+                    CONFLICT,
+                )?;
+                let result = lifecycle(&mut tx, r, &current, aid, "activate").await?;
+                evidence::attempts::attach(&mut tx, d.w, pk, sources, &dirs).await?;
+                tx.commit().await?;
+                for dir in dirs {
+                    dir.retain();
+                }
+                return Ok(result);
+            }
         }
         ["attempts", aid, op] => lifecycle(&mut tx, r, &d, aid, op).await?,
         ["offline"] => offline(&mut tx, r, &d).await?,
@@ -434,11 +483,19 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             && platform(&d.engine).is_some_and(|(os, arch, _)| {
                 cap.os == os && cap.arch == arch && (os != "macos" || cap.isolation == "L1")
             })
-            && cap.headless,
+            && (cap.headless || level <= 2),
         Fault(422, "INCOMPATIBLE_ENGINE"),
     )?;
+    let setting:Option<(Option<i8>,i8,String)>=sqlx::query_as("SELECT headless,headed_available,health FROM runtime_browsers WHERE runtime_id=? FOR SHARE").bind(d.pk).fetch_optional(&mut *db).await?;
+    let eligible = setting.map_or(cap.headless, |(mode, headed, state)| {
+        state == "READY"
+            && mode.is_none_or(|v| (v == 1) == cap.headless)
+            && (cap.headless || headed == 1)
+    });
     let mut granted = None;
-    if let Some((j, pools)) = next_job(db, d, level, cap.editor_protocol == Some(2)).await? {
+    if eligible
+        && let Some((j, pools)) = next_job(db, d, level, cap.editor_protocol == Some(2)).await?
+    {
         let job: i64 = j.get("id");
         let fence = j.get::<i64, _>("fence") + 1;
         query("UPDATE jobs SET state='CLAIMED',fence=? WHERE id=?")
@@ -448,6 +505,14 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             .await?;
         let aid = id();
         let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,isolation_level) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING',?)").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).bind(level).execute(&mut *db).await?.last_insert_id() as i64;
+        query("INSERT INTO attempt_browsers(attempt_id,headless) VALUES(?,?)")
+            .bind(pk)
+            .bind(cap.headless)
+            .execute(&mut *db)
+            .await?;
+        let sensitive = evidence::policy::sensitive(db, d.w).await?;
+        query("INSERT INTO attempt_evidence_policies(workspace_id,attempt_id,is_sensitive) VALUES(?,?,?)")
+            .bind(d.w).bind(pk).bind(sensitive).execute(&mut *db).await?;
         hold_capacity(db, d.w, pk, &pools).await?;
         audit(db, d.w, &d.did, "attempt.claim", &aid, &request).await?;
         granted = Some(pk);
@@ -488,10 +553,20 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
 async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
     permitted(db, pk, false).await?;
     let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,COALESCE(p.script,tr.script) AS script,COALESCE(p.digest,tr.digest) AS digest,COALESCE(p.title,tr.title) AS title,COALESCE(p.timeout_ms,tr.timeout_ms) AS timeout_ms,
-        EXISTS(SELECT 1 FROM execution_bindings b WHERE b.job_id=j.id AND b.workspace_id=j.workspace_id) AS editor FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0 WHERE a.id=?").bind(pk).fetch_one(db).await?;
+        EXISTS(SELECT 1 FROM execution_bindings b WHERE b.job_id=j.id AND b.workspace_id=j.workspace_id) AS editor FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0 WHERE a.id=?").bind(pk).fetch_one(&mut *db).await?;
     // Preserve the frozen job and its credential hash. The fixture namespace
     // and idempotency key must follow this attempt across claim replays.
     let mut data: Value = v.try_get("payload")?;
+    let policy: Option<i8> = query_scalar(
+        "SELECT is_sensitive FROM attempt_evidence_policies WHERE workspace_id=? AND attempt_id=?",
+    )
+    .bind(v.get::<i64, _>("workspace_id"))
+    .bind(pk)
+    .fetch_optional(&mut *db)
+    .await?;
+    data.as_object_mut()
+        .ok_or(CONFLICT)?
+        .insert("_veriqSensitive".into(), json!(policy.unwrap_or(1) != 0));
     if v.try_get::<i64, _>("editor")? != 0 {
         let execution = data
             .get_mut("execution")
@@ -518,6 +593,10 @@ struct Proof {
     worker_pid: u32,
     supervisor_start: u64,
     worker_start: u64,
+    #[serde(default, deserialize_with = "required_when_present")]
+    browser_pid: Option<u32>,
+    #[serde(default, deserialize_with = "required_when_present")]
+    browser_start: Option<u64>,
     boot_id: Uuid,
     scope: String,
     #[serde(default)]
@@ -554,6 +633,22 @@ impl Proof {
     }
 
     fn validate(&self, d: &Device, aid: &str) -> Result<()> {
+        // macOS observes the headless browser after READY. Cancellation before
+        // STEP_STARTED legitimately has no browser identity.
+        checked(
+            match (self.browser_pid, self.browser_start) {
+                (None, None) => true,
+                (Some(pid), Some(start)) => {
+                    self.scope == "macos_controlled"
+                        && pid > 0
+                        && pid != self.worker_pid
+                        && pid != self.supervisor_pid
+                        && start >= self.worker_start
+                }
+                _ => false,
+            },
+            INVALID,
+        )?;
         checked(
             self.device_id == d.did
                 && self.attempt_id == aid
@@ -766,6 +861,9 @@ async fn lifecycle(
                 checked(hash == old, CONFLICT)?;
             } else {
                 checked(seq == cursor + 1, CONFLICT)?;
+                if event["type"] == "ARTIFACT" {
+                    uploads::check_capture(db, pk).await?;
+                }
                 query("INSERT INTO execution_events(workspace_id,attempt_id,sequence_no,payload,digest) VALUES(?,?,?,?,?)").bind(d.w).bind(pk).bind(seq).bind(event).bind(hash).execute(&mut *db).await?;
                 query("UPDATE attempts SET sequence_no=? WHERE id=?")
                     .bind(seq)
@@ -1007,7 +1105,7 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         INVALID,
     )?;
     let package = query(
-        "SELECT id,payload_hash,script_hash,report_id FROM offline_packages
+        "SELECT id,payload_hash,script_hash,report_id,envelope FROM offline_packages
         WHERE workspace_id=? AND public_id=? AND runtime_id=? AND deleted=0
         AND JSON_EXTRACT(envelope->>'$.payload', '$.v')=1 FOR UPDATE",
     )
@@ -1115,3 +1213,37 @@ pub(super) async fn verify_shutdown(
 
 #[cfg(test)]
 mod concurrency;
+
+// Status checks never acquire a presence lease. Logout refuses to strand unresolved work.
+pub(super) async fn identity(r: &Request<'_>) -> Result<Response> {
+    checked(r.query.is_empty(), INVALID)?;
+    if r.method == "POST" {
+        let _: Empty = parse(r.body)?;
+    } else {
+        checked(r.body.is_empty(), INVALID)?;
+    }
+    let mut tx = r.app.pool.begin().await?;
+    let row = credentials::lock(&mut tx, r, false).await?;
+    let pk: i64 = row.get("id");
+    let w: i64 = row.get("workspace_id");
+    let device: String = row.get("public_id");
+    let info=query("SELECT w.public_id,p.managed FROM workspaces w JOIN device_permissions p ON p.workspace_id=w.id WHERE p.runtime_id=? AND w.id=? AND p.deleted=0 FOR SHARE")
+        .bind(pk).bind(w).fetch_one(&mut *tx).await?;
+    let online = row
+        .get::<Option<PlainDateTime>, _>("last_seen")
+        .is_some_and(|seen| {
+            row.get::<PlainDateTime, _>("clock") - seen < time::Duration::seconds(60)
+        });
+    if r.method == "POST" {
+        checked(query("SELECT id FROM attempts WHERE runtime_id=? AND workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR UPDATE").bind(pk).bind(w).fetch_optional(&mut *tx).await?.is_none(),CONFLICT)?;
+        query("UPDATE runtimes SET deleted=1,epoch=epoch+1 WHERE id=?")
+            .bind(pk)
+            .execute(&mut *tx)
+            .await?;
+        audit(&mut tx, w, &device, "device.revoke", &device, r.rid).await?;
+    }
+    tx.commit().await?;
+    Ok(response(
+        json!({"runtimeId":device,"workspaceId":info.get::<String,_>("public_id"),"status":if r.method=="POST"{"REVOKED"}else if online{"ONLINE"}else{"OFFLINE"},"trustStatus":if info.get::<bool,_>("managed"){"MANAGED"}else{"USER_REGISTERED"}}),
+    ))
+}

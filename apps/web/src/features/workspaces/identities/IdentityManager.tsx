@@ -417,7 +417,10 @@ const identityTabs = [
  */
 export function WorkspaceIdentityManager({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
     const adapter = useMemo(() => new CloudIdentityAdapter(workspace.id), [workspace.id]);
-    if (!hasWorkspacePermission(workspace, "manage_environment")) {
+    if (
+        !hasWorkspacePermission(workspace, "manage_environment") &&
+        !(workspace.archived && workspace.archivedEnvironment)
+    ) {
         return <p>{tx("Only Workspace owners and administrators can manage credentials.")}</p>;
     }
     return (

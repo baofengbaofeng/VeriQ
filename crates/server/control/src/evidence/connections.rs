@@ -26,7 +26,7 @@ struct Write {
     #[serde(default, deserialize_with = "required_when_present")]
     revision: Option<i64>,
     #[serde(default, deserialize_with = "required_when_present")]
-    secret: Option<String>,
+    secret: Option<Option<String>>,
 }
 fn dto(row: &MySqlRow) -> Value {
     json!({"id":row.get::<String,_>("public_id"),"name":row.get::<String,_>("name"),
@@ -95,8 +95,7 @@ async fn write(
     let edit: Write = parse(r.body)?;
     let name = edit.name.trim();
     checked(
-        edit.kind == "DATABASE"
-            && r.query.is_empty()
+        r.query.is_empty()
             && !name.is_empty()
             && name.chars().count() <= 200
             && !name.chars().any(char::is_control)
@@ -122,29 +121,64 @@ async fn write(
         && edit.secret.is_none()
         && previous.as_ref().is_some_and(|p| p.0 == edit.settings);
     let sealed = if disabling {
-        previous.and_then(|p| p.1).ok_or(INVALID)?
+        previous.and_then(|p| p.1)
+    } else if edit.kind != "DATABASE" {
+        destinations::validate(&edit.kind, &edit.settings)?;
+        let needed = destinations::secret_required(&edit.kind, &edit.settings);
+        match edit.secret {
+            Some(Some(secret)) => {
+                checked(
+                    needed && !secret.trim().is_empty() && secret.len() <= 16384,
+                    INVALID,
+                )?;
+                if edit.kind != "SSH" && edit.settings["auth"] != "SSH_KEY" {
+                    checked(!secret.chars().any(char::is_control), INVALID)?;
+                }
+                Some(veriq_assets::seal_connection(a.w, &key, &secret)?)
+            }
+            Some(None) => {
+                checked(!needed, INVALID)?;
+                None
+            }
+            None if needed => {
+                let (settings, sealed) = previous.ok_or(INVALID)?;
+                checked(
+                    destinations::same_recipient(&settings, &edit.settings),
+                    INVALID,
+                )?;
+                Some(sealed.ok_or(INVALID)?)
+            }
+            None => {
+                checked(previous.is_none_or(|p| p.1.is_none()), INVALID)?;
+                None
+            }
+        }
     } else {
         let policy = DatabasePolicy::parse(&edit.settings)?;
         policy.approved(wid)?;
         environment(db, a.w, &policy).await?;
-        if let Some(secret) = edit.secret {
+        if let Some(value) = edit.secret {
+            let secret = value.ok_or(INVALID)?;
             checked(!secret.trim().is_empty() && secret.len() <= 4096, INVALID)?;
-            veriq_assets::seal_connection(a.w, &key, &secret)?
+            Some(veriq_assets::seal_connection(a.w, &key, &secret)?)
         } else {
             let (old, secret) = previous.ok_or(INVALID)?;
             checked(
                 DatabasePolicy::parse(&old)?.destination(wid) == policy.destination(wid),
                 INVALID,
             )?;
-            secret.ok_or(INVALID)?
+            Some(secret.ok_or(INVALID)?)
         }
     };
+    if edit.enabled && edit.kind != "DATABASE" {
+        destinations::authorize(wid, &edit.kind, &edit.settings)?;
+    }
     if existing.is_some() {
         query("UPDATE evidence_connections SET name=?,enabled=?,settings=?,revision=revision+1,sealed_secret=?,updated_by=? WHERE workspace_id=? AND public_id=? AND deleted=0")
     .bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.w).bind(&key).execute(&mut *db).await?;
     } else {
-        query("INSERT INTO evidence_connections(workspace_id,public_id,kind,name,revision,enabled,settings,sealed_secret,created_by,updated_by) VALUES(?,?,'DATABASE',?,1,?,?,?,?,?)")
-    .bind(a.w).bind(&key).bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        query("INSERT INTO evidence_connections(workspace_id,public_id,kind,name,revision,enabled,settings,sealed_secret,created_by,updated_by) VALUES(?,?,?,?,1,?,?,?,?,?)")
+    .bind(a.w).bind(&key).bind(&edit.kind).bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     audit(
         db,
@@ -181,19 +215,18 @@ pub(super) async fn refresh(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str)
     checked(uid == a.uid && a.w == now.w, FORBIDDEN)?;
     Ok(now)
 }
-async fn check_target(
-    db: &mut Db,
-    a: &Access,
-    wid: &str,
-    key: &str,
-) -> Result<(i64, DatabasePolicy, Vec<u8>)> {
+async fn check_target(db: &mut Db, a: &Access, wid: &str, key: &str) -> Result<(i64, MySqlRow)> {
     checked(a.workspace, FORBIDDEN)?;
-    let row=query("SELECT settings,revision,sealed_secret FROM evidence_connections WHERE workspace_id=? AND public_id=? AND kind='DATABASE' AND enabled=1 AND deleted=0 FOR SHARE")
+    let row=query("SELECT kind,settings,revision,sealed_secret FROM evidence_connections WHERE workspace_id=? AND public_id=? AND enabled=1 AND deleted=0 FOR SHARE")
     .bind(a.w).bind(key).fetch_one(&mut *db).await?;
-    let p = DatabasePolicy::parse(&row.get("settings"))?;
-    p.approved(wid)?;
-    environment(db, a.w, &p).await?;
-    Ok((row.get("revision"), p, row.try_get("sealed_secret")?))
+    if row.get::<String, _>("kind") == "DATABASE" {
+        let p = DatabasePolicy::parse(&row.get("settings"))?;
+        p.approved(wid)?;
+        environment(db, a.w, &p).await?;
+    } else {
+        destinations::authorize(wid, &row.get::<String, _>("kind"), &row.get("settings"))?;
+    }
+    Ok((row.get("revision"), row))
 }
 pub(crate) async fn handle(
     r: &Request<'_>,
@@ -211,7 +244,39 @@ pub(crate) async fn handle(
         ("PUT", [key]) => write(&mut tx, a, r, wid, Some(key)).await?,
         ("POST", [key, "check"]) if r.query.is_empty() => {
             checked(parse::<Value>(r.body)? == json!({}), INVALID)?;
-            let (revision, p, sealed) = check_target(&mut tx, a, wid, key).await?;
+            let (revision, row) = check_target(&mut tx, a, wid, key).await?;
+            tx.commit().await?;
+            let settings = row.get::<Value, _>("settings");
+            let kind = row.get::<String, _>("kind");
+            let sealed = row.get::<Option<Vec<u8>>, _>("sealed_secret");
+            let value = if kind == "DATABASE" {
+                let p = DatabasePolicy::parse(&settings)?;
+                tokio::time::timeout(
+                    Duration::from_secs(6),
+                    p.read(a.w, wid, key, sealed.as_deref().ok_or(INVALID)?, None),
+                )
+                .await
+                .map_err(|_| BUSY)??
+            } else {
+                let capture = tokio::time::timeout(
+                    Duration::from_secs(20),
+                    collectors::capture(a.w, wid, key, &kind, &settings, sealed.as_deref(), None),
+                )
+                .await
+                .map_err(|_| BUSY)??;
+                if kind == "GIT" {
+                    json!({"status":"OK","commit":capture.data["commit"]})
+                } else {
+                    json!({"status":"OK"})
+                }
+            };
+            r.recheck().await?;
+            tx = r.app.pool.begin().await?;
+            let now = refresh(&mut tx, r, a, wid).await?;
+            checked(
+                check_target(&mut tx, &now, wid, key).await?.0 == revision,
+                CONFLICT,
+            )?;
             audit(
                 &mut tx,
                 a.w,
@@ -221,18 +286,6 @@ pub(crate) async fn handle(
                 r.rid,
             )
             .await?;
-            tx.commit().await?;
-            let value =
-                tokio::time::timeout(Duration::from_secs(6), p.read(a.w, wid, key, &sealed, None))
-                    .await
-                    .map_err(|_| BUSY)??;
-            r.recheck().await?;
-            tx = r.app.pool.begin().await?;
-            let now = refresh(&mut tx, r, a, wid).await?;
-            checked(
-                check_target(&mut tx, &now, wid, key).await?.0 == revision,
-                CONFLICT,
-            )?;
             response(value)
         }
         _ => return Err(MISSING),

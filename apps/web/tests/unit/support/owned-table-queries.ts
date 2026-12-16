@@ -65,7 +65,7 @@ async function fixture({
         },
     };
     const cleanup = await installTemporaryQueryCleanup(page as unknown as Page, origin, timeout);
-    const query = async (id: string, supplied = response(201, { id }), url = origin + collection) => {
+    const query = async (id: string, supplied = response(200, { id }), url = origin + collection) => {
         const route = [...routes].reverse().find((route) => route.matches(new URL(url)));
         let forwarded = false;
         let aborted = false;
@@ -117,9 +117,9 @@ test("late temporary receipt is released with the creating employee's rotated se
         release: async (url) => response(url.endsWith(firstId) ? 204 : 410),
     });
     const late = Promise.withResolvers<Buffer>();
-    const first = query(firstId, { ...response(201), body: () => late.promise });
+    const first = query(firstId, { ...response(200), body: () => late.promise });
     await query(secondId);
-    await query(firstId, response(201, { id: firstId }), "https://elsewhere.example" + collection);
+    await query(firstId, response(200, { id: firstId }), "https://elsewhere.example" + collection);
     const settled = cleanup();
     const blocked = await query(firstId);
     assert.deepEqual(blocked, { forwarded: false, aborted: true });
@@ -198,7 +198,7 @@ test("malformed response bodies and Playwright request errors cannot expose cred
             throw new Error("Call log: X-CSRF-Token: " + sentinel);
         },
     });
-    await query(firstId, { ...response(201), body: async () => Buffer.from("!" + sentinel) });
+    await query(firstId, { ...response(200), body: async () => Buffer.from("!" + sentinel) });
     await query(secondId);
     const error = await failureOf(cleanup());
     failed(error);
@@ -239,7 +239,7 @@ test("cleanup session failures retain no response or authorization fragments", a
 test("unconfirmed and malformed creation receipts cannot authorize an unrelated delete", async () => {
     const { calls, cleanup, query } = await fixture();
     await query(firstId, response(400));
-    await query(firstId, response(201, { id: "../../foreign" }));
+    await query(firstId, response(200, { id: "../../foreign" }));
     const error = await failureOf(cleanup());
     failed(error);
     assert.match(String(error.errors[0]), /confirmed employee or context/);

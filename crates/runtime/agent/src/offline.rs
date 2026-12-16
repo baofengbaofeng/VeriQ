@@ -98,6 +98,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     let binding = json!([api.server, p.workspace_id, p.runtime_id, p.user]).to_string();
     let (policy, paused) = db.policy(&binding, 1).await?;
     let rt = Runtime {
+        headless: crate::inventory::default_headless(),
         api,
         device: p.runtime_id,
         epoch: String::new(),

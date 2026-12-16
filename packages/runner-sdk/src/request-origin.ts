@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from "@veriq/contracts";
 /**
  * Public function authorizedURL resolves a relative path on the business base URL: rejects addresses outside the
  * authorized Origin (authorizedURL/INVALID_PATH).
@@ -17,6 +18,7 @@ export function authorizedURL(path: string, base: string, origins: string[]): UR
         decoded = next;
     }
     const url = new URL(path, base);
-    if (url.origin !== new URL(base).origin || !origins.includes(url.origin)) throw new Error("ORIGIN_NOT_ALLOWED");
+    if (url.origin !== new URL(base).origin || !isAllowedOrigin(origins, url.origin))
+        throw new Error("ORIGIN_NOT_ALLOWED");
     return url;
 }

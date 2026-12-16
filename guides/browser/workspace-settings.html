@@ -10,6 +10,27 @@
     <body class="guide-article">
         <article lang="en">
             <h1>Workspace settings</h1>
+            <h2>Model endpoint and workspace access</h2>
+            <p>
+                Use an HTTP or HTTPS base URL. HTTP sends credentials, prompts and replies in clear text. Prefer HTTPS
+                and contact the operator to authorize a private destination. Archiving makes a workspace read-only.
+                Finish active jobs first.
+            </p>
+            <h2>Agent settings</h2>
+            <p>
+                Select the default providers, role, prompt and shared skills. New conversations retain these
+                instructions. Access is checked again on use. Enable automatic failure analysis only after reviewing the
+                provider budget. Authorize log excerpts, repository excerpts and database verdicts separately.
+            </p>
+            <h2>Protecting test data</h2>
+            <p>
+                In Evidence sources, checking the sensitive data option saves immediately. Clearing it requires
+                confirmation. By default successful and failed Playwright attempts retain traces. Screenshots, page
+                contents, form values and network responses may disclose business information. Credentials and keys
+                still need protection. Sensitive runs suppress raw captures and redact results. A protected attempt or a
+                currently protected workspace blocks business database lookups and use of historical database verdicts
+                for fault analysis. Existing downloads and previously issued offline packages cannot be recalled.
+            </p>
             <p>
                 Manage the selected project's membership, role permissions, tested-system sign-in, AI providers, and
                 evidence sources. The available tabs and actions depend on your current permissions and the workspace's
@@ -18,8 +39,8 @@
 
             <h2>Basic information</h2>
             <p>
-                To compare projects, open two tabs and choose a workspace in each. Check the name after VeriQ in
-                the tab title before making changes. The desktop window title omits this name in both modes.
+                To compare projects, open two tabs and choose a workspace in each. Check the name after VeriQ in the tab
+                title before making changes. The desktop window title omits this name in both modes.
             </p>
             <p>
                 Use the workspace selector to choose your project. <strong>Basic information</strong> shows the
@@ -51,9 +72,9 @@
             </dl>
             <ol>
                 <li>
-                    Under <strong>Members</strong>, open <strong>Invitations</strong>, select <strong>Invite a
-                    member</strong>, and create the example
-                    invitation with the <strong>Viewer</strong> role.
+                    Under <strong>Members</strong>, open <strong>Invitations</strong>, select
+                    <strong>Invite a member</strong>, and create the example invitation with the
+                    <strong>Viewer</strong> role.
                 </li>
                 <li>
                     If you are delivering a link yourself or email delivery failed, copy the invitation link from the
@@ -171,9 +192,8 @@
             <ol>
                 <li>
                     Under <strong>Evidence sources</strong>, open Log connections or Git repositories, then choose
-                    <strong>Add log connection</strong> or
-                    <strong>Add Git repository</strong>, enter the approved settings for your project, and select
-                    <strong>Save connection</strong>.
+                    <strong>Add log connection</strong> or <strong>Add Git repository</strong>, enter the approved
+                    settings for your project, and select <strong>Save connection</strong>.
                 </li>
                 <li>
                     In the connection row, use <strong>Check connection</strong>. A successful Git check displays the
@@ -191,6 +211,21 @@
 
         <article lang="zh-CN">
             <h1>工作区设置</h1>
+            <h2>模型地址和工作区访问</h2>
+            <p>
+                模型基础地址可以使用 HTTP 或 HTTPS。HTTP 会明文传输凭证、提示词和回复，建议优先使用
+                HTTPS。访问私网地址需由部署管理员授权。归档前先结束活动任务，归档后工作区只读。
+            </p>
+            <h2>Agent 设置</h2>
+            <p>
+                设置默认模型、角色、提示词和默认共享
+                Skill。新建对话采用当时的配置，使用时仍检查权限。开启失败自动分析前请确认模型预算。日志、仓库片段和数据库验证结论需分别授权。
+            </p>
+            <h2>测试数据保护</h2>
+            <p>
+                在“证据来源”勾选敏感信息后立即保存，取消需要再次确认。默认无敏感数据，Playwright 成功和失败都会保存
+                Trace。截图、表单、页面和网络响应可能暴露业务信息，请勿写入凭证或密钥。敏感任务关闭原始采集并对结果脱敏。任务执行时或当前工作区开启保护，都禁止为错误定位读取业务数据库或引用历史数据库验证结论。已下载文件及已签发离线包无法撤回。
+            </p>
             <p>
                 管理所选项目的成员、角色权限、被测系统登录、AI
                 提供方及证据来源。可用页签和操作取决于当前权限和工作区状态。
@@ -208,8 +243,7 @@
             <p>
                 创建项目时，在选择器旁打开添加工作区的入口，填写唯一的<strong>标识</strong>（Key，例如
                 <code>checkout-qa</code>）和<strong>名称</strong>（例如
-                <code>结算测试</code
-                >）。标识以英文字母或下划线开头，之后可包含数字、点或连字符。
+                <code>结算测试</code>）。标识以英文字母或下划线开头，之后可包含数字、点或连字符。
                 重命名会修改显示名称，归档后工作区变为只读并保留其标识。
             </p>
 
@@ -222,15 +256,13 @@
                 </dd>
                 <dt>角色与成员状态</dt>
                 <dd>
-                    现有成员的角色决定其工作区权限。成员状态设为<strong>有效</strong>时按角色授予访问，设为<strong
-                    >已禁用</strong>时暂停对本工作区的访问。
+                    现有成员的角色决定其工作区权限。成员状态设为<strong>有效</strong>时按角色授予访问，设为<strong>已禁用</strong>时暂停对本工作区的访问。
                 </dd>
             </dl>
             <ol>
                 <li>
                     在<strong>成员</strong>页打开<strong>邀请</strong>，选择<strong>邀请成员</strong>，
-                    以上述邮箱创建一条<strong>查看者</strong
-                    >邀请。
+                    以上述邮箱创建一条<strong>查看者</strong>邀请。
                 </li>
                 <li>
                     若要自行交付链接或邀请邮件发送失败，从操作结果复制链接并私下交给被邀请人。
@@ -242,16 +274,13 @@
 
             <h2>角色权限</h2>
             <p>
-                选择所有者、管理员、编辑者、执行者或查看者中的一个角色，核对<strong>查看工作区资源</strong
-                >等权限，使用<strong>保存权限</strong>生效。<strong>恢复角色默认权限</strong
-                >会填入该角色的默认勾选项，供保存前核对。保存后，所选角色在当前工作区的权限会改变。
+                选择所有者、管理员、编辑者、执行者或查看者中的一个角色，核对<strong>查看工作区资源</strong>等权限，使用<strong>保存权限</strong>生效。<strong>恢复角色默认权限</strong>会填入该角色的默认勾选项，供保存前核对。保存后，所选角色在当前工作区的权限会改变。
                 所有者保有恢复策略所需的权限。
             </p>
 
             <h2>认证适配器与凭证</h2>
             <p>
-                在<strong>认证与凭证</strong
-                >中为被测系统创建固定版本。适配器定义登录或校验身份的方式，凭证提供测试身份的秘密值。
+                在<strong>认证与凭证</strong>中为被测系统创建固定版本。适配器定义登录或校验身份的方式，凭证提供测试身份的秘密值。
             </p>
             <ol>
                 <li>
@@ -272,8 +301,7 @@
                     填测试用户名和密码，然后选择<strong>保存凭证新版本</strong>。
                 </li>
                 <li>
-                    轮换时选择<strong>新版本</strong
-                    >，选中已有引用并填写新值。修改环境前，在版本详情中核对引用、版本和状态。
+                    轮换时选择<strong>新版本</strong>，选中已有引用并填写新值。修改环境前，在版本详情中核对引用、版本和状态。
                 </li>
             </ol>
             <p>
@@ -329,8 +357,7 @@
             <ol>
                 <li>
                     在<strong>证据来源</strong>下打开日志连接或 Git 仓库页签，选择<strong>添加日志连接</strong>
-                    或<strong>添加 Git 仓库</strong
-                    >，填入项目获准使用的设置并选择<strong>保存连接</strong>。
+                    或<strong>添加 Git 仓库</strong>，填入项目获准使用的设置并选择<strong>保存连接</strong>。
                 </li>
                 <li>在连接行选择<strong>检查连接</strong>。Git 检查成功时会显示所选分支解析出的提交。</li>
             </ol>

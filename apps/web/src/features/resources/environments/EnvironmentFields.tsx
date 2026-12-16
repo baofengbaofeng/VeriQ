@@ -111,6 +111,7 @@ export function EnvironmentFields({
                     />
                     <Field name="content.document.buildSha" label={tx("应用构建 SHA / Build SHA")} optional />
                 </div>
+                <p className="vq-field-hint">{tx("Allowed origin wildcard guidance")}</p>
                 {authoring ? (
                     <EnvironmentValues
                         name="content.document.allowedOrigins"

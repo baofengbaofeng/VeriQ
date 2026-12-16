@@ -4,6 +4,9 @@
  * permission. Device-reported facts, raw technical identifiers, and secret values are not translated.
  */
 export const runtimesMessages: Record<string, readonly [string, string]> = {
+    Headless: ["无头模式", "Headless"],
+    Windowed: ["窗口模式", "Windowed"],
+    "Browser mode": ["浏览器模式", "Browser mode"],
     "Concurrency quota": ["并发配额", "Concurrency quota"],
     "Lower quotas let active tasks finish.": [
         "调低配额不会终止正在执行的任务。",

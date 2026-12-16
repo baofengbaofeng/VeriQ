@@ -105,6 +105,7 @@ fn launch(host: &Host, expected: &str) -> Result<(u32, tokio::sync::oneshot::Rec
             "1"
         },
     )
+    .env("VERIQ_HEADLESS", "0")
     .env("VERIQ_USER", &host.binding.user)
     .env("VERIQ_DEVICE", &host.binding.device)
     .env("VERIQ_WORKSPACE", &host.binding.workspace)

@@ -32,6 +32,7 @@ const messages: Record<string, string> = {
  * code so users and maintainers can locate the current failure.
  */
 export function agentProblem(code: string): string {
+    if (code === "FORBIDDEN") return tx("You do not have permission to do this. Contact your administrator.");
     const label = messages[code];
     return label ? `${tx(label)} (${code})` : code;
 }

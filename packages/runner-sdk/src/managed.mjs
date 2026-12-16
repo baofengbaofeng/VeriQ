@@ -31,7 +31,7 @@ const { createHash } = await import("node:crypto");
 
 // The only caller is the managed path in the isolated worker. No source from
 // the job is dynamically imported and only pinned references are resolved.
-export async function run(page, artifact, message, readHttpDataset) {
+export async function run(page, artifact, message, readHttpDataset, capture) {
     const { source, plan } = artifact;
     const { execution, identity } = message.context;
     if (
@@ -47,6 +47,7 @@ export async function run(page, artifact, message, readHttpDataset) {
         page,
         execution,
         datasetProtected: true,
+        capture,
         readHttpDataset,
         finalizeExecution: (context) => context.close(),
         lifecycle: {
@@ -94,5 +95,5 @@ export async function run(page, artifact, message, readHttpDataset) {
         });
     }
     const outcome = result.outcome === "PASSED" || result.outcome === "FAILED" ? result.outcome : "ERROR";
-    return { outcome, summary };
+    return { outcome, summary, result };
 }

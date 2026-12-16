@@ -47,7 +47,10 @@ impl Filter {
                         .is_none_or(|k| matches!(k, "HTTP_BEARER" | "HTTP_SESSION" | "BROWSER_SSO"))
             } else {
                 self.kind.is_none()
-                    && self.secret_ref.as_deref().is_none_or(resources::valid_key)
+                    && self
+                        .secret_ref
+                        .as_deref()
+                        .is_none_or(resources::valid_reference)
                     && self
                         .identity_id
                         .as_ref()
@@ -105,7 +108,7 @@ async fn list(db: &mut Db, w: i64, wid: &str, adapter: bool, f: Filter) -> Resul
         WHERE workspace_id=? AND kind=? AND (? IS NULL OR deleted=?) AND (? IS NULL OR public_id=?)
         AND (? IS NULL OR asset_key=?) AND (? IS NULL OR body->>'$.kind'=?)
         AND (? IS NULL OR JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities'))
-        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',asset_key,public_id,body->>'$.kind',body->>'$.allowedIdentities')))>0),
+        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',asset_key,public_id,body->>'$.kind',body->>'$.allowedIdentities',body->>'$.identityPath',body->>'$.identityPointer',body->>'$.loginPath')))>0),
         filtered AS (SELECT * FROM matches WHERE ?=0 OR rn=1),
         chosen AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM filtered ORDER BY {order} LIMIT ? OFFSET ?)
         SELECT totals.n,h.* FROM (SELECT COUNT(*) AS n FROM filtered) totals LEFT JOIN chosen h ON TRUE ORDER BY h.pos"))
@@ -141,7 +144,7 @@ async fn rotate(db: &mut Db, a: &Access, input: Secret, path: Option<&str>) -> R
     checked(input.secret_ref.is_some() != path.is_some(), INVALID)?;
     let key = path.or(input.secret_ref.as_deref()).ok_or(INVALID)?;
     checked(
-        resources::valid_key(key)
+        resources::valid_reference(key)
             && input.allowed_identity_ids.len() <= 100
             && input
                 .allowed_identity_ids
@@ -167,7 +170,10 @@ pub(super) async fn handle(
     route: &str,
     tail: &[&str],
 ) -> Result<Response> {
-    checked(a.environment, FORBIDDEN)?;
+    checked(
+        a.environment || (r.method == "GET" && tail.is_empty() && a.archived_environment),
+        FORBIDDEN,
+    )?;
     let adapter = route == "auth-adapters";
     if r.method == "GET" && tail.is_empty() {
         return list(

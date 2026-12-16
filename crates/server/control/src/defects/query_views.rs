@@ -14,7 +14,7 @@ const SOURCE:&str=" FROM defects d
     LEFT JOIN attempts ra ON ra.workspace_id=d.workspace_id AND ra.id=t.attempt_id
     LEFT JOIN jobs rj ON rj.workspace_id=d.workspace_id AND rj.id=ra.job_id";
 const FIELDS:&str="d.id,d.public_id,d.title,d.revision,d.created_at,d.state,COALESCE(info.issue_key,'') AS issue_key,
-    COALESCE(info.description,'') AS description,m.public_id AS manual,j.public_id AS job,r.public_id AS run,
+    COALESCE(info.description,'') AS description,m.public_id AS source_manual,j.public_id AS job,r.public_id AS run,
     rm.public_id AS retest_manual,rj.public_id AS retest_job";
 fn project(row: &MySqlRow) -> Result<Value> {
     let mut value = json!({"id":row.try_get::<String,_>("public_id")?,"title":row.try_get::<String,_>("title")?,
@@ -22,7 +22,7 @@ fn project(row: &MySqlRow) -> Result<Value> {
         "createdAt":timestamp(row.try_get("created_at")?),"description":row.try_get::<String,_>("description")?,
         "issueKey":row.try_get::<String,_>("issue_key")?});
     for (field, column) in [
-        ("manualExecutionId", "manual"),
+        ("manualExecutionId", "source_manual"),
         ("caseExecutionId", "job"),
         ("runId", "run"),
         ("retestExecutionId", "retest_manual"),
@@ -198,7 +198,7 @@ pub(super) async fn options(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
 }
 
 pub(crate) async fn repair(db: &mut Db, a: &Access, id: &str) -> Result<Value> {
-    let row=query("SELECT d.id,r.public_id AS run FROM defects d LEFT JOIN attempts t ON t.id=d.attempt_id
+    let row=query("SELECT d.id,d.attempt_id,r.public_id AS run FROM defects d LEFT JOIN attempts t ON t.id=d.attempt_id
         LEFT JOIN jobs j ON j.id=t.job_id LEFT JOIN runs r ON r.id=j.run_id AND r.workspace_id=d.workspace_id
         WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0")
         .bind(a.w).bind(id).fetch_one(&mut *db).await?;
@@ -223,6 +223,14 @@ pub(crate) async fn repair(db: &mut Db, a: &Access, id: &str) -> Result<Value> {
             JOIN source_receipts r ON r.workspace_id=f.workspace_id AND r.attachment_id=f.id
             WHERE f.workspace_id=? AND f.defect_id=? AND r.deleted=0 AND f.deleted=0 AND UNHEX(SHA2(f.content,256))=r.content_hash) captures")
             .bind(a.w).bind(row.try_get::<i64,_>("id")?).fetch_one(&mut *db).await?;
+        let captured:i64=query_scalar("SELECT CAST(COALESCE(SUM(JSON_LENGTH(s.evidence,'$.records')),0) AS SIGNED)
+            FROM attempt_sources s JOIN evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id
+            JOIN attempts t ON t.workspace_id=s.workspace_id AND t.id=s.attempt_id
+            WHERE s.workspace_id=? AND s.attempt_id=? AND c.kind IN ('LOCAL','SSH','ELK') AND s.connection_revision=c.revision
+            AND c.enabled=1 AND c.deleted=0 AND t.deleted=0 AND t.evidence NOT IN ('RETIRED','RETIRING')
+            AND s.created_at>=UTC_TIMESTAMP(6)-INTERVAL ? DAY")
+            .bind(a.w).bind(row.try_get::<Option<i64>,_>("attempt_id")?).bind(evidence::observations::retention()?).fetch_one(&mut *db).await?;
+        count += captured;
         if count > 0 {
             actions.push("INSPECT_CORRELATED_LOGS")
         } else if a.database_query {

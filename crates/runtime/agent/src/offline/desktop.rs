@@ -179,6 +179,7 @@ mod tests {
 
     async fn runtime(root: std::path::PathBuf, server: String) -> Result<Runtime> {
         Ok(Runtime {
+            headless: crate::inventory::default_headless(),
             device: Uuid::new_v4(),
             db: Journal::open(&root).await?,
             api: Api::new(server, "test".into())?,

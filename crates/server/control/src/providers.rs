@@ -5,6 +5,7 @@ use collection::{envelope, order, pagination, selection};
 pub(super) mod assistant;
 mod calls;
 mod context;
+pub(crate) use context::sanitize;
 mod history;
 mod review;
 mod transport;
@@ -162,13 +163,7 @@ async fn verify(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str, manage: boo
         FORBIDDEN,
     )
 }
-async fn write(
-    db: &mut Db,
-    r: &Request<'_>,
-    a: &Access,
-    wid: &str,
-    pid: Option<&str>,
-) -> Result<Response> {
+async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> Result<Response> {
     let key = pid.map(str::to_owned).unwrap_or_else(id);
     let (w, u) = (a.w, a.uid);
     let row = if pid.is_some() {
@@ -191,7 +186,7 @@ async fn write(
     let cfg = req.settings(&old)?;
     let changed = req.api_key.is_some() || old != cfg;
     if changed || req.enabled {
-        transport::approved(wid, &cfg)?;
+        transport::endpoint(&req.base).map_err(|_| Fault(422, "AI_ENDPOINT_INVALID"))?;
     }
     let sealed = req
         .api_key
@@ -272,7 +267,7 @@ pub(super) async fn handle(
                 .fetch_one(&mut *tx)
                 .await?;
             verify(&mut tx, r, a, wid, true).await?;
-            write(&mut tx, r, a, wid, tail.first().copied()).await?
+            write(&mut tx, r, a, tail.first().copied()).await?
         }
         _ => return Err(MISSING),
     };

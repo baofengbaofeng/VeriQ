@@ -14,7 +14,7 @@ export type Runtime = Schemas["RuntimeDTO"];
 
 async function listRuntimes(
     ws: string,
-    options?: PageQuery & { excludeStatus?: Runtime["status"] },
+    options?: PageQuery & { excludeStatus?: Runtime["status"]; includeRevoked?: boolean },
     signal?: AbortSignal,
 ) {
     return request<Schemas["RuntimeDTOPageEnvelope"]["data"]>(
@@ -65,7 +65,7 @@ export const runtimeApi = {
     grants: (ws: string, id: string, data: Schemas["RuntimeGrantWrite"], signal?: AbortSignal) =>
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/grants`, "PUT", data, signal),
     trust: (ws: string, id: string, data: Schemas["RuntimeTrustWrite"], signal?: AbortSignal) =>
-        request<Runtime>(`/workspaces/${ws}/runtimes/${id}/trust`, "PUT", data, signal),
+        request<Runtime>(`/workspaces/${ws}/runtimes/${id}/trust`, "PUT", { trustStatus: data.trustStatus }, signal),
     revoke: (ws: string, id: string, signal?: AbortSignal) =>
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/revoke`, "POST", {}, signal),
     accounts: (

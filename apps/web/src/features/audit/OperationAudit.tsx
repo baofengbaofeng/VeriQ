@@ -14,6 +14,7 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { Notice, Panel } from "../../components/ui";
 import { TableResetButton } from "../../components/TableFilters";
 import { AuditFilterDialog, auditSources, auditOutcomes, emptyAuditFilters } from "./AuditFilterDialog";
+import { auditMessages } from "./audit-messages";
 import { auditPeriodRange } from "./audit-period";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
@@ -34,6 +35,12 @@ const auditColumns = [
 
 const display = (options: readonly (readonly [string, string])[], value: string) =>
     tx(options.find(([key]) => key === value)?.[1] ?? value);
+
+function operationLabel(action: string) {
+    // Client observations include the channel and outcome, already shown in separate columns.
+    const key = "Audit action " + action.replace(/^(?:ui|desktop)\.(?:200|400|403|499)\./, "");
+    return tx(Object.hasOwn(auditMessages, key) ? key : "Other operation");
+}
 
 function AuditIdentifierCell({ name, identifier }: { name?: string | null; identifier: string | null }) {
     const uuid = identifier && auditUuid.test(identifier) ? identifier : null;
@@ -281,7 +288,7 @@ export function OperationAudit({
                             {rows.map((entry) => (
                                 <tr key={entry.id}>
                                     <AuditIdentifierCell name={entry.workspaceName} identifier={entry.workspaceId} />
-                                    <td>{entry.action}</td>
+                                    <td>{operationLabel(entry.action)}</td>
                                     <AuditIdentifierCell name={entry.actorName} identifier={entry.actorId} />
                                     <AuditIdentifierCell name={entry.targetLabel} identifier={entry.targetId} />
                                     <td>{display(auditSources, entry.source)}</td>
