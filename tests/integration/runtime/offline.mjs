@@ -4,6 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -78,10 +79,17 @@ async function stopAPIs() {
 }
 async function disconnected() {
     for (const origin of [a, b]) {
-        await assert.rejects(
-            fetch(origin + "/live", { signal: AbortSignal.timeout(1500) }),
-            (e) => e.cause?.code === "ECONNREFUSED",
-        );
+        // An idle HTTP connection can report UND_ERR_SOCKET after its peer
+        // exits. Prove the listener is down with a new connection on each port.
+        const { hostname, port } = new URL(origin);
+        const socket = createConnection({ host: hostname, port: Number(port) });
+        try {
+            await assert.rejects(once(socket, "connect", { signal: AbortSignal.timeout(1500) }), {
+                code: "ECONNREFUSED",
+            });
+        } finally {
+            socket.destroy();
+        }
     }
 }
 let compiler;

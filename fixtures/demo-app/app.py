@@ -3,7 +3,7 @@
 SQLite transactions, and independent fixture identities; data is written only to explicitly configured private paths,
 and connecting to a production business database is forbidden.
 
-The example reuses the control service's existing Uvicorn and Django HTTP response components. Tokens are injected from
+The demo runs a standalone ASGI application with Uvicorn and HTTPX headers. Tokens are injected from
 the external environment, and fixture preparation and business writes use different identities. TTL compensation is
 performed by external calls to the maintenance interface; the process starts no internal timers.
 """

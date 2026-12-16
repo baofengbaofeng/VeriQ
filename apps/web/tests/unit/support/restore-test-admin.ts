@@ -2,7 +2,7 @@
  * The administrator recovery regression checks the test cleanup protocol only against an isolated loopback
  * service; real requests are sent by a single-origin-locked client and cookie container, and no browser or
  * database is started. The service verifies the request target, cookie isolation, and CSRF and Origin
- * pass-through; actual Django authentication and administrator approval are covered by the independent browser
+ * pass-through; actual control service authentication and administrator approval are covered by the independent browser
  * acceptance.
  */
 import { test } from "node:test";

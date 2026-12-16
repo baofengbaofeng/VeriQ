@@ -50,7 +50,7 @@ try {
     const session = cookies.find((cookie) => cookie.name === "veriq_session");
     assert.ok(session?.secure && session.httpOnly && session.sameSite === "Strict");
     // Fully navigate then refresh the execution plan path, so the second load goes through the production
-    // Django ASGI. Page visibility also proves the entry, JS, CSS, and authenticated API can work together on
+    // Rust static file service. Page visibility also proves the entry, JS, CSS, and authenticated API can work together on
     // the same origin.
     // With no Workspace it should still show the plan page's real empty state.
     // Do not create plans, execute jobs, or call external services.

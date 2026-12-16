@@ -10,7 +10,6 @@ __pycache__/
 # Ignore known artifact directories only. A future source tree named build stays trackable.
 .Python
 /_site/
-srv/build/
 develop-eggs/
 **/dist/
 downloads/
@@ -59,7 +58,7 @@ cover/
 *.mo
 *.pot
 
-# Django stuff:
+# Local development files
 *.log
 local_settings.py
 db.sqlite3
@@ -214,7 +213,6 @@ node_modules/
 *.tsbuildinfo
 /output/
 /work/
-/srv/release/engine-inventory.json
 /.superpowers/
 
 # Local planning, specifications, and Superpowers documents

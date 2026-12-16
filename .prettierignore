@@ -5,4 +5,3 @@ packages/contracts/src/types.generated.ts
 
 # Historical migration snapshots are frozen by the Python migration definitions; keep the checked-out
 # bytes and the independent structure check.
-srv/migrations/schema_*.json
