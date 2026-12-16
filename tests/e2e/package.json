@@ -6,7 +6,6 @@
     "devDependencies": {
         "@playwright/test": "1.65.0",
         "@veriq/contracts": "workspace:*",
-        "electron": "45.3.1",
         "fflate": "0.8.3",
         "tough-cookie": "6.1.0",
         "monaco-editor": "0.57.0",

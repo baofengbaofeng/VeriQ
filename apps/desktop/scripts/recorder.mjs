@@ -24,8 +24,8 @@ export async function recorderBundles() {
             throw Error("Unexpected recording dependency");
         return chunk.code;
     };
-    const observer = await bundle("src/preload/observe-recording.ts", "iife");
-    const policy = await bundle("src/main/recording/recording-session.ts", "es");
+    const observer = await bundle("src/recording/observe-recording.ts", "iife");
+    const policy = await bundle("src/recording/recording-session.ts", "es");
     return { observer, policy };
 }
 if (import.meta.main) {

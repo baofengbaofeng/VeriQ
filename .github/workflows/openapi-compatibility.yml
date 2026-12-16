@@ -3,6 +3,7 @@ name: Check OpenAPI compatibility
 on:
     pull_request:
         paths:
+            - "contracts/**"
             - "packages/contracts/openapi/**"
             - "packages/contracts/schemas/**"
             - "packages/contracts/package.json"
@@ -40,4 +41,8 @@ jobs:
             - name: Compare against the target branch
               env:
                   CONTRACT_BASE: ${{ github.event.pull_request.base.sha }}
-              run: python3 -B scripts/check_openapi_compatibility.py "$CONTRACT_BASE"
+              run: |
+                  python3 -B scripts/check_openapi_compatibility.py "$CONTRACT_BASE"
+                  if git cat-file -e "$CONTRACT_BASE:contracts/openapi/v1/openapi.yaml"; then
+                      python3 -B scripts/check_openapi_compatibility.py --control "$CONTRACT_BASE"
+                  fi

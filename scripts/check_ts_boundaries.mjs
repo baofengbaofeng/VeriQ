@@ -13,10 +13,10 @@ const require = createRequire(new URL("packages/contracts/package.json", root));
 const ts = require("typescript");
 // Apply the domain rules below to logical names, and resolve physical entry
 // points under apps/ without weakening cross-application import checks.
-const location = (path) => /^(web|desktop)\//u.test(path) ? "apps/"+path : path;
+const location = (path) => (/^(web|desktop)\//u.test(path) ? "apps/" + path : path);
 const domain = (path) => path.replace(/^apps\/(?=(web|desktop)\/)/u, "");
-const sourceRoots = ["web/src/", "web/vendor/catalog/", "desktop/src/", "runtime/src/", "packages/"];
-const workspaceRoots = ["web", "desktop", "runtime", "packages"];
+const sourceRoots = ["web/src/", "web/vendor/catalog/", "desktop/src/", "packages/"];
+const workspaceRoots = ["web", "desktop", "packages"];
 const tracked = new Set(
     execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root })
         .toString("utf8")
@@ -123,7 +123,7 @@ const tailAdmin = catalog + "tailadmin/";
 const sharedConversation = "web/src/features/agent/conversation/AssistantUiPresentation.tsx";
 const desktopAgent = "web/src/app/agent-forms/DesktopAgentWorkspaceView.tsx";
 
-function boundary(file, target, specifier, typeOnly) {
+function boundary(file, target, specifier) {
     // The gallery is a consumer of both libraries, never an entry point for a product view.
     if (target.startsWith(preview) && !file.startsWith(preview) && file !== "web/src/main.tsx")
         return "product code imports a preview example";
@@ -151,8 +151,6 @@ function boundary(file, target, specifier, typeOnly) {
         return "third-party presentation code must not load application code";
     if (file.startsWith("packages/") && /^(desktop|runtime|web|srv)(?:\/|$)/u.test(target))
         return "shared implementation imports an application";
-    if (file.startsWith("runtime/src/") && /^(desktop|web|srv)(?:\/|$)/u.test(target))
-        return "Runtime implementation imports another application";
     if (file.startsWith("web/src/") && /^(desktop|runtime|srv)(?:\/|$)/u.test(target))
         return "Web implementation imports another application";
     if (
@@ -164,29 +162,20 @@ function boundary(file, target, specifier, typeOnly) {
     )
         return "Web implementation imports application assembly";
     if (
-        /^(web|desktop|runtime|packages)\//u.test(file) &&
-        /^(web|desktop|runtime|packages)\//u.test(target) &&
+        /^(web|desktop|packages)\//u.test(file) &&
+        /^(web|desktop|packages)\//u.test(target) &&
         owner(file) !== owner(target) &&
         specifier.startsWith(".")
     )
         return "cross-package relative import bypasses package exports";
     if (/^web\/src\/(components|transport|i18n)\//u.test(file) && target.startsWith("web/src/features/"))
         return "Web infrastructure depends on a feature";
-    if (file.startsWith("desktop/src/shared/") && /^desktop\/src\/(main|renderer|preload|agent)\//u.test(target))
+    if (file.startsWith("desktop/src/shared/") && /^desktop\/src\/(renderer|recording)\//u.test(target))
         return "desktop IPC contract depends on a process";
-    if (/^desktop\/src\/(renderer|preload)\//u.test(file) && /^desktop\/src\/(main|installation|agent)\//u.test(target))
-        return "Electron bridge is bypassed";
-    if (file.startsWith("desktop/src/renderer/") && target.startsWith("desktop/src/preload/"))
-        return "renderer imports preload implementation";
-    if (file.startsWith("desktop/src/renderer/") && target === "runtime" && !typeOnly)
-        return "renderer imports runtime code outside the preload bridge";
-    if (
-        file.startsWith("desktop/src/shared/") &&
-        target === "runtime" &&
-        !typeOnly &&
-        specifier !== "@veriq/runtime/local-retention"
-    )
-        return "desktop IPC contract loads Runtime code";
+    if (file.startsWith("desktop/src/renderer/") && target.startsWith("desktop/src/recording/"))
+        return "renderer imports the isolated recorder";
+    if (file.startsWith("desktop/src/recording/") && target.startsWith("desktop/src/renderer/"))
+        return "isolated recorder depends on the renderer";
     return undefined;
 }
 
@@ -216,7 +205,12 @@ function circularEdges(graph) {
 }
 
 for (const file of sources.sort()) {
-    const source = ts.createSourceFile(file, readFileSync(new URL(location(file), root), "utf8"), ts.ScriptTarget.Latest, true);
+    const source = ts.createSourceFile(
+        file,
+        readFileSync(new URL(location(file), root), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+    );
     for (const edge of imports(source)) {
         const location = source.getLineAndCharacterOfPosition(edge.position).line + 1;
         if (
@@ -229,6 +223,7 @@ for (const file of sources.sort()) {
         const dependency = local ? undefined : packageTarget(edge.name);
         const target = local ?? dependency?.folder;
         const report = (reason) => failures.add(`${file}:${location} ${edge.name} — ${reason}`);
+        if (/^@veriq\//u.test(edge.name) && !dependency) report("unknown workspace package");
         if (dependency && !dependency.exported) report("workspace package does not export this entry");
         if (dependency?.source && !tracked.has(dependency.source))
             report("workspace export points to a file outside the Git candidate");
@@ -250,13 +245,8 @@ for (const file of sources.sort()) {
                 edges.set(file, imported);
             }
         }
-        // The frozen engine used by the compilation entry is assembled by release tooling; the standalone artifact
-        // graph verifies that directory and file ownership, and the candidate source phase keeps this deferred path.
-        const stagedCompiler =
-            file === "runtime/src/execution/compile-entry.mjs" && edge.name === "./engine/compiler/src/index.ts";
-        if (local && !tracked.has(local) && !stagedCompiler)
-            report("relative import does not resolve to a Git-visible file");
-        const reason = boundary(file, target, edge.name, edge.typeOnly);
+        if (local && !tracked.has(local)) report("relative import does not resolve to a Git-visible file");
+        const reason = boundary(file, target, edge.name);
         if (reason) report(reason);
     }
 }

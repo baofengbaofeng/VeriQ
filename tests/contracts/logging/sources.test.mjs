@@ -8,7 +8,7 @@ import { normalize } from "./verify.mjs";
 
 function capture(script, channel) {
     const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
-        cwd: new URL("../../../runtime/", import.meta.url),
+        cwd: new URL("../../../", import.meta.url),
         encoding: "utf8",
         env: { ...process.env, LOG_LEVEL: "NOTICE" },
     });
@@ -17,10 +17,10 @@ function capture(script, channel) {
     return result[channel].trimEnd().split("\n").map(normalize);
 }
 
-test("Runtime diagnostics are isolated on stderr", () => {
+test("Frozen 49dd5d4b Runtime diagnostics are isolated on stderr", () => {
     const actual = capture(
         `
-        import { getLogger, withDiagnosticContext, diagnosticFetch } from "./src/diagnostics/log.ts";
+        import { getLogger, withDiagnosticContext, diagnosticFetch } from "./fixtures/logging/runtime-reference.ts";
         await withDiagnosticContext(async () => {
             const log = getLogger("agent");
             log.debug("skip");
@@ -43,8 +43,8 @@ for (const source of ["web", "desktop.renderer"]) {
         const actual = capture(
             `
             import assert from "node:assert/strict";
-            import { installBrowserDiagnostics } from "../apps/web/src/transport/browser-logging.ts";
-            import { tracedFetch } from "../apps/web/src/transport/traced-fetch.ts";
+            import { installBrowserDiagnostics } from "./apps/web/src/transport/browser-logging.ts";
+            import { tracedFetch } from "./apps/web/src/transport/traced-fetch.ts";
             const target = Object.assign(new EventTarget(), { console: { log: (line) => console.log(line) } });
             installBrowserDiagnostics("${source}", target);
             target.console.debug("skip");

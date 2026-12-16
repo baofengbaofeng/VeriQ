@@ -5,8 +5,6 @@ import { resourcePageAt, resourcePages } from "../../../../apps/web/src/features
  */
 import { chooseWorkspace } from "./console-controls";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
 import { installTemporaryQueryCleanup } from "./temporary-query-cleanup";
@@ -279,74 +277,25 @@ export async function queueValidation(page: Page, automatic = false): Promise<S[
     return (await queued.json()).data;
 }
 /**
- * The verification fixture uses the same protected test database and approved release, completes compilation
- * in a separate process, and uniformly cleans all temporary files when the fixture closes.
+ * A dedicated Rust compiler consumes the isolated test installation's queue.
+ * Process exit alone is insufficient. The editor also polls its own job below.
  */
-export async function managedCompiler(page: Page, scope: Pick<EditorScope, "workspaceId">, evidenceTask = "t11") {
+export async function managedCompiler(page: Page, scope: Pick<EditorScope, "workspaceId">, _evidenceTask = "editor") {
     const root = fileURLToPath(new URL("../../../../", import.meta.url));
-    const inventory = resolve(
-        root,
-        process.env.VERIQ_TEST_ENGINE_INVENTORY ?? ".superpowers/cache/t11/release/inventory.json",
-    );
-    const database = JSON.parse(
-        await readFile(
-            resolve(root, process.env.VERIQ_TEST_ENV_PATH ?? ".superpowers/sdd/veriq-1/test-env.json"),
-            "utf8",
-        ),
-    ).mysql_dsn as string;
-    if (typeof database !== "string" || new URL(database).pathname !== "/veriq_test")
-        throw new Error("Compiler fixture requires the isolated veriq_test database");
-    const npm = await realpath(join(dirname(process.execPath), "npm"));
-    const tsx = await realpath(fileURLToPath(import.meta.resolve("tsx")));
-    const profile = await mkdtemp(`/tmp/vq-${evidenceTask}-compiler-`);
-    const config = join(profile, "worker.json");
-    try {
-        await writeFile(
-            config,
-            JSON.stringify({
-                database_url: database,
-                public_url: origin,
-                master_key: "a".repeat(64),
-                signing_key: "b".repeat(64),
-                environment: "development",
-                approved_engine_inventory_path: inventory,
-                server_compiler_release_dir: dirname(inventory),
-                server_compiler_node_path: process.execPath,
-                server_compiler_npm_cli_path: npm,
-                server_compiler_tsx_path: tsx,
-            }),
-            { mode: 0o600 },
-        );
-    } catch (error) {
-        await rm(profile, { recursive: true, force: true });
-        throw error;
-    }
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
     const compile = async (expectedCode = 0) => {
-        // Connect to the test database using only the private configuration just written, preventing external
-        // VERIQ environment variables from overriding its database address or compiled release identity.
-        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("VERIQ_")));
-        // The macOS package launcher may clear DYLD_LIBRARY_PATH; use the same explicit test database path as
-        // the browser service entry.
-        const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
-        if (libraryPath) env.DYLD_LIBRARY_PATH = libraryPath;
+        const database = new URL(process.env.VERIQ_DATABASE_URL ?? "");
+        if (
+            !["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) ||
+            !/^\/veriq_[a-z0-9_]+_test$/.test(database.pathname)
+        )
+            throw new Error("Expected a local disposable test database");
         const code = await new Promise<number | null>((resolve, reject) => {
-            const child = spawn(
-                "uv",
-                [
-                    "run",
-                    "--project",
-                    "srv",
-                    "--frozen",
-                    "--no-sync",
-                    "veriq_server",
-                    "--config",
-                    config,
-                    "compile-worker",
-                    "--once",
-                ],
-                { cwd: root, env, stdio: "ignore" },
-            );
+            const child = spawn(process.env.VERIQ_TEST_COMPILER ?? "veriq-compiler", ["--once"], {
+                cwd: root,
+                stdio: "ignore",
+                timeout: 90000,
+            });
             child.on("error", reject);
             child.on("close", resolve);
         });
@@ -440,6 +389,6 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         }
         return version;
     };
-    const close = () => rm(profile, { recursive: true, force: true });
+    const close = () => Promise.resolve();
     return { compile, compileValidation, publish, close };
 }

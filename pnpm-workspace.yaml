@@ -1,9 +1,8 @@
 packages:
-    - apps/web
-    - apps/desktop
-    - runtime
-    - packages/*
-    - tests/e2e
+  - apps/web
+  - apps/desktop
+  - packages/*
+  - tests/e2e
 
 minimumReleaseAge: 1440
 strictPeerDependencies: true
@@ -13,11 +12,9 @@ storeDir: .pnpm-store
 enableGlobalVirtualStore: false
 verifyDepsBeforeRun: error
 overrides:
-    "app-builder-lib@26.18.1>minimatch": 11.0.1
-    "@electron/universal@2.0.3>minimatch": 11.0.1
-    monaco-editor>dompurify: 3.4.17
-    vitest>vite: 6.4.5
+  monaco-editor>dompurify: 3.4.17
+  vitest>vite: 6.4.5
 allowBuilds:
-    esbuild: true
-    electron: true
-    electron-winstaller: true
+  electron: set this to true or false
+  electron-winstaller: set this to true or false
+  esbuild: true

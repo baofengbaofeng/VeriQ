@@ -8,7 +8,7 @@ export default defineConfig({
     testMatch: "renderer-feedback.spec.ts",
     workers: 1,
     retries: 0,
-    outputDir: "/private/tmp/veriq-console-consistency/desktop-browser-results",
+    outputDir: "../out/desktop-browser-results",
     reporter: "list",
     use: {
         baseURL: "http://127.0.0.1:5278",

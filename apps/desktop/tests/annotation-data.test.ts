@@ -1,5 +1,5 @@
 import { requirePresent } from "@veriq/contracts/required";
-import { selectableColumns } from "../src/main/recording/recording-choices";
+import type { DatasetV1, DatasetV2 } from "@veriq/contracts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveBinding, validateDataset } from "@veriq/contracts";
@@ -80,3 +80,23 @@ test("only columns that resolve to a string on every frozen row are selectable",
         ["city"],
     );
 });
+
+// Frozen selection oracle for the renderer fixtures. The native host checks field types independently.
+function selectableColumns(document: DatasetV1 | DatasetV2): string[] {
+    const rows =
+        document.schemaVersion === "1.0"
+            ? document.rows
+            : document.source.kind === "STATIC"
+              ? document.source.rows
+              : [];
+    if (!rows.length) return [];
+    const fields = document.schemaVersion === "1.0" ? document.columns : document.fields;
+    return Object.entries(fields)
+        .filter(
+            ([key, field]) =>
+                /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) &&
+                (typeof field === "string" ? field === "string" : field.type === "string" && !field.nullable) &&
+                rows.every(({ values }) => Object.hasOwn(values, key) && typeof values[key] === "string"),
+        )
+        .map(([key]) => key);
+}

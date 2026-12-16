@@ -1,5 +1,4 @@
 import { requirePresent } from "../src/required.ts";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -7,30 +6,32 @@ import { expect, test } from "vitest";
 import { validateSchema, type ElementCatalogV1 } from "../src/index.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const sample = JSON.parse(
-    execFileSync(
-        root + "srv/.venv/bin/python",
-        [
-            "-c",
-            "import json; from srv.examples.resources import sample_package; " + "print(json.dumps(sample_package()))",
-        ],
-        { cwd: root, encoding: "utf8" },
-    ),
-) as {
-    manifest: { order: string[]; versionAliases: Record<string, string> };
-    assets: Record<string, { document: unknown }>;
-    sourceInventory: Record<string, string>;
+const directory = root + "fixtures/sample-workspace/";
+const manifest = JSON.parse(readFileSync(directory + "manifest.json", "utf8")) as {
+    order: string[];
+    versionAliases: Record<string, string>;
+};
+const sample = {
+    manifest,
+    sourceInventory: JSON.parse(readFileSync(directory + "inventory.json", "utf8")) as Record<string, string>,
+    assets: Object.fromEntries(
+        manifest.order.map((key) => {
+            if (!/^[a-z]+$/.test(key)) throw Error("Invalid sample key");
+            return [key, JSON.parse(readFileSync(directory + "assets/" + key + ".json", "utf8"))];
+        }),
+    ) as Record<string, { document: unknown }>,
 };
 
-/**
- * The sample interface returns asset envelopes with kinds; the locator contract should validate the catalog
- * document inside them, avoiding checking only outer fields and missing the real marker migration.
- */
-test("packaged sample catalog document satisfies the current locator contract", () => {
-    expect(validateSchema("ElementCatalogV1", requirePresent(sample.assets.catalog).document)).toEqual([]);
+test("the sample preserves its dependency order and distinct aliases", () => {
+    expect(manifest.order).toEqual(["catalog", "dataset", "fixture", "flow", "case", "suite", "environment"]);
+    const aliases = Object.values(manifest.versionAliases);
+    expect(new Set(aliases).size).toBe(10);
+    expect(Object.keys(manifest.versionAliases).sort()).toEqual(
+        [...manifest.order, "adapter", "business", "fixture-secret"].sort(),
+    );
 });
 
-test("mirrored sample catalog document satisfies the current locator contract", () => {
+test("sample catalog document satisfies the current locator contract", () => {
     const mirror = JSON.parse(readFileSync(root + "fixtures/sample-workspace/assets/catalog.json", "utf8"));
     expect(validateSchema("ElementCatalogV1", mirror.document)).toEqual([]);
 });
@@ -41,15 +42,10 @@ test("sample catalogs reject the retired locator discriminator without an alias"
     expect(validateSchema("ElementCatalogV1", legacy)).not.toEqual([]);
 });
 
-/**
- * The inventory computed by the package reader must correspond to the real source bytes, and the repository
- * compatibility copy must also be byte-identical; re-serialization must not mask drift between the two resources.
- */
-test("sample package inventory binds every mirrored manifest and asset byte", () => {
+test("sample package inventory binds every manifest and asset byte", () => {
     for (const [path, hash] of Object.entries(sample.sourceInventory)) {
-        const packaged = readFileSync(root + "srv/examples/data/" + path);
+        const packaged = readFileSync(directory + path);
         expect(createHash("sha256").update(packaged).digest("hex"), path).toBe(hash);
-        expect(readFileSync(root + "fixtures/sample-workspace/" + path).equals(packaged), path).toBe(true);
     }
     expect(Object.keys(sample.sourceInventory).sort()).toEqual(
         ["manifest.json", ...sample.manifest.order.map((key) => `assets/${key}.json`)].sort(),

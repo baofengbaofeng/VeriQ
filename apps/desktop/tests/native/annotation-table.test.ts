@@ -31,7 +31,7 @@ test("Chromium extracts the selected visible rows and rejects ambiguous or overs
             <form><input type="password"><ul id="credentials"><li>private</li></ul></form>
             <ul><li><a href="#"><b id="link-child">open</b></a><input id="field"></li></ul>
         `);
-        const source = await readFile(new URL("../../src/preload/annotation-table.ts", import.meta.url), "utf8");
+        const source = await readFile(new URL("../../src/recording/annotation-table.ts", import.meta.url), "utf8");
         const encoded = Buffer.from(stripTypeScriptTypes(source)).toString("base64");
         const url = `data:text/javascript;base64,${encoded}`;
         const cases = [

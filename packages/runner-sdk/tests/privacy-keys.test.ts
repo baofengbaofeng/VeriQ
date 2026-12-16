@@ -57,7 +57,6 @@ test(
         const { snapshot, id } = await import("../../compiler/tests/helpers.js");
         const { analyze } = await import("../../compiler/src/index.js");
         const { executeCase } = await import("../src/register-case.js");
-        const { EventBuffer } = await import(new URL("../../../runtime/src/execution/events.ts", import.meta.url).href);
         const secret = "private local/ref version+secret",
             ref = "privateLocalRef",
             version = id(14),
@@ -104,16 +103,6 @@ test(
                     ],
                 },
             ]);
-            const client = {
-                request: async (_path: string, _method: string, body: { events: { sequence: number }[] }) => {
-                    wire.push(...body.events);
-                    return { acceptedThrough: requirePresent(body.events.at(-1)).sequence };
-                },
-            };
-            const events = new EventBuffer(
-                { attemptId: id(20), leaseToken: "synthetic", fencingToken: 1 } as never,
-                client as never,
-            );
             const analysis = analyze(source);
             expect(analysis.issues).toEqual([]);
             const result = await executeCase(requirePresent(analysis.cases[0]), source, {
@@ -168,9 +157,10 @@ test(
                     },
                 },
                 redact: (value) => value,
-                onEvent: (event) => events.sdk(event),
+                onEvent: async (event) => {
+                    wire.push(structuredClone(event));
+                },
             });
-            await events.flush();
             expect(result, JSON.stringify(result)).toMatchObject({ outcome: "PASSED" });
             expect(wire.length).toBeGreaterThan(3);
             const text = JSON.stringify({ result, wire });
@@ -186,8 +176,7 @@ test(
                 expect.objectContaining({
                     type: "ASSERTION_RESULT",
                     stepId: requirePresent(requirePresent(analysis.cases[0]).steps[0]).step.id,
-                    sequence: 2,
-                    payload: expect.objectContaining({
+                    result: expect.objectContaining({
                         status: "PASSED",
                         expected: "[REDACTED]",
                         actual: { present: true, value: "[REDACTED]" },

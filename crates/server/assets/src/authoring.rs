@@ -10,10 +10,11 @@ static SCHEMA: LazyLock<Option<jsonschema::Validator>> =
 static ADAPTER: LazyLock<Option<jsonschema::Validator>> =
     LazyLock::new(|| schema("AuthAdapterConfigV1"));
 pub(crate) fn schema(name: &str) -> Option<jsonschema::Validator> {
-    let mut schema: Value = serde_json::from_str(include_str!(
-        "../../../../packages/contracts/schemas/platform-v1.schema.json"
-    ))
-    .ok()?;
+    // serde_json rejects lone UTF-16 surrogates before validation. Rust regex
+    // engines cannot encode that range, so drop just the redundant JS guard.
+    let source = include_str!("../../../../packages/contracts/schemas/platform-v1.schema.json")
+        .replace(r"(?![\\s\\S]*[\\ud800-\\udfff])", "");
+    let mut schema: Value = serde_json::from_str(&source).ok()?;
     schema["$ref"] = json!(format!("#/$defs/{name}"));
     jsonschema::options()
         .should_validate_formats(true)
@@ -160,6 +161,36 @@ pub async fn validate_draft(kind: String, content: Value) -> Result<(Value, Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_editor_contract_matches_the_typescript_fixture_inventory() {
+        assert!(serde_json::from_str::<Value>(r#""\ud800""#).is_err());
+        assert!(serde_json::from_str::<Value>(r#""\udfff""#).is_err());
+        assert_eq!(
+            serde_json::from_str::<Value>(r#""\ud83d\ude00""#).unwrap(),
+            "😀"
+        );
+        let fixtures: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../packages/contracts/fixtures/compatibility.json"
+        ))
+        .unwrap();
+        let mut validators = std::collections::HashMap::new();
+        let mut differences = Vec::new();
+        for sample in &fixtures {
+            let key = sample["schema"].as_str().unwrap();
+            let validator = validators
+                .entry(key)
+                .or_insert_with(|| schema(key).unwrap_or_else(|| panic!("missing {key}")));
+            let value = &sample["value"];
+            if (portable(value, 0) && validator.is_valid(value))
+                != sample["valid"].as_bool().unwrap()
+            {
+                differences.push((&sample["name"], key));
+            }
+        }
+        assert!(!validators.is_empty());
+        assert!(differences.is_empty(), "{differences:?}");
+    }
+
     #[test]
     fn source_hash_uses_javascript_numbers_and_utf16_keys() {
         use sha2::{Digest, Sha256};

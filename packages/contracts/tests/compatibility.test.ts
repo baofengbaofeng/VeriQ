@@ -1,11 +1,8 @@
 import { requirePresent } from "../src/required.ts";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { validateCaseSchema, validateSchema, serializeContract, parseContract } from "../src/index.js";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtures = JSON.parse(readFileSync(new URL("../fixtures/compatibility.json", import.meta.url), "utf8")) as {
     name: string;
     schema: string;
@@ -23,19 +20,7 @@ describe("shared schema behavior", () => {
             validateCaseSchema(requirePresent(fixtures.find((x) => x.name === "unknown-action")).value).length,
         ).toBeGreaterThan(0);
     });
-    test("Python and Node validate the same samples", () => {
-        const python = execFileSync(
-            root + "srv/.venv/bin/python",
-            [root + "srv/tests/contracts/validation_results.py"],
-            { cwd: root, encoding: "utf8", timeout: 45000 },
-        );
-        expect(
-            fixtures.map((x) => ({
-                name: x.name,
-                valid: validateSchema(x.schema, x.value).length === 0,
-            })),
-        ).toEqual(JSON.parse(python));
-    }, 60000);
+    // crates/server/assets runs this same inventory through the Rust validators.
     test.each([
         NaN,
         Infinity,

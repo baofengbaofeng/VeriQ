@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# The release entry point only locates the current source root and hands off to the frozen Python environment; all
-# arguments are forwarded to the builder intact. It installs no tools into the user's HOME and never runs unverified
-# cleanup commands through shell-concatenated dynamic paths.
+# Build from the two frozen workspaces. Package signing is a separate operation.
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-exec uv run --project srv --frozen --all-groups python scripts/build_release.py "$@"
+cd "$(dirname "$0")"
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=6144}"
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check:boundaries
+cargo build --release --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
+pnpm --filter @veriq/web build
+pnpm --filter @veriq/desktop build:tauri

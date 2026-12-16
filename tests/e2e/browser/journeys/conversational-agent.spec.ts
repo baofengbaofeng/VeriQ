@@ -6,9 +6,7 @@ import { origin as testOrigin } from "../support/editor-fixture";
  * services.
  */
 import { chooseWorkspace, workspacePicker } from "../support/console-controls";
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { test, expect, type BrowserContext, type Page, type Response as BrowserResponse } from "@playwright/test";
@@ -138,29 +136,14 @@ async function provider(page: Page, workspaceId: string, headers: Record<string,
  * conversation writes and report authorization through real workspace APIs.
  */
 async function agentAssets(workspaceId: string) {
-    const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
-    const fixture = await promisify(execFile)(
-        "uv",
-        [
-            "run",
-            "--project",
-            "srv",
-            "--frozen",
-            "--no-sync",
-            "python",
-            "srv/tests/auth/browser_agent_fixture.py",
-            workspaceId,
-        ],
-        {
-            cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
-            env: {
-                ...process.env,
-                UV_CACHE_DIR: "/tmp/veriq-t02-uv",
-                ...(libraryPath ? { DYLD_LIBRARY_PATH: libraryPath } : {}),
-            },
-        },
-    );
-    return JSON.parse(fixture.stdout) as {
+    // Provisioned by the test installation. Only public IDs cross into Playwright.
+    const manifest = process.env.VERIQ_TEST_PUBLISHED_ASSETS;
+    if (!manifest) throw new Error("Missing VERIQ_TEST_PUBLISHED_ASSETS");
+    const assets = JSON.parse(await readFile(manifest, "utf8"))[workspaceId];
+    for (const key of ["environmentVersionId", "suiteVersionId", "runtimeId"]) {
+        expect(assets?.[key]).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+    }
+    return assets as {
         environmentVersionId: string;
         suiteVersionId: string;
         runtimeId: string;

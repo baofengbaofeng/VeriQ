@@ -1,8 +1,8 @@
 import type { PlatformComponents, PlatformPaths } from "@veriq/contracts";
 import type { StepPhase } from "./recording-draft.js";
 
-import type { HistoryQuery, PageQuery, ReportCasesQuery, ResourceRead } from "@veriq/runtime/local-query";
-export type { HistoryQuery, PageQuery, ResourceQuery, ResourceRead } from "@veriq/runtime/local-query";
+import type { HistoryQuery, PageQuery, ReportCasesQuery, ResourceRead } from "./query-types";
+export type { HistoryQuery, PageQuery, ResourceQuery, ResourceRead } from "./query-types";
 
 type S = PlatformComponents["schemas"];
 type TableQueryParameters = NonNullable<

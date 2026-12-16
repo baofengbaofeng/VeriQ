@@ -249,7 +249,7 @@
     "store": "apps/desktop/src-tauri/src/recording/store.rs",
     "selectors": "apps/desktop/src-tauri/src/recording/choices.rs",
     "bridge": "apps/desktop/tests/recording-transport.test.ts",
-    "observer": "apps/desktop/src/preload/observe-recording.ts",
+    "observer": "apps/desktop/src/recording/observe-recording.ts",
     "isolated": "apps/desktop/recorder/isolated.mjs",
     "chromium": "apps/desktop/tests/recorder.test.mjs",
     "annotation": "Real headless Chromium on Linux. Ran the two tests three consecutive times with staged observer and session bundles. Verified trusted clicks, no recording bridge in page scripts, masked fills and replay, typed annotation actions, denial for a login select, captured option paging, hidden text and form value exclusion in tables, replaced list denial and capture invalidation on navigation, history push and pause. Full native installation acceptance remains separate.",

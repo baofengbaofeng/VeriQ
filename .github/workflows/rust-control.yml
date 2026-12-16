@@ -57,8 +57,10 @@ jobs:
           pnpm check:boundaries
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/desktop test:recorder
-          pnpm --filter @veriq/desktop exec node --import tsx --test tests/recording-transport.test.ts tests/recording-draft.test.ts tests/recording-draft-schema.test.ts
+          pnpm --filter @veriq/desktop test:unit
           pnpm --filter @veriq/web exec node --import tsx --test tests/unit/control.test.ts
+          pnpm --filter @veriq/contracts check
+          pnpm --filter @veriq/contracts test
           pnpm --filter @veriq/runner-worker check
           pnpm --filter @veriq/runner-worker test
           node tests/acceptance/rust/check.mjs

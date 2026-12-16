@@ -9,21 +9,22 @@
         "pnpm": "11.25.0"
     },
     "scripts": {
-        "test": "pnpm --filter @veriq/contracts test && pnpm --filter @veriq/compiler test && pnpm --filter @veriq/runner-sdk test && pnpm --filter @veriq/runtime test",
-        "check": "pnpm check:boundaries && pnpm --filter @veriq/contracts check && pnpm --filter @veriq/compiler check && pnpm --filter @veriq/runner-sdk check && pnpm --filter @veriq/runtime check && pnpm --filter @veriq/desktop check",
-        "check:boundaries": "python3 scripts/check_python_boundaries.py && node scripts/check_ts_boundaries.mjs",
-        "contracts:generate": "pnpm --filter @veriq/contracts generate",
-        "contracts:compat": "python3 -B scripts/check_openapi_compatibility.py",
-        "lint": "pnpm lint:width && pnpm lint:comments && biome lint apps/desktop apps/web runtime srv packages scripts tests",
-        "lint:width": "python3 scripts/line_width.py",
-        "lint:comments": "uv run --project srv --frozen --no-sync python scripts/comment_blocks.py",
-        "format:check": "prettier --check apps/desktop apps/web runtime srv packages scripts tests biome.json",
-        "release": "./build.sh",
-        "desktop:test": "pnpm --filter @veriq/desktop test:e2e"
+        "build": "./build.sh",
+        "test": "cargo test --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker test && pnpm --filter @veriq/desktop test:unit && node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs",
+        "check": "pnpm check:boundaries && cargo check --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker --filter @veriq/desktop check",
+        "check:boundaries": "node tools/architecture-check/check.mjs && node scripts/check_ts_boundaries.mjs",
+        "contracts:generate": "node tools/contract-generator/generate.mjs && pnpm --filter @veriq/contracts generate && node apps/desktop/scripts/generate-operations.mjs",
+        "lint": "cargo clippy --locked --workspace --all-targets -- -D warnings && biome lint apps/desktop/src apps/web/src packages",
+        "format:check": "cargo fmt --all -- --check && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check",
+        "release": "node distribution/release.mjs",
+        "desktop:test": "pnpm --filter @veriq/desktop test:tauri"
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.7",
         "@types/node": "24.10.1",
-        "prettier": "3.6.2"
+        "prettier": "3.6.2",
+        "tsx": "4.23.15",
+        "pino": "10.4.0",
+        "@veriq/contracts": "workspace:*"
     }
 }

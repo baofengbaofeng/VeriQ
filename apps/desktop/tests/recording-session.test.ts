@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RecordingSession, recordingTarget } from "../src/main/recording/recording-session.ts";
+import { RecordingSession, recordingTarget } from "../src/recording/recording-session.ts";
 
 test("test_old_navigation_event_is_discarded", () => {
     const frame = {};

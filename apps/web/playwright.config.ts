@@ -1,21 +1,4 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
-const root = fileURLToPath(new URL("../", import.meta.url));
-const engineInventory = resolve(
-    root,
-    process.env.VERIQ_TEST_ENGINE_INVENTORY ?? ".superpowers/cache/t11/release/inventory.json",
-);
-const namedSpecs = process.argv.filter((arg) => arg.endsWith(".spec.ts"));
-const editorSuite =
-    namedSpecs.length === 0 ||
-    namedSpecs.some(
-        (arg) =>
-            arg.includes("case-publish") ||
-            arg.includes("ai.spec") ||
-            arg.includes("bundles.spec") ||
-            arg.includes("execution-plans.spec"),
-    );
 const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
@@ -30,7 +13,7 @@ export default defineConfig({
     ],
     workers: 1,
     retries: 0,
-    outputDir: "../.superpowers/cache/t02/browser-results",
+    outputDir: "test-results",
     use: {
         actionTimeout: 20_000,
         screenshot: "only-on-failure",
@@ -40,27 +23,13 @@ export default defineConfig({
             ? { launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM } }
             : {}),
     },
-    webServer: [
-        {
-            command:
-                (editorSuite ? "node tests/e2e/browser/support/prepare-editor-agent.mjs && " : "") +
-                (process.env.VERIQ_TEST_DYLD_LIBRARY_PATH ? 'DYLD_LIBRARY_PATH="$VERIQ_TEST_DYLD_LIBRARY_PATH" ' : "") +
-                "UV_CACHE_DIR=/tmp/veriq-t02-uv uv run --project srv --frozen --no-sync " +
-                "python srv/tests/auth/browser_server.py",
-            env: editorSuite
-                ? {
-                      VERIQ_TEST_ENGINE_INVENTORY: engineInventory,
-                  }
-                : {},
-            cwd: "..",
-            timeout: 120_000,
-            url: "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888") + "/api/v1/setup",
-            reuseExistingServer: false,
-        },
-        {
-            command: "node node_modules/vite/bin/vite.js --port " + webPort,
-            url: origin,
-            reuseExistingServer: false,
-        },
-    ],
+    // The test installation owns MySQL, object storage and the API. Never
+    // initialize a database or load test credentials in a browser process.
+    webServer: {
+        command:
+            "node ../../tests/e2e/browser/support/prepare-editor-agent.mjs && node node_modules/vite/bin/vite.js --strictPort --port " +
+            webPort,
+        url: origin,
+        reuseExistingServer: false,
+    },
 });

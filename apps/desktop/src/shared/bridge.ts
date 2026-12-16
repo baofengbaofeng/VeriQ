@@ -1,6 +1,6 @@
 import type { PlatformComponents } from "@veriq/contracts";
 import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
-import type { CredentialIssue } from "@veriq/runtime/credential-status";
+import type { CredentialIssue } from "./credential-status";
 import type { AnnotationAction, RecordingBounds, RecordingEvent, RecordingMode, RecordingOpen } from "./recording";
 import type { CloudOperation } from "./operations.generated";
 type S = PlatformComponents["schemas"];
@@ -22,7 +22,6 @@ export interface DesktopState {
     tray: boolean;
     version: string;
     diagnostics?: {
-        electron?: string;
         uiNode?: string;
         webView?: string;
         host?: string;
@@ -116,7 +115,7 @@ export type LocalOperation =
           bundleId: string;
           headed: boolean;
           retry: boolean;
-          overrides?: import("@veriq/runtime/routing").RoutingOverride;
+          overrides?: { baseURL?: string; apiBaseURL?: string; fixtureBaseURL?: string };
       }
     | { operation: "cancel" | "upload"; runId: string }
     | { operation: "cancel"; startupId: string };

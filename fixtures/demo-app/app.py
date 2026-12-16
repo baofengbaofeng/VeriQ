@@ -27,9 +27,30 @@ from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from django.http import HttpResponse
 from httpx import Headers
 from uvicorn import Config, Server
+
+
+class HttpResponse(Headers):
+    """Minimal ASGI response for the isolated employee demo."""
+
+    def __init__(self, *, status=200, content_type="text/html; charset=UTF-8", charset="utf-8"):
+        super().__init__({"Content-Type": content_type})
+        self.status_code = status
+        self.charset = charset
+        self.cookies = SimpleCookie()
+        self.content = b""
+
+    def set_cookie(self, name, value="", *, path="/", secure, httponly, samesite, max_age=None):
+        self.cookies[name] = value
+        cookie = self.cookies[name]
+        cookie["path"] = path
+        cookie["secure"] = secure
+        cookie["httponly"] = httponly
+        cookie["samesite"] = samesite
+        if max_age is not None:
+            cookie["max-age"] = max_age
+
 
 _SSO_STATE_COOKIE = "__Host-veriq_sso_state"
 _SSO_SESSION_COOKIE = "__Host-veriq_sso_session"
@@ -119,7 +140,7 @@ class DemoEndpoint:
         if isinstance(content, dict):
             self.set_header("Content-Type", "application/json; charset=UTF-8")
             content = json.dumps(content).replace("</", "<\\/")
-        self.response.content = content
+        self.response.content = content.encode(self.response.charset) if isinstance(content, str) else content
 
     def get_query_arguments(self, name):
         return [value.strip() for value in self.request.query.get(name, [])]
