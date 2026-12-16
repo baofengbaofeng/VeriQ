@@ -79,9 +79,44 @@ const doc = await call(a, "workspaces/" + original + "/assets/import-requirement
 await call(b, path + "/assets/import-requirement", token, input, 403);
 await call(b, path + "/assets/get-version", token, { id: doc.id }, 404);
 assert.deepEqual((await call(b, path + "/assets/list-versions", token, { q: key })).items, []);
+const scoped = "me?workspaceId=" + one.workspaceId;
+assert.equal((await call(a, scoped, token)).workspaces[0].workspaceId, one.workspaceId);
 await call(a, path + "/identity/remove-member", admin, { accountId, expectedRevision: 1 });
+assert.deepEqual((await call(b, scoped, token)).workspaces, []);
 await call(b, path, token, undefined, 403);
 assert.equal((await listing(token)).total, 1);
 assert.equal((await call(b, "workspaces/" + original + "/assets/get-version", token, { id: doc.id })).id, doc.id);
 assert.deepEqual(await call(a, path, admin), changed);
 console.log("PASS workspace creation and retry, revision conflict, role isolation, revocation and scoped asset reads");
+
+for (const query of [
+    "workspaceId=",
+    "workspaceId=bad",
+    "extra=1",
+    "workspaceId=" + original + "&workspaceId=" + original,
+])
+    await call(a, "me?" + query, admin, undefined, 422);
+// Use an independent account so the large directory does not affect later journeys.
+const memberEmail = randomUUID() + "@example.test";
+await call(
+    a,
+    "admin/users",
+    admin,
+    { email: memberEmail, displayName: "Directory", systemAdmin: true, password: pwd },
+    201,
+);
+const newcomer = await call(b, "login", null, { email: memberEmail, password: pwd });
+for (let i = 1; i <= 201; i++) {
+    const last = await call(i % 2 ? a : b, "workspaces", newcomer.token, {
+        key: "page_" + randomUUID(),
+        name: "Page " + i,
+        requestId: randomUUID(),
+    });
+    if (i !== 101 && i !== 201) continue;
+    assert.equal((await call(a, "me", newcomer.token)).workspaces.length, 100);
+    const targeted = await call(b, "me?workspaceId=" + last.workspaceId, newcomer.token);
+    assert.equal(targeted.accountId, newcomer.accountId);
+    assert.deepEqual(targeted.workspaces, [last]);
+    assert.deepEqual((await call(a, "workspaces?q=" + last.key, newcomer.token)).items, [last]);
+}
+console.log("PASS targeted desktop membership beyond the first 100 workspaces and after revocation");

@@ -180,7 +180,16 @@ impl Host {
     }
 
     async fn identity(&self) -> Result<Value> {
-        let me = self.request("me").await?;
+        self.identity_for(&self.selected).await
+    }
+
+    async fn identity_for(&self, workspace: &str) -> Result<Value> {
+        let me = if workspace.is_empty() {
+            self.request("me").await?
+        } else {
+            let id = Uuid::parse_str(workspace).map_err(|_| "WORKSPACE_DENIED")?;
+            self.request(&format!("me?workspaceId={id}")).await?
+        };
         if !me["accountId"].is_string() {
             return Err("HOST_DENIED");
         }
@@ -197,13 +206,28 @@ fn member(me: &Value, id: &str) -> Result<Value> {
 }
 
 fn workspace(row: &Value) -> Value {
-    json!({"id":row["workspaceId"],"key":row["workspaceId"],"name":row["name"],"role":row["role"],
+    json!({"id":row["workspaceId"],"key":row["key"],"name":row["name"],"role":row["role"],
+        "permissions":row["permissions"],"revision":row["revision"],
         "createdAt":row["createdAt"],"archived":false})
 }
 
 fn account_view(me: &Value) -> Value {
-    json!({"id":me["accountId"],"email":me["email"],"displayName":me["email"],
-        "createdAt":me["createdAt"],"disabled":false,"systemAdmin":false})
+    json!({"id":me["accountId"],"email":me["email"],"displayName":me["displayName"],
+        "createdAt":me["createdAt"],"disabled":false,"systemAdmin":me["systemAdmin"]})
+}
+
+#[test]
+fn preserves_effective_permissions_and_display_fields() {
+    let me = json!({"accountId":"a","email":"a@invalid.test","displayName":"Ada","systemAdmin":true,
+        "workspaces":[{"workspaceId":"w","role":"ADMIN","permissions":[],"revision":19,"key":"alpha"}]});
+    let selected = member(&me, "w").unwrap();
+    assert_eq!(selected["permissions"], json!([]));
+    assert_eq!(selected["key"], "alpha");
+    assert_eq!(selected["revision"], 19);
+    let account = account_view(&me);
+    assert_eq!(account["displayName"], "Ada");
+    assert_eq!(account["systemAdmin"], true);
+    assert!(account.get("workspaces").is_none());
 }
 
 fn host_info() -> Value {
@@ -478,7 +502,10 @@ async fn workspace_detail(
     workspace: String,
 ) -> Result<Value> {
     check(&window)?;
-    member(&session.lock().await.identity().await?, &workspace)
+    member(
+        &session.lock().await.identity_for(&workspace).await?,
+        &workspace,
+    )
 }
 
 #[tauri::command]
@@ -493,7 +520,7 @@ async fn select_workspace(
 }
 
 async fn choose_workspace(host: &mut Host, workspace: String) -> Result<Value> {
-    let selected = member(&host.identity().await?, &workspace)?;
+    let selected = member(&host.identity_for(&workspace).await?, &workspace)?;
     if host.selected != workspace {
         host.challenge = None;
         host.streams.clear();

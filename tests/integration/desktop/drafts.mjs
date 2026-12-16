@@ -34,8 +34,8 @@ const server = createServer((req, res) => {
         revoked++;
         return res.writeHead(200).end("{}");
     }
-    if (req.url !== "/api/v1/me" && cloud()) return assistant(req, res, workspaceId);
-    if (req.url !== "/api/v1/me") return res.writeHead(404).end();
+    if (req.url.split("?")[0] !== "/api/v1/me" && cloud()) return assistant(req, res, workspaceId);
+    if (req.url.split("?")[0] !== "/api/v1/me") return res.writeHead(404).end();
     res.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify({
             accountId,

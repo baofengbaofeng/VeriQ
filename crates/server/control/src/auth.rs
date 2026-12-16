@@ -326,7 +326,20 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                 .bind(uid).bind(name).bind(uid).bind(uid).bind(name).bind(uid).execute(&mut *tx).await?;
             response(me(&mut tx, uid, token, r.scope()).await?)
         }
-        ("GET", ["me"]) => response(me(&mut tx, uid, token, r.scope()).await?),
+        ("GET", ["me"]) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields, rename_all = "camelCase")]
+            struct IdentityQuery {
+                workspace_id: Option<Uuid>,
+            }
+            let query: IdentityQuery = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+            let target = query.workspace_id.map(|id| id.to_string());
+            if let (Some(bound), Some(id)) = (r.scope(), target.as_deref()) {
+                checked(bound == id, FORBIDDEN)?;
+            }
+            // A missing grant yields an empty membership list without hiding the signed-in identity.
+            response(me(&mut tx, uid, token, target.as_deref().or(r.scope())).await?)
+        }
         ("POST", ["logout"]) => {
             let _: Empty = parse(r.body)?;
             query("UPDATE sessions SET deleted=1 WHERE token_hash=?")

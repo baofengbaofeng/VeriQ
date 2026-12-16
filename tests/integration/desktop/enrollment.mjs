@@ -45,7 +45,7 @@ const server = createServer(async (req, res) => {
         return res.writeHead(204).end();
     }
     assert.equal(req.headers.authorization, "Bearer " + employee);
-    if (req.url === "/api/v1/me")
+    if (req.url.split("?")[0] === "/api/v1/me")
         return send({
             accountId,
             email: "enroll@example.test",

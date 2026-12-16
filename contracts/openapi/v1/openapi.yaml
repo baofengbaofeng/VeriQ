@@ -381,7 +381,17 @@
             "cookie": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "description": "Restrict memberships to this workspace. An absent or revoked grant returns an empty array.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success"

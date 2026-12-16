@@ -129,6 +129,12 @@ for (const name of ["login", "identity/accept-invite", "identity/reset-password"
     path("post", api + name, "public");
 for (const name of ["me", "workspaces", "workspaces/{wid}", "events", "reports/{id}", "reports/{id}/artifacts/{hash}"])
     path("get", api + name);
+paths[api + "me"].get.parameters.push({
+    name: "workspaceId",
+    in: "query",
+    description: "Restrict memberships to this workspace. An absent or revoked grant returns an empty array.",
+    schema: { type: "string", format: "uuid" },
+});
 const report = paths[api + "reports/{id}"].get;
 report.parameters.push(
     { name: "after", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
