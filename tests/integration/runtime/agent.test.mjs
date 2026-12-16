@@ -516,12 +516,33 @@ test(
         } finally {
             fixture.close();
         }
-        const lastExit = start({ VERIQ_LOCAL_RETENTION_DAYS: "30" });
+        const lastExit = start();
         await until(() => reconciles === 2);
         await until(async () => !(await call("status")).data.slots.some((slot) => slot.attempt === expired));
         assert.equal(complete.has(expired), false);
+        const policy = { metadataDays: 90, bundleDays: 14, rawSuccessDays: 30, rawFailureDays: 30, batchSize: 1 };
+        for (const fields of [{ workspace: randomUUID() }, { user: "other" }, { device: randomUUID() },
+            { policy: { ...policy, rawSuccessDays: 0 } }, { policy: { ...policy, batchSize: 101 } }]) {
+            assert.equal((await call("prune", { policy, ...fields })).ok, false);
+        }
         const retired = join(attempts, b.attemptId);
-        await until(async () => !(await readdir(retired)).includes("evidence"));
+        assert.ok((await readdir(retired)).includes("evidence"));
+        const denied = await call("prune", { policy: { ...policy, rawSuccessDays: 40, rawFailureDays: 40 } });
+        assert.equal(denied.data.outcome.examinedRuns, 0);
+        const cleaned = await call("prune", { policy });
+        assert.equal(cleaned.data.outcome.rawRetiredRuns, 1);
+        assert.equal(cleaned.data.outcome.metadataRetiredRuns, 0);
+        assert.equal(cleaned.data.outcome.bundlesRetired, 0);
+        assert.equal(cleaned.data.outcome.retained, 0);
+        // A was cancelled before B finished. One request cannot retire both.
+        assert.equal(cleaned.data.outcome.hasMore, true);
+        assert.equal((await readdir(join(attempts, a.attemptId))).includes("evidence"), false);
+        assert.ok((await readdir(retired)).includes("evidence"));
+        const second = await call("prune", { policy: { ...policy, rawFailureDays: 40 } });
+        assert.equal(second.data.outcome.rawRetiredRuns, 1);
+        assert.equal(second.data.outcome.hasMore, false);
+        assert.equal((await readdir(retired)).includes("evidence"), false);
+        assert.equal((await call("prune", { policy })).data.outcome.examinedRuns, 0);
         const kept = await readdir(retired);
         assert.ok(kept.includes("logs") && kept.includes("stopped.json"));
         assert.ok((await readdir(join(attempts, offlineId))).includes("evidence"));

@@ -35,6 +35,9 @@ pub enum Cancellable {
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Command {
     Status,
+    Prune {
+        policy: veriq_desktop_contract::Retention,
+    },
     Report {
         request: Box<veriq_desktop_contract::Read>,
     },
@@ -54,6 +57,7 @@ pub enum Command {
 impl Command {
     fn valid(&self) -> bool {
         match self {
+            Self::Prune { policy } => policy.valid(),
             Self::Configure { settings: s } => {
                 (1..=8).contains(&s.limit)
                     && (1..=8).contains(&s.transfers)
@@ -179,11 +183,33 @@ pub async fn stop(root: &Path, scope: &Scope, expected: &str) -> Result<()> {
     shutdown(root, scope, expected, false).await.map(|_| ())
 }
 
-pub async fn maintenance(
+// A pause may overtake an empty claim reply. Wait only for the pending
+// reservation to settle. Never replay the backup or shutdown request.
+pub async fn drained_maintenance(
     root: &Path,
     scope: &Scope,
     expected: &str,
 ) -> Result<(std::fs::File, Uuid)> {
+    let pool = Pool::default();
+    for _ in 0..20 {
+        let state = send_bound(&pool, root, scope, Command::Status, Some(expected)).await?;
+        if state["paused"] != true || state["readOnly"] == true {
+            return Err("AGENT_BUSY");
+        }
+        let slots = state["slots"].as_array().ok_or("AGENT_INVALID")?;
+        if slots.iter().any(|slot| slot.get("attempt").is_some()) {
+            return Err("AGENT_BUSY");
+        }
+        if !slots.iter().any(|slot| slot["state"] == "preparing") {
+            pool.clear();
+            return maintenance(root, scope, expected).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err("AGENT_BUSY")
+}
+
+async fn maintenance(root: &Path, scope: &Scope, expected: &str) -> Result<(std::fs::File, Uuid)> {
     let (lock, backup) = shutdown(root, scope, expected, true).await?;
     Ok((lock, backup.ok_or("AGENT_STOP_UNCONFIRMED")?))
 }
@@ -323,7 +349,15 @@ async fn exchange(
         result => result?,
     };
     let keep = status && reply["keepAlive"] == true;
-    if payload["op"] == "report" {
+    if payload["op"] == "report" || payload["op"] == "prune" {
+        let value = if payload["op"] == "prune" {
+            "outcome"
+        } else {
+            "report"
+        };
+        if value == "outcome" && (reply["v"] != 1 || reply["id"] != id || reply["ok"] != true) {
+            return Err("AGENT_RESULT_UNKNOWN");
+        }
         if reply["v"] != 1 || reply["id"] != id || reply["ok"] != true {
             return Err("AGENT_REJECTED");
         }
@@ -332,11 +366,11 @@ async fn exchange(
         if data["user"] != scope.user
             || data["workspace"] != scope.workspace
             || data["device"] != scope.device
-            || !data["report"].is_object()
+            || !data[value].is_object()
         {
             return Err("AGENT_SCOPE_DENIED");
         }
-        return Ok(data["report"].take());
+        return Ok(data[value].take());
     }
     let data = verify(reply, id, scope)?;
     if keep {
@@ -394,13 +428,18 @@ pub(super) async fn send_bound(
     }
     let id = Uuid::new_v4().to_string();
     let read_only = matches!(command, Command::Status | Command::Report { .. });
+    let wait = if matches!(command, Command::Prune { .. }) {
+        65
+    } else {
+        4
+    };
     let mut payload = json!(scope);
     let fields = payload.as_object_mut().ok_or("AGENT_INVALID")?;
     fields.extend(json!(command).as_object().ok_or("AGENT_INVALID")?.clone());
     payload["id"] = json!(id);
     payload["v"] = json!(1);
     tokio::time::timeout(
-        std::time::Duration::from_secs(4),
+        std::time::Duration::from_secs(wait),
         exchange(pool, root, scope, &id, payload, expected),
     )
     .await
@@ -419,6 +458,12 @@ mod tests {
     #[test]
     fn rejects_extra_fields_unbounded_settings_and_stale_targets() {
         let parse = |value| serde_json::from_value::<Command>(value);
+        let mut request = json!({"op":"prune","policy":{"batchSize":1,"metadataDays":90,"bundleDays":14,"rawSuccessDays":14,"rawFailureDays":30}});
+        assert!(parse(request.clone()).unwrap().valid());
+        request["policy"]["batchSize"] = json!(101);
+        assert!(!parse(request.clone()).unwrap().valid());
+        request["policy"]["confirmed"] = json!(true);
+        assert!(parse(request).is_err());
         assert!(parse(json!({"op":"exec"})).is_err());
         assert!(parse(json!({"op":"maintenance"})).is_err());
         assert!(

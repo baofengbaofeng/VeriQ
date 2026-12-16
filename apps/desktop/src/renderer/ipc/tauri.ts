@@ -96,6 +96,10 @@ const api: Partial<DesktopBridge> = {
             if (!agent?.device) return denied();
             return agent.device;
         }
+        if (request.operation === "pruneCache") {
+            const { workspaceId: workspace, operation: _operation, ...policy } = request;
+            return invoke("prune_cache", { workspace, policy });
+        }
         if (operation === "doctor") return invoke("doctor");
         if (operation === "status" || operation === "device") {
             const { agent } = await invoke<DesktopState>("desktop_state");

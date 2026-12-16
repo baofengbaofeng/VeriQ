@@ -37,6 +37,9 @@ enum Operation {
     },
     Stop {},
     Maintenance {},
+    Prune {
+        policy: veriq_desktop_contract::Retention,
+    },
     Pause {},
     Resume {},
     Cancel {
@@ -183,6 +186,8 @@ async fn handle(
                         16
                     },
                 )
+            } else if matches!(req.op, Operation::Prune { .. }) {
+                (None, None, 60)
             } else {
                 (None, None, 3)
             };
@@ -394,6 +399,31 @@ impl Coordinator {
             let _ = reply.send(Err(anyhow::anyhow!("scope mismatch")));
             return None;
         }
+        if let Operation::Prune { policy } = req.op {
+            if !policy.valid()
+                || !self.online()
+                || self.awaiting_confirmation
+                || req.user != self.user
+                || req.workspace != self.workspace.to_string()
+                || req.device != self.rt.device.to_string()
+                || self
+                    .pruning
+                    .as_ref()
+                    .is_some_and(|task| !task.is_finished())
+            {
+                let _ = reply.send(Err(anyhow::anyhow!("cache maintenance denied")));
+                return None;
+            }
+            let db = self.rt.db.clone();
+            let root = self.rt.root.clone();
+            // Never hold up renewals or process supervision while retiring files.
+            self.pruning = Some(tokio::spawn(async move {
+                let result = db.prune(&root, policy).await.map(|outcome|
+                    json!({"user":req.user,"workspace":req.workspace,"device":req.device,"outcome":outcome}));
+                let _ = reply.send(result);
+            }));
+            return None;
+        }
         let _ = reply.send(self.apply(req).await);
         None
     }
@@ -402,6 +432,7 @@ impl Coordinator {
     async fn prepare_maintenance(&self) -> Result<Uuid> {
         ensure!(
             self.paused
+                && self.pruning.as_ref().is_none_or(|task| task.is_finished())
                 && self.in_flight.is_none()
                 && self.executing.is_empty()
                 && self.settling.is_empty()
@@ -425,6 +456,7 @@ impl Coordinator {
             "scope mismatch"
         );
         match request.op {
+            Operation::Prune { .. } => anyhow::bail!("maintenance needs a dedicated request"),
             Operation::Status {} => {}
             Operation::Stop {} | Operation::Maintenance {} => {
                 anyhow::bail!("stop requires its own receipt")

@@ -18,7 +18,7 @@ export interface LocalRetentionCommand {
  * The default retention policy matches the existing business conventions of the local maintainer, ages successful and
  * failed raw evidence separately, and keeps a longer window for failures; the defaults are only interactive initial
  * values, while the actual expiry, stop proof, and unreturned-data protection are still decided by the standalone
- * Node's persistent maintenance transaction.
+ * Rust Agent's persistent maintenance transaction.
  */
 export const localRetentionDefaults = Object.freeze({
     metadataDays: 90,
@@ -66,7 +66,6 @@ export function parseLocalRetentionCommand(input: unknown): LocalRetentionComman
         batchSize: value.batchSize as number,
     };
 }
-
 
 /**
  * Local maintenance results contain only actual bounded counters and a next-batch hint; the renderer does not accept

@@ -66,6 +66,11 @@ window.addEventListener("load", async () => {
                 "AGENT_SCOPE_DENIED",
             "viewer cannot start",
         );
+        const retention = { metadataDays: 90, bundleDays: 14, rawSuccessDays: 7, rawFailureDays: 30, batchSize: 1 };
+        check(
+            (await load("pruneCache", retention).then(() => "unexpected", String)) === "AGENT_SCOPE_DENIED",
+            "viewer cannot prune",
+        );
         const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
         const preview = (local, id) => bridge.artifact({ local, runId, attemptId, artifactId: id, action: "preview" });
         check(
@@ -104,6 +109,16 @@ window.addEventListener("load", async () => {
             const code = await load(operation, params).then(() => "unexpected", String);
             check(["AGENT_REJECTED", "AGENT_SCOPE_DENIED"].includes(code), "denied");
         }
+        check(
+            (await load("pruneCache", { ...retention, batchSize: 101 }).then(() => "unexpected", String)) === "LOCAL_RETENTION_INPUT_INVALID",
+            "prune budget",
+        );
+        check(
+            (await load("pruneCache", { ...retention, workspaceId: crypto.randomUUID() }).then(() => "unexpected", String)) === "LOCAL_RETENTION_WORKSPACE_MISMATCH",
+            "prune scope",
+        );
+        const outcome = await load("pruneCache", retention);
+        check(outcome.examinedRuns === 0 && outcome.hasMore === false && outcome.rawRetiredRuns === 0, "offline cache protected");
         await bridge.lifecycle("stop");
         const stopped = (await bridge.state()).agent;
         check(stopped.pid === 0 && !stopped.online, "stopped");

@@ -190,7 +190,7 @@ pub async fn prepare_update(window: WebviewWindow, session: Session<'_>) -> Resu
         host.agent_pool.clear();
         host.binding.clone()
     };
-    let (_lock, backup) = ipc::maintenance(&profile, &scope, &nonce).await?;
+    let (_lock, backup) = ipc::drained_maintenance(&profile, &scope, &nonce).await?;
     let host = session.lock().await;
     check(&window)?;
     if epoch != host.streams.epoch {

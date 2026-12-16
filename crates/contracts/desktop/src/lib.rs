@@ -1,4 +1,4 @@
-//! Repository-independent wire types for the local, read-only report interface.
+//! Repository-independent wire types for the local report and cache maintenance interfaces.
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -146,5 +146,31 @@ impl Read {
                     HistoryPage | RunPage | CasesPage | ArtifactPage | AuditPage
                 ) && q.valid(op)
             })
+    }
+}
+
+/// Only raw caches with a confirmed receipt can be retired. Metadata and
+/// offline bundles remain protected even if a caller asks for shorter windows.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Retention {
+    pub metadata_days: u32,
+    pub bundle_days: u32,
+    pub raw_success_days: u32,
+    pub raw_failure_days: u32,
+    pub batch_size: u32,
+}
+
+impl Retention {
+    pub fn valid(&self) -> bool {
+        (1..=100).contains(&self.batch_size)
+            && [
+                self.metadata_days,
+                self.bundle_days,
+                self.raw_success_days,
+                self.raw_failure_days,
+            ]
+            .iter()
+            .all(|day| (1..=3650).contains(day))
     }
 }

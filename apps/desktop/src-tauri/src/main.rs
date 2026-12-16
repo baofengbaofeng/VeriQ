@@ -468,6 +468,65 @@ async fn select_workspace(
 }
 
 #[tauri::command]
+async fn prune_cache(
+    window: WebviewWindow,
+    session: Session<'_>,
+    workspace: String,
+    policy: veriq_desktop_contract::Retention,
+) -> Result<Value> {
+    check(&window)?;
+    if !policy.valid() || Uuid::parse_str(&workspace).is_err() {
+        return Err("LOCAL_RETENTION_INPUT_INVALID");
+    }
+    let _permit = lifecycle::STOP
+        .try_acquire()
+        .map_err(|_| "LOCAL_RETENTION_ACTIVE")?;
+    let (epoch, profile, scope, nonce) = {
+        let host = session.lock().await;
+        if host.selected != workspace {
+            return Err("LOCAL_RETENTION_WORKSPACE_MISMATCH");
+        }
+        lifecycle::authorize(&host).await?;
+        (
+            host.streams.epoch,
+            host.runtime().to_path_buf(),
+            host.binding.clone(),
+            ipc::read_nonce(host.runtime())?,
+        )
+    };
+    let message = format!(
+        "工作区 {workspace}，最多清理 {} 次已确认上传的运行缓存，成功保留 {} 天，其他保留 {} 天。保留元数据和离线包。\nRemove up to {} acknowledged run caches in {workspace}? Keep successes for {} days and other results for {} days. Preserve metadata and offline packages.",
+        policy.batch_size,
+        policy.raw_success_days,
+        policy.raw_failure_days,
+        policy.batch_size,
+        policy.raw_success_days,
+        policy.raw_failure_days
+    );
+    if !lifecycle::confirm(&window, &message).await {
+        return Err("USER_CANCELLED");
+    }
+    check(&window)?;
+    {
+        let host = session.lock().await;
+        if host.streams.epoch != epoch || host.binding != scope || host.runtime() != profile {
+            return Err("AGENT_SCOPE_DENIED");
+        }
+        lifecycle::authorize(&host).await?;
+    }
+    // Mutations use a fresh nonce-bound socket. Keep session and status polling
+    // available throughout the batch, without automatic replay on timeout.
+    ipc::send_bound(
+        &ipc::Pool::default(),
+        &profile,
+        &scope,
+        Command::Prune { policy },
+        Some(&nonce),
+    )
+    .await
+}
+
+#[tauri::command]
 async fn local_report(
     window: WebviewWindow,
     session: Session<'_>,
@@ -508,7 +567,7 @@ async fn agent(
         return restart::resume(&window, session, scope).await;
     }
     let host = session.lock().await;
-    if matches!(command, Command::Report { .. })
+    if matches!(command, Command::Report { .. } | Command::Prune { .. })
         || host.binding != scope
         || host.selected != scope.workspace
     {
@@ -654,6 +713,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             enrollment::unbind,
             doctor,
             local_report,
+            prune_cache,
             connection::configure,
             connection::directory,
             console::preferences,

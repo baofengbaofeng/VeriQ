@@ -48,16 +48,65 @@ fn remove_cache(root: &Path, id: Uuid) -> Result<()> {
     Ok(())
 }
 
+static CLEANER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
 impl Journal {
+    pub(crate) async fn prune(
+        &self,
+        root: &Path,
+        policy: veriq_desktop_contract::Retention,
+    ) -> Result<Value> {
+        ensure!(policy.valid(), "invalid retention policy");
+        let _guard = CLEANER.try_acquire()?;
+        let minimum = configured()?.unwrap_or(1);
+        let success = policy.raw_success_days.max(minimum);
+        let failure = policy.raw_failure_days.max(minimum);
+        let mut retired = 0;
+        let mut retained = 0;
+        let mut more = false;
+        for _ in 0..policy.batch_size {
+            let Some((removed, pending)) = self.sweep_cache(root, success, failure).await? else {
+                more = false;
+                break;
+            };
+            if removed {
+                retired += 1;
+            } else {
+                retained += 1;
+            }
+            more = pending;
+            if !more {
+                break;
+            }
+        }
+        Ok(serde_json::json!({
+            "examinedRuns": retired + retained, "rawRetiredRuns":retired,
+            "metadataRetiredRuns":0,"bundlesRetired":0,"retained":retained,"hasMore":more
+        }))
+    }
+
     async fn retire_one(&self, root: &Path, days: u32) -> Result<bool> {
-        ensure!((1..=36500).contains(&days), "invalid local retention");
+        let _guard = CLEANER.try_acquire()?;
+        Ok(self.sweep_cache(root, days, days).await?.is_some())
+    }
+
+    async fn sweep_cache(
+        &self,
+        root: &Path,
+        success: u32,
+        failure: u32,
+    ) -> Result<Option<(bool, bool)>> {
+        ensure!(
+            (1..=36500).contains(&success) && (1..=36500).contains(&failure),
+            "invalid local retention"
+        );
         // Commit intent on the shared writer, then release the connection
         // before filesystem work. A crash leaves a resumable REMOVING row.
-        let row: Option<(String, String)> = sqlx::query_as(
-            "UPDATE attempt_journal SET cleanup_state='REMOVING',cleanup_at=CURRENT_TIMESTAMP
-             WHERE id=(SELECT a.id FROM attempt_journal a
+        let row: Option<(String, String, bool)> = sqlx::query_as(
+            "WITH due AS MATERIALIZED (SELECT a.id FROM attempt_journal a
              WHERE phase='CLOSED' AND released=1 AND deleted=0 AND receipt IS NOT NULL
-             AND cleanup_state!='CLEANED' AND updated_at<=datetime('now',?)
+             AND cleanup_state!='CLEANED' AND updated_at<=datetime('now',CASE
+               WHEN json_extract(terminal,'$.outcome')='PASSED' THEN ? ELSE ? END)
              AND (cleanup_at IS NULL OR cleanup_at<=datetime('now','-5 minutes'))
              AND json_valid(terminal) AND json_valid(manifest)
              AND json_extract(terminal,'$.proof.drained')=1 AND json_extract(terminal,'$.proof.gate_closed')=1
@@ -70,11 +119,13 @@ impl Journal {
                LEFT JOIN upload_queue u ON u.attempt=a.attempt AND u.sha256=json_extract(f.value,'$.sha256')
                WHERE u.sha256 IS NULL OR u.size_bytes IS NOT json_extract(f.value,'$.size')
                OR u.sha256 IS NOT json_extract(a.manifest,'$.artifacts['||f.key||']'))
-             ORDER BY updated_at,id LIMIT 1)
-             RETURNING attempt,receipt")
-            .bind(format!("-{days} days")).fetch_optional(&self.0).await?;
-        let Some((attempt, receipt)) = row else {
-            return Ok(false);
+             ORDER BY updated_at,id LIMIT 2)
+             UPDATE attempt_journal SET cleanup_state='REMOVING',cleanup_at=CURRENT_TIMESTAMP
+             WHERE id=(SELECT id FROM due LIMIT 1)
+             RETURNING attempt,receipt,(SELECT COUNT(*)>1 FROM due)")
+            .bind(format!("-{success} days")).bind(format!("-{failure} days")).fetch_optional(&self.0).await?;
+        let Some((attempt, receipt, pending)) = row else {
+            return Ok(None);
         };
         let id = Uuid::parse_str(&attempt)?;
         ensure!(
@@ -100,7 +151,7 @@ impl Journal {
         } else {
             tracing::warn!(target:"veriq.runtime",source="agent",event="cache.retry",attempt=%id);
         }
-        Ok(true)
+        Ok(Some((done, pending)))
     }
 }
 

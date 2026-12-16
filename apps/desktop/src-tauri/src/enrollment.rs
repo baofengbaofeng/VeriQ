@@ -497,7 +497,7 @@ pub async fn unbind(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     match lock.try_lock() {
         Ok(()) => drained(&profile).await?,
         Err(std::fs::TryLockError::WouldBlock) => {
-            lock = ipc::maintenance(&profile, &scope, &nonce).await?.0
+            lock = ipc::drained_maintenance(&profile, &scope, &nonce).await?.0
         }
         Err(_) => return Err(STORAGE),
     }

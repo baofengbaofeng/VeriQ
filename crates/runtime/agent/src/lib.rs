@@ -93,6 +93,7 @@ struct Coordinator {
     last_seen: Instant,
     quota: u32,
     offline_upload: Option<JoinHandle<Result<()>>>,
+    pruning: Option<JoinHandle<()>>,
 }
 impl Coordinator {
     fn online(&self) -> bool {
@@ -584,6 +585,7 @@ pub async fn run() -> Result<()> {
         last_seen: now,
         quota: presence.quota,
         offline_upload: None,
+        pruning: None,
     };
     let cleanup = retention
         .map(|days| journal::cleanup::start(agent.rt.db.clone(), agent.rt.root.clone(), days));
@@ -593,6 +595,9 @@ pub async fn run() -> Result<()> {
         task
     });
     agent.shutdown().await;
+    if let Some(task) = agent.pruning.take() {
+        task.await?;
+    }
     if let Some(task) = cleanup {
         task.await?;
     }
