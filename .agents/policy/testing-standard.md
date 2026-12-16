@@ -160,7 +160,7 @@ pnpm check:boundaries
 pnpm --filter @veriq/web build
 pnpm --filter @veriq/desktop build:renderer
 pnpm desktop:test
-node tests/acceptance/rust/check.mjs
+node --test tests/contracts/control/*.test.mjs
 ```
 
 Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-control.yml) with the required service dependencies. Measure the real platform separately from the renderer snapshots.

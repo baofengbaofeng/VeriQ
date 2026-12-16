@@ -13,7 +13,7 @@
 
 Trace a requirement through a reviewed test revision, a plan, a Chromium run and its evidence. Use the Web console for shared work, Tauri for local recording and diagnostics, or the standalone CLI for automation.
 
-**Development candidate. Formal release is blocked.** [M6](tests/acceptance/rust/candidate.json) · [RustSec](.github/workflows/rust-audit.yml)
+**Development candidate. Formal release is blocked.** [Build checks](.github/workflows/rust-control.yml) · [RustSec](.github/workflows/rust-audit.yml)
 
 ![VeriQ](assets/screenshots/dashboard-en-light.svg)
 

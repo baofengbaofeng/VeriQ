@@ -10,7 +10,7 @@
     },
     "scripts": {
         "build": "./build.sh",
-        "test": "cargo test --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker test && pnpm --filter @veriq/desktop test:unit && node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs",
+        "test": "cargo test --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker test && pnpm --filter @veriq/desktop test:unit && node --test tests/contracts/control/*.test.mjs tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs",
         "check": "pnpm check:boundaries && cargo check --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker --filter @veriq/desktop check",
         "check:boundaries": "node tools/architecture-check/check.mjs && node scripts/check_ts_boundaries.mjs",
         "contracts:generate": "node tools/contract-generator/generate.mjs && pnpm --filter @veriq/contracts generate && node apps/desktop/scripts/generate-operations.mjs",
@@ -24,7 +24,6 @@
         "@types/node": "24.10.1",
         "prettier": "3.6.2",
         "tsx": "4.23.15",
-        "pino": "10.4.0",
         "@veriq/contracts": "workspace:*"
     }
 }

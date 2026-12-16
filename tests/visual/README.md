@@ -7,7 +7,7 @@
 ```sh
 pnpm --filter @veriq/web build
 mkdir -p work
-tests/visual/web-pair.sh "$(mktemp -d work/ui.XXXXXX)/web"
+tests/visual/check.sh web "$(mktemp -d work/ui.XXXXXX)/web"
 ```
 
 脚本用同一份生产构建和独立浏览器进程采集两轮，核对 52 个状态。场景取自[页面清单](../e2e/WEB-PAGES.md)，使用模拟的 Rust API 响应、固定时钟、UTC 和软件渲染。检查包括中英文、深浅主题、键盘焦点、设备操作和缩放。两轮一致表明当前构建可重复渲染。跨版本界面变化仍需审查。
@@ -17,13 +17,11 @@ tests/visual/web-pair.sh "$(mktemp -d work/ui.XXXXXX)/web"
 ```sh
 pnpm --filter @veriq/desktop build:renderer
 mkdir -p work
-capture="$(mktemp -d work/ui.XXXXXX)/panel"
-node tests/visual/capture.mjs panel . "$capture"
-node tests/visual/compare.mjs panel "$capture"
+tests/visual/check.sh panel "$(mktemp -d work/ui.XXXXXX)/panel"
 ```
 
-[面板场景](desktop/scenarios/panel.mjs)在 Chromium 中模拟 Tauri 命令，检查槽位复用、取消、降额、只读权限和焦点返回。与[当前面板清单](desktop/concurrency/inventory.json)中的 17 个状态逐项匹配。原生 WebView、IPC 权限及真实执行结果另行验收。
+[面板场景](desktop/scenarios/panel.mjs)在 Chromium 中模拟 Tauri 命令，检查槽位复用、取消、降额、只读权限和焦点返回。两次独立采集应覆盖相同的 17 个状态。原生 WebView、IPC 权限及真实执行结果另行验收。
 
 ## 定位差异
 
-先比较两边 `inventory.json` 的浏览器、字体、时区和场景名，再检查对应的 PNG 和包含元素位置、焦点与可访问性树的 TXT。核对[并发功能影响范围](regions.json)，保留失败记录。运行输出放在忽略目录，禁止用失败截图覆盖面板参考文件。
+先比较两边 `inventory.json` 的浏览器、字体、时区和场景名，再检查对应的 PNG 和包含元素位置、焦点与可访问性树的 TXT。核对相应的交互步骤，保留失败记录。运行输出放在忽略目录。

@@ -1,4 +1,4 @@
-//! Replay the normalized server and Runtime records from 49dd5d4b with the actual stderr subscriber.
+//! Check the server and Agent log format and severity filtering on stderr.
 use std::{env, process::Command};
 
 use regex::Regex;
@@ -42,8 +42,8 @@ fn protocol() {
         emit();
         return;
     }
-    let baseline: Value = serde_json::from_str(include_str!(
-        "../../../../tests/contracts/logging/baseline.json"
+    let expected_records: Value = serde_json::from_str(include_str!(
+        "../../../../tests/contracts/logging/expected.json"
     ))
     .unwrap();
     let prefix = Regex::new(
@@ -63,7 +63,7 @@ fn protocol() {
         let stderr = String::from_utf8(result.stderr).unwrap();
         let expected: Vec<_> = ["server", "runtime"]
             .into_iter()
-            .flat_map(|name| baseline[name].as_array().unwrap())
+            .flat_map(|name| expected_records[name].as_array().unwrap())
             .map(|value| value.as_str().unwrap())
             .filter(|line| threshold == "NOTICE" || !line.starts_with("[NOTICE]"))
             .collect();

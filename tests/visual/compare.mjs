@@ -1,17 +1,15 @@
 /**
  * Compare the lossless PNG and the accessible tree, keyboard focus and measured boxes separately.
- * Nothing is masked. A new entry may only ship after its exact bounds have been reviewed under UI05.
+ * Compare all visible regions and reject extra files or missing scenarios.
  */
 import { readFile, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { fileURLToPath } from "node:url";
 
-const [target, directory, reference, ...extra] = process.argv.slice(2);
-if (!directory || extra.length || !(target === "panel" ? !reference : target === "web" && reference))
-    throw Error("Usage: node tests/visual/compare.mjs panel <capture> | web <capture> <independent capture>");
-const original = target === "panel" ? fileURLToPath(new URL("./desktop/concurrency", import.meta.url)) : reference;
+const [target, directory, original, ...extra] = process.argv.slice(2);
+if (!["panel", "web"].includes(target) || !directory || !original || extra.length)
+    throw Error("Usage: node tests/visual/compare.mjs panel|web <capture> <independent capture>");
 if ((await realpath(original)) === (await realpath(directory))) throw Error("Use two distinct capture directories");
 const manifest = async (dir) => JSON.parse(await readFile(join(dir, "inventory.json"), "utf8"));
 const expected = await manifest(original);

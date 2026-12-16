@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { renderLog } from "../../../packages/contracts/src/log-format.ts";
-import baseline from "./baseline.json" with { type: "json" };
+import expectedRecords from "./expected.json" with { type: "json" };
 
 export function normalize(line) {
     assert.ok(Buffer.byteLength(line) <= 4096);
@@ -31,7 +31,7 @@ export function normalize(line) {
 
 export function checkConsole(source, lines) {
     assert.equal(lines.length, 6);
-    assert.deepEqual(lines.slice(0, 2).map(normalize), baseline[source].slice(0, 2));
+    assert.deepEqual(lines.slice(0, 2).map(normalize), expectedRecords[source].slice(0, 2));
     const cases = [
         ["log", "NOTICE", "key=1||second=2\nline\tend"],
         ["info", "NOTICE", ""],
@@ -63,7 +63,7 @@ export function checkControl(line, request, operation) {
     assert.ok(line.includes("||traceid=" + id + "||spanid="));
     assert.ok(line.includes("||cspanid=" + child + "||uri="));
     assert.ok(!line.includes("||spanid=" + child + "||"));
-    const expected = baseline.runtime[request.status >= 400 ? 2 : 1]
+    const expected = expectedRecords.runtime[request.status >= 400 ? 2 : 1]
         .replace("runtime.resource", operation)
         .replace("method=GET", "method=" + request.method)
         .replace("errno=429", "errno=" + request.status);

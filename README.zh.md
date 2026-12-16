@@ -13,7 +13,7 @@
 
 从需求追踪到评审通过的用例版本、计划、Chromium 执行和报告证据。团队在 Web 管理台协作，桌面工作台负责录制和本机诊断，自动化接入使用独立 CLI。
 
-**开发候选版，正式发布仍被阻断。** [M6](tests/acceptance/rust/candidate.json) · [RustSec](.github/workflows/rust-audit.yml)
+**开发候选版，正式发布仍被阻断。** [构建检查](.github/workflows/rust-control.yml) · [RustSec](.github/workflows/rust-audit.yml)
 
 ![VeriQ](assets/screenshots/dashboard-zh-light.svg)
 

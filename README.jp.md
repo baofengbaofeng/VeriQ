@@ -13,7 +13,7 @@
 
 要件から承認済みのテスト版、実行計画、Chromium の実行証跡まで追跡できます。共同作業には Web、記録と診断には Tauri、外部連携には CLI を使います。
 
-**開発候補版です。正式リリースは保留中です。** [M6](tests/acceptance/rust/candidate.json) · [RustSec](.github/workflows/rust-audit.yml)
+**開発候補版です。正式リリースは保留中です。** [ビルド検証](.github/workflows/rust-control.yml) · [RustSec](.github/workflows/rust-audit.yml)
 
 ![VeriQ](assets/screenshots/dashboard-en-light.svg)
 

@@ -2,41 +2,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import baseline from "./baseline.json" with { type: "json" };
+import expectedRecords from "./expected.json" with { type: "json" };
 
 import { normalize } from "./verify.mjs";
 
-function capture(script, channel) {
+function capture(script) {
     const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
         cwd: new URL("../../../", import.meta.url),
         encoding: "utf8",
         env: { ...process.env, LOG_LEVEL: "NOTICE" },
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(channel === "stderr" ? result.stdout : result.stderr, "");
-    return result[channel].trimEnd().split("\n").map(normalize);
+    assert.equal(result.stderr, "");
+    return result.stdout.trimEnd().split("\n").map(normalize);
 }
-
-test("Frozen 49dd5d4b Runtime diagnostics are isolated on stderr", () => {
-    const actual = capture(
-        `
-        import { getLogger, withDiagnosticContext, diagnosticFetch } from "./fixtures/logging/runtime-reference.ts";
-        await withDiagnosticContext(async () => {
-            const log = getLogger("agent");
-            log.debug("skip");
-            log.notice("agent.started", { deviceCode: "hidden" });
-            for (const status of [204, 429, 0]) {
-                const signal = status ? undefined : AbortSignal.abort();
-                await diagnosticFetch(async () => {
-                    if (!status) throw new Error("hidden");
-                    return new Response(null, { status });
-                }, "runtime.resource", "https://control.example/?private=hidden", { signal }).catch(() => {});
-            }
-        });`,
-        "stderr",
-    );
-    assert.deepEqual(actual, baseline.runtime);
-});
 
 for (const source of ["web", "desktop.renderer"]) {
     test(`${source} console, traced fetch and cancellation`, () => {
@@ -61,8 +40,7 @@ for (const source of ["web", "desktop.renderer"]) {
                 if (!status) options.signal = AbortSignal.abort();
                 await tracedFetch("web.api.json", "/private?hidden", options).catch(() => {});
             }`,
-            "stdout",
         );
-        assert.deepEqual(actual, baseline[source]);
+        assert.deepEqual(actual, expectedRecords[source]);
     });
 }

@@ -8,7 +8,7 @@ const source = readFileSync(new URL("../../../packages/contracts/fixtures/log-fo
 assert.equal(
     createHash("sha256").update(source.replaceAll("\r\n", "\n")).digest("hex"),
     "065a6c91dbcd8b93c6d9f8f23398c5ffd671f67e04c6632d47fcb903ddaa44c4",
-    "The shared LOG02 fixture must still match 49dd5d4b",
+    "The shared log format changed. Review the protocol fixture and both formatters.",
 );
 const samples = JSON.parse(source);
 const timestamp = "2026-10-15T06:03:27.812Z";

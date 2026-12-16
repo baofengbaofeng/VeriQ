@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { isolatedApi } from "../../integration/distributed/isolated-api.mjs";
 import { checkConsole, normalize } from "./verify.mjs";
-import baseline from "./baseline.json" with { type: "json" };
+import expectedRecords from "./expected.json" with { type: "json" };
 
 const { chromium } = createRequire(new URL("../../e2e/package.json", import.meta.url))("@playwright/test");
 const modules = new Map([
@@ -94,7 +94,7 @@ await isolatedApi(
 assert.doesNotMatch(stderr, /hidden/);
 checkConsole("web", lines.slice(0, 6));
 assert.equal(lines.length, 19);
-assert.equal(normalize(lines.at(-1)), baseline.web.at(-1));
+assert.equal(normalize(lines.at(-1)), expectedRecords.web.at(-1));
 const distinct = (key) => new Set(observations.map((r) => r[key])).size;
 for (const name of ["trace", "span", "id"]) assert.equal(distinct(name), 12);
 for (const { path, probe, trace, status, echo, span, id } of observations) {
@@ -103,7 +103,7 @@ for (const { path, probe, trace, status, echo, span, id } of observations) {
     assert.equal(status, path === "/setup" ? (probe ? 422 : 200) : 401);
     const [client] = lines.filter((line) => line.includes("||traceid=" + trace + "||"));
     assert.ok(client.includes("||cspanid=" + span + "||"));
-    const expected = baseline.web[status === 200 ? 2 : 3]
+    const expected = expectedRecords.web[status === 200 ? 2 : 3]
         .replace(/\|\|response_spanid=d{16}/, "")
         .replace("status=204", "status=200")
         .replace("errno=429", "errno=" + status);
@@ -115,7 +115,7 @@ for (const { path, probe, trace, status, echo, span, id } of observations) {
     for (const row of rows) assert.ok(row.includes("||traceid=" + trace + "||spanid=" + span + "||"));
     assert.deepEqual(
         rows.map((row) => normalize(row).replace(id, "req")),
-        [baseline.server[0], baseline.server[2]].map((row) =>
+        [expectedRecords.server[0], expectedRecords.server[2]].map((row) =>
             row.replace("health.live", "/api/v1" + path).replace("errno=200", "errno=" + status),
         ),
     );

@@ -13,7 +13,7 @@
 
 Sigue un requisito hasta la revisión aprobada, el plan, la ejecución en Chromium y sus evidencias. Usa la consola web para colaborar, Tauri para grabar y diagnosticar y la CLI para automatizar.
 
-**Versión candidata de desarrollo. La publicación está bloqueada.** [M6](tests/acceptance/rust/candidate.json) · [RustSec](.github/workflows/rust-audit.yml)
+**Versión candidata de desarrollo. La publicación está bloqueada.** [Validación de compilación](.github/workflows/rust-control.yml) · [RustSec](.github/workflows/rust-audit.yml)
 
 ![VeriQ](assets/screenshots/dashboard-en-light.svg)
 
