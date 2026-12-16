@@ -1,8 +1,7 @@
 //! Single-use deployment token on stdin. Only the local Agent reads the result.
 use super::*;
 use std::{
-    fs,
-    io::{IsTerminal, Read, Write},
+    io::{IsTerminal, Read},
     path::Path,
 };
 
@@ -34,21 +33,9 @@ fn destination() -> Result<PathBuf> {
 }
 
 fn persist(path: &Path, token: &str) -> Result<()> {
+    write_private(path, token.as_bytes())?;
     #[cfg(unix)]
-    let mut file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?
-    };
-    #[cfg(windows)]
-    let mut file = veriq_platform_native::create_private_file(path)?;
-    file.write_all(token.as_bytes())?;
-    file.sync_all()?;
-    #[cfg(unix)]
-    fs::File::open(path.parent().context("Missing credential directory")?)?.sync_all()?;
+    std::fs::File::open(path.parent().context("Missing credential directory")?)?.sync_all()?;
     Ok(())
 }
 

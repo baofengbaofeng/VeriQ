@@ -1,4 +1,5 @@
 //! Browser-independent client. No credentials on the command line or stdout.
+mod diagnostics;
 mod enroll;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -119,6 +120,10 @@ enum ReviewDecision {
 }
 #[derive(Subcommand)]
 enum Local {
+    /// Export a bounded, redacted Agent snapshot to a new private JSON file.
+    Diagnostics {
+        output: PathBuf,
+    },
     Status,
     Pause,
     Resume,
@@ -131,6 +136,23 @@ enum Local {
     Configure {
         settings: PathBuf,
     },
+}
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    let mut file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::File::options()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)?
+    };
+    #[cfg(windows)]
+    let mut file = veriq_platform_native::create_private_file(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
 }
 fn workspace() -> Result<Uuid> {
     Ok(env::var("VERIQ_WORKSPACE")?.parse()?)
@@ -157,9 +179,35 @@ async fn local(op: Local) -> Result<Value> {
         );
         let socket = UnixStream::connect(dir.join("agent.sock")).await?;
         ensure!(socket.peer_cred()?.uid() == uid, "Invalid peer");
-        (socket, std::fs::read_to_string(dir.join("nonce"))?)
+        use rustix::fs::OFlags;
+        use std::{io::Read, os::unix::fs::OpenOptionsExt};
+        let file = std::fs::File::options()
+            .read(true)
+            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
+            .open(dir.join("nonce"))?;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.is_file()
+                && meta.nlink() == 1
+                && meta.uid() == uid
+                && meta.mode() & 0o077 == 0
+                && meta.len() <= 128,
+            "Insecure nonce"
+        );
+        let mut nonce = String::new();
+        file.take(129).read_to_string(&mut nonce)?;
+        ensure!(
+            nonce.len() <= 128 && Uuid::parse_str(nonce.trim()).is_ok(),
+            "Invalid Agent nonce"
+        );
+        (socket, nonce)
     };
+    let mut export = None;
     let mut data = match op {
+        Local::Diagnostics { output } => {
+            export = Some(output);
+            json!({"op":"status"})
+        }
         Local::Status => json!({"op":"status"}),
         Local::Pause => json!({"op":"pause"}),
         Local::Resume => json!({"op":"resume"}),
@@ -193,7 +241,19 @@ async fn local(op: Local) -> Result<Value> {
         out["v"] == 1 && out["id"] == json!(id) && out["ok"] == true,
         "Agent rejected command"
     );
-    Ok(out["data"].clone())
+    let snapshot = &out["data"];
+    ensure!(
+        ["user", "workspace", "device"]
+            .iter()
+            .all(|key| snapshot[*key] == data[*key]),
+        "Invalid Agent scope"
+    );
+    if let Some(path) = export {
+        let bytes = serde_json::to_vec(&diagnostics::snapshot(snapshot))?;
+        write_private(&path, &bytes)?;
+        return Ok(json!({"schema":1,"bytes":bytes.len()}));
+    }
+    Ok(snapshot.clone())
 }
 fn origin() -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
@@ -373,7 +433,6 @@ async fn execute(op: Command) -> Result<Value> {
         json["requestId"]
     );
     if let Some(file) = export {
-        use std::io::Write;
         let envelope = serde_json::to_vec(&json)?;
         ensure!(
             envelope.len() <= 768 * 1024
@@ -383,16 +442,7 @@ async fn execute(op: Command) -> Result<Value> {
         let payload: Value =
             serde_json::from_str(json["payload"].as_str().context("missing package")?)?;
         let package: Uuid = serde_json::from_value(payload["packageId"].clone())?;
-        let mut options = std::fs::File::options();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut output = options.open(file)?;
-        output.write_all(&envelope)?;
-        output.sync_all()?;
+        write_private(&file, &envelope)?;
         return Ok(json!({"packageId":package,"expiresAt":payload["expiresAt"]}));
     }
     Ok(json)

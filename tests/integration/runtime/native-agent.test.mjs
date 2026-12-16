@@ -218,6 +218,18 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     }
     assert.equal(status?.device, device);
     assert.equal(status.online, true);
+    const support = join(dir, "support.json");
+    const diagnostics = (vars) => exec(binary("veriq"), ["local", "diagnostics", support], { env: vars, timeout: 10000 });
+    await assert.rejects(diagnostics({ ...env, VERIQ_WORKSPACE: randomUUID() }));
+    const summary = JSON.parse((await diagnostics(env)).stdout);
+    const bytes = await readFile(support);
+    assert.deepEqual(summary, { schema: 1, bytes: bytes.length });
+    const snapshot = JSON.parse(bytes);
+    assert.equal(snapshot.online, true);
+    assert.equal(snapshot.inventory.nodeCompatible, true);
+    for (const secret of [workspace, device, token, origin, dir, id]) assert.equal(bytes.includes(secret), false);
+    await assert.rejects(diagnostics(env));
+    assert.deepEqual(await readFile(support), bytes);
     const synced = () => cursors.size > 0 && [...cursors.values()].every((c) => c.complete);
     for (let i = 0; i < 100 && !synced(); i++) await sleep(150);
     assert.ok(synced());
