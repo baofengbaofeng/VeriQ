@@ -241,7 +241,7 @@ def test_actual_windows_powershell_uses_both_consumers(tmp_path: Path) -> None:
     evade source audit.
     """
 
-    path = Path(".github/scripts/windows-native-user.ps1")
+    path = Path("deploy/windows/services/install.ps1")
     assert path.is_file()
     spans = syntax().comment_ranges((ROOT / path).read_bytes(), "powershell", str(path))
     assert spans

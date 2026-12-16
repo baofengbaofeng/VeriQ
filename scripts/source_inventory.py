@@ -50,10 +50,10 @@ SOURCE_EXTENSIONS = {
     ".cmake",
 }
 SOURCE_NAMES = {"Makefile", "CMakeLists.txt", "Dockerfile"}
-SOURCE_PATHS = {"deploy/desktop/macos/scripts/preinstall"}
+SOURCE_PATHS = {"deploy/recovery/veriq-recovery", "deploy/linux/veriq-agent-delegated", "deploy/linux/isolation/build-image"}
 
 GENERATED = {
-    "desktop/src/shared/operations.generated.ts",
+    "apps/desktop/src/shared/operations.generated.ts",
     "packages/contracts/src/api.generated.ts",
     "packages/contracts/src/types.generated.ts",
 }

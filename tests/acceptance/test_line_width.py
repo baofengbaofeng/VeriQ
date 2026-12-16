@@ -107,7 +107,7 @@ def test_scope_includes_generated_and_native_sources(repository: Path) -> None:
         "Makefile",
         "CMakeLists.txt",
         "Dockerfile.OE",
-        "deploy/desktop/macos/scripts/preinstall",
+        "deploy/recovery/veriq-recovery",
     ]
     for name in sources:
         _write(repository, name, "中" * 61 + "\n")

@@ -135,7 +135,7 @@ def test_source_boundary_keeps_all_existing_suffixes_names_and_explicit_path(
         "CMakeLists.txt",
         "Dockerfile",
         "Dockerfile.dev",
-        "deploy/desktop/macos/scripts/preinstall",
+        "deploy/recovery/veriq-recovery",
     ]
     for name in names:
         _write(
@@ -218,7 +218,7 @@ def test_exact_generated_contracts_remain_width_inputs_but_not_ratio_inputs(
 
 
 @pytest.mark.parametrize("shebang", ["#!/bin/sh", "#!/usr/bin/env bash"])
-@pytest.mark.parametrize("name", ["setup.sh", "deploy/desktop/macos/scripts/preinstall"])
+@pytest.mark.parametrize("name", ["setup.sh", "deploy/recovery/veriq-recovery"])
 def test_only_registered_shell_paths_and_exact_shebang_are_supported(
     repository: Path, shebang: str, name: str
 ) -> None:
