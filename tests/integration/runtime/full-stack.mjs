@@ -49,12 +49,13 @@ async function poll(label, read) {
 const login = await api("login", { email: "admin@example.test", password });
 actor = login.token;
 const root = `workspaces/${login.workspaces[0].workspaceId}/`;
-const grant = await api(`${root}devices`, { name: `runtime-${randomUUID()}`, quota: 2 });
+const engineId = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
+const grant = await api(`${root}devices`, { name: `runtime-${randomUUID()}`, quota: 2, engineId });
 const device = await api("runtime/enroll", { enrollmentToken: grant.enrollmentToken }, 200, null);
 secrets.push(actor, grant.enrollmentToken, device.token);
 const asset = (action, body, status) => api(root + "assets/" + action, body, status);
 const requirement = await asset("import-requirement", {
-    key: randomUUID(),
+    key: "DOC_" + randomUUID().toUpperCase(),
     title: "Checkout",
     expectedRevision: 0,
     files: [{ name: "spec.md", dataBase64: Buffer.from("# Checkout\n\nSubmit").toString("base64") }],
@@ -68,7 +69,7 @@ const matrix = [
 ];
 const dataset = await asset("save-version", {
     kind: "DATASET",
-    key: randomUUID(),
+    key: "DATA_" + randomUUID().toUpperCase(),
     title: "Checkout cases",
     expectedRevision: 0,
     body: { rows: matrix },
@@ -109,6 +110,7 @@ try {
 const compile = await api(
     `${root}publications`,
     {
+        engineId,
         title: "runtime evidence",
         source,
         dependencies: [dataset.id],
@@ -194,7 +196,10 @@ try {
         assert.equal(report.proof.attempt_id, row.attemptId);
         assert.equal(report.proof.device_id, device.runtimeId);
         assert.equal(report.proof.fence, Number(row.fencingToken));
-        assert.equal(report.proof.scope, "linux_subreaper");
+        assert.equal(
+            report.proof.scope,
+            { linux: "linux_subreaper", win32: "windows_job", darwin: "macos_controlled" }[process.platform],
+        );
         assert.equal(report.proof.drained, true);
         assert.equal(report.proof.gate_closed, true);
         assert.equal(report.eventCount, report.events.length);

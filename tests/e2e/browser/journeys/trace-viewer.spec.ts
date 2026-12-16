@@ -125,7 +125,7 @@ test.describe("report Trace replay", () => {
             const download = Promise.withResolvers<void>();
             await page.route("**/api/v1/workspaces/*/**", (route) => {
                 const path = new URL(route.request().url()).pathname;
-                const data = (value: unknown) => route.fulfill({ json: { data: value } });
+                const data = (value: unknown) => route.fulfill({ json: value });
                 if (path.endsWith("/report/header")) return data(header);
                 if (path.endsWith("/events/stream"))
                     return route.fulfill({

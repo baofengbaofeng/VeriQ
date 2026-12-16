@@ -19,7 +19,7 @@ fn archive(entries: &[(&str, &str)]) -> String {
 }
 
 fn requirement(text: &str, revision: i64) -> Value {
-    json!({"key":"checkout","title":"Checkout","expectedRevision":revision,
+    json!({"key":"CHECKOUT","title":"Checkout","expectedRevision":revision,
         "files":[{"name":"spec.md","dataBase64":STANDARD.encode(text)}]})
 }
 
@@ -191,7 +191,7 @@ async fn immutable_versions_editor_isolation_and_manual_retests() {
     assert!(call!("unlink-case", unlink).is_err());
 
     // A working copy is bound to both its editor and exact edit sequence.
-    let dataset = json!({"kind":"DATASET","key":"users","title":"Users","expectedRevision":0,
+    let dataset = json!({"kind":"DATASET","key":"USERS","title":"Users","expectedRevision":0,
         "body":{"rows":[{"key":"a"},{"key":"b"}]}});
     let data = call!("save-version", dataset.clone()).unwrap();
     for invalid in [
@@ -222,7 +222,7 @@ async fn immutable_versions_editor_isolation_and_manual_retests() {
     assert_eq!(call!("get-table", page).unwrap_err().status, 409);
     let flow = call!(
         "save-version",
-        json!({"kind":"FLOW","key":"login","title":"Login","expectedRevision":0,
+        json!({"kind":"FLOW","key":"LOGIN","title":"Login","expectedRevision":0,
         "body":{"source":"export const login = () => {}"},"dependencies":[data["id"]]})
     )
     .unwrap();
@@ -235,7 +235,7 @@ async fn immutable_versions_editor_isolation_and_manual_retests() {
     );
     call!(
         "freeze-table",
-        json!({"id":copy["id"],"expectedRevision":2,"key":"users",
+        json!({"id":copy["id"],"expectedRevision":2,"key":"USERS",
         "title":"Users","expectedAssetRevision":1})
     )
     .unwrap();

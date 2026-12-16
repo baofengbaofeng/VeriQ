@@ -10,7 +10,7 @@ async function createDraft(page: Page, kind: ResourceKind) {
     const key = `e2e-${kind.toLowerCase().replaceAll("_", "-")}-${randomUUID()}`;
     const scope = await editorScope(page, key, resourcePages[kind].path);
     const resource = await createResource(page, kind, key);
-    expect(resource).toMatchObject({ key, kind, workspaceId: scope.workspaceId });
+    expect(resource).toMatchObject({ key: key.toUpperCase(), kind, workspaceId: scope.workspaceId });
     return { key, scope, resource };
 }
 

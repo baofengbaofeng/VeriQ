@@ -14,7 +14,7 @@ import { withCleanup } from "../support/case-profile-cleanup";
 import { installed } from "../support/install-console";
 
 const listPath = "/resources/datasets";
-const datasetKey = "dataset_page";
+const datasetKey = "DATASET_PAGE";
 const datasetName = "Page details dataset";
 
 /**
@@ -40,7 +40,7 @@ async function seedResource(
         headers: scope.headers,
         data: {
             kind,
-            key: kind === "DATASET" ? datasetKey : "other_resource",
+            key: kind === "DATASET" ? datasetKey : "OTHER_RESOURCE",
             name: kind === "DATASET" ? datasetName : "Other resource",
             content: { kind, document },
         },
@@ -145,7 +145,7 @@ test("dataset detail links never read a mismatched resource draft", async ({ pag
         if (path.endsWith("/draft")) draftRequests.push(path);
     });
     await page.goto(`${listPath}/${datasetId}?workspaceId=${otherId}`);
-    await expect(main.getByRole("alert")).toContainText("RESOURCE_NOT_FOUND");
+    await expect(main.getByRole("alert")).toContainText(/\bNOT_FOUND\b/);
     await page.goto(`${listPath}/${catalogId}?workspaceId=${scope.workspaceId}`);
     await expect(main.getByRole("alert")).toContainText("Dataset not found.");
     await page.goto(`${listPath}/${datasetId}`);

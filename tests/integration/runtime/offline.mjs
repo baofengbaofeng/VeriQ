@@ -106,12 +106,14 @@ try {
     actor = session.token;
     const workspace = session.workspaces.find((x) => x.role === "OWNER").workspaceId;
     const root = "workspaces/" + workspace + "/";
-    const grant = await api(a, root + "devices", { name: "offline-" + randomUUID(), quota: 1 });
+    const engineId = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
+    const grant = await api(a, root + "devices", { name: "offline-" + randomUUID(), quota: 1, engineId });
     const device = await api(b, "runtime/enroll", { enrollmentToken: grant.enrollmentToken }, 200, null);
     const publication = await api(
         a,
         root + "publications",
         {
+            engineId,
             title: "Offline receipt",
             timeoutMs: 55000,
             dependencies: [],
@@ -175,6 +177,7 @@ try {
         a,
         root + "publications",
         {
+            engineId,
             title: "Credential reference",
             timeoutMs: 55000,
             dependencies: [credential.id],

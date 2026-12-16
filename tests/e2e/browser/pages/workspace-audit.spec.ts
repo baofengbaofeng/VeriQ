@@ -41,6 +41,8 @@ test("workspace audit reads only its workspace's persisted operations", async ({
     const search = page.getByRole("searchbox", { name: "Search audit operations" });
     await search.fill("ui.499.viewResource");
     await expect(table.getByRole("row")).toHaveCount(6);
+    await expect(table.getByRole("cell", { name: "View resource details", exact: true })).toHaveCount(5);
+    await expect(table).not.toContainText("ui.499.viewResource");
     for (const [period, expected] of [
         ["12 months", 4],
         ["30 days", 3],

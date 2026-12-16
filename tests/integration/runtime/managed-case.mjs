@@ -113,6 +113,10 @@ export async function exercise({
     suite,
     fixtureSecret,
 }) {
+    // This regression checks the explicit protected mode, including zero raw attachments.
+    const policy = base + "/quality/evidence-policy";
+    const { revision } = await call(a, policy, token);
+    await update(a, policy, "PUT", { revision, sensitive: true }, 200);
     const path = base + "/runs";
     const ciReport = async (runPath, bearer, outcome, passed) => {
         const { data, requestId } = await call(b, runPath + "/ci-report", bearer);
@@ -204,7 +208,11 @@ export async function exercise({
             422,
         );
     await call(b, legacyPath + "/revoke", token, {});
-    const grant = await call(a, base + "/devices", token, { name: "managed-" + randomUUID(), quota: 1 });
+    const grant = await call(a, base + "/devices", token, {
+        name: "managed-" + randomUUID(),
+        quota: 1,
+        engineId: `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`,
+    });
     const device = await call(a, "runtime/enroll", null, { enrollmentToken: grant.enrollmentToken });
     const directory = await mkdtemp(join(tmpdir(), "veriq-editor-"));
     const tokenFile = join(directory, "token");
@@ -359,7 +367,11 @@ export async function exercise({
         assert.notEqual(prepared[0].idempotencyKey, prepared[1].idempotencyKey);
         console.log("PASS retried fixture uses a new namespace and attempt-scoped idempotency key");
         const plans = base + "/execution-plans";
-        const idle = await call(a, base + "/devices", token, { name: "reserved-" + randomUUID(), quota: 1 });
+        const idle = await call(a, base + "/devices", token, {
+            name: "reserved-" + randomUUID(),
+            quota: 1,
+            engineId: `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`,
+        });
         const reserved = base + "/devices/" + idle.runtimeId;
         await call(a, "runtime/enroll", null, { enrollmentToken: idle.enrollmentToken });
         const draft = {

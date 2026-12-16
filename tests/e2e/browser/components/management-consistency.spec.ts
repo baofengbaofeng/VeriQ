@@ -44,7 +44,7 @@ for (const language of ["en", "zh"] as const) {
         };
         await page.setViewportSize({ width: 1280, height: 800 });
         await consoleFixture(page, language);
-        await page.route("**/runs/*/report/header", (route) => route.fulfill({ json: { data: header } }));
+        await page.route("**/runs/*/report/header", (route) => route.fulfill({ json: header }));
         await page.route("**/runs/*/events/stream", (route) =>
             route.fulfill({
                 contentType: "text/event-stream",
@@ -216,12 +216,12 @@ for (const language of ["en", "zh"] as const) {
         await consoleFixture(page, language);
         let unread = 1;
         await page.route("**/api/v1/notifications?*", (route) =>
-            route.fulfill({ json: { data: { ...pageData(), unreadCount: unread, readThrough: "inbox-watermark" } } }),
+            route.fulfill({ json: { ...pageData(), unreadCount: unread, readThrough: "inbox-watermark" } }),
         );
         await page.route("**/api/v1/notifications/read-all", (route) => {
             expect(route.request().postDataJSON()).toEqual({ through: "inbox-watermark" });
             unread = 0;
-            return route.fulfill({ json: { data: { updated: 1 } } });
+            return route.fulfill({ json: { updated: 1 } });
         });
         await page.goto("/ai/generation-analysis");
         const banner = page.getByRole("banner");
@@ -243,6 +243,13 @@ for (const language of ["en", "zh"] as const) {
         await expect(banner.getByRole("button", { name: user.displayName, exact: true })).toHaveCount(0);
         await expect(account.locator("svg")).toHaveCount(0);
         await expect(account.locator(".vq-notification-dot")).toHaveCSS("background-color", "rgb(217, 45, 32)");
+        const dotBox = await account.locator(".vq-notification-dot").boundingBox();
+        const triggerBox = await account.boundingBox();
+        if (!dotBox || !triggerBox) throw new Error("Missing account unread indicator");
+        expect(dotBox.x).toBeGreaterThanOrEqual(triggerBox.x);
+        expect(dotBox.y).toBeGreaterThanOrEqual(triggerBox.y);
+        expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(triggerBox.x + triggerBox.width);
+        expect(dotBox.y + dotBox.height).toBeLessThanOrEqual(triggerBox.y + triggerBox.height);
         const avatar = account.locator(".vq-avatar");
         const name = account.locator(".vq-user-name");
         const beforeHover = await avatar.boundingBox();
@@ -374,18 +381,20 @@ test("a device owner can remove a grant for an inactive member", async ({ page }
         allowCredentialDelivery: false,
         canManage: true,
     };
-    await page.route(`**${base}/runtimes?*`, (route) => route.fulfill({ json: { data: pageData([runtime]) } }));
+    await page.route(`**${base}/devices?*`, (route) =>
+        route.fulfill({ json: pageData([{ ...runtime, runtimeId: id }]) }),
+    );
     await page.route(`**${base}/members?*`, (route) => {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get("active")).toBe("true");
         expect(query.get("userDisabled")).toBe("false");
-        return route.fulfill({ json: { data: pageData(query.get("userId") === inactive ? [] : [member]) } });
+        return route.fulfill({ json: pageData(query.get("userId") === inactive ? [] : [member]) });
     });
-    await page.route(`**${base}/runtimes/${id}/grants`, (route) => {
+    await page.route(`**${base}/devices/${id}/grants`, (route) => {
         const data = route.request().postDataJSON();
         expect(data).toEqual({ workspaceId: workspace.id, userIds: [current], sharedWithWorkspace: false });
         runtime = { ...runtime, sharedWithUserIds: data.userIds };
-        return route.fulfill({ json: { data: runtime } });
+        return route.fulfill({ json: { ...runtime, runtimeId: id } });
     });
     await page.goto(`/runtimes?workspaceId=${workspace.id}`);
     await page.getByRole("button", { name: "Device sharing" }).click();
@@ -449,10 +458,10 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await page.route("**/ai/providers", async (route) =>
         route.request().method() === "POST"
             ? route.fulfill({
-                  status: 409,
-                  json: { error: { code: "PROVIDER_REJECTED", message: "Provider rejected" } },
+                  status: 403,
+                  json: { code: "AI_ENDPOINT_DENIED", message: "AI_ENDPOINT_DENIED" },
               })
-            : route.fulfill({ json: { data: pageData() } }),
+            : route.fulfill({ json: pageData() }),
     );
     await page.goto("/workspaces?tab=ai-providers");
     await expect(page.getByRole("table", { name: "Provider", exact: true })).toBeVisible();
@@ -467,6 +476,8 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await form.getByRole("button", { name: "Save provider", exact: true }).click();
     const result = page.locator(".vq-operation-result");
     await expect(result).toHaveAttribute("data-result", "failure");
+    await expect(result).toContainText("For private services, ask your administrator");
+    await expect(result).not.toContainText("AI_ENDPOINT_DENIED");
     await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
     await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
     await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
@@ -488,7 +499,7 @@ test("provider creation and editing validate field constraints before saving", a
             const data = new URL(request.url()).pathname.endsWith(providerId)
                 ? provider
                 : pageData(provider ? [provider] : []);
-            return route.fulfill({ json: { data } });
+            return route.fulfill({ json: data });
         }
         const data = request.postDataJSON() as Record<string, unknown>;
         writes.push({ method: request.method(), data });
@@ -500,7 +511,7 @@ test("provider creation and editing validate field constraints before saving", a
             keyConfigured: true,
             budget: { estimatedUsedUsd: 0, availableUsd: 1 },
         };
-        return route.fulfill({ json: { data: provider } });
+        return route.fulfill({ json: provider });
     });
     await page.goto("/workspaces?tab=ai-providers");
     await page.getByRole("button", { name: "New provider", exact: true }).click();
@@ -646,7 +657,7 @@ test("administrator users keep the initial row, pinned actions and backend filte
         requests.push(query);
         await gate;
         const records = query.get("q") === "absent" ? [] : [directory];
-        await route.fulfill({ json: { data: { ...pageData(records), size: Number(query.get("size")) } } });
+        await route.fulfill({ json: { ...pageData(records), size: Number(query.get("size")) } });
     });
     await page.goto("/admin/users");
     const spinner = page.getByRole("main").getByRole("status", { name: "正在加载", exact: true });
@@ -714,7 +725,7 @@ test("user directory displays an avatar and changes access only after server con
     };
     const changes: Record<string, boolean>[] = [];
     let rejectAdminChange = false;
-    await page.route("**/api/v1/admin/users?*", (route) => route.fulfill({ json: { data: pageData([user, target]) } }));
+    await page.route("**/api/v1/admin/users?*", (route) => route.fulfill({ json: pageData([user, target]) }));
     await page.route(`**/api/v1/admin/users/${target.id}`, (route) => {
         expect(route.request().method()).toBe("PATCH");
         const change = route.request().postDataJSON();
@@ -725,7 +736,7 @@ test("user directory displays an avatar and changes access only after server con
                 json: { code: "LAST_ADMIN", message: "Create another enabled system administrator first" },
             });
         Object.assign(target, change);
-        return route.fulfill({ json: { data: target } });
+        return route.fulfill({ json: target });
     });
     await page.goto("/admin/users");
     await expect(page.getByRole("heading", { name: "Users" })).toHaveClass(/vq-visually-hidden/);
@@ -856,7 +867,7 @@ test("administrator audit keeps the table during loading and clears backend filt
                 : { id: user.id, name: user.displayName };
         const term = params.get("q")?.toLowerCase() ?? "";
         const matches = option.name.toLowerCase().includes(term) || option.id === term;
-        return route.fulfill({ json: { data: pageData(matches ? [option] : []) } });
+        return route.fulfill({ json: pageData(matches ? [option] : []) });
     });
     await page.route("**/api/v1/admin/audit?*", async (route) => {
         const query = new URL(route.request().url()).searchParams;
@@ -868,9 +879,7 @@ test("administrator audit keeps the table during loading and clears backend filt
         const daily = counts.map((count, index) => ({ date: `2026-01-0${index + 1}`, count }));
         const points = daily.map(({ date, count }) => ({ at: date + "T00:00:00Z", count }));
         await route.fulfill({
-            json: {
-                data: { ...pageData(records), size: Number(query.get("size")), daily, trend: { unit: "day", points } },
-            },
+            json: { ...pageData(records), size: Number(query.get("size")), daily, trend: { unit: "day", points } },
         });
     });
     await page.goto("/admin/audit");
@@ -1115,7 +1124,7 @@ test("administrator audit keeps the table during loading and clears backend filt
 
     await page.route(`**/api/v1/workspaces/${workspace.id}/audit?*`, (route) =>
         route.fulfill({
-            json: { data: { ...pageData([{ ...audit, targetId: "legacy-reference", targetLabel: null }]), daily: [] } },
+            json: { ...pageData([{ ...audit, targetId: "legacy-reference", targetLabel: null }]), daily: [] },
         }),
     );
     await page.goto(`/reports/audit?workspaceId=${workspace.id}`);
@@ -1203,7 +1212,7 @@ for (const locale of ["en", "zh"]) {
         await page.route(`**/workspaces/${workspace.id}/credentials`, async (route) => {
             if (route.request().method() !== "POST") return route.fallback();
             posts.push(route.request().postDataJSON());
-            return route.fulfill({ json: { data: { versionId: "33333333-3333-4333-8333-333333333333" } } });
+            return route.fulfill({ json: { versionId: "33333333-3333-4333-8333-333333333333" } });
         });
         await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`);
         await page.getByRole("tab", { name: en ? "Credential versions" : "凭证固定版本", exact: true }).click();
@@ -1280,7 +1289,7 @@ test("notification filters submit backend conditions and see all clears the quer
     const queries: URL[] = [];
     await page.route("**/api/v1/notifications?*", async (route) => {
         queries.push(new URL(route.request().url()));
-        await route.fulfill({ json: { data: { ...pageData(), unreadCount: 0, readThrough: "2026-01-01T00:00:00Z" } } });
+        await route.fulfill({ json: { ...pageData(), unreadCount: 0, readThrough: "2026-01-01T00:00:00Z" } });
     });
     await page.goto("/notifications");
     await expect(page.getByRole("table", { name: "Notifications", exact: true })).toBeVisible();
@@ -1309,10 +1318,10 @@ test("AI history uses localized business values and All refreshes the list", asy
     };
     await page.route("**/ai/generations?*", async (route) => {
         const params = new URL(route.request().url()).searchParams;
-        return route.fulfill({ json: { data: pageData(params.has("q") ? [] : [generation]) } });
+        return route.fulfill({ json: pageData(params.has("q") ? [] : [generation]) });
     });
     await page.route("**/ai/generations/generation", async (route) =>
-        route.fulfill({ json: { data: { ...generation, diagnostics: [{ message: "example" }] } } }),
+        route.fulfill({ json: { ...generation, diagnostics: [{ message: "example" }] } }),
     );
     await page.goto("/ai/history");
     const history = page.getByRole("region", { name: "调用历史", exact: true });
@@ -1382,7 +1391,7 @@ for (const [language, theme] of [
         const extraCatalogVersion = "99999999-9999-4999-8999-999999999999";
         const existingCase = "55555555-5555-4555-8555-555555555555";
         await page.route("**/ai/providers?*", (route) =>
-            route.fulfill({ json: { data: pageData([{ id: providerId, name: "Model", enabled: true }]) } }),
+            route.fulfill({ json: pageData([{ id: providerId, name: "Model", enabled: true }]) }),
         );
         const datasetVersion = "66666666-6666-4666-8666-666666666666";
         const runId = "77777777-7777-4777-8777-777777777777";
@@ -1409,37 +1418,35 @@ for (const [language, theme] of [
                     : kind === "DATASET" && page === 2
                       ? [{ id: datasetVersion, resourceName: "Search data", kind, versionNo: 3 }]
                       : [];
-            return route.fulfill({ json: { data: { ...pageData(rows), totalPages: kind === "DATASET" ? 2 : 1 } } });
+            return route.fulfill({ json: { ...pageData(rows), totalPages: kind === "DATASET" ? 2 : 1 } });
         });
         await page.route("**/resources?*", (route) => {
             const params = new URL(route.request().url()).searchParams;
             expect(params.get("kind")).toBe("CASE");
             expect(params.get("excludeStatus")).toBe("ARCHIVED");
             caseSearches.push(params.get("q") ?? "");
-            return route.fulfill({ json: { data: pageData(params.get("q") === "case-b" ? [caseRow] : []) } });
+            return route.fulfill({ json: pageData(params.get("q") === "case-b" ? [caseRow] : []) });
         });
-        await page.route(`**/resources/${existingCase}`, (route) => route.fulfill({ json: { data: caseRow } }));
+        await page.route(`**/resources/${existingCase}`, (route) => route.fulfill({ json: caseRow }));
         await page.route("**/runs?*", (route) => {
             const params = new URL(route.request().url()).searchParams;
             runSearches.push(params.get("q") ?? "");
-            return route.fulfill({ json: { data: pageData(params.get("q") === runId ? [run] : []) } });
+            return route.fulfill({ json: pageData(params.get("q") === runId ? [run] : []) });
         });
-        await page.route(`**/runs/${runId}`, (route) => route.fulfill({ json: { data: run } }));
+        await page.route(`**/runs/${runId}`, (route) => route.fulfill({ json: run }));
         let previewBody: unknown;
         await page.route("**/ai/context", (route) => {
             previewBody = route.request().postDataJSON();
             return route.fulfill({
                 json: {
-                    data: {
-                        contextHash: "synthetic",
-                        context: {
-                            requirement,
-                            examples: Array.from({ length: 60 }, (_, index) => `Example ${index}`),
-                        },
-                        provenance: [{ versionId: datasetVersion, kind: "DATASET" }],
-                        inputTokenBound: 200,
-                        reservedUsd: 0.0003,
+                    contextHash: "synthetic",
+                    context: {
+                        requirement,
+                        examples: Array.from({ length: 60 }, (_, index) => `Example ${index}`),
                     },
+                    provenance: [{ versionId: datasetVersion, kind: "DATASET" }],
+                    inputTokenBound: 200,
+                    reservedUsd: 0.0003,
                 },
             });
         });
@@ -1447,15 +1454,13 @@ for (const [language, theme] of [
             route.fulfill({
                 status: 201,
                 json: {
-                    data: {
-                        id: "44444444-4444-4444-8444-444444444445",
-                        purpose: "CASE_DRAFT",
-                        status: "SUCCEEDED",
-                        resourceId: existingCase,
-                        revision: 2,
-                        original: { document: { title: "Current case" } },
-                        output: { document: { title: "Proposed case" } },
-                    },
+                    id: "44444444-4444-4444-8444-444444444445",
+                    purpose: "CASE_DRAFT",
+                    status: "SUCCEEDED",
+                    resourceId: existingCase,
+                    revision: 2,
+                    original: { document: { title: "Current case" } },
+                    output: { document: { title: "Proposed case" } },
                 },
             }),
         );
@@ -1698,15 +1703,13 @@ test("AI context preview validates references and JSON before sending", async ({
     await consoleFixture(page);
     const providerId = "33333333-3333-4333-8333-333333333333";
     await page.route("**/ai/providers?*", (route) =>
-        route.fulfill({ json: { data: pageData([{ id: providerId, name: "Model", enabled: true }]) } }),
+        route.fulfill({ json: pageData([{ id: providerId, name: "Model", enabled: true }]) }),
     );
     const previews: unknown[] = [];
     await page.route("**/ai/context", (route) => {
         previews.push(route.request().postDataJSON());
         return route.fulfill({
-            json: {
-                data: { contextHash: "synthetic", context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0 },
-            },
+            json: { contextHash: "synthetic", context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0 },
         });
     });
     await page.goto("/ai/generation-analysis");
@@ -1742,12 +1745,10 @@ test("AI context preview validates references and JSON before sending", async ({
     await page.route("**/ai/generations", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    id: "incomplete-generation",
-                    status: "FAILED",
-                    purpose: "CASE_DRAFT",
-                    errorCode: "AI_INCOMPLETE_OUTPUT",
-                },
+                id: "incomplete-generation",
+                status: "FAILED",
+                purpose: "CASE_DRAFT",
+                errorCode: "AI_INCOMPLETE_OUTPUT",
             },
         }),
     );
@@ -1803,18 +1804,12 @@ for (const [language, theme] of [
             costUsd: 0,
             errorCode: "AI_INCOMPLETE_OUTPUT",
         };
-        await page.route("**/ai/generations?*", (route) =>
-            route.fulfill({ json: { data: pageData([generation, incomplete]) } }),
-        );
+        await page.route("**/ai/generations?*", (route) => route.fulfill({ json: pageData([generation, incomplete]) }));
         await page.route("**/ai/generations/usage?*", (route) =>
-            route.fulfill({ json: { data: { period: "ALL", points: [] } } }),
+            route.fulfill({ json: { period: "ALL", points: [] } }),
         );
-        await page.route("**/ai/generations/drawer-generation", (route) =>
-            route.fulfill({ json: { data: generation } }),
-        );
-        await page.route("**/ai/generations/incomplete-generation", (route) =>
-            route.fulfill({ json: { data: incomplete } }),
-        );
+        await page.route("**/ai/generations/drawer-generation", (route) => route.fulfill({ json: generation }));
+        await page.route("**/ai/generations/incomplete-generation", (route) => route.fulfill({ json: incomplete }));
         await page.goto("/ai/history");
         const history = page.getByRole("table", { name: zh ? "调用历史" : "Call history" });
         const trigger = history
@@ -1898,7 +1893,7 @@ for (const [language, theme] of [
         expect(await name.evaluate((input) => input.getBoundingClientRect().top)).toBeGreaterThan(keyBottom);
         await resizeDrawer(drawer, "narrow");
         await expect(drawer).toHaveCSS("width", "375px");
-        await expect(key).toHaveValue("drawer-case");
+        await expect(key).toHaveValue("DRAWER-CASE");
         await expect(drawer.locator(".vq-sheet-resizer")).toBeAttached();
         await drawer.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
         await expect(drawer).toHaveCount(0);
@@ -1955,41 +1950,37 @@ for (const existing of [true, false]) {
         await page.route(`**/resources/${id}`, (route) =>
             route.fulfill({
                 json: {
-                    data: {
-                        id,
-                        workspaceId: workspace.id,
-                        kind: "CASE",
-                        key: document.caseKey,
-                        name: "AI case",
-                        status: "DRAFT",
-                    },
+                    id,
+                    workspaceId: workspace.id,
+                    kind: "CASE",
+                    key: document.caseKey.toUpperCase(),
+                    name: "AI case",
+                    status: "DRAFT",
                 },
             }),
         );
         await page.route(`**/resources/${id}/draft`, (route) =>
             route.fulfill({
                 json: {
-                    data: {
-                        resourceId: id,
-                        revision: saved ? reviewed.revision : 1,
-                        content: saved ? output : { kind: "CASE", document: { ...document, title: "Original title" } },
-                    },
+                    resourceId: id,
+                    revision: saved ? reviewed.revision : 1,
+                    content: saved ? output : { kind: "CASE", document: { ...document, title: "Original title" } },
                 },
             }),
         );
         await page.route("**/ai/generations?*", (route) =>
-            route.fulfill({ json: { data: pageData([saved ? reviewed : generation]) } }),
+            route.fulfill({ json: pageData([saved ? reviewed : generation]) }),
         );
         await page.route("**/ai/generations/usage?*", (route) =>
-            route.fulfill({ json: { data: { period: "ALL", points: [] } } }),
+            route.fulfill({ json: { period: "ALL", points: [] } }),
         );
         await page.route("**/ai/generations/case-review", (route) =>
-            route.fulfill({ json: { data: saved ? reviewed : generation } }),
+            route.fulfill({ json: saved ? reviewed : generation }),
         );
         await page.route("**/ai/generations/case-review/review", async (route) => {
             expect(route.request().postDataJSON()).toEqual({
                 decision: "ACCEPT_DRAFT",
-                ...(existing ? { revision: 1 } : { key: document.caseKey, name: "AI case" }),
+                ...(existing ? { revision: 1 } : { key: document.caseKey.toUpperCase(), name: "AI case" }),
             });
             if (rejectReview) {
                 rejectReview = false;
@@ -1999,7 +1990,7 @@ for (const existing of [true, false]) {
                 });
             }
             saved = true;
-            return route.fulfill({ json: { data: reviewed } });
+            return route.fulfill({ json: reviewed });
         });
         const title = page.getByRole("textbox", { name: "Title", exact: true });
         const trigger = page.getByRole("table", { name: "Call history" }).getByRole("button", { name: "View" });
@@ -2010,21 +2001,19 @@ for (const existing of [true, false]) {
             await trigger.click();
         } else {
             const provider = { id: "33333333-3333-4333-8333-333333333333", name: "Model", enabled: true };
-            await page.route("**/ai/providers?*", (route) => route.fulfill({ json: { data: pageData([provider]) } }));
+            await page.route("**/ai/providers?*", (route) => route.fulfill({ json: pageData([provider]) }));
             await page.route("**/ai/context", (route) =>
                 route.fulfill({
                     json: {
-                        data: {
-                            contextHash: "reviewed",
-                            context: {},
-                            provenance: [],
-                            inputTokenBound: 10,
-                            reservedUsd: 0,
-                        },
+                        contextHash: "reviewed",
+                        context: {},
+                        provenance: [],
+                        inputTokenBound: 10,
+                        reservedUsd: 0,
                     },
                 }),
             );
-            await page.route("**/ai/generations", (route) => route.fulfill({ json: { data: generation } }));
+            await page.route("**/ai/generations", (route) => route.fulfill({ json: generation }));
             await page.goto("/ai/generation-analysis");
             await page.getByRole("textbox", { name: "Requirement / expected-result basis" }).fill("Draft a test case");
             await page.getByRole("button", { name: "Review selected context and estimate" }).click();
@@ -2083,20 +2072,18 @@ test("AI usage and history share period controls while pagination changes only t
         const first = params.get("page") === "1";
         const task = { ...ordinary, id: "task-generation", taskId, purpose: "FAILURE_ANALYSIS" };
         const items = params.get("period") === "24H" ? [task] : first ? [ordinary, task] : [ordinary];
-        return route.fulfill({ json: { data: { ...pageData(items), total: 30, totalPages: 2 } } });
+        return route.fulfill({ json: { ...pageData(items), total: 30, totalPages: 2 } });
     });
     await page.route("**/ai/generations/usage?*", async (route) => {
         const params = new URL(route.request().url()).searchParams;
         usageReads.push(params);
         return route.fulfill({
             json: {
-                data: {
-                    period: params.get("period"),
-                    points: [
-                        { at: "2026-12-05T09:00:00Z", costUsd: 0.051, inputTokens: 160, outputTokens: 42 },
-                        { at: "2026-12-05T10:00:00Z", costUsd: 0.028, inputTokens: 180, outputTokens: 70 },
-                    ],
-                },
+                period: params.get("period"),
+                points: [
+                    { at: "2026-12-05T09:00:00Z", costUsd: 0.051, inputTokens: 160, outputTokens: 42 },
+                    { at: "2026-12-05T10:00:00Z", costUsd: 0.028, inputTokens: 180, outputTokens: 70 },
+                ],
             },
         });
     });
@@ -2155,21 +2142,21 @@ test("execution plan role and variable validation stays in the form", async ({ p
     const runtimeId = "66666666-6666-4666-8666-666666666666";
     await page.route("**/resources?*", (route) => {
         const kind = new URL(route.request().url()).searchParams.get("kind");
-        return route.fulfill({ json: { data: pageData([kind === "SUITE" ? suite : environment]) } });
+        return route.fulfill({ json: pageData([kind === "SUITE" ? suite : environment]) });
     });
     await page.route("**/resource-version-options?*", (route) =>
-        route.fulfill({ json: { data: pageData([{ id: versionId, versionNo: 1 }]) } }),
+        route.fulfill({ json: pageData([{ id: versionId, versionNo: 1 }]) }),
     );
-    await page.route("**/runtimes?*", (route) =>
+    await page.route("**/devices?*", (route) =>
         route.fulfill({
-            json: { data: pageData([{ id: runtimeId, name: "Synthetic device", trustStatus: "MANAGED" }]) },
+            json: pageData([{ runtimeId, name: "Synthetic device", trustStatus: "MANAGED" }]),
         }),
     );
     const writes: unknown[] = [];
     await page.route("**/execution-plans", (route) => {
         if (route.request().method() !== "POST") return route.fallback();
         writes.push(route.request().postDataJSON());
-        return route.fulfill({ json: { data: {} } });
+        return route.fulfill({ json: {} });
     });
     await page.goto("/execution-plans");
     await page.getByRole("button", { name: "Create plan", exact: true }).click();
@@ -2228,7 +2215,7 @@ test("execution plan toolbar sends archive status to the server and pins the act
         const query = new URL(route.request().url()).searchParams;
         received.push(query);
         if (query.has("archived")) await archiveResponse;
-        return route.fulfill({ json: { data: pageData(query.has("archived") ? [] : [plan]) } });
+        return route.fulfill({ json: pageData(query.has("archived") ? [] : [plan]) });
     });
     await page.goto("/execution-plans");
     const sidebar = page.getByRole("button", { name: "Toggle sidebar", exact: true });
@@ -2304,52 +2291,42 @@ for (const language of ["en", "zh"]) {
         const card = { type: "OPEN_WORKSPACE_FORM", workspaceId: workspace.id, capability: "CI_PLAN_TOKENS" };
         let authorizations = 0;
         const filters: (string | null)[] = [];
-        await page.route(`**${api}/agent/settings`, (route) =>
-            route.fulfill({ json: { data: { providerStatus: "READY" } } }),
-        );
+        await page.route(`**${api}/agent/settings`, (route) => route.fulfill({ json: { providerStatus: "READY" } }));
         await page.route(`**${api}/agent/sessions?*`, (route) =>
             route.fulfill({
-                json: {
-                    data: pageData(
-                        new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session],
-                    ),
-                },
+                json: pageData(new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session]),
             }),
         );
-        await page.route(`**${sessionPath}`, (route) => route.fulfill({ json: { data: session } }));
+        await page.route(`**${sessionPath}`, (route) => route.fulfill({ json: session }));
         await page.route(`**${sessionPath}/turns?*`, (route) =>
             route.fulfill({
-                json: {
-                    data: pageData([
-                        {
-                            id: turnId,
-                            createdAt: workspace.createdAt,
-                            text: "CI setup",
-                            reply: "Review the CI configuration.",
-                            status: "COMPLETED",
-                            workspaceForm: card,
-                        },
-                    ]),
-                },
+                json: pageData([
+                    {
+                        id: turnId,
+                        createdAt: workspace.createdAt,
+                        text: "CI setup",
+                        reply: "Review the CI configuration.",
+                        status: "COMPLETED",
+                        workspaceForm: card,
+                    },
+                ]),
             }),
         );
         await page.route(`**${sessionPath}/turns/${turnId}/workspace-form`, (route) => {
             authorizations++;
-            return route.fulfill({ json: { data: card } });
+            return route.fulfill({ json: card });
         });
-        await page.route(`**${api}/execution-plans?*`, (route) => route.fulfill({ json: { data: pageData([plan]) } }));
-        await page.route(`**${api}/service-accounts?*`, (route) =>
-            route.fulfill({ json: { data: pageData([account]) } }),
-        );
+        await page.route(`**${api}/execution-plans?*`, (route) => route.fulfill({ json: pageData([plan]) }));
+        await page.route(`**${api}/service-accounts?*`, (route) => route.fulfill({ json: pageData([account]) }));
         const tokenPath = `${api}/service-accounts/${account.id}/tokens`;
         await page.route(`**${tokenPath}?*`, (route) => {
             filters.push(new URL(route.request().url()).searchParams.get("purpose"));
-            return route.fulfill({ json: { data: pageData() } });
+            return route.fulfill({ json: pageData() });
         });
         await page.route(`**${tokenPath}`, async (route) => {
             expect(await route.request().headerValue("X-VeriQ-Agent-Form")).toBe(turnId);
             expect(route.request().postDataJSON()).toMatchObject({ purpose: "EXECUTION", planIds: [plan.id] });
-            return route.fulfill({ status: 201, json: { data: { id: turnId, token: "synthetic-one-time-token" } } });
+            return route.fulfill({ status: 201, json: { id: turnId, token: "synthetic-one-time-token" } });
         });
 
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -2412,17 +2389,17 @@ test("service token scope has inline validation and purpose stays a server filte
     await consoleFixture(page);
     const account = { id: "33333333-3333-4333-8333-333333333333", name: "Synthetic CI", disabled: false };
     const plan = { id: "44444444-4444-4444-8444-444444444444", name: "Synthetic plan" };
-    await page.route("**/service-accounts?*", (route) => route.fulfill({ json: { data: pageData([account]) } }));
-    await page.route("**/execution-plans?*", (route) => route.fulfill({ json: { data: pageData([plan]) } }));
+    await page.route("**/service-accounts?*", (route) => route.fulfill({ json: pageData([account]) }));
+    await page.route("**/execution-plans?*", (route) => route.fulfill({ json: pageData([plan]) }));
     const tokenFilters: Array<string | null> = [];
     await page.route("**/tokens?*", (route) => {
         tokenFilters.push(new URL(route.request().url()).searchParams.get("purpose"));
-        return route.fulfill({ json: { data: pageData() } });
+        return route.fulfill({ json: pageData() });
     });
     let writes = 0;
     await page.route("**/tokens", (route) => {
         if (route.request().method() === "POST") writes++;
-        return route.fulfill({ json: { data: {} } });
+        return route.fulfill({ json: {} });
     });
 
     await page.goto("/execution-plans");
@@ -2463,15 +2440,12 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
             return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Synthetic conflict" } });
         }
         return route.fulfill({
-            json: { data: { defaultProviderId: null, agentProviderId: null, providerStatus: "UNCONFIGURED" } },
+            json: { defaultProviderId: null, agentProviderId: null, providerStatus: "UNCONFIGURED" },
         });
     });
-    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
-    await page.goto("/account");
-    await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
-    const trigger = page.getByRole("button", { name: "Model settings", exact: true });
-    await trigger.click();
-    const settings = page.getByRole("dialog", { name: "Model settings", exact: true });
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: pageData([model]) }));
+    await page.goto("/workspaces?tab=agent-settings");
+    const settings = page.getByRole("tabpanel", { name: "Agent settings" });
     await settings.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
     await page.getByRole("option", { name: "Example model · model", exact: true }).click();
     await settings.getByRole("button", { name: "Save model settings", exact: true }).click();
@@ -2485,8 +2459,7 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
     await expect(settings.getByRole("combobox", { name: "Workspace default provider", exact: true })).toHaveValue(
         "Example model · model",
     );
-    await page.keyboard.press("Escape");
-    await expect(trigger).toBeFocused();
+    await expect(settings).toBeVisible();
 });
 test("workspace creation waits for a confirmed result and retains a rejected draft", async ({ page }) => {
     await consoleFixture(page);
@@ -2528,7 +2501,7 @@ test("administrator user creation completes in the original waiting dialog", asy
     });
     await page.route("**/api/v1/admin/users", async (route) => {
         await gate;
-        return route.fulfill({ status: 201, json: { data: { ...user, id: "new-user" } } });
+        return route.fulfill({ status: 201, json: { ...user, id: "new-user" } });
     });
     await page.goto("/admin/users");
     const trigger = page.getByRole("button", { name: "Create user", exact: true });
@@ -2567,7 +2540,7 @@ for (const succeeds of [true, false]) {
         });
         await page.route("**/api/v1/workspaces/*/**", async (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (path.endsWith("/report/header")) return route.fulfill({ json: { data: header } });
+            if (path.endsWith("/report/header")) return route.fulfill({ json: header });
             if (path.endsWith("/events/stream"))
                 return route.fulfill({
                     contentType: "text/event-stream",
@@ -2575,47 +2548,43 @@ for (const succeeds of [true, false]) {
                 });
             if (path.endsWith("/report/cases"))
                 return route.fulfill({
-                    json: {
-                        data: pageData([
-                            {
-                                id: "case",
-                                state: "FINISHED",
-                                outcome: "PASSED",
-                                attempts: [
-                                    {
-                                        id: "attempt",
-                                        attemptNo: 1,
-                                        phase: "FINISHED",
-                                        outcome: "PASSED",
-                                        facts: {},
-                                        compensations: [],
-                                    },
-                                ],
-                            },
-                        ]),
-                    },
+                    json: pageData([
+                        {
+                            id: "case",
+                            state: "FINISHED",
+                            outcome: "PASSED",
+                            attempts: [
+                                {
+                                    id: "attempt",
+                                    attemptNo: 1,
+                                    phase: "FINISHED",
+                                    outcome: "PASSED",
+                                    facts: {},
+                                    compensations: [],
+                                },
+                            ],
+                        },
+                    ]),
                 });
             if (path.endsWith("/display"))
                 return route.fulfill({
-                    json: { data: { environment: {}, display: { title: "Example case", caseKey: "case", steps: [] } } },
+                    json: { environment: {}, display: { title: "Example case", caseKey: "case", steps: [] } },
                 });
             if (path.endsWith("/history"))
-                return route.fulfill({ json: { data: { items: [], nextSequence: 0, hasMore: false } } });
+                return route.fulfill({ json: { items: [], nextSequence: 0, hasMore: false } });
             if (path.endsWith("/artifacts"))
                 return route.fulfill({
-                    json: {
-                        data: pageData([
-                            {
-                                id: "artifact",
-                                attemptId: "attempt",
-                                caseExecutionId: "case",
-                                attemptNo: 1,
-                                kind: "LOG",
-                                state: "AVAILABLE",
-                                sizeBytes: 24,
-                            },
-                        ]),
-                    },
+                    json: pageData([
+                        {
+                            id: "artifact",
+                            attemptId: "attempt",
+                            caseExecutionId: "case",
+                            attemptNo: 1,
+                            kind: "LOG",
+                            state: "AVAILABLE",
+                            sizeBytes: 24,
+                        },
+                    ]),
                 });
             if (path.endsWith("/artifacts/artifact")) {
                 await gate;
@@ -2651,9 +2620,7 @@ test("inviting a member keeps one feedback dialog before handing over the privat
         await gate;
         return route.fulfill({
             status: 201,
-            json: {
-                data: { invitationUrl: "https://example.invalid/invite#token=private-fixture", delivery: "SKIPPED" },
-            },
+            json: { invitationUrl: "https://example.invalid/invite#token=private-fixture", delivery: "SKIPPED" },
         });
     });
     await page.goto("/workspaces?tab=members");
@@ -2692,18 +2659,16 @@ test("AI accepted generation remains pending until its confirmed terminal state"
     const gate = new Promise<void>((resolve) => {
         release = resolve;
     });
-    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: pageData([model]) }));
     await page.route("**/ai/context", async (route) =>
         route.fulfill({
-            json: {
-                data: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
-            },
+            json: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
         }),
     );
-    await page.route("**/ai/generations", async (route) => route.fulfill({ json: { data: generation } }));
+    await page.route("**/ai/generations", async (route) => route.fulfill({ json: generation }));
     await page.route("**/ai/generations/generation", async (route) => {
         await gate;
-        return route.fulfill({ json: { data: { ...generation, status: "SUCCEEDED" } } });
+        return route.fulfill({ json: { ...generation, status: "SUCCEEDED" } });
     });
     await page.goto("/ai/generation-analysis");
     await page
@@ -2763,23 +2728,19 @@ test("AI unresolved progress is dismissed when its workspace view leaves", async
     });
     const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
     let historyReads = 0;
-    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: pageData([model]) }));
     await page.route("**/ai/context", async (route) =>
         route.fulfill({
-            json: {
-                data: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
-            },
+            json: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
         }),
     );
     await page.route("**/ai/generations?*", async (route) => {
         historyReads++;
-        return route.fulfill({ json: { data: pageData() } });
+        return route.fulfill({ json: pageData() });
     });
     await page.route("**/ai/generations", async (route) =>
         route.fulfill({
-            json: {
-                data: { id: "generation", purpose: "CASE_DRAFT", status: "RUNNING", createdAt: "2026-01-01T00:00:00Z" },
-            },
+            json: { id: "generation", purpose: "CASE_DRAFT", status: "RUNNING", createdAt: "2026-01-01T00:00:00Z" },
         }),
     );
     await page.goto("/account");

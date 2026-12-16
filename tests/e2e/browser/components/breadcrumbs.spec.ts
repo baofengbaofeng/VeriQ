@@ -45,7 +45,9 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
     await expect(heading).toHaveCSS("clip", "rect(0px, 0px, 0px, 0px)");
     const profile = page.locator(".vq-profile");
     await expect(profile).toBeVisible();
-    const [breadcrumbBox, profileBox] = await Promise.all([breadcrumb.boundingBox(), profile.boundingBox()]);
+    const tabs = page.getByRole("tablist", { name: "Account settings" });
+    await expect(tabs.getByRole("tab")).toHaveText(["Profile", "My skills"]);
+    const [breadcrumbBox, profileBox] = await Promise.all([breadcrumb.boundingBox(), tabs.boundingBox()]);
     if (!breadcrumbBox || !profileBox) throw new Error("Expected visible breadcrumb and profile");
     expect(profileBox.y - breadcrumbBox.y - breadcrumbBox.height).toBeCloseTo(12, 1);
 });

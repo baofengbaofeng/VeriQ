@@ -251,7 +251,7 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
         expect(url.searchParams.get("kind")).toBe("DATASET");
         expect(url.searchParams.get("page")).toBe("1");
         expect(url.searchParams.get("size")).toBe("10");
-        await route.fulfill({ json: { code: "OK", data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+        await route.fulfill({ json: { items: [], page: 1, size: 10, total: 0, totalPages: 0 } });
         completedReads++;
     });
     await page.goto("/tests/interaction-fixture.html?resource-directory");
@@ -557,7 +557,9 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     const workspaceEntry = { id: workspaceId, key: "model-settings", name: "Model settings workspace", role: "OWNER" };
     const providerPages: number[] = [];
     let providerTotal = 102;
+    let cleared = false;
     const responses: Record<string, unknown> = {
+        [workspacePath]: { ...workspaceEntry, workspaceId, createdAt, revision: 1, archived: false },
         "/api/v1/setup": { initialized: true },
         "/api/v1/me": identityFixture(user),
         "/api/v1/workspaces": {
@@ -583,14 +585,15 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         if (url.pathname === settingsPath && request.method() === "GET") {
             return route.fulfill({
                 json: {
-                    defaultProviderId: defaultProvider,
-                    agentProviderId: disabledProvider,
+                    defaultProviderId: cleared ? null : defaultProvider,
+                    agentProviderId: cleared ? null : disabledProvider,
                     resolvedProviderId: null,
-                    providerStatus: "UNAVAILABLE",
+                    providerStatus: cleared ? "UNCONFIGURED" : "UNAVAILABLE",
                 },
             });
         }
         if (url.pathname === settingsPath && request.method() === "PUT") {
+            cleared = true;
             return route.fulfill({
                 json: { ...request.postDataJSON(), resolvedProviderId: null, providerStatus: "UNCONFIGURED" },
             });
@@ -641,6 +644,10 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
                 },
             });
         }
+        if (url.pathname === workspacePath + "/ai/providers/" + disabledProvider)
+            return route.fulfill({
+                json: { id: disabledProvider, name: "Disabled provider", model: "synthetic-model", enabled: false },
+            });
         if (url.pathname === workspacePath + "/ai/providers/" + defaultProvider)
             return route.fulfill({
                 json: { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
@@ -648,12 +655,8 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         const data = responses[url.pathname];
         return data ? route.fulfill({ json: data }) : route.abort();
     });
-    await page.goto("/notifications");
-    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Agent", exact: true });
-    const opener = sheet.getByRole("button", { name: "Model settings", exact: true });
-    await opener.click();
-    const dialog = page.getByRole("dialog", { name: "Model settings", exact: true });
+    await page.goto("/workspaces?tab=agent-settings&workspaceId=" + workspaceId);
+    const dialog = page.locator("form.vq-agent-settings");
     const workspace = dialog.getByRole("combobox", { name: "Workspace default provider", exact: true });
     const conversation = dialog.getByRole("combobox", { name: "Conversation provider", exact: true });
     const descriptions = [
@@ -679,8 +682,11 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         const [fieldBox, hintBox] = await Promise.all([field.boundingBox(), hint.boundingBox()]);
         if (!fieldBox || !hintBox) throw new Error("The provider field and its hint must be visible");
         expect(hintBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
-        const [dialogBox, controlBox] = await Promise.all([dialog.boundingBox(), field.locator("..").boundingBox()]);
-        if (!dialogBox || !controlBox) throw new Error("Model dialog and its provider control must be visible");
+        const [dialogBox, controlBox] = await Promise.all([
+            label.locator("..").boundingBox(),
+            field.locator("..").boundingBox(),
+        ]);
+        if (!dialogBox || !controlBox) throw new Error("Model field and its provider control must be visible");
         expect(controlBox.x - dialogBox.x).toBeCloseTo(
             dialogBox.x + dialogBox.width - controlBox.x - controlBox.width,
             1,
@@ -709,13 +715,10 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     await expect(dialog.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(workspace).toHaveValue("Paged provider · synthetic-model");
-    const dialogLayer = await dialog.evaluate((node) => Number(getComputedStyle(node).zIndex));
     await workspace.click();
     await expect(options.getByRole("option", { name: "Additional provider · synthetic-model" })).toHaveCount(0);
-    // When the menu temporarily disables pointer events on the dialog, the test must still confirm the menu is
-    // actually painted above the dialog and users can see clickable options.
-    const menuLayer = await options.evaluate((node) => Number(getComputedStyle(node.parentElement ?? node).zIndex));
-    expect.soft(menuLayer).toBeGreaterThan(dialogLayer);
+    // The menu must be above the workspace form and receive real pointer events.
+    await options.getByRole("option", { name: "No default provider", exact: true }).click({ trial: true });
     await workspace.fill("Needle");
     await expect(options.getByRole("option", { name: "Needle provider · remote-result", exact: true })).toBeVisible();
     await expect(options.getByRole("option", { name: "Provider 1 · synthetic-model", exact: true })).toHaveCount(0);
@@ -733,7 +736,7 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     await expect(result.getByText("Model settings saved", { exact: true })).toBeVisible();
     await result.getByRole("button", { name: "OK", exact: true }).click();
     providerTotal = 100;
-    await opener.click();
+    await page.reload();
     await expect(workspace).toHaveValue("No default provider");
     await expect(conversation).toHaveValue("Inherit workspace default");
     await workspace.click();
@@ -3962,7 +3965,8 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
     const workspace = (n: number) => ({
-        id: id(1000 + n),
+        workspaceId: id(1000 + n),
+        revision: 1,
         name: `Source ${n}`,
         key: `source-${n}`,
         role: "OWNER",
@@ -3973,7 +3977,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
         resourceId: id(3000 + n),
         versionId: id(2000 + n),
         name: `Dataset ${n}`,
-        key: `dataset-${n}`,
+        key: `DATASET-${n}`,
         versionNo: n,
     });
     const spaces = Array.from({ length: 101 }, (_, n) => workspace(n + 1));
@@ -4002,7 +4006,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
             return list(spaces, "spaces");
         }
         if (u.pathname.endsWith("/resources/dataset-copies")) return list(versions, "versions");
-        const detail = spaces.find((row) => u.pathname === `/api/v1/workspaces/${row.id}`);
+        const detail = spaces.find((row) => u.pathname === `/api/v1/workspaces/${row.workspaceId}`);
         if (detail) return send(detail);
         const selected = versions.find((row) => u.pathname.endsWith(`/resource-version-options/${row.versionId}`));
         if (selected)
@@ -4040,15 +4044,15 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
     await expect(source).toHaveValue("Source 101");
     await expect(source).toHaveAccessibleDescription(/workspace where.*published/i);
     await published.click();
-    await expect(page.getByRole("option", { name: "Dataset 100 · dataset-100 · v100", exact: true })).toBeAttached();
+    await expect(page.getByRole("option", { name: "Dataset 100 · DATASET-100 · v100", exact: true })).toBeAttached();
     await dialog.getByRole("button", { name: "Load more", exact: true }).click();
-    await expect(page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true })).toBeAttached();
+    await expect(page.getByRole("option", { name: "Dataset 101 · DATASET-101 · v101", exact: true })).toBeAttached();
     await dialog.getByRole("button", { name: "Load less", exact: true }).click();
-    await expect(page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Dataset 101 · DATASET-101 · v101", exact: true })).toHaveCount(0);
     await published.fill("Dataset 101");
     await expect(page.getByRole("option")).toHaveCount(1);
-    await page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true }).click();
-    await expect(published).toHaveValue("Dataset 101 · dataset-101 · v101");
+    await page.getByRole("option", { name: "Dataset 101 · DATASET-101 · v101", exact: true }).click();
+    await expect(published).toHaveValue("Dataset 101 · DATASET-101 · v101");
     await published.click();
     await published.press("Escape");
     await expect(dialog).toBeVisible();
@@ -4063,7 +4067,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
                 read.type === "versions" &&
                 read.q === "Dataset 101" &&
                 read.page === 1 &&
-                read.source === workspace(101).id,
+                read.source === workspace(101).workspaceId,
         ),
     ).toBe(true);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -4141,20 +4145,20 @@ test("version comparison reads only selected bodies and the selected version fil
     await expect(page.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
         `v4 · ${requirePresent(versionIds[3]).slice(-12)}`,
     );
-    const sourceTab = page.getByRole("tab", { name: "Actual generated TypeScript (read only)", exact: true });
+    const sourceTab = page.getByRole("tab", { name: "Actual generated JavaScript (read only)", exact: true });
     await sourceTab.click();
     const filesTable = page.getByRole("table", { name: "Retained file", exact: true });
     await expect(filesTable.getByRole("cell", { name: "case1.ts", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Retained file", exact: true })).toHaveCount(0);
     expect([...sourceReads]).toEqual([]);
     await expect(page.getByText("descriptor SHA-256:", { exact: false })).toHaveCount(0);
-    await expect(page.getByLabel("Generated TypeScript read only", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Generated JavaScript read only", { exact: true })).toHaveCount(0);
     const viewSource = filesTable.getByRole("button", { name: "View source", exact: true });
     await viewSource.click();
     const sourceSheet = page.getByRole("dialog", { name: "View source", exact: true });
     await expect(sourceSheet).toBeVisible();
     await expect.poll(() => [...sourceReads]).toEqual(["case1.ts"]);
-    await expect(sourceSheet.getByLabel("Generated TypeScript read only", { exact: true })).toBeVisible();
+    await expect(sourceSheet.getByLabel("Generated JavaScript read only", { exact: true })).toBeVisible();
     const sheetBounds = await sourceSheet.boundingBox();
     expect(requirePresent(sheetBounds).width).toBe(375);
     expect(Math.abs(requirePresent(sheetBounds).x + requirePresent(sheetBounds).width - 1280)).toBeLessThan(1);
@@ -4647,7 +4651,8 @@ test("plan dialog fills full-width fields and both columns symmetrically", async
             "/api/v1/workspaces": {
                 items: [
                     {
-                        id,
+                        workspaceId: id,
+                        revision: 1,
                         key: "layout",
                         name: "Layout workspace",
                         role: "OWNER",
@@ -4698,21 +4703,19 @@ test.describe("element catalog upgrade", () => {
                 json:
                     status === 200
                         ? {
-                              data: {
-                                  items: [
-                                      {
-                                          id: "catalog",
-                                          key: "secret",
-                                          name: "Private catalog",
-                                          kind: "ELEMENT_CATALOG",
-                                          status: "DRAFT",
-                                      },
-                                  ],
-                                  total: 1,
-                                  totalPages: 1,
-                                  page: 1,
-                                  size: 25,
-                              },
+                              items: [
+                                  {
+                                      id: "catalog",
+                                      key: "secret",
+                                      name: "Private catalog",
+                                      kind: "ELEMENT_CATALOG",
+                                      status: "DRAFT",
+                                  },
+                              ],
+                              total: 1,
+                              totalPages: 1,
+                              page: 1,
+                              size: 10,
                           }
                         : { code: status === 403 ? "FORBIDDEN" : "UNAVAILABLE", message: "Read rejected" },
             });
@@ -5262,22 +5265,19 @@ test.describe("element catalog upgrade", () => {
             queries.push(url.searchParams);
             await route.fulfill({
                 json: {
-                    code: "OK",
-                    data: {
-                        items: [
-                            {
-                                id: "catalog",
-                                key: "checkout",
-                                name: "Checkout catalog",
-                                kind: "ELEMENT_CATALOG",
-                                status: "DRAFT",
-                            },
-                        ],
-                        total: 26,
-                        totalPages: Math.ceil(26 / Number(url.searchParams.get("size"))),
-                        page: Number(url.searchParams.get("page")),
-                        size: Number(url.searchParams.get("size")),
-                    },
+                    items: [
+                        {
+                            id: "catalog",
+                            key: "checkout",
+                            name: "Checkout catalog",
+                            kind: "ELEMENT_CATALOG",
+                            status: "DRAFT",
+                        },
+                    ],
+                    total: 26,
+                    totalPages: Math.ceil(26 / Number(url.searchParams.get("size"))),
+                    page: Number(url.searchParams.get("page")),
+                    size: Number(url.searchParams.get("size")),
                 },
             });
         });
@@ -5674,7 +5674,7 @@ test.describe("element catalog upgrade", () => {
                 createdAt: stamp,
             };
             const workspace = {
-                id: ws,
+                workspaceId: ws,
                 name: "Catalog workspace",
                 key: "catalog-workspace",
                 role: "OWNER",
@@ -5691,7 +5691,7 @@ test.describe("element catalog upgrade", () => {
             const resource = {
                 id,
                 workspaceId: ws,
-                key: "checkout.catalog",
+                key: "CHECKOUT.CATALOG",
                 name: "Checkout catalog",
                 kind: "ELEMENT_CATALOG",
                 status: "DRAFT",
@@ -5703,13 +5703,13 @@ test.describe("element catalog upgrade", () => {
                 "/api/v1/setup": { initialized: true },
                 "/api/v1/me": identityFixture(user),
                 "/api/v1/workspaces": {
-                    items: [{ ...workspace, workspaceId: workspace.id }],
+                    items: [workspace],
                     page: 1,
                     size: 25,
                     total: 1,
                     totalPages: 1,
                 },
-                [base]: { ...workspace, workspaceId: workspace.id },
+                [base]: workspace,
                 "/api/v1/notifications": { items: [], unreadCount: 0 },
                 [base + "/resources/" + id]: resource,
                 [base + "/resources/" + id + "/draft"]: {
@@ -5816,7 +5816,7 @@ test.describe("element catalog upgrade", () => {
                 .fill(resource.name);
             await creation
                 .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })
-                .fill(resource.key);
+                .fill(resource.key.toLowerCase());
             await creation
                 .getByRole("button", { name: language === "en" ? "Create resource" : "创建资源", exact: true })
                 .click();

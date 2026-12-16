@@ -30,7 +30,7 @@ async function call(path, body, expected, token) {
 const login = await call("login", { email: "admin@example.test", password: VERIQ_ADMIN_PASSWORD }, 200);
 const prefix = "workspaces/" + login.workspaces[0].workspaceId + "/assets/";
 const asset = (op, data, status = 200) => call(prefix + op, data, status, login.token);
-const key = randomUUID();
+const key = "DATA_" + randomUUID().toUpperCase();
 const request = { key, title: key, expectedRevision: 0, source: "orders" };
 await asset("import-dataset", { ...request, source: "foreign" }, 404);
 await asset("import-dataset", { ...request, url: "http://invalid.invalid" }, 400);

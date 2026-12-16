@@ -480,7 +480,7 @@ test("execution environments link to Workspace authentication and credentials", 
     expect(identityRequests).toEqual([]);
     await page.getByRole("link", { name: "Environments", exact: true }).click();
     const details = page.getByRole("link", {
-        name: "Manage Identity environment (identity-environment)",
+        name: "Manage Identity environment (IDENTITY-ENVIRONMENT)",
         exact: true,
     });
     await expect(details).toHaveAttribute("href", detailPath);
@@ -654,6 +654,7 @@ test("workspace settings tabs isolate member management and provider configurati
         "Members",
         "Authentication and credentials",
         "AI providers",
+        "Agent settings",
         "Role permissions",
         "Evidence sources",
     ]);

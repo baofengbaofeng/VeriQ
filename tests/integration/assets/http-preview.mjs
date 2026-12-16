@@ -138,7 +138,7 @@ try {
         admin,
         prefix + "resources",
         token,
-        { kind: "DATASET", key: "http_test", name: "Test", content: { kind: "DATASET", document } },
+        { kind: "DATASET", key: "HTTP_TEST", name: "Test", content: { kind: "DATASET", document } },
         201,
     );
     const path = prefix + "resources/" + resource.id + "/http-preview";

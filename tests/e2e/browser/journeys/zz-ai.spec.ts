@@ -1,3 +1,4 @@
+import { trustLocalModel } from "../support/model-endpoint";
 import { workspacePage, workspaceDirectory, createWorkspace } from "../support/control-session";
 import { installed, signInAdministrator } from "../support/install-console";
 import { test } from "../support/editor-fixture";
@@ -83,7 +84,10 @@ test.beforeAll(async () => {
         for await (const chunk of req) raw += chunk;
         calls++;
         const body = JSON.parse(raw);
-        const context = JSON.parse(body.messages[1].content).context;
+        const prompt = body.messages[0].content;
+        const context = prompt.startsWith("Connection test")
+            ? { purpose: "CONNECTION_TEST" }
+            : JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
         modelContexts.push(context);
         if (hold)
             await new Promise<void>((resolve) => {
@@ -98,7 +102,7 @@ test.beforeAll(async () => {
                       kind: "CASE",
                       document: {
                           schemaVersion: "1.0",
-                          caseKey: "ai-case",
+                          caseKey: context.candidate?.document.caseKey ?? "AI-CASE",
                           title: "Requirement-backed draft",
                           kind: "READ",
                           roleKey: "reader",
@@ -136,7 +140,8 @@ test.afterAll(async () => {
 });
 
 test("workspace AI provider connection results are acknowledged and retained in history", async ({ page }) => {
-    await editorScope(page, `settings-model-${randomUUID()}`);
+    const modelScope = await editorScope(page, `settings-model-${randomUUID()}`);
+    trustLocalModel(modelScope.workspaceId);
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await page.getByRole("tab", { name: "AI providers", exact: true }).click();
     const directory = page.getByRole("tabpanel", { name: "AI providers" });
@@ -173,6 +178,7 @@ test("workspace AI provider connection results are acknowledged and retained in 
 test("real UI config, paid-call preview, review, genuine compiler, cancel and scoped history", async ({ page }) => {
     test.setTimeout(180000);
     const scope = await editorScope(page, `ai-full-${randomUUID()}`);
+    trustLocalModel(scope.workspaceId);
     const compiler = await managedCompiler(page, scope);
     try {
         await createResource(page, "ELEMENT_CATALOG", "catalog");
@@ -215,7 +221,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await page.getByRole("button", { name: "Review selected context and estimate" }).click();
         await acknowledgeOperation(page, "Context preview is ready for review");
         await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toContainText(
-            "[REDACTED]",
+            "[WITHHELD]",
         );
         await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).not.toContainText(
             "do-not-send",
@@ -223,9 +229,11 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         expect(calls).toBe(prior);
         await page.getByRole("button", { name: "Generate with reviewed context" }).click();
         await expect(page.getByRole("dialog", { name: "Proposed output · Completed" })).toBeVisible();
-        await expect(
-            page.getByRole("heading", { name: "Proposed output", level: 4 }).locator("..").locator(".view-lines"),
-        ).toContainText("Requirement-backed draft");
+        const proposal = page.getByRole("heading", { name: "Proposed output", level: 4 }).locator("..");
+        // Monaco virtualizes lines. Move to the end of the proposed JSON to read the title.
+        await proposal.getByRole("textbox").focus();
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+        await expect(proposal.locator(".view-lines")).toContainText(/Requirement-backed\s+draft/);
         const cases = `/api/v1/workspaces/${scope.workspaceId}/resources?kind=CASE`;
         const caseList = await page.request.get(cases);
         expect((await caseList.json()).items).toHaveLength(0);
@@ -330,6 +338,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
 test("fix1 existing CASE review increments only its draft and rejects a stale revision", async ({ page }) => {
     test.setTimeout(120000);
     const scope = await editorScope(page, `ai-existing-fix1-${randomUUID()}`);
+    trustLocalModel(scope.workspaceId);
     const compiler = await managedCompiler(page, scope);
     const base = "/api/v1/workspaces/" + scope.workspaceId;
     try {
@@ -340,7 +349,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             kind: "CASE",
             document: {
                 schemaVersion: "1.0",
-                caseKey: "existing-case",
+                caseKey: "EXISTING-CASE",
                 title: "Original human draft",
                 kind: "READ",
                 roleKey: "reader",
@@ -352,7 +361,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             headers: scope.headers,
             data: {
                 kind: "CASE",
-                key: "existing-case",
+                key: "EXISTING-CASE",
                 name: "Existing CASE",
                 content: original,
             },
@@ -440,8 +449,8 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
         await page.getByRole("button", { name: "Accept as DRAFT" }).click();
         const rejected = await stale;
         expect(rejected.status(), await rejected.text()).toBe(409);
-        expect((await rejected.json()).code).toBe("STALE_REVISION");
-        await acknowledgeOperation(page, "Draft revision changed", "failed");
+        expect((await rejected.json()).code).toBe("REVISION_CONFLICT");
+        await acknowledgeOperation(page, "The content has changed", "failed");
         expect(rejected.request().postDataJSON()).toEqual({
             decision: "ACCEPT_DRAFT",
             revision: 2,
@@ -494,6 +503,7 @@ async function aiEffectScope(page: Page) {
  * Provider state rather than the browser's default option.
  */
 async function aiEffectProvider(page: Page, headers: Record<string, string>, workspaceId: string, budget: number) {
+    trustLocalModel(workspaceId);
     const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
         headers,
         data: {
@@ -661,7 +671,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         await expect(page.getByRole("combobox", { name: "Provider" })).toBeDisabled();
         await expect(page.getByRole("combobox", { name: "Provider" })).toContainText("—");
         await expect(
-            page.getByText("No providers configured. Add your own provider to generate drafts.", { exact: true }),
+            page.getByText("Choose an enabled provider to review context and generate output.", { exact: true }),
         ).toBeVisible();
     }
     await aiEffectWorkspaces(page, await firstPage, [scope.alpha, scope.beta]);
@@ -753,6 +763,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
     await invalidated();
     await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Case draft");
+    await page.getByLabel("Requirement / expected-result basis").fill("REQ-EFFECTS: reject empty passwords.");
     await preview();
     // A change followed by a restore still requires fresh review. Typing a search alone leaves the model input intact.
     const requirement = page.getByRole("textbox", { name: "Requirement / expected-result basis" });

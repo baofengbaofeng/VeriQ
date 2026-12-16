@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 if (import.meta.main) {
-    const [dir, workspaceId] = process.argv.slice(2);
+    const [directory, workspaceId] = process.argv.slice(2);
+    const dir = realpathSync(directory);
     assert.match(workspaceId, /^[a-f0-9-]{36}$/);
     const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
     git("init", "-q");

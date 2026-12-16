@@ -84,9 +84,10 @@ test("resource creation reports confirmed outcomes and keeps rejected inputs", a
     await submit.click();
     const rejected = await second;
     expect(rejected.status(), await rejected.text()).toBe(409);
-    await acknowledgeOperation(page, (await rejected.json()).code, "failed");
+    expect((await rejected.json()).code).toBe("STATE_CONFLICT");
+    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(createDialog).toBeVisible();
-    await expect(key).toHaveValue("unique_resource_key");
+    await expect(key).toHaveValue("UNIQUE_RESOURCE_KEY");
     await expect(name).toHaveValue("A different resource name");
     await expect(page.getByRole("heading", { name: "A different resource name", exact: true, level: 1 })).toHaveCount(
         0,
@@ -110,8 +111,32 @@ test("resource success acknowledgement respects an archived workspace", async ({
     await form.getByRole("button", { name: "Create resource", exact: true }).click();
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     await expect(result).toContainText("Resource created");
-    const archived = await page.request.delete(`/api/v1/workspaces/${workspaceId}`, { headers });
+    const endpoint = "/api/v1/workspaces/" + workspaceId;
+    for (const [data, status] of [
+        [{}, 422],
+        [{ expectedRevision: 1, unknown: true }, 422],
+        [{ expectedRevision: 0 }, 422],
+        [{ expectedRevision: 2 }, 409],
+    ] as const) {
+        const denied = await page.request.delete(endpoint, { headers, data });
+        expect(denied.status()).toBe(status);
+    }
+    expect(await (await page.request.get(endpoint, { headers })).json()).toMatchObject({
+        revision: 1,
+        archived: false,
+    });
+    const archived = await page.request.delete(endpoint, { headers, data: { expectedRevision: 1 } });
     expect(archived.ok(), await archived.text()).toBe(true);
+    const denied = await page.request.patch(endpoint, {
+        headers,
+        data: { name: "forbidden", requestId: randomUUID(), expectedRevision: 2 },
+    });
+    expect(denied.status()).toBe(403);
+    expect(await (await page.request.get(endpoint, { headers })).json()).toMatchObject({
+        revision: 2,
+        archived: true,
+        permissions: ["view"],
+    });
     const refreshed = page.waitForResponse(
         (r) => new URL(r.url()).pathname === "/api/v1/workspaces" && r.request().method() === "GET",
     );
@@ -134,7 +159,7 @@ test("resource settings report rename, archive, and restore after writes", async
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `resource-settings-feedback-${randomUUID()}`);
     const base = `/api/v1/workspaces/${workspaceId}/resources`;
-    const key = "resource_settings";
+    const key = "RESOURCE_SETTINGS";
     const name = "Resource settings dataset";
     const created = await page.request.post(base, {
         headers,
@@ -198,14 +223,14 @@ test("resource save shows results and preserves recovery for a stale revision", 
     };
     const created = await page.request.post(base, {
         headers,
-        data: { kind: "DATASET", name: "Feedback dataset", key: "feedback_dataset", content },
+        data: { kind: "DATASET", name: "Feedback dataset", key: "FEEDBACK_DATASET", content },
     });
     expect(created.status(), await created.text()).toBe(201);
     const { id } = await created.json();
     const path = `${base}/${id}/draft`;
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Feedback dataset (feedback_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Feedback dataset (FEEDBACK_DATASET)" }).click();
     const editor = page.getByRole("main");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
     await label.fill("Edited locally");
@@ -229,7 +254,7 @@ test("resource save shows results and preserves recovery for a stale revision", 
     await editor.getByRole("button", { name: "Save draft", exact: true }).click();
     expect((await stale).status()).toBe(409);
     const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
-    await expect(failure).toContainText("STALE_REVISION");
+    await expect(failure).toContainText("Reload the latest revision");
     await failure.getByRole("button", { name: "OK", exact: true }).click();
     await expect(editor.getByRole("button", { name: "Reload remote draft" })).toBeVisible();
     await expect(label).toHaveValue("Keep this local change");
@@ -244,7 +269,7 @@ test("a transient draft reload failure keeps edits made after saving", async ({ 
     const { workspaceId, headers } = await editorScope(page, `draft-reload-error-${randomUUID()}`);
     const base = `/api/v1/workspaces/${workspaceId}/resources`;
     const name = "Draft reload dataset";
-    const key = "draft_reload_dataset";
+    const key = "DRAFT_RELOAD_DATASET";
     const created = await page.request.post(base, {
         headers,
         data: {
@@ -311,7 +336,7 @@ test("filtered dataset row edits retain their original draft positions", async (
         data: {
             kind: "DATASET",
             name: "Filterable dataset",
-            key: "filterable_dataset",
+            key: "FILTERABLE_DATASET",
             content: {
                 kind: "DATASET",
                 document: {
@@ -327,7 +352,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     const { id } = await created.json();
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Filterable dataset (filterable_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Filterable dataset (FILTERABLE_DATASET)" }).click();
     const editor = page.getByRole("main");
     const search = editor.getByRole("searchbox", { name: "Search row keys", exact: true });
     const secondPage = page.waitForResponse((response) => {
@@ -436,7 +461,7 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
         data: {
             kind: "DATASET",
             name: "Aligned dataset",
-            key: "aligned_dataset",
+            key: "ALIGNED_DATASET",
             content: {
                 kind: "DATASET",
                 document: { schemaVersion: "2.0", shape: "TREE", fields, source: { kind: "STATIC", rows } },
@@ -447,7 +472,7 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     const { id } = await created.json();
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Aligned dataset (aligned_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Aligned dataset (ALIGNED_DATASET)" }).click();
     const editor = page.getByRole("main");
     const fieldsTable = editor.getByRole("group", { name: "Dataset fields", exact: true });
     const records = editor.getByRole("table", { name: "Dataset rows", exact: true });
@@ -513,7 +538,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
         data: {
             kind: "DATASET",
             name: "Tab state dataset",
-            key: "tab_state_dataset",
+            key: "TAB_STATE_DATASET",
             content: {
                 kind: "DATASET",
                 document: {
@@ -528,7 +553,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Tab state dataset (tab_state_dataset)" }).click();
+    await page.getByRole("link", { name: "Manage Tab state dataset (TAB_STATE_DATASET)" }).click();
     const editor = page.getByRole("main");
     const sections = editor.getByRole("tablist", { name: "Dataset editor", exact: true });
     const visual = sections.getByRole("tab", { name: "Data (Form)", exact: true });
@@ -749,9 +774,8 @@ test("provider save and Agent model settings show completed write results", asyn
     await page.keyboard.press("Escape");
     await expect(panel.getByRole("cell", { name: "Feedback provider", exact: true })).toBeVisible();
 
-    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    await page.getByRole("button", { name: "Model settings", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "Model settings", exact: true });
+    await page.getByRole("tab", { name: "Agent settings", exact: true }).click();
+    const settings = page.getByRole("tabpanel", { name: "Agent settings", exact: true });
     const { id } = await provider.json();
     await settings.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
     await page.getByRole("option", { name: "Feedback provider · test-model", exact: true }).click();
@@ -764,7 +788,7 @@ test("provider save and Agent model settings show completed write results", asyn
     expect(savedSettings.request().postDataJSON()).toEqual({ defaultProviderId: id, agentProviderId: null });
     await expect(success.getByText("Model settings saved", { exact: true })).toBeVisible();
     await success.getByRole("button", { name: "OK", exact: true }).click();
-    await expect(settings).toHaveCount(0);
+    await expect(settings).toBeVisible();
 });
 
 /**

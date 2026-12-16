@@ -26,7 +26,7 @@ const session = await call(a, "login", null, {
 const { token } = session,
     ws = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "Drafts " + randomUUID() })).workspaceId,
     root = "workspaces/" + ws + "/resources";
-const key = "demo_" + randomUUID(),
+const key = "DEMO_" + randomUUID().toUpperCase(),
     kind = "CASE";
 const content = {
     kind,
@@ -46,6 +46,7 @@ assert.equal((await list()).total, 0);
 for (const changes of [
     { name: " " },
     { key: " bad" },
+    { key: "lower_case", content: { ...content, document: { ...content.document, caseKey: "lower_case" } } },
     { kind: "SUITE" },
     { status: "PUBLISHED" },
     { clientDraftId: "bad" },
@@ -175,7 +176,7 @@ const documentSamples = {
 };
 for (const [kind, model] of Object.entries(documentSamples)) {
     const content = { kind, document: { schemaVersion: "1.0", ...model } };
-    const data = { content, kind, key: "example_" + randomUUID(), name: kind };
+    const data = { content, kind, key: "EXAMPLE_" + randomUUID().toUpperCase(), name: kind };
     const resource = await call(a, root, token, data, 201);
     assert.equal(resource.kind, kind);
     const stored = await call(b, root + "/" + resource.id + "/draft", token);
@@ -198,7 +199,12 @@ const catalog = await call(
     a,
     root,
     token,
-    { kind: "ELEMENT_CATALOG", name: "First catalog", key: "elements_" + randomUUID(), content: catalogContent },
+    {
+        kind: "ELEMENT_CATALOG",
+        name: "First catalog",
+        key: "ELEMENTS_" + randomUUID().toUpperCase(),
+        content: catalogContent,
+    },
     201,
 );
 const catalogPath = root + "/" + catalog.id;
@@ -252,7 +258,11 @@ assert.deepEqual(firstVersion.content, catalogContent);
 const options = await call(b, base + "/resource-version-options?kind=ELEMENT_CATALOG", token);
 assert.equal(options.total, 1);
 assert.equal(options.items[0].id, firstVersion.id);
-assert.deepEqual(await call(a, base + "/resource-version-options/" + firstVersion.id, token), options.items[0]);
+assert.equal(Object.hasOwn(options.items[0], "content"), false);
+assert.deepEqual(await call(a, base + "/resource-version-options/" + firstVersion.id, token), {
+    ...options.items[0],
+    content: catalogContent,
+});
 const proposed = {
     kind,
     document: {
@@ -397,7 +407,7 @@ assert.equal(
 );
 assert.equal((await call(a, adapterPath + "?kind=HTTP_SESSION", token)).total, 0);
 assert.deepEqual((await call(a, adapterPath + "?revoked=false&kind=HTTP_BEARER&size=1", token)).items, [identity]);
-const environment = { kind: "ENVIRONMENT", name: "QA environment", key: "qa_" + randomUUID() };
+const environment = { kind: "ENVIRONMENT", name: "QA environment", key: "QA_" + randomUUID().toUpperCase() };
 const role = {
     roleKey: "reader",
     authAdapterVersionId: identity.versionId,
@@ -468,7 +478,7 @@ const request = {
     matrix: [{ environmentVersionId: environmentVersion.id, identity: "employee" }],
 };
 const publishDocument = async (kind, document) => {
-    const key = kind + "_" + randomUUID();
+    const key = kind + "_" + randomUUID().toUpperCase();
     const content = {
         kind,
         document: { schemaVersion: "1.0", ...document, ...(kind === "CASE" ? { caseKey: key } : {}) },
@@ -495,7 +505,7 @@ const suite = await publishDocument("SUITE", {
         { versionId: withSetup.id },
     ],
 });
-const trialKey = "trial_" + randomUUID();
+const trialKey = "TRIAL_" + randomUUID().toUpperCase();
 const trialContent = { kind, document: { ...proposed.document, caseKey: trialKey, datasetVersionId: table.id } };
 const trialCase = await call(
     a,

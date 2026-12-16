@@ -182,6 +182,8 @@ test("resources restore workspace focus on selection and retain unsaved values a
         const name = form.getByLabel("Name", { exact: true });
         const format = form.getByRole("combobox", { name: "Dataset format", exact: true });
         await selectResourceOption(format, "Static tree");
+        // Wait for the select portal to return focus before testing focus across the held refresh.
+        await expect(format).toBeFocused();
         await key.fill("unsaved_beta");
         await name.fill("Unsaved Beta resource");
         await expect(name).toBeFocused();
@@ -190,13 +192,20 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await finished;
         const refreshedPage = await refreshed;
         await refreshedPage.finished();
-        expect(workspacePage(await refreshedPage.json()).items).toContainEqual(
+        expect(workspacePage(await refreshedPage.json()).page).toBe(Number(loaded.searchParams.get("page")));
+        // The held directory can be a different page than Beta. Verify its
+        // authoritative label with a scoped server search, then check the live picker.
+        const exact = await page.request.get("/api/v1/workspaces", {
+            params: { q: "Resource Beta refreshed", page: 1, size: 100 },
+        });
+        expect(exact.status()).toBe(200);
+        expect(workspacePage(await exact.json()).items).toContainEqual(
             expect.objectContaining({ workspaceId: beta, name: "Resource Beta refreshed" }),
         );
         await expect(selector).toHaveValue("Resource Beta refreshed");
         await expect(selector).toHaveAttribute("data-workspace-id", beta);
         await expect(format).toContainText("Static tree");
-        await expect(key).toHaveValue("unsaved_beta");
+        await expect(key).toHaveValue("UNSAVED_BETA");
         await expect(name).toHaveValue("Unsaved Beta resource");
         await expect(name).toBeFocused();
         expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${beta}/resources`)).toBe(true);

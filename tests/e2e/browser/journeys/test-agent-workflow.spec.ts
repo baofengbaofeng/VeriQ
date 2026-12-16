@@ -1,3 +1,4 @@
+import { trustLocalModel } from "../support/model-endpoint";
 /**
  * Use attachments, titles, and resource confirmations from a real browser; only the provider is replaced
  * with a local protocol service, and all business state is saved by the control service.
@@ -18,14 +19,13 @@ type ModelRequest = {
 };
 
 /**
- * Use real tool deltas in the official compatible protocol; the control service appends tool results to the
- * next request before returning the final chat text.
+ * The provider returns a reviewable draft. Only the authorized confirmation can write it.
  */
 async function startModel(port: number) {
     const requests: ModelRequest[] = [];
     const dataset = {
         kind: "DATASET",
-        key: "agent-checkout",
+        key: "AGENT-CHECKOUT",
         name: "Checkout data",
         content: {
             kind: "DATASET",
@@ -40,19 +40,11 @@ async function startModel(port: number) {
     const replies = [
         { content: "I received the requirements and image." },
         {
-            tool_calls: [
-                {
-                    index: 0,
-                    id: "fixture_resource_draft",
-                    type: "function",
-                    function: {
-                        name: "prepare_resource_draft_v1",
-                        arguments: JSON.stringify({ proposal: { type: "SAVE_RESOURCE_DRAFT", resource: dataset } }),
-                    },
-                },
-            ],
+            content: JSON.stringify({
+                reply: "The checkout dataset is ready to review.",
+                proposal: { type: "SAVE_RESOURCE_DRAFT", resource: dataset },
+            }),
         },
-        { content: "The checkout dataset is ready to review." },
         { content: "Billing is a separate test topic." },
     ];
     const server = createServer(async (request, response) => {
@@ -61,20 +53,20 @@ async function startModel(port: number) {
         const body = JSON.parse(Buffer.concat(buffers).toString()) as ModelRequest;
         const delta = replies[requests.length];
         requests.push(body);
-        if (!body.stream || !delta) {
+        if (body.stream || !delta) {
             response.writeHead(500).end();
             return;
         }
-        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        response.writeHead(200, { "Content-Type": "application/json" });
         const output = {
             id: "agent_workflow_fixture",
-            object: "chat.completion.chunk",
+            object: "chat.completion",
             created: 0,
             model: "workflow-emulator",
-            choices: [{ index: 0, delta, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }],
+            choices: [{ index: 0, message: { role: "assistant", ...delta }, finish_reason: "stop" }],
             usage: { prompt_tokens: 60, completion_tokens: 40, total_tokens: 100 },
         };
-        response.end(`data: ${JSON.stringify(output)}\n\ndata: [DONE]\n\n`);
+        response.end(JSON.stringify(output));
     });
     await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
@@ -89,8 +81,9 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
     const { server, requests } = await startModel(port);
     try {
         await installed(page, baseURL);
-        const { workspaceId, headers } = await editorScope(page, "agent-workflow");
+        const { workspaceId, headers } = await editorScope(page, "agent-workflow-" + crypto.randomUUID());
         const base = `/api/v1/workspaces/${workspaceId}`;
+        trustLocalModel(workspaceId);
         const provider = await page.request.post(`${base}/ai/providers`, {
             headers,
             data: {
@@ -139,20 +132,46 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         const acceptedTurn = await turnResponse;
         expect(acceptedTurn.status()).toBe(200);
         await expect(page.getByText("I received the requirements and image.")).toBeVisible();
-        const uploaded = requests[0].messages[1].content;
+        const uploaded = requests[0].messages[0].content;
         expect(uploaded).toEqual([
             { type: "text", text: expect.stringContaining(notes) },
-            { type: "image_url", image_url: { url: `data:image/png;base64,${png}`, detail: "low" } },
+            { type: "image_url", image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } },
         ]);
+        // Images are re-encoded to strip metadata. Compare the actual pixels.
+        const urls = [
+            "data:image/png;base64," + png,
+            (uploaded as [unknown, { image_url: { url: string } }])[1].image_url.url,
+        ];
+        const pixels = await page.evaluate(
+            async (urls) =>
+                Promise.all(
+                    urls.map(async (src) => {
+                        const image = new Image();
+                        image.src = src;
+                        await image.decode();
+                        const canvas = document.createElement("canvas");
+                        canvas.width = image.naturalWidth;
+                        canvas.height = image.naturalHeight;
+                        const context = canvas.getContext("2d")!;
+                        context.drawImage(image, 0, 0);
+                        return [
+                            canvas.width,
+                            canvas.height,
+                            ...context.getImageData(0, 0, canvas.width, canvas.height).data,
+                        ];
+                    }),
+                ),
+            urls,
+        );
+        expect(pixels[1]).toEqual(pixels[0]);
         await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText("diagram.png");
 
         const message = page.getByLabel("Message", { exact: true });
         await message.fill("Configure checkout dataset");
         await send.click();
         await expect(page.getByText("The checkout dataset is ready to review.")).toBeVisible();
-        await expect(page.getByRole("list", { name: "Tool activity" })).toContainText("Succeeded");
-        expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toContain("prepare_resource_draft_v1");
-        expect(requests[2].messages.at(-1)?.role).toBe("tool");
+        expect(requests[1].messages[0].content).toContain("SAVE_RESOURCE_DRAFT");
+        expect(requests[1].messages[0].content).toContain("Configure checkout dataset");
         const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).items;
         const session = `${base}/agent/sessions/${sessions[0].id}`;
         const conversation = page.getByRole("button", { name: "Session history", exact: true });
@@ -166,7 +185,7 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         await expect(page.getByRole("region", { name: "Resource draft saved", exact: true })).toBeVisible();
         const drafts = (await (await page.request.get(resources)).json()).items;
         expect(drafts).toHaveLength(1);
-        expect(drafts[0]).toMatchObject({ key: "agent-checkout", kind: "DATASET" });
+        expect(drafts[0]).toMatchObject({ key: "AGENT-CHECKOUT", kind: "DATASET" });
         expect(drafts[0].latestVersionId ?? null).toBeNull();
 
         await page.getByRole("button", { name: "More conversation actions", exact: true }).click();
@@ -203,7 +222,7 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         await conversation.click();
         await page.getByRole("button", { name: "Reviewed checkout", exact: true }).click();
         await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText("requirements.md");
-        await expect(page.getByRole("list", { name: "Tool activity" })).toContainText("Succeeded");
+        await expect(page.getByRole("region", { name: "Resource draft saved", exact: true })).toBeVisible();
     } finally {
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     }

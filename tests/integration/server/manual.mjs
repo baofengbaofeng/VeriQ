@@ -27,7 +27,7 @@ const { token } = session,
 const route = root + "manual-tests";
 const document = await call(a, root + "requirement-documents", token, {
     requestId: randomUUID(),
-    key: "doc_" + randomUUID(),
+    key: "DOC_" + randomUUID().toUpperCase(),
     title: "Approval",
     file: {
         name: "manual.md",

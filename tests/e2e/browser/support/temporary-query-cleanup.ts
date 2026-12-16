@@ -67,7 +67,11 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
         ) {
             void tracked(
                 (async () => {
-                    const identity = await data<Identity>(response);
+                    // Navigation can discard the body of a completed /me request. This
+                    // observer only warms the cache. On a miss, the creation handler
+                    // rechecks /me with the exact outgoing cookies before accepting a receipt.
+                    const identity = await data<Identity>(response).catch(() => undefined);
+                    if (!identity) return;
                     const token = await safe(async () => {
                         if (request.method() === "GET")
                             return /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(
@@ -122,7 +126,7 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
                 await withCleanup(
                     async () => {
                         const body = await safe(() => response.body(), "Temporary query creation body is unreadable");
-                        if (response.status() === 201) {
+                        if (response.status() === 200) {
                             const receipt = await data<{ id?: unknown }>({
                                 json: async () => JSON.parse(body.toString("utf8")),
                             });

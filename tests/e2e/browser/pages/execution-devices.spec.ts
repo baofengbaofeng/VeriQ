@@ -1,3 +1,4 @@
+import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 import { createWorkspace, currentSession } from "../support/control-session";
 import { chooseWorkspace } from "../support/console-controls";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
@@ -5,7 +6,7 @@ import { installed } from "../support/install-console";
 import { randomUUID } from "node:crypto";
 import { test } from "../support/editor-fixture";
 import { expect, type Page } from "@playwright/test";
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,44 +24,8 @@ function runtimeExit(status: number | string | null, stderr: string) {
     return code ? `Runtime exited with ${status}: ${code}` : `Runtime exited with ${status}`;
 }
 
-async function attachDoctorChecks(directory: string, origin: string) {
-    const summary = await new Promise<string>((resolve) => {
-        execFile(
-            process.execPath,
-            [
-                "--import",
-                "tsx",
-                "src/cli.ts",
-                "--config-dir",
-                directory,
-                "doctor",
-                "--server",
-                origin,
-                ...(process.env.VERIQ_TEST_CHROMIUM ? ["--browser-executable", process.env.VERIQ_TEST_CHROMIUM] : []),
-            ],
-            { cwd: "../runtime", timeout: 15_000, maxBuffer: 16_384 },
-            (_error, stdout) => {
-                const names = [
-                    "Node",
-                    "OS / architecture",
-                    "@veriq/compiler",
-                    "@veriq/runner-sdk",
-                    "browser executable",
-                    "browser launch",
-                    "control network",
-                ];
-                const lines = stdout.split("\n");
-                const checks = names.flatMap((name) => {
-                    const line = lines.find(
-                        (entry) => entry.startsWith(`PASS ${name}: `) || entry.startsWith(`FAIL ${name}: `),
-                    );
-                    return line ? [`${name} ${line.startsWith("PASS ") ? "PASS" : "FAIL"}`] : [];
-                });
-                resolve(checks.length ? checks.join("\n") : "Runtime doctor diagnostic unavailable");
-            },
-        );
-    });
-    await test.info().attach("Runtime doctor checks", { body: summary, contentType: "text/plain" });
+function cliEnv(directory: string, origin: string) {
+    return { ...process.env, VERIQ_SERVER: origin, VERIQ_TOKEN_FILE: join(directory, "device-token") };
 }
 
 /**
@@ -102,6 +67,43 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     await expect(account).toContainText("Disabled");
 });
 
+test("device approvals reject malformed input and replay without issuing a second device", async ({ page }) => {
+    const { workspaceId, headers } = await editorScope(page, "negative-device-" + randomUUID());
+    const base = "/api/v1/runtime/enrollments";
+    const directory = "/api/v1/workspaces/" + workspaceId + "/devices";
+    const count = async () => (await (await page.request.get(directory)).json()).total;
+    const draft = {
+        name: "Approval checks",
+        capabilities: { engineVersion: "0.1.0", os: process.platform, arch: process.arch, browsers: ["chromium"] },
+    };
+    const post = async (path: string, data: Record<string, unknown>, status: number) => {
+        const result = await page.request.post(base + path, { headers, data });
+        expect(result.status()).toBe(status);
+        const json = await result.json();
+        if (status !== 200 || path !== "/poll") expect(Object.hasOwn(json, "deviceToken")).toBe(false);
+        return json;
+    };
+    expect(await count()).toBe(0);
+    await post("", { ...draft, name: " " }, 422);
+    await post("", { ...draft, workspaceId }, 422);
+    const { id, userCode, deviceCode } = await post("", draft, 201);
+    const action = "/" + id + "/approve";
+    const form = { userCode, workspaceId, private: true, sharedWithUserIds: [] };
+    await post(action, { ...form, userCode: userCode.toLowerCase() + "!" }, 422);
+    await post(action, { ...form, sharedWithUserIds: [randomUUID()] }, 422);
+    await post(action, { ...form, role: "OWNER" }, 422);
+    await post("/poll", { deviceCode, userCode }, 422);
+    await post("/poll", { deviceCode }, 202);
+    expect(await count()).toBe(0);
+    const { runtimeId } = await post(action, form, 200);
+    await post(action, form, 404);
+    const issued = await post("/poll", { deviceCode }, 200);
+    expect(issued.runnerId).toBe(runtimeId);
+    expect(typeof issued.deviceToken).toBe("string");
+    await post("/poll", { deviceCode }, 401);
+    expect(await count()).toBe(1);
+});
+
 test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", async ({ page, baseURL }) => {
     test.setTimeout(60_000);
     if (!baseURL) throw new Error("Runtime browser tests require a base URL");
@@ -121,27 +123,14 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     await selectRuntimeWorkspace(page, ws);
     await expect(page.getByText("No registered Runtimes in this Workspace")).toBeVisible();
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-device-"));
-    const child = spawn(
-        process.execPath,
-        [
-            "--import",
-            "tsx",
-            "src/cli.ts",
-            "--config-dir",
-            directory,
-            "login",
-            "--server",
-            origin,
-            "--name",
-            "Browser laptop",
-            ...(process.env.VERIQ_TEST_CHROMIUM ? ["--browser-executable", process.env.VERIQ_TEST_CHROMIUM] : []),
-        ],
-        { cwd: "../runtime", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const child = spawn(process.env.VERIQ_TEST_CLI ?? "veriq", ["login", "--name", "Browser laptop"], {
+        env: cliEnv(directory, origin),
+        stdio: ["ignore", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     const issuedCode = Promise.withResolvers<string>();
-    // Output the approval code only after the process completes a real self-check and receives the
+    // Output the approval code only after the CLI receives the
     // registration receipt, waiting on standard output or the exit event and reusing the case's overall deadline.
     child.stdout.on("data", (chunk) => {
         stdout += String(chunk);
@@ -160,11 +149,9 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     };
     page.once("close", stopChild);
-    let codeReceived = false;
     try {
         const code = await issuedCode.promise;
-        codeReceived = true;
-        await page.getByRole("button", { name: "Approve device", exact: true }).click();
+        await page.getByRole("button", { name: "New device approval", exact: true }).click();
         const approval = page.getByRole("dialog", { name: "Approve a device", exact: true });
         await approval.getByLabel("Approval code").fill(code);
         await approval.getByRole("button", { name: "Inspect device", exact: true }).click();
@@ -177,31 +164,35 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             "true",
         );
         expect(await exit).toBe(0);
-        const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
+        const config = { deviceToken: (await readFile(join(directory, "device-token"), "utf8")).trim() };
         expect(
             typeof config.deviceToken === "string" &&
                 !stdout.includes(config.deviceToken) &&
                 !stderr.includes(config.deviceToken),
             "Runtime output must not contain device credentials",
         ).toBe(true);
+        await selectRuntimeWorkspace(page, ws);
         const row = page
             .getByRole("row")
             .filter({ has: page.getByRole("cell", { name: "Browser laptop", exact: true }) });
         await expect(row).toContainText("Offline");
         await expect(row).toContainText("User registered");
-        await row.getByRole("button", { name: "Manage device", exact: true }).click();
-        const settings = page.getByRole("dialog", { name: "Browser laptop", exact: true });
+        await row.getByRole("button", { name: "Device sharing", exact: true }).click();
+        const settings = page.getByRole("dialog", {
+            name: /^(Device sharing|Device trust|Workspace credential delivery)$/,
+        });
         await settings.getByLabel("Share with the Workspace").check();
         await settings.getByRole("button", { name: "Save sharing" }).click();
         await acknowledgeOperation(page, "Sharing updated");
-        await settings.getByRole("combobox", { name: "Current trust", exact: true }).click();
-        await page.getByRole("option", { name: "Managed", exact: true }).click();
+        await settings.getByRole("button", { name: "Close", exact: true }).click();
+        await row.getByRole("button", { name: "Device trust", exact: true }).click();
+        await settings.getByLabel("Managed", { exact: true }).check();
         await settings.getByRole("button", { name: "Save trust" }).click();
         await acknowledgeOperation(page, "Current trust updated");
         await settings.getByRole("button", { name: "Close", exact: true }).click();
         await expect(settings).toHaveCount(0);
         await expect(row.getByRole("cell", { name: "Managed", exact: true })).toBeVisible();
-        await row.getByRole("button", { name: "Manage device", exact: true }).click();
+        await row.getByRole("button", { name: "Workspace credential delivery", exact: true }).click();
         await settings.getByLabel("Allow platform credential delivery").check();
         await settings.getByRole("button", { name: "Save credential delivery" }).click();
         await acknowledgeOperation(page, "Workspace credential delivery updated");
@@ -211,7 +202,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             path: test.info().outputPath("runtime-managed.png"),
             fullPage: true,
         });
-        await row.getByRole("button", { name: "Manage device", exact: true }).click();
+        await row.getByRole("button", { name: "Device sharing", exact: true }).click();
         await settings.getByRole("button", { name: "Revoke device" }).click();
         await page
             .getByRole("dialog", { name: "Revoke device" })
@@ -224,18 +215,6 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             headers: { Authorization: "Bearer " + config.deviceToken },
         });
         expect(rejected.status()).toBe(401);
-    } catch (error) {
-        if (!codeReceived && runtimeFailureCode(stderr) === "DOCTOR_FAILED") {
-            await attachDoctorChecks(directory, origin);
-            const status = child.exitCode ?? child.signalCode;
-            if (status !== null) {
-                await test.info().attach("Runtime enrollment exit", {
-                    body: runtimeExit(status, stderr),
-                    contentType: "text/plain",
-                });
-            }
-        }
-        throw error;
     } finally {
         page.off("close", stopChild);
         stopChild();
@@ -279,11 +258,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-cloud-device-"));
     const run = (args: string[], input = "") =>
         new Promise<{ status: number | null; output: string; stderr: string }>((resolve) => {
-            const child = spawn(
-                process.execPath,
-                ["--import", "tsx", "src/cli.ts", "--config-dir", directory, ...args],
-                { cwd: "../runtime" },
-            );
+            const child = spawn(process.env.VERIQ_TEST_CLI ?? "veriq", args, { env: cliEnv(directory, origin) });
             let output = "";
             let stderr = "";
             child.stdout.on("data", (d) => (output += String(d)));
@@ -295,27 +270,13 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
             child.stdin.end(input);
         });
     try {
-        const enrolled = await run(
-            [
-                "enroll-service",
-                "--server",
-                origin,
-                "--name",
-                "Cloud browser worker",
-                "--share-workspace",
-                ...(process.env.VERIQ_TEST_CHROMIUM ? ["--browser-executable", process.env.VERIQ_TEST_CHROMIUM] : []),
-            ],
-            token,
-        );
-        if (enrolled.status !== 0 && runtimeFailureCode(enrolled.stderr) === "DOCTOR_FAILED") {
-            await attachDoctorChecks(directory, origin);
-        }
+        const enrolled = await run(["enroll", "--name", "Cloud browser worker", "--share-with-workspace"], token);
         expect(enrolled.status, runtimeExit(enrolled.status, enrolled.stderr)).toBe(0);
         expect(
             typeof token === "string" && !enrolled.output.includes(token),
             "Runtime CLI output must not contain the enrollment token",
         ).toBe(true);
-        const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
+        const config = { deviceToken: (await readFile(join(directory, "device-token"), "utf8")).trim() };
         const status = await run(["status"]);
         expect(status.status).toBe(0);
         expect(status.output.includes("OFFLINE"), "Runtime status must report OFFLINE").toBe(true);
@@ -331,12 +292,12 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         expect((await run(["workspace", "use", ws])).status).toBe(0);
         expect((await run(["workspace", "use", "00000000-0000-4000-8000-000000000000"])).status).toBe(1);
         await page.getByRole("tab", { name: "Registered devices", exact: true }).click();
-        await page.getByRole("button", { name: "Refresh devices" }).click();
+        await selectRuntimeWorkspace(page, ws);
         await expect(
             page
                 .getByRole("row")
                 .filter({ has: page.getByRole("cell", { name: "Cloud browser worker", exact: true }) }),
-        ).toContainText("Managed cloud");
+        ).toContainText("Service account device");
         expect((await run(["logout"])).status).toBe(0);
         expect(
             (
@@ -356,4 +317,42 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+test("browser mode uses the current revision and requires an available display to switch back", async ({ page }) => {
+    await consoleFixture(page);
+    const runtimeId = randomUUID();
+    const base = "/api/v1/workspaces/" + workspace.id + "/devices";
+    const device = {
+        runtimeId,
+        name: "Browser node",
+        ownerId: user.id,
+        ownerType: "USER",
+        online: true,
+        engineId: "1.0.0",
+        canManage: true,
+        capabilities: { os: "linux", arch: "x64", browsers: ["chromium"] },
+    };
+    let mode = { health: "READY", headless: false, headedAvailable: true, revision: 7 };
+    const writes: unknown[] = [];
+    await page.route("**" + base + "?*", (route) => route.fulfill({ json: pageData([device]) }));
+    await page.route("**" + base + "/" + runtimeId + "/browser", (route) => {
+        if (route.request().method() === "PUT") {
+            writes.push(route.request().postDataJSON());
+            mode = { ...mode, revision: 8, headless: true, headedAvailable: false };
+        }
+        return route.fulfill({ json: mode });
+    });
+    await page.goto("/runtimes?workspaceId=" + workspace.id);
+    await page.getByRole("button", { name: "View device details" }).click();
+    const toggle = page.getByRole("checkbox", { name: "Enable headless browser" });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    const feedback = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(feedback).toContainText("Browser mode saved");
+    await feedback.getByRole("button", { name: "OK" }).click();
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeDisabled();
+    expect(writes).toEqual([{ revision: 7, headless: true }]);
 });

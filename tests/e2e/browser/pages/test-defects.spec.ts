@@ -9,6 +9,9 @@ test("register a defect from a real failed manual execution and reopen it", asyn
     const { workspaceId, headers } = await editorScope(page, `defects-${randomUUID()}`, null);
     await page.goto(`/quality/test-defects?workspaceId=${workspaceId}`);
     const root = `/api/v1/workspaces/${workspaceId}`;
+    const empty = await page.request.get(root + "/test-defects?page=1&size=10");
+    expect(empty.status()).toBe(200);
+    expect(await empty.json()).toMatchObject({ items: [], total: 0 });
     const execution = await page.request.post(`${root}/manual-tests`, {
         headers,
         data: {
@@ -133,7 +136,7 @@ for (const [theme, language] of [
             createdAt: "2026-12-07T01:00:00Z",
         };
         await page.route(`**/api/v1/workspaces/${workspace.id}/test-defects?*`, (route) =>
-            route.fulfill({ json: { data: pageData([defect]) } }),
+            route.fulfill({ json: pageData([defect]) }),
         );
         await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
         const title = page.getByRole("rowheader", { name: defect.title }).getByText(defect.title, { exact: true });

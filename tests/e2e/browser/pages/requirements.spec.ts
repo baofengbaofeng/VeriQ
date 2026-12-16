@@ -11,7 +11,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
     const data = {
         documentId: id,
-        key: "refund",
+        key: "REFUND",
         title: "Refund eligibility",
         revision: 1,
         attachmentCount: 1,
@@ -22,6 +22,17 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
         createdAt: "2026-12-04T10:00:00Z",
     };
     let imported = false;
+    const session = {
+        id: "11111111-2222-4333-8444-555555555557",
+        workspaceId: workspace.id,
+        archived: false,
+        title: data.title,
+        createdAt: data.createdAt,
+    };
+    await page.route("**/agent/sessions", (route) =>
+        route.fulfill({ json: route.request().method() === "POST" ? session : pageData() }),
+    );
+    await page.route("**/agent/sessions/" + session.id, (route) => route.fulfill({ json: session }));
     let agentTurns = 0;
     const providerId = "11111111-2222-4333-8444-555555555560";
     const settings: PlatformComponents["schemas"]["AgentSettingsDTO"] = {
@@ -38,7 +49,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
         const url = new URL(req.url());
         if (req.method() === "POST") {
             const upload = req.postDataJSON();
-            expect(upload.key).toBe("refund");
+            expect(upload.key).toBe("REFUND");
             expect(upload.title).toBe(data.title);
             expect(uploads).toHaveLength(1);
             expect(uploads[0]?.sha256).toBe(createHash("sha256").update("# Refund policy\n\nSeven days").digest("hex"));
@@ -94,6 +105,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await page.getByRole("button", { name: "Import requirement", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Import requirement" });
     await dialog.getByLabel("Requirement Key").fill("refund");
+    await expect(dialog.getByLabel("Requirement Key")).toHaveValue("REFUND");
     await dialog.getByLabel("Requirement title").fill(data.title);
     await dialog.getByLabel("File").setInputFiles({
         name: "oversize.md",
@@ -131,7 +143,8 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await expect(page).toHaveURL(/\/resources\/requirements$/);
     await expect(detail).toBeHidden();
     const agent = page.getByRole("dialog", { name: "Agent", exact: true });
-    await expect(agent.getByText("Ready", { exact: true })).toBeVisible();
+    await expect(agent).toContainText("Model ready");
+    await expect(agent.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
     expect(agentTurns).toBe(0);
 });
 
@@ -161,7 +174,7 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     const row = {
         documentId,
         title,
-        key: "refund",
+        key: "REFUND",
         revision: 2,
         parseStatus: "PARSED",
         attachmentCount: originals.length,
@@ -356,7 +369,7 @@ for (const excel of [false, true]) {
         const row = {
             documentId,
             title: "Refund policy",
-            key: "refund",
+            key: "REFUND",
             revision: 1,
             parseStatus: "PARSED",
             sourceName: excel ? "refund.xlsx" : "refund.md",

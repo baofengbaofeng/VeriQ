@@ -41,7 +41,7 @@ test("long resource keys stay in the table and leave the details action reachabl
     await page.setViewportSize({ width: 1280, height: 900 });
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `resource-long-value-${randomUUID()}`);
-    const key = `dataset_${"long_key_".repeat(14)}end`;
+    const key = `DATASET_${"LONG_KEY_".repeat(14)}END`;
     const name = `Dataset ${"long name ".repeat(12)}end`;
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
@@ -84,40 +84,40 @@ test("resource menu links, history and refresh keep only the current kind", asyn
         const content = JSON.parse(await readFile(file, "utf8"));
         const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
             headers,
-            data: { kind: content.kind, key: `menu_${example}`, name: `Example ${example}`, content },
+            data: { kind: content.kind, key: `MENU_${example.toUpperCase()}`, name: `Example ${example}`, content },
         });
         expect(created.status(), await created.text()).toBe(201);
     }
     const rows = page.getByRole("table").getByRole("row");
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await expect(rows.nth(1)).toContainText("menu_dataset");
+    await expect(rows.nth(1)).toContainText("MENU_DATASET");
     await expect(rows).toHaveCount(2);
 
     const sidebar = page.getByRole("navigation", { name: "Main navigation" });
     await sidebar.getByRole("link", { name: "Fixtures", exact: true }).click();
     await expect(page).toHaveURL("/resources/fixtures");
-    await expect(rows.nth(1)).toContainText("menu_fixture");
+    await expect(rows.nth(1)).toContainText("MENU_FIXTURE");
     await expect(rows).toHaveCount(2);
     await expect(
-        rows.nth(1).getByRole("link", { name: "Manage Example fixture (menu_fixture)", exact: true }),
+        rows.nth(1).getByRole("link", { name: "Manage Example fixture (MENU_FIXTURE)", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/resources/datasets");
-    await expect(rows.nth(1)).toContainText("menu_dataset");
+    await expect(rows.nth(1)).toContainText("MENU_DATASET");
     await page.goForward();
     await expect(page).toHaveURL("/resources/fixtures");
-    await expect(rows.nth(1)).toContainText("menu_fixture");
+    await expect(rows.nth(1)).toContainText("MENU_FIXTURE");
     await page.reload();
     await chooseWorkspace(page, workspaceId);
-    await expect(rows.nth(1)).toContainText("menu_fixture");
+    await expect(rows.nth(1)).toContainText("MENU_FIXTURE");
     await expect(rows).toHaveCount(2);
     await expect(page.getByRole("columnheader", { name: "Kind", exact: true })).toHaveCount(0);
 
     await sidebar.getByRole("link", { name: "Element catalogs", exact: true }).click();
     await expect(page).toHaveURL("/resources/element-catalogs");
-    await expect(rows.nth(1)).toContainText("menu_catalog");
+    await expect(rows.nth(1)).toContainText("MENU_CATALOG");
     await expect(rows).toHaveCount(2);
     await expect(page.getByRole("columnheader", { name: "Elements", exact: true })).toBeVisible();
     const create = page.getByRole("button", { name: "New element catalog", exact: true });
@@ -157,7 +157,7 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(status).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
-    await expect(rows.nth(1)).toContainText("menu_catalog");
+    await expect(rows.nth(1)).toContainText("MENU_CATALOG");
     await create.click();
     await expect(resourceCreateForm(page)).toBeVisible();
     await page
@@ -194,7 +194,7 @@ test("Chinese Fixture and Assertion labels stay consistent after creation and re
         await expect(creation).toBeFocused();
         await expect(creation.getByRole("textbox", { name: "名称", exact: true })).toBeEditable();
 
-        const key = `localized_${kind.toLowerCase()}`;
+        const key = `LOCALIZED_${kind.toUpperCase()}`;
         const name = `${label}示例`;
         await page.getByRole("textbox", { name: "标识", exact: true }).fill(key);
         await page.getByRole("textbox", { name: "名称", exact: true }).fill(name);
@@ -236,7 +236,7 @@ test("dataset rows open their own page from the details link", async ({ page }) 
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `dataset-details-${randomUUID()}`);
     const name = "Shared dataset title";
-    const keys = ["menu_detail_alpha", "menu_detail_beta"];
+    const keys = ["MENU_DETAIL_ALPHA", "MENU_DETAIL_BETA"];
     for (const key of keys) {
         const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
             headers,
@@ -308,7 +308,7 @@ test("dataset headers and long values stay on one line inside the scroll area", 
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `dataset-scroll-${randomUUID()}`);
     const name = `Wide dataset ${"WWWW ".repeat(28).trimEnd()}`;
-    const key = "wide_dataset";
+    const key = "WIDE_DATASET";
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
         data: {
@@ -366,7 +366,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
             data: {
                 kind: "DATASET",
                 name: `Spacing dataset ${index}`,
-                key: `spacing_dataset_${index}`,
+                key: `SPACING_DATASET_${index}`,
                 content: {
                     kind: "DATASET",
                     document: {
@@ -575,7 +575,7 @@ test("dataset creation offers four V2 formats and still opens a stored V1 draft"
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `dataset-formats-${randomUUID()}`);
     const url = `/api/v1/workspaces/${workspaceId}/resources`;
-    const legacyKey = "stored_legacy_dataset";
+    const legacyKey = "STORED_LEGACY_DATASET";
     const legacyName = "Stored legacy dataset";
     const legacy = await page.request.post(url, {
         headers,
@@ -693,7 +693,7 @@ test("seven resource menus expose creation only on demand and submit their own k
             await page.getByRole("listbox").getByRole("option", { name: "Static tree", exact: true }).click();
         } else await expect(format).toHaveCount(0);
 
-        const key = `menu_${menu.kind.toLowerCase()}`;
+        const key = `MENU_${menu.kind.toUpperCase()}`;
         await form.getByLabel("Key", { exact: true }).fill(key);
         await form.getByLabel("Name", { exact: true }).fill(`Menu ${menu.kind}`);
         const response = page.waitForResponse(

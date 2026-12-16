@@ -44,7 +44,7 @@ async function defectFixture(
 ) {
     await page.route(`**${workspacePath}/test-defects**`, (route) => {
         const pathname = new URL(route.request().url()).pathname;
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         if (pathname.endsWith("/repair-context"))
             return data({
                 defectId,
@@ -72,7 +72,7 @@ test("defect filters use the server query and the row action edits in the same d
     await page.route(`**${root}**`, (route) => {
         const request = route.request();
         const url = new URL(request.url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         if (url.pathname === root) return data(pageData([current]));
         if (url.pathname.endsWith("/repair-context")) {
             return data({ defectId, runId, logCount: 0, suggestedActions: [], repositoryEvidence: [] });
@@ -203,7 +203,7 @@ test("defect registration opens a drawer from the list and the execution link", 
             if (params.get("source") === "AUTOMATED") {
                 expect(params.get("executionId")).toBe(defectId);
                 return route.fulfill({
-                    json: { data: pageData([{ id: defectId, title: "Checkout run", outcome: "FAILED" }]) },
+                    json: pageData([{ id: defectId, title: "Checkout run", outcome: "FAILED" }]),
                 });
             }
             expect(params.get("source")).toBe("MANUAL");
@@ -212,10 +212,10 @@ test("defect registration opens a drawer from the list and the execution link", 
             const option = older
                 ? { id: olderId, title: "Older manual run", outcome: "BLOCKED" }
                 : { id: manualId, title: "Refund manual run", outcome: "FAILED" };
-            return route.fulfill({ json: { data: { ...pageData([option]), totalPages: search ? 1 : 2 } } });
+            return route.fulfill({ json: { ...pageData([option]), totalPages: search ? 1 : 2 } });
         }
         if (request.method() !== "POST") {
-            return route.fulfill({ json: { data: pageData(created ? [created] : []) } });
+            return route.fulfill({ json: pageData(created ? [created] : []) });
         }
         expect(request.postDataJSON()).toEqual({
             title,
@@ -225,7 +225,7 @@ test("defect registration opens a drawer from the list and the execution link", 
             requestId: expect.any(String),
         });
         created = { ...defect, title };
-        return route.fulfill({ json: { data: created } });
+        return route.fulfill({ json: created });
     });
     const path = `/quality/test-defects?workspaceId=${workspace.id}`;
     const create = page.getByRole("button", { name: "Create test defect", exact: true });
@@ -278,7 +278,7 @@ test("defect editing requires a selected passing execution before closing", asyn
     await page.route(`**${root}**`, (route) => {
         const request = route.request();
         const url = new URL(request.url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         if (url.pathname.endsWith("/execution-options")) {
             expect(url.searchParams.get("defectId")).toBe(defectId);
             expect(url.searchParams.has("source")).toBe(false);
@@ -323,11 +323,11 @@ test("workspace evidence validates the repository URL before saving the selected
     await consoleFixture(page, "en", "OWNER");
     const writes: unknown[] = [];
     await page.route(`**${connectionsPath}**`, (route) => {
-        if (route.request().method() === "GET") return route.fulfill({ json: { data: pageData([]) } });
+        if (route.request().method() === "GET") return route.fulfill({ json: pageData([]) });
         const change = route.request().postDataJSON();
         writes.push(change);
         return route.fulfill({
-            json: { data: { ...change, id: sshConnection.id, revision: 1, credentialConfigured: false } },
+            json: { ...change, id: sshConnection.id, revision: 1, credentialConfigured: false },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
@@ -373,7 +373,7 @@ test("log connections search and paginate through the workspace API", async ({ p
                 ? [{ ...sshConnection, name: query.get("page") === "2" ? "第二页日志" : "Checkout log" }]
                 : [];
         return route.fulfill({
-            json: { data: { ...pageData(rows), page: Number(query.get("page")), total: 26, totalPages: 2 } },
+            json: { ...pageData(rows), page: Number(query.get("page")), total: 26, totalPages: 2 },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
@@ -403,13 +403,13 @@ test("ordinary edits preserve the existing SSH credential and check the saved co
         const url = new URL(route.request().url());
         if (route.request().method() === "GET") {
             const rows = url.searchParams.get("group") === "LOG" ? [connection] : [];
-            return route.fulfill({ json: { data: pageData(rows) } });
+            return route.fulfill({ json: pageData(rows) });
         }
         const body = route.request().postDataJSON();
         writes.push({ method: route.request().method(), path: url.pathname, body });
-        if (url.pathname.endsWith("/check")) return route.fulfill({ json: { data: { status: "OK" } } });
+        if (url.pathname.endsWith("/check")) return route.fulfill({ json: { status: "OK" } });
         connection = { ...sshConnection, name: body.name, revision: 4 };
-        return route.fulfill({ json: { data: connection } });
+        return route.fulfill({ json: connection });
     });
     await page.goto("/workspaces?tab=evidence-sources");
     await page.getByRole("button", { name: "Edit connection Checkout log" }).click();
@@ -443,10 +443,10 @@ test("restoring the original SSH destination allows keeping its credential", asy
     await page.route(`**${connectionsPath}**`, (route) => {
         if (route.request().method() === "GET") {
             const query = new URL(route.request().url()).searchParams;
-            return route.fulfill({ json: { data: pageData(query.get("group") === "LOG" ? [sshConnection] : []) } });
+            return route.fulfill({ json: pageData(query.get("group") === "LOG" ? [sshConnection] : []) });
         }
         writes.push(route.request().postDataJSON());
-        return route.fulfill({ json: { data: { ...sshConnection, revision: 4 } } });
+        return route.fulfill({ json: { ...sshConnection, revision: 4 } });
     });
     await page.goto("/workspaces?tab=evidence-sources");
     await page.getByRole("button", { name: "Edit connection Checkout log" }).click();
@@ -484,12 +484,12 @@ test("Elasticsearch authentication changes require a new secret and do not retur
         const request = route.request();
         if (request.method() === "GET")
             return route.fulfill({
-                json: { data: pageData(new URL(request.url()).searchParams.get("kind") === "GIT" ? [] : [connection]) },
+                json: pageData(new URL(request.url()).searchParams.get("kind") === "GIT" ? [] : [connection]),
             });
         const { secret, ...body } = request.postDataJSON();
         writes.push({ ...body, secret });
         connection = { ...connection, ...body, revision: connection.revision + 1 };
-        return route.fulfill({ json: { data: connection } });
+        return route.fulfill({ json: connection });
     });
     await page.goto("/workspaces?tab=evidence-sources");
     const open = page.getByRole("button", { name: "Edit connection Search logs", exact: true });
@@ -525,11 +525,11 @@ test("new log connections use one tab per type and preserve inactive drafts", as
     await page.setViewportSize({ width: 1280, height: 800 });
     const writes: unknown[] = [];
     await page.route(`**${connectionsPath}**`, (route) => {
-        if (route.request().method() === "GET") return route.fulfill({ json: { data: pageData() } });
+        if (route.request().method() === "GET") return route.fulfill({ json: pageData() });
         const body = route.request().postDataJSON();
         writes.push(body);
         return route.fulfill({
-            json: { data: { ...body, id: sshConnection.id, revision: 1, credentialConfigured: false } },
+            json: { ...body, id: sshConnection.id, revision: 1, credentialConfigured: false },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
@@ -574,11 +574,11 @@ test("new Git repository tabs persist their distinct role and draft", async ({ p
     await consoleFixture(page, "en", "OWNER");
     const writes: unknown[] = [];
     await page.route(`**${connectionsPath}**`, (route) => {
-        if (route.request().method() === "GET") return route.fulfill({ json: { data: pageData() } });
+        if (route.request().method() === "GET") return route.fulfill({ json: pageData() });
         const body = route.request().postDataJSON();
         writes.push(body);
         return route.fulfill({
-            json: { data: { ...body, id: sshConnection.id, revision: 1, credentialConfigured: false } },
+            json: { ...body, id: sshConnection.id, revision: 1, credentialConfigured: false },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
@@ -631,13 +631,13 @@ test("a Git SSH credential uses multiline input and never appears in the connect
     await page.route(`**${connectionsPath}**`, (route) => {
         if (route.request().method() === "GET") {
             const git = new URL(route.request().url()).searchParams.get("kind") === "GIT";
-            return route.fulfill({ json: { data: pageData(git ? rows : []) } });
+            return route.fulfill({ json: pageData(git ? rows : []) });
         }
         const { secret, ...body } = route.request().postDataJSON();
         writes.push({ ...body, secret });
         const connection = { ...body, id: sshConnection.id, revision: 1, credentialConfigured: true };
         rows = [connection];
-        return route.fulfill({ json: { data: connection } });
+        return route.fulfill({ json: connection });
     });
     await page.goto("/workspaces?tab=evidence-sources");
     await page.getByRole("tab", { name: "Git repositories", exact: true }).click();
@@ -691,9 +691,9 @@ test("protected report logs paginate, search and collect with a confirmed result
         const { pathname, search } = new URL(route.request().url());
         switch (pathname.slice(runPath.length)) {
             case "/report/header":
-                return route.fulfill({ json: { data: header } });
+                return route.fulfill({ json: header });
             case "/report/cases":
-                return route.fulfill({ json: { data: pageData() } });
+                return route.fulfill({ json: pageData() });
             case "/events/stream":
                 return route.fulfill({
                     contentType: "text/event-stream",
@@ -709,20 +709,18 @@ test("protected report logs paginate, search and collect with a confirmed result
                 const levels = query.getAll("levels");
                 return route.fulfill({
                     json: {
-                        data: {
-                            ...pageData([{ ...log, message }]),
-                            sourceConfigured: true,
-                            availableLevels: ["ERROR", "WARN"],
-                            page: current,
-                            total: q || levels.length ? 1 : 26,
-                            totalPages: q || levels.length ? 1 : 2,
-                        },
+                        ...pageData([{ ...log, message }]),
+                        sourceConfigured: true,
+                        availableLevels: ["ERROR", "WARN"],
+                        page: current,
+                        total: q || levels.length ? 1 : 26,
+                        totalPages: q || levels.length ? 1 : 2,
                     },
                 });
             }
             case "/system-logs/collect":
                 collections.push(route.request().postDataJSON());
-                return route.fulfill({ json: { data: { matched: 7, saved: 2 } } });
+                return route.fulfill({ json: { matched: 7, saved: 2 } });
             default:
                 return route.fallback();
         }
@@ -795,23 +793,21 @@ test("defect repair context links to protected logs and leaves repository naviga
     expect(repoRequests).toEqual([]);
     await page.route(`**${runPath}/**`, (route) => {
         const { pathname } = new URL(route.request().url());
-        if (pathname.endsWith("/report/header")) return route.fulfill({ json: { data: header } });
+        if (pathname.endsWith("/report/header")) return route.fulfill({ json: header });
         if (pathname.endsWith("/events/stream")) return route.fulfill({ contentType: "text/event-stream", body: "" });
         if (pathname.endsWith("/system-logs"))
             return route.fulfill({
                 json: {
-                    data: {
-                        ...pageData([
-                            {
-                                id: defectId,
-                                eventAt: time,
-                                level: "ERROR",
-                                service: "checkout",
-                                message: "Correlated log",
-                            },
-                        ]),
-                        sourceConfigured: true,
-                    },
+                    ...pageData([
+                        {
+                            id: defectId,
+                            eventAt: time,
+                            level: "ERROR",
+                            service: "checkout",
+                            message: "Correlated log",
+                        },
+                    ]),
+                    sourceConfigured: true,
                 },
             });
         return route.fallback();

@@ -46,7 +46,7 @@ test("audit period replaces the visible rows and clearing dates restores all whi
     const now = Date.now();
     const records = [40, 5, 0].map((days) => ({
         id: crypto.randomUUID(),
-        action: "event-" + days,
+        action: days === 40 ? "workspace.create" : days === 5 ? "future.operation" : "invitation.issue",
         source: "domain",
         outcome: "success",
         targetId: null,
@@ -60,20 +60,22 @@ test("audit period replaces the visible rows and clearing dates restores all whi
         const end = Date.parse(params.get("toAt") ?? "") || Infinity;
         const items = records.filter((row) => Date.parse(row.createdAt) >= start && Date.parse(row.createdAt) < end);
         const points = items.map((row) => ({ at: row.createdAt, count: 1 }));
-        return route.fulfill({ json: { data: { ...pageData(items), daily: [], trend: { unit: "day", points } } } });
+        return route.fulfill({ json: { ...pageData(items), daily: [], trend: { unit: "day", points } } });
     });
     await page.goto("/admin/audit");
     const chart = page.getByRole("region", { name: "Audit activity" });
     const table = page.getByRole("table", { name: "Operation audit" });
     await expect(table.getByRole("row")).toHaveCount(4);
+    await expect(table).toContainText("Other operation");
+    await expect(table).not.toContainText("future.operation");
     await expect(chart.getByRole("heading")).toHaveCount(0);
     await expect(chart.getByText("Matching records: 3")).toBeVisible();
     await chart.getByRole("button", { name: "7 days" }).click();
     await expect(table.getByRole("row")).toHaveCount(3);
-    await expect(table).not.toContainText("event-40");
+    await expect(table).not.toContainText("Create workspace");
     await chart.getByRole("button", { name: "24 hours" }).click();
     await expect(table.getByRole("row")).toHaveCount(2);
-    await expect(table).toContainText("event-0");
+    await expect(table).toContainText("Invite member");
     await expect(chart.locator(".recharts-dot").first()).toBeVisible();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -84,5 +86,5 @@ test("audit period replaces the visible rows and clearing dates restores all whi
     );
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(table.getByRole("row")).toHaveCount(4);
-    await expect(table).toContainText("event-40");
+    await expect(table).toContainText("Create workspace");
 });

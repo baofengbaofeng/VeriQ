@@ -161,7 +161,7 @@ test("the open JSON editor retains its monospace typography after resize", async
         data: {
             kind: "DATASET",
             name: "Editor typography",
-            key: "editor_typography",
+            key: "EDITOR_TYPOGRAPHY",
             content: {
                 kind: "DATASET",
                 document: {
@@ -175,10 +175,11 @@ test("the open JSON editor retains its monospace typography after resize", async
     expect(response.status(), await response.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Editor typography (editor_typography)" }).click();
+    await page.getByRole("link", { name: "Manage Editor typography (EDITOR_TYPOGRAPHY)" }).click();
     const detail = page.getByRole("main");
     await detail.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
     const editorText = detail.locator(".vq-monaco .view-lines");
+    await expect(editorText).toBeVisible({ timeout: 20000 });
     await expect(editorText).toHaveCSS("font-size", "12px");
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(editorText).toHaveCSS("font-size", "12px");
@@ -207,7 +208,7 @@ test("dataset detail keeps page headings and tabs anchored across editor modes",
         headers,
         data: {
             kind: "DATASET",
-            key: "tab_layout",
+            key: "TAB_LAYOUT",
             name: "Tab layout",
             content: {
                 kind: "DATASET",
@@ -218,7 +219,7 @@ test("dataset detail keeps page headings and tabs anchored across editor modes",
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
-    await page.getByRole("link", { name: "Manage Tab layout (tab_layout)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage Tab layout (TAB_LAYOUT)", exact: true }).click();
     const detail = page.getByRole("main");
     const geometry = async () => ({
         title: await detail.getByRole("heading", { level: 1 }).boundingBox(),
@@ -524,7 +525,7 @@ test("dataset creation opens a centered dialog without replacing the current lis
     await expect(search).toHaveValue("Console");
     await start.click();
     await name.fill("Console dataset");
-    await form.getByLabel("Key", { exact: true }).fill("console_data");
+    await form.getByLabel("Key", { exact: true }).fill("CONSOLE_DATA");
     const response = page.waitForResponse(
         (r) => r.url().endsWith(`/workspaces/${workspaceId}/resources`) && r.request().method() === "POST",
     );
@@ -534,7 +535,7 @@ test("dataset creation opens a centered dialog without replacing the current lis
     expect(await created.json()).toMatchObject({
         kind: "DATASET",
         name: "Console dataset",
-        key: "console_data",
+        key: "CONSOLE_DATA",
     });
     await expect(dialog).toBeHidden();
     await acknowledgeOperation(page, "Resource created");
@@ -1135,6 +1136,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
                                     for (const id of ownedWorkspaces) {
                                         const archived = await maintenance.delete(`/api/v1/workspaces/${id}`, {
                                             headers: maintenanceHeaders,
+                                            data: { expectedRevision: 1 },
                                         });
                                         expect(archived.status()).toBe(200);
                                     }

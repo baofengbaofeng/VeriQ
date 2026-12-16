@@ -1,3 +1,4 @@
+import { trustLocalModel } from "../support/model-endpoint";
 /**
  * Start a local model on a controlled port and prepare a real employee workspace, shared by cross-layer
  * browser regressions for cards from generation through reauthorization to user form operations.
@@ -10,7 +11,7 @@ import { chooseWorkspace } from "./console-controls";
 import { installed } from "./install-console";
 
 /**
- * Each real session runs its own local model endpoint; it returns a fixed-capability tool turn, while forms,
+ * Each real session runs its own local model endpoint; it returns a fixed-capability navigation response, while forms,
  * access checks, and write operations all use the production implementation.
  */
 export async function conversationForm(
@@ -29,36 +30,30 @@ export async function conversationForm(
             messages: { role: string }[];
         };
         calls++;
-        const first = !body.messages.some((message) => message.role === "tool");
-        const delta = first
-            ? {
-                  tool_calls: [
-                      {
-                          index: 0,
-                          id: "workspace_form",
-                          type: "function",
-                          function: {
-                              name: "open_workspace_form_v1",
-                              arguments: JSON.stringify({ capability }),
-                          },
-                      },
-                  ],
-              }
-            : { content: "Review the workspace form." };
-        if (!body.stream) {
+        if (body.stream || !JSON.stringify(body.messages).includes("workspaceForm")) {
             response.writeHead(400).end();
             return;
         }
-        response.writeHead(200, { "Content-Type": "text/event-stream" });
-        const event = {
-            id: "form-test",
-            object: "chat.completion.chunk",
-            created: 0,
-            model: "form-model",
-            choices: [{ index: 0, delta, finish_reason: first ? "tool_calls" : "stop" }],
-            usage: { prompt_tokens: 50, completion_tokens: 25, total_tokens: 75 },
-        };
-        response.end(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`);
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(
+            JSON.stringify({
+                model: "form-model",
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: JSON.stringify({
+                                reply: "Review the workspace form.",
+                                workspaceForm: capability,
+                            }),
+                        },
+                        finish_reason: "stop",
+                    },
+                ],
+                usage: { prompt_tokens: 50, completion_tokens: 25, total_tokens: 75 },
+            }),
+        );
     });
     await new Promise<void>((resolve, reject) => {
         model.once("error", reject);
@@ -95,6 +90,7 @@ export async function configureConversationProvider(
 ) {
     const port = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
     const base = `/api/v1/workspaces/${workspaceId}`;
+    trustLocalModel(workspaceId);
     const created = await page.request.post(`${base}/ai/providers`, {
         headers,
         data: {

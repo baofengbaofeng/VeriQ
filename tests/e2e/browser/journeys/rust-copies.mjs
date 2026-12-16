@@ -32,8 +32,8 @@ export async function checkCopies(target, sourceName) {
         await page.getByRole("option", { name: sourceName, exact: true }).click();
         await dialog
             .getByRole("combobox", { name: /^(?:Published version|已发布版本)$/, exact: true })
-            .fill("original_data");
-        await page.getByRole("option", { name: "Original · original_data · v1", exact: true }).click();
+            .fill("ORIGINAL_DATA");
+        await page.getByRole("option", { name: "Original · ORIGINAL_DATA · v1", exact: true }).click();
         await dialog.getByLabel(/^(?:Key|标识)$/, { exact: true }).fill("ui_copy");
         await dialog.getByLabel(/^(?:Name|名称)$/, { exact: true }).fill("Copied data");
         const post = page.waitForResponse(
@@ -43,7 +43,7 @@ export async function checkCopies(target, sourceName) {
         const reply = await post;
         assert.equal(reply.status(), 201);
         const resource = await reply.json();
-        assert.equal(resource.key, "ui_copy");
+        assert.equal(resource.key, "UI_COPY");
         await page.getByRole("button", { name: /^(?:OK|确定)$/, exact: true }).click();
         await expect(page.getByRole("heading", { name: "Copied data", level: 1, exact: true })).toBeVisible({
             timeout: 15000,

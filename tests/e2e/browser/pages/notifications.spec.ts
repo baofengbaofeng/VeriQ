@@ -165,7 +165,9 @@ test("the account item opens the notification list directly and restores focus o
         occurredAt: stamp,
         readAt: null,
     };
-    await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) => route.fulfill({ json: workspace }));
+    await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) =>
+        route.fulfill({ json: { ...workspace, workspaceId: workspace.id } }),
+    );
     await page.route(`**/api/v1/workspaces/${workspace.id}/runs/*/report/header`, (route) =>
         route.fulfill({ status: 404, json: { code: "REPORT_NOT_FOUND", message: "No report in the focus fixture" } }),
     );
@@ -382,7 +384,7 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
         return route.fulfill({ json: { ...row, readAt: stamp } });
     });
     const workPath = `/api/v1/workspaces/${workspace.id}`;
-    await page.route(`**${workPath}`, (route) => route.fulfill({ json: workspace }));
+    await page.route(`**${workPath}`, (route) => route.fulfill({ json: { ...workspace, workspaceId: workspace.id } }));
     await page.route(`**${workPath}/agent/settings`, (route) =>
         route.fulfill({
             json: { providerStatus: "READY", defaultProviderId: null, agentProviderId: null },

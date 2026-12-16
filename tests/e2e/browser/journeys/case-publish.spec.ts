@@ -1,3 +1,5 @@
+import { planAssets } from "../support/plan-assets";
+import { withDatasetSource } from "../support/dataset-source";
 import { createWorkspace, loginSession, currentSession } from "../support/control-session";
 import { installed, signInAdministrator } from "../support/install-console";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
@@ -113,7 +115,7 @@ test("resource forms save a canonical case and publish only after server-side va
         expect(metadataResponse.status()).toBe(200);
         const metadata = await metadataResponse.json();
         expect(metadata.files.length).toBeGreaterThan(0);
-        const file = metadata.files.find((f: { path: string }) => f.path.endsWith(".ts"));
+        const file = metadata.files.find((f: { path: string }) => f.path === "source/context.js");
         const sourceBase =
             `/api/v1/workspaces/${workspace.workspaceId}/resources/${catalog.resourceId}/versions/` +
             `${catalog.id}/compiled-source`;
@@ -130,7 +132,7 @@ test("resource forms save a canonical case and publish only after server-side va
             expect((await page.request.get(sourceBase, { params: { path } })).status()).toBe(404);
 
         await page.getByRole("tab", { name: "Versions", exact: true }).click();
-        await page.getByRole("tab", { name: "Actual generated TypeScript (read only)", exact: true }).click();
+        await page.getByRole("tab", { name: "Actual generated JavaScript (read only)", exact: true }).click();
         const retainedFile = page.getByRole("table", { name: "Retained file", exact: true });
         await retainedFile
             .getByRole("row")
@@ -166,7 +168,7 @@ test("resource forms save a canonical case and publish only after server-side va
         ).json();
         const generated = files.files.find((f: { path: string }) => f.path.startsWith("cases/"));
         await page.getByRole("tab", { name: "Versions", exact: true }).click();
-        await page.getByRole("tab", { name: "Actual generated TypeScript (read only)", exact: true }).click();
+        await page.getByRole("tab", { name: "Actual generated JavaScript (read only)", exact: true }).click();
         const retainedCase = retainedFile.getByRole("row").filter({ hasText: generated.path });
         await expect(retainedCase).toContainText(generated.sha256);
         await retainedCase.getByRole("button", { name: "View source", exact: true }).click();
@@ -502,7 +504,7 @@ test("credential rotation lists distinct current Workspace references across all
     const peerId: string = peer.workspaceId;
     const path = `/api/v1/workspaces/${workspaceId}/credentials`;
     const data = { value: { token: "rotation-list-test-only" }, allowedIdentityIds: ["reader"] };
-    const longIdentity = `test_identity_${"w".repeat(120)}`;
+    const longIdentity = `test_identity_${"w".repeat(86)}`;
     for (let index = 0; index < 26; index++) {
         const result = await page.request.post(path, {
             headers,
@@ -1178,7 +1180,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await page.getByRole("textbox", { name: "Record key", exact: true }).fill("local");
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await page.getByRole("button", { name: "Save draft" }).click();
-    await acknowledgeOperation(page, "STALE_REVISION", "failed");
+    await acknowledgeOperation(page, "The content has changed", "failed");
     await expect(page.getByRole("heading", { name: "The remote draft changed" }).locator("..")).toBeVisible();
     await expect(saveElement.getByRole("cell", { name: "local", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Keep local content with remote revision" }).click();
@@ -1198,7 +1200,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await workspacePicker(page).fill(secondWorkspace.key);
     await expect(workspaceOption(page, secondWorkspace.workspaceId)).toHaveText("Editor isolation");
     await chooseWorkspace(page, ownWorkspace.workspaceId);
-    await page.getByRole("link", { name: "Manage Conflict catalog (conflict_catalog)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage Conflict catalog (CONFLICT_CATALOG)", exact: true }).click();
     await page.getByRole("tab", { name: "Elements (JSON)", exact: true }).click();
     await replaceJson("{ invalid");
     await page.getByRole("button", { name: "Apply JSON" }).click();
@@ -1421,7 +1423,7 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
             kind: "CASE",
             document: {
                 schemaVersion: "1.0",
-                caseKey: "caller-case",
+                caseKey: "CALLER-CASE",
                 title: "Caller pages",
                 kind: "READ",
                 roleKey: "reader",
@@ -1511,12 +1513,12 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
                     (await (await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${failed.id}`)).json())
                         .outcome,
             )
-            .toBe("ERROR");
+            .toBe("FAILED");
         expect(
             (
                 await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${failed.id}/validation-receipt`)
             ).status(),
-        ).toBe(409);
+        ).toBe(404);
         await expect(page.getByRole("dialog", { name: "Operation failed" })).toContainText("UNKNOWN_PAGE_KEY");
         await acknowledgeOperation(page, "Compilation validation failed", "failed");
         expect(publications).toEqual([]);
@@ -1691,7 +1693,7 @@ test("primitive rows preserve focused survivors and persist only business values
     if (!stringSurvivor) throw new Error("Missing string row");
     await last.focus();
     await last.press("End");
-    await last.pressSequentially("/path");
+    await last.pressSequentially(":8443");
     const removeFirst = group.getByRole("button", { name: "Remove · Allowed origins 1", exact: true });
     await expect(removeFirst).toBeEnabled();
     await removeFirst.evaluate((button) => (button as HTMLButtonElement).click());
@@ -1704,14 +1706,14 @@ test("primitive rows preserve focused survivors and persist only business values
     await expect(appended).toHaveValue("");
     await group.getByRole("button", { name: "Remove · Allowed origins 3", exact: true }).click();
     await expect(appended).toHaveCount(0);
-    await expect(remaining).toHaveValue("http://two.example/path");
+    await expect(remaining).toHaveValue("http://two.example:8443");
     await group.getByRole("button", { name: "Add Allowed origins" }).click();
     await group.getByRole("textbox", { name: "Allowed origins 3", exact: true }).fill("http://three.example");
     expect((await saveDraft(page)).content).toEqual({
         ...environment,
         document: {
             ...environment.document,
-            allowedOrigins: ["http://two.example", "http://two.example/path", "http://three.example"],
+            allowedOrigins: ["http://two.example", "http://two.example:8443", "http://three.example"],
         },
     });
     await createResource(page, "CASE", `field-labels-${randomUUID()}`);
@@ -1784,7 +1786,7 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     };
     const created = await page.request.post(base, {
         headers,
-        data: { kind: "DATASET", name: "JSON feedback dataset", key: "json_feedback_dataset", content },
+        data: { kind: "DATASET", name: "JSON feedback dataset", key: "JSON_FEEDBACK_DATASET", content },
     });
     expect(created.status(), await created.text()).toBe(201);
     const { id } = await created.json();
@@ -1894,10 +1896,19 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     );
     await page.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
 
-    // Duplicate row keys can be edited and saved but must be rejected by the real compiler; the graphical tab
-    // can only see that job diagnostic in the dialog.
+    // V2 preflight rejects duplicate keys before a draft can be saved.
+    const path = "/api/v1/workspaces/" + workspaceId + "/resources/" + id + "/draft";
+    const original = await (await page.request.get(path)).json();
     content.document.source.rows.push({ key: "before", values: { label: "Duplicate row key" } });
-    await replaceEditorJson(page, JSON.stringify(content));
+    const rejected = await page.request.put(path, { headers, data: { revision: original.revision, content } });
+    expect(rejected.status()).toBe(422);
+    expect(await (await page.request.get(path)).json()).toEqual(original);
+    // V1 preserves the same compiler diagnostic coverage for historical drafts.
+    const invalid = {
+        kind: "DATASET",
+        document: { schemaVersion: "1.0", columns: { label: "string" }, rows: content.document.source.rows },
+    };
+    await replaceEditorJson(page, JSON.stringify(invalid));
     await apply.click();
     await acknowledgeOperation(page, "JSON applied to the draft editor");
     await save.click();
@@ -1907,12 +1918,12 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     const badJob = await queueValidation(page);
     const badCompiler = await managedCompiler(page, { workspaceId }, "dataset-json-diagnostics");
     await withCleanup(badCompiler.compile, badCompiler.close);
-    await expect(failed.getByRole("list", { name: "Compiler diagnostics" })).toContainText("DATASET_DUPLICATE_ROW_KEY");
+    await expect(failed.getByRole("list", { name: "Compiler diagnostics" })).toContainText("DUPLICATE_ID");
     await acknowledgeOperation(page, "Compilation validation failed", "failed");
-    await expect(form.getByText("DATASET_DUPLICATE_ROW_KEY", { exact: true })).toHaveCount(0);
+    await expect(form.getByText("DUPLICATE_ID", { exact: true })).toHaveCount(0);
     await expect(form.getByRole("button", { name: "Publish version", exact: true })).toBeDisabled();
     const status = await page.request.get(`/api/v1/workspaces/${workspaceId}/jobs/${badJob.id}`);
-    expect(await status.json()).toMatchObject({ state: "FINISHED", outcome: "ERROR" });
+    expect(await status.json()).toMatchObject({ state: "FINISHED", outcome: "FAILED" });
 });
 
 /**
@@ -1978,18 +1989,14 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         await acknowledgeOperation(page, "Version published");
         expect(writes).toEqual([`${source}/validate`, `${source}/publish`]);
 
-        // Duplicate keys pass structural validation but are rejected by the compiler; confirm a failed
-        // compilation does not trigger a second publish or an implicit save.
+        // Historical V1 duplicate keys are rejected during compilation. No
+        // second publish or implicit save may follow the diagnostic.
         const invalid = {
             kind: "DATASET",
             document: {
-                schemaVersion: "2.0",
-                shape: "TABLE",
-                fields: { label: { type: "string", required: true, nullable: false } },
-                source: {
-                    kind: "STATIC",
-                    rows: ["first", "second"].map((label) => ({ key: "duplicate", values: { label } })),
-                },
+                schemaVersion: "1.0",
+                columns: { label: "string" },
+                rows: ["first", "second"].map((label) => ({ key: "duplicate", values: { label } })),
             },
         };
         await replaceEditorJson(page, JSON.stringify(invalid));
@@ -2005,9 +2012,7 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         expect(failingJob.status(), await failingJob.text()).toBe(202);
         await compiler.compileValidation((await failingJob.json()).id);
         const failed = page.getByRole("dialog", { name: "Operation failed", exact: true });
-        await expect(failed.getByRole("list", { name: "Compiler diagnostics" })).toContainText(
-            "DATASET_DUPLICATE_ROW_KEY",
-        );
+        await expect(failed.getByRole("list", { name: "Compiler diagnostics" })).toContainText("DUPLICATE_ID");
         await acknowledgeOperation(page, "Compilation validation failed", "failed");
         expect(writes).toEqual([`${source}/validate`, `${source}/publish`, `${source}/draft`, `${source}/validate`]);
     } finally {
@@ -2056,7 +2061,7 @@ test("dataset JSON refuses an automatic publication after the saved revision mov
             expect((await updated.json()).revision).toBe(revision + 1);
             receipt.release();
             await receipt.delivered();
-            await acknowledgeOperation(page, /STALE_REVISION/u, "failed");
+            await acknowledgeOperation(page, "The content has changed", "failed");
             expect(published).toEqual([]);
             await expect(page.getByRole("button", { name: "Reload remote draft", exact: true })).toBeVisible();
         },
@@ -2127,7 +2132,7 @@ test("copy dataset opens an independent target draft", async ({ page }) => {
     await page.getByRole("option", { name: scope.key, exact: true }).click();
     await selectResourceOption(
         dialog.getByLabel("Published version"),
-        `source-data · source-data · v${version.versionNo}`,
+        `source-data · SOURCE-DATA · v${version.versionNo}`,
     );
     await dialog.getByLabel("Key", { exact: true }).fill("checkout.copied-data");
     await dialog.getByLabel("Name", { exact: true }).fill("Copied data");
@@ -2140,7 +2145,7 @@ test("copy dataset opens an independent target draft", async ({ page }) => {
     await acknowledgeOperation(page, "Dataset draft copied");
     const resource = await copied.json();
     expect(resource.id).not.toBe(version.resourceId);
-    expect(resource.key).toBe("checkout.copied-data");
+    expect(resource.key).toBe("CHECKOUT.COPIED-DATA");
     await expect(page.getByRole("main").getByRole("heading", { name: "Copied data", level: 1 })).toBeVisible();
     const draft = await page.request.get(`/api/v1/workspaces/${targetId}/resources/${resource.id}/draft`);
     expect((await draft.json()).content).toEqual(version.content);
@@ -2157,7 +2162,7 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
         headers: target.headers,
         data: {
             kind: "DATASET",
-            key: "visible_dataset",
+            key: "VISIBLE_DATASET",
             name: "Visible dataset",
             content: {
                 kind: "DATASET",
@@ -2210,7 +2215,7 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
         await expect(view.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
         await expect(view.getByRole("button", { name: "New dataset", exact: true })).toBeDisabled();
         await expect(view.getByRole("button", { name: "Copy dataset" })).toHaveCount(0);
-        await view.getByRole("link", { name: "Details for Visible dataset (visible_dataset)" }).click();
+        await view.getByRole("link", { name: "Details for Visible dataset (VISIBLE_DATASET)" }).click();
         const editor = view.getByRole("article");
         const size = editor.getByRole("combobox", { name: "Dataset rows per page" });
         await expect(size).toBeEnabled();
@@ -2421,7 +2426,7 @@ test("pages sparse static dataset rows and fields", async ({ page }) => {
         headers: scope.headers,
         data: {
             kind: "DATASET",
-            key: "sparse",
+            key: "SPARSE",
             name: "sparse",
             content: {
                 kind: "DATASET",
@@ -2432,7 +2437,7 @@ test("pages sparse static dataset rows and fields", async ({ page }) => {
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("link", { name: "Manage sparse (sparse)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage sparse (SPARSE)", exact: true }).click();
     await expect(page.getByRole("main").getByRole("heading", { name: "sparse", level: 1 })).toBeVisible();
     const article = page.getByRole("article");
     await selectResourceOption(article.getByRole("combobox", { name: "Dataset rows per page", exact: true }), "10");
@@ -2468,7 +2473,7 @@ test("deletes the selected physical line break in a static dataset", async ({ pa
         headers: scope.headers,
         data: {
             kind: "DATASET",
-            key: "text_rows",
+            key: "TEXT_ROWS",
             name: "Text rows",
             content: {
                 kind: "DATASET",
@@ -2484,7 +2489,7 @@ test("deletes the selected physical line break in a static dataset", async ({ pa
     expect(created.status(), await created.text()).toBe(201);
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("link", { name: "Manage Text rows (text_rows)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage Text rows (TEXT_ROWS)", exact: true }).click();
     await page.getByRole("tab", { name: "Import", exact: true }).click();
     await page.getByRole("radio", { name: "Text", exact: true }).check();
     await page.getByLabel("Import text").fill(`\uFEFF  ${JSON.stringify(rows)}`);
@@ -2527,17 +2532,17 @@ test("writes named dataset queries without changing the expected provenance", as
     const version = await publishWriterDataset(page, scope);
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await createResource(page, "CASE", "named-case");
+    const namedCase = await createResource(page, "CASE", "named-case");
     await expect(page.getByLabel("New dataset alias")).toBeVisible();
     await applyDocument(page, {
         kind: "CASE",
         document: {
             schemaVersion: "1.0",
-            caseKey: "read",
+            caseKey: namedCase.key,
             title: "Read",
             kind: "READ",
             roleKey: "reader",
-            catalogVersionId: randomUUID(),
+            catalogVersionId: "00000000-0000-4000-8000-000000000000",
             steps: [
                 {
                     id: "open",
@@ -2625,53 +2630,47 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     const response = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
     await editor.getByRole("button", { name: "Preview mapped rows" }).click();
     expect((await response).status()).toBe(422);
-    await acknowledgeOperation(page, "DATASET_CONNECTION_UNAVAILABLE", "failed");
+    await acknowledgeOperation(page, "Dataset unavailable", "failed");
     const base = "/api/v1/workspaces/" + scope.workspaceId;
-    const credential = await page.request.post(base + "/credentials", {
-        headers: scope.headers,
-        data: {
-            secretRef: "browser_catalog",
-            allowedIdentityIds: ["dataset-reader"],
-            value: { value: "browser-only-material" },
-        },
+    const { environment } = await planAssets(page, scope);
+    await editor.getByLabel("Environment version", { exact: true }).fill(environment.version.id);
+    const pub = await withDatasetSource(page, scope, environment.version.id, async (api, connection, credentialId) => {
+        await editor.getByLabel("Connection version", { exact: true }).fill(connection);
+        await selectResourceOption(editor.getByLabel("Authentication mode"), "BEARER");
+        await editor.getByLabel("Credential reference").fill("browser_catalog");
+        await editor.getByLabel("Credential version").fill(credentialId);
+        const result = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
+        await editor.getByRole("button", { name: "Preview mapped rows" }).click();
+        const ok = await result;
+        expect(ok.status(), await ok.text()).toBe(200);
+        await acknowledgeOperation(page, "Mapped rows · 1");
+        expect(await ok.text()).not.toContain("browser-only-material");
+        await editor.getByRole("button", { name: "Add parameter", exact: true }).click();
+        const parameter = page.getByRole("dialog", { name: "Add parameter", exact: true });
+        await parameter.getByRole("textbox", { name: "Name", exact: true }).fill("search");
+        await parameter.getByRole("button", { name: "Apply", exact: true }).click();
+        const bound = await saveDraft(page);
+        expect(JSON.stringify(bound)).not.toContain("browser-only-material");
+        expect(bound.content.document).toMatchObject({
+            source: {
+                query: [
+                    { name: "q", value: "first" },
+                    { name: "q", value: "" },
+                ],
+            },
+        });
+        const job = await queueValidation(page);
+        const compiler = await managedCompiler(page, scope);
+        await withCleanup(compiler.compile, compiler.close);
+        await acknowledgeOperation(page, "Compilation validated");
+        const receipt = await (await page.request.get(base + "/jobs/" + job.id + "/validation-receipt")).json();
+        const pub = await page.request.post(api + base + "/resources/" + bound.resourceId + "/publish", {
+            headers: scope.headers,
+            data: { revision: receipt.revision, validationReceiptId: receipt.id },
+        });
+        expect(pub.status(), await pub.text()).toBe(201);
+        return pub;
     });
-    expect(credential.status(), await credential.text()).toBe(201);
-    const credentialId = (await credential.json()).versionId;
-    await editor.getByLabel("Connection version", { exact: true }).fill("00000000-0000-4000-8000-000000000001");
-    await editor.getByLabel("Environment version", { exact: true }).fill("00000000-0000-4000-8000-000000000002");
-    await selectResourceOption(editor.getByLabel("Authentication mode"), "BEARER");
-    await editor.getByLabel("Credential reference").fill("browser_catalog");
-    await editor.getByLabel("Credential version").fill(credentialId);
-    const result = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
-    await editor.getByRole("button", { name: "Preview mapped rows" }).click();
-    const ok = await result;
-    expect(ok.status(), await ok.text()).toBe(200);
-    await acknowledgeOperation(page, "Mapped rows · 1");
-    expect(await ok.text()).not.toContain("browser-only-material");
-    await editor.getByRole("button", { name: "Add parameter", exact: true }).click();
-    const parameter = page.getByRole("dialog", { name: "Add parameter", exact: true });
-    await parameter.getByRole("textbox", { name: "Name", exact: true }).fill("search");
-    await parameter.getByRole("button", { name: "Apply", exact: true }).click();
-    const bound = await saveDraft(page);
-    expect(JSON.stringify(bound)).not.toContain("browser-only-material");
-    expect(bound.content.document).toMatchObject({
-        source: {
-            query: [
-                { name: "q", value: "first" },
-                { name: "q", value: "" },
-            ],
-        },
-    });
-    const job = await queueValidation(page);
-    const compiler = await managedCompiler(page, scope);
-    await withCleanup(compiler.compile, compiler.close);
-    await acknowledgeOperation(page, "Compilation validated");
-    const receipt = await (await page.request.get(base + "/jobs/" + job.id + "/validation-receipt")).json();
-    const pub = await page.request.post(base + "/resources/" + bound.resourceId + "/publish", {
-        headers: scope.headers,
-        data: { revision: receipt.revision, validationReceiptId: receipt.id },
-    });
-    expect(pub.status(), await pub.text()).toBe(201);
     const { workspaceId: target } = await createWorkspace(page.request, scope.headers, {
         key: `remote-copy-${randomUUID()}`,
         name: "remote-copy",
@@ -2681,7 +2680,7 @@ test("edits and previews HTTP datasets", async ({ page }) => {
         data: {
             sourceWorkspaceId: scope.workspaceId,
             sourceDatasetVersionId: (await pub.json()).id,
-            key: "copy",
+            key: "COPY",
             name: "copy",
         },
     });
@@ -2689,7 +2688,7 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await closeResourceEditor(page);
     await page.reload();
     await chooseWorkspace(page, target);
-    await page.getByRole("link", { name: "Manage copy (copy)", exact: true }).click();
+    await page.getByRole("link", { name: "Manage copy (COPY)", exact: true }).click();
     await expect(editor.getByLabel("Connection version", { exact: true })).toHaveValue("");
     await expect(editor.getByLabel("Credential version")).toHaveValue("");
     const copiedQuery = editor.getByRole("table", { name: "Query parameters", exact: true });
@@ -2699,17 +2698,17 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     const local = await publishWriterDataset(page, scope);
     await page.reload();
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", scope.workspaceId);
-    await createResource(page, "CASE", "http-source-arguments");
+    const httpCase = await createResource(page, "CASE", "http-source-arguments");
     const remoteId = (await pub.json()).id;
     await applyDocument(page, {
         kind: "CASE",
         document: {
             schemaVersion: "1.0",
-            caseKey: "sample",
+            caseKey: httpCase.key,
             title: "Sample",
             kind: "READ",
             roleKey: "reader",
-            catalogVersionId: randomUUID(),
+            catalogVersionId: "00000000-0000-4000-8000-000000000000",
             datasetBindings: { remote: remoteId },
             steps: [
                 {

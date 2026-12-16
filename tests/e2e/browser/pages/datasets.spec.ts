@@ -63,7 +63,7 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
         const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
             headers,
             data: {
-                key,
+                key: key.toUpperCase(),
                 name,
                 kind: "DATASET",
                 content: {
@@ -114,7 +114,7 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
 
     // New editor rows enter the summary only after a successful save, and the time element retains the
     // server-provided UTC time for callers to read and compare.
-    await flat.getByRole("link", { name: "Manage Flat dataset (flat)" }).click();
+    await flat.getByRole("link", { name: "Manage Flat dataset (FLAT)" }).click();
     await page.getByRole("main").getByRole("button", { name: "Add row" }).click();
     const adding = page.getByRole("dialog", { name: "Add row", exact: true });
     await adding.getByRole("textbox", { name: "name", exact: true }).fill("Additional dataset row");
@@ -134,7 +134,7 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     try {
         const csv = await readFile(await download.path(), "utf8");
         expect(csv).toContain('"Name","Key","Format","Size","Status","Last saved"');
-        expect(csv).toContain('"Flat dataset","flat","Static table","1 field · 2 rows","Draft · Unpublished changes"');
+        expect(csv).toContain('"Flat dataset","FLAT","Static table","1 field · 2 rows","Draft · Unpublished changes"');
         expect(csv).not.toContain('"Actions"');
     } finally {
         await download.delete();

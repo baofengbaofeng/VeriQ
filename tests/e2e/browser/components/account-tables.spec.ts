@@ -647,11 +647,15 @@ test("credential reference combobox searches and loads server batches of 100", a
     await picker.click();
     expect((await first).status()).toBe(200);
     await expect(listbox.getByRole("option")).toHaveCount(100);
-    await expect(listbox.getByRole("option", { name: "picker_100", exact: true })).toHaveCount(0);
+    await expect(listbox.getByRole("option", { name: "picker_100", exact: true })).toHaveCount(1);
+    const all = await page.request.get(path, { headers, params: { distinctRef: true, page: 2, size: 100 } });
+    const oldest = (await all.json()).items[0].secretRef;
+    await expect(listbox.getByRole("option", { name: oldest, exact: true })).toHaveCount(0);
     const next = pageRead(2);
     await page.getByRole("button", { name: "Load more", exact: true }).click();
     expect((await next).status()).toBe(200);
     await expect(listbox.getByRole("option")).toHaveCount(101);
+    await expect(listbox.getByRole("option", { name: oldest, exact: true })).toHaveCount(1);
     await page.getByRole("button", { name: "Load less", exact: true }).click();
     await expect(listbox.getByRole("option")).toHaveCount(100);
     const searched = pageRead(1, "picker_100");

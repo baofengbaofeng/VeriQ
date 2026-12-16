@@ -21,7 +21,7 @@ const user = {
     systemAdmin: false,
     createdAt,
 };
-const workspace = { id: workspaceId, key: "synthetic", name: "Synthetic", role: "OWNER", archived: false, createdAt };
+const workspace = { workspaceId, key: "synthetic", name: "Synthetic", role: "OWNER", archived: false, createdAt };
 const provider = {
     id: providerId,
     name: "Synthetic provider",
@@ -80,14 +80,11 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
             );
             await route.fulfill({
                 json: {
-                    code: "OK",
-                    data: {
-                        items: matching.slice((pageNumber - 1) * size, pageNumber * size),
-                        page: pageNumber,
-                        size,
-                        total: matching.length,
-                        totalPages: Math.ceil(matching.length / size),
-                    },
+                    items: matching.slice((pageNumber - 1) * size, pageNumber * size),
+                    page: pageNumber,
+                    size,
+                    total: matching.length,
+                    totalPages: Math.ceil(matching.length / size),
                 },
             });
             return;
@@ -335,7 +332,7 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
             await route.abort("failed");
         } else {
             const status = outcome === "failure" ? "FAILED" : outcome === "running" ? "RUNNING" : "SUCCEEDED";
-            await route.fulfill({ json: { code: "OK", data: generation(status) } });
+            await route.fulfill({ json: generation(status) });
         }
         const success = outcome === "success" || outcome === "running";
         const result = page.getByRole("dialog", { name: success ? "Operation succeeded" : "Operation failed" });
@@ -367,7 +364,7 @@ test("dismissed connection feedback ignores late results", async ({ page }) => {
     const route = await posted;
     await page.keyboard.press("Escape");
     await expect(pending).toBeHidden();
-    await route.fulfill({ json: { code: "OK", data: generation("SUCCEEDED") } });
+    await route.fulfill({ json: generation("SUCCEEDED") });
     await expect(trigger).toBeEnabled();
     await expect(trigger).toBeFocused();
     await expect(page.locator(".vq-operation-result")).toHaveCount(0);
@@ -393,7 +390,7 @@ test("leaving provider settings dismisses its pending connection feedback", asyn
     await page.goBack();
     await expect(basic).toHaveAttribute("aria-selected", "true");
     await expect(pending).toBeHidden();
-    await route.fulfill({ json: { code: "OK", data: generation("SUCCEEDED") } });
+    await route.fulfill({ json: generation("SUCCEEDED") });
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(posts()).toBe(1);
 });

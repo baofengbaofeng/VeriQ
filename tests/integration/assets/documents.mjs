@@ -32,7 +32,7 @@ const legacy = archive("old.xmind", {
 });
 
 export async function checkDocuments(asset) {
-    const key = randomUUID();
+    const key = "DOC_" + randomUUID().toUpperCase();
     const save = (files, expectedRevision, status) =>
         asset("import-requirement", { key, title: key, files, expectedRevision }, status);
     const text = file("flow.txt", "登录\r\n\r\n下单");

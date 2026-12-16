@@ -11,16 +11,14 @@ test("console page containers are invisible in both themes", async ({ page }) =>
     await page.route(`**/workspaces/${workspace.id}/quality/dashboard?*`, (route) =>
         route.fulfill({
             json: {
-                data: {
-                    days: 30,
-                    startDay: "2026-01-01",
-                    asOf: "2026-01-30T10:00:00Z",
-                    runs: { total: 0, finished: 0, passed: 0, failed: 0, unstable: 0 },
-                    manual: { total: 0, passed: 0, failed: 0, blocked: 0 },
-                    defects: { total: 0, open: 0, inProgress: 0, readyForRetest: 0, closed: 0 },
-                    requirements: { total: 0, linked: 0 },
-                    trend: [],
-                },
+                days: 30,
+                startDay: "2026-01-01",
+                asOf: "2026-01-30T10:00:00Z",
+                runs: { total: 0, finished: 0, passed: 0, failed: 0, unstable: 0 },
+                manual: { total: 0, passed: 0, failed: 0, blocked: 0 },
+                defects: { total: 0, open: 0, inProgress: 0, readyForRetest: 0, closed: 0 },
+                requirements: { total: 0, linked: 0 },
+                trend: [],
             },
         }),
     );
@@ -39,7 +37,7 @@ test("console page containers are invisible in both themes", async ({ page }) =>
         await page.goto(path);
         const surface = page.locator(
             path === "/account"
-                ? ".vq-account > .vq-profile"
+                ? ".vq-account [role='tabpanel'] .vq-profile"
                 : path.startsWith("/quality/dashboard")
                   ? ".vq-quality-dashboard"
                   : ".vq-content-inner > .panel",
@@ -61,19 +59,17 @@ test("authentication adapters use the shared table columns and frame in both the
     const versionId = "a0000000-0000-4000-8000-000000000001";
     await page.route("**/auth-adapters?*", (route) =>
         route.fulfill({
-            json: {
-                data: pageData([
-                    {
-                        versionId,
-                        configuration: {
-                            kind: "HTTP_BEARER",
-                            identityPath: `/api/${"wide-path-".repeat(18)}`,
-                            identityPointer: "/identity",
-                        },
-                        revoked: false,
+            json: pageData([
+                {
+                    versionId,
+                    configuration: {
+                        kind: "HTTP_BEARER",
+                        identityPath: `/api/${"wide-path-".repeat(18)}`,
+                        identityPointer: "/identity",
                     },
-                ]),
-            },
+                    revoked: false,
+                },
+            ]),
         }),
     );
     await page.goto(settingsUrl);
@@ -152,23 +148,19 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await page.route("**/agent/settings", (route) =>
         route.fulfill({
             json: {
-                data: {
-                    defaultProviderId: providerId,
-                    agentProviderId: null,
-                    resolvedProviderId: providerId,
-                    providerStatus: "READY",
-                },
+                defaultProviderId: providerId,
+                agentProviderId: null,
+                resolvedProviderId: providerId,
+                providerStatus: "READY",
             },
         }),
     );
     await page.route("**/agent/sessions?*", (route) =>
         route.fulfill({
-            json: {
-                data: pageData(new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session]),
-            },
+            json: pageData(new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session]),
         }),
     );
-    await page.route(`**/agent/sessions/${session.id}`, (route) => route.fulfill({ json: { data: session } }));
+    await page.route(`**/agent/sessions/${session.id}`, (route) => route.fulfill({ json: session }));
     await page.goto(settingsUrl);
     const trigger = page.getByRole("button", { name: "Open Agent window", exact: true });
     const header = page.getByRole("banner");

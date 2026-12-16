@@ -36,7 +36,7 @@ const dest = "workspaces/" + target + "/",
 const resource = {
     kind: "DATASET",
     name: "Original",
-    key: "original_data",
+    key: "ORIGINAL_DATA",
     content: {
         kind: "DATASET",
         document: {
@@ -82,7 +82,7 @@ for (const q of ["Original", "ORIGINAL_DATA", version.id, "1"])
     assert.deepEqual((await call(a, catalog + "&size=1&q=" + q, token)).items, [entry]);
 assert.equal((await call(a, catalog + "&page=2&size=1", token)).total, 1);
 assert.equal((await call(a, catalog + "&q=missing", token)).total, 0);
-const request = { sourceWorkspaceId: ws, sourceDatasetVersionId: version.id, key: "my_copy", name: "My copy" };
+const request = { sourceWorkspaceId: ws, sourceDatasetVersionId: version.id, key: "MY_COPY", name: "My copy" };
 await call(b, endpoint, token, { ...request, content: changed }, 422);
 await call(b, endpoint, token, { ...request, sourceWorkspaceId: target }, 404);
 await call(b, endpoint, token, { ...request, sourceDatasetVersionId: original.id }, 404);

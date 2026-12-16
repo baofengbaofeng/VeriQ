@@ -120,7 +120,7 @@ try {
     quantity = 8;
     const request = {
         source: "orders",
-        key: randomUUID(),
+        key: "DATA_" + randomUUID().toUpperCase(),
         title: "HTTPS",
         expectedRevision: 0,
         expectedSha256: sha256,

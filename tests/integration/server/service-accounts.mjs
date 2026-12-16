@@ -66,6 +66,8 @@ const revoked = await issue();
 await call(a, path + "/tokens/" + revoked.id + "/revoke", admin, {});
 await call(b, enrollment, revoked.token, payload, 401);
 const grant = await issue();
+for (const invalid of [null, 4, "true"])
+    await call(b, enrollment, grant.token, { ...payload, serverNode: invalid }, 422);
 await call(b, "runtime/presence", grant.token, {}, 401);
 await call(a, "runtime/enroll", null, { enrollmentToken: grant.token }, 403);
 await call(b, enrollment, grant.token, { ...payload, workspaceId: other }, 422);
@@ -80,6 +82,7 @@ const device = await results.find((r) => r.status === 201).json();
 const runtime = root + "/devices/" + device.runnerId;
 const state = await call(a, "runtime/presence", device.deviceToken, {});
 assert.equal(state.runtimeId, device.runnerId);
+assert.equal(state.quota, 1);
 const replacement = randomBytes(32).toString("hex");
 const stage = {
     sessionEpoch: state.sessionEpoch,
@@ -111,12 +114,16 @@ try {
     const filename = join(folder, "device");
     const bin = process.env.VERIQ_TEST_BIN ?? resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug");
     const enroll = (input) =>
-        spawnSync(process.env.VERIQ_CLI ?? join(bin, "veriq"), ["enroll", "--name", "Private service runner"], {
-            timeout: 15000,
-            encoding: "utf8",
-            input: input + "\n",
-            env: { VERIQ_SERVER: b, VERIQ_TOKEN_FILE: filename },
-        });
+        spawnSync(
+            process.env.VERIQ_CLI ?? join(bin, "veriq"),
+            ["enroll", "--name", "Private service runner", "--server-node"],
+            {
+                timeout: 15000,
+                encoding: "utf8",
+                input: input + "\n",
+                env: { VERIQ_SERVER: b, VERIQ_TOKEN_FILE: filename },
+            },
+        );
     assert.notEqual(enroll("bad").status, 0);
     const provision = await issue();
     const output = enroll(provision.token);
@@ -127,7 +134,9 @@ try {
     for (const value of [cliCredential, provision.token])
         assert.ok(![output.stdout, output.stderr].join("").includes(value));
     const { runtimeId } = JSON.parse(output.stdout);
-    assert.equal((await call(a, "runtime/presence", cliCredential, {})).runtimeId, runtimeId);
+    const node = await call(a, "runtime/presence", cliCredential, {});
+    assert.equal(node.runtimeId, runtimeId);
+    assert.equal(node.quota, 4);
     await call(a, root + "/devices/" + runtimeId, viewer, undefined, 404);
     const pending = await issue();
     assert.notEqual(enroll(pending.token).status, 0);

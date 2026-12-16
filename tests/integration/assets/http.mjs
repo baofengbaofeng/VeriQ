@@ -22,7 +22,7 @@ const session = await post("login", null, { email: "admin@example.test", passwor
 const workspace = session.workspaces[0].workspaceId;
 const prefix = "workspaces/" + workspace + "/assets/";
 const asset = (action, body, expected) => post(prefix + action, session.token, body, expected);
-const key = randomUUID();
+const key = "DOC_" + randomUUID().toUpperCase();
 const file = { name: "spec.md", dataBase64: Buffer.from("# Checkout\n\nSubmit").toString("base64") };
 const request = { key, title: key, expectedRevision: 0, files: [file] };
 try {

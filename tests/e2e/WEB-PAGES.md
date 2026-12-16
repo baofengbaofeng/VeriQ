@@ -11,8 +11,8 @@
 | `/reset` | `pages/password-reset.spec.ts` |
 | `/reset/confirm` | `pages/password-reset-confirmation.spec.ts` |
 | `/invitations/accept` | `pages/invitation-acceptance.spec.ts` |
-| `/account` | `pages/account.spec.ts` |
-| `/workspaces` | `pages/workspace-settings.spec.ts`、`journeys/rust-environment.mjs` |
+| `/account` | `pages/account.spec.ts`、`journeys/skill-workspace.spec.ts` |
+| `/workspaces` | `pages/workspace-settings.spec.ts`、`journeys/rust-environment.mjs`、`journeys/skill-workspace.spec.ts` |
 | `/resources/element-catalogs` | `pages/element-catalogs.spec.ts` |
 | `/resources/element-catalogs/:catalogId` | `pages/element-catalog-details.spec.ts`、`journeys/rust-resources.mjs` |
 | `/resources/datasets` | `pages/datasets.spec.ts` |
@@ -35,7 +35,7 @@
 | `/quality/test-defects` | `pages/test-defects.spec.ts` |
 | `/execution-plans` | `pages/execution-plans.spec.ts`、`journeys/conversational-agent.spec.ts` |
 | `/runtimes` | `pages/execution-devices.spec.ts` |
-| `/reports` | `pages/reports.spec.ts` |
+| `/reports` | `pages/reports.spec.ts`、`journeys/reports.spec.ts`（跨页工作区链接、拒绝后的空选中状态与禁止回退请求） |
 | `/reports/audit` | `pages/workspace-audit.spec.ts` |
 | `/ai/generation-analysis` | `pages/ai-generation-analysis.spec.ts` |
 | `/ai/history` | `pages/ai-history.spec.ts` |
@@ -49,7 +49,7 @@
 ## 页面行为与维护
 
 标题回归由 `pages/login.spec.ts` 对照中英文登录标语并验证刷新，
-`pages/workspace-settings.spec.ts` 使用两个真实工作区检查多标签页、深链接、切换与退出。
+`pages/workspace-settings.spec.ts` 使用两个真实工作区检查多标签页、深链接、切换与退出。证据来源页还验证测试数据敏感性的警告色外框、保存成功弹窗、默认关闭、勾选即保存、取消保护前确认、放弃和失败后保留状态、保存后刷新、无效请求与过期版本拒绝。
 `journeys/page-guides.spec.ts` 覆盖帮助目录与原页面语言相互独立。
 组件交互用例另测无工作区和浏览器语言回退。桌面端的 `desktop/renderer-feedback.spec.ts` 在浏览器中验证设置、清理和异步反馈，使用受控的 IPC 响应。原生登录、设备操作和窗口行为需另行验证。
 
@@ -57,6 +57,8 @@
 2. Web 主业务的逐页用例放在 `browser/pages`，跨页操作及兼容边界放在 `browser/journeys`。可控拦截、共享交互和故障注入场景放在 `browser/components`。桌面测试和各自的 Playwright 配置独立运行。
 3. 用真实浏览器、Rust 和隔离 MySQL 验证页面操作与持久化。组件配置单独运行，记录模拟数据的边界。
 4. 变更页面功能、路由、表单校验或授权呈现时，同一个 PR 更新对应的页面用例和本表。跨页业务变化同步更新流程用例。
+
+报告详情的系统日志按执行归属读取。诊断页证据抽屉展示各次执行的 Git 提交和日志采集结果。设备详情验证 Headless 切换、修订号以及没有可用显示环境时禁用窗口模式。服务端节点按服务账号注册，浏览器并行度与证据目录隔离需在真实运行时上单独验证。
 
 页面帮助沿用本表的入口，在 `guides/browser/catalog.json` 注册双语文章。跨页用例 `browser/journeys/page-guides.spec.ts` 核对访客入口、资源列表和详情、语言主题继承，以及独立目录的选中页。
 
@@ -86,3 +88,17 @@ pnpm --filter @veriq/web exec playwright test --config playwright.config.ts
 pnpm --filter @veriq/web exec playwright test --config playwright.interactions.config.ts
 pnpm --filter @veriq/desktop test:renderer
 ```
+
+### 浏览器回归使用的隔离环境
+
+1. 准备空的本地 MySQL 测试库，名称匹配 `veriq_<标识>_test`。API 和测试进程使用同一个 `VERIQ_DATABASE_URL` 和隔离的 `VERIQ_STORE`。使用当前源码构建的服务端工具迁移。不要在验收库或生产库上运行安装测试。
+2. 使用同一份一次性安装密钥分别配置服务器的 `VERIQ_INSTALLATION_SECRET_FILE` 和测试进程的 `VERIQ_TEST_INSTALLATION_SECRET`。为测试进程设置 `VERIQ_TEST_CLI`、`VERIQ_TEST_SERVER` 和 `VERIQ_TEST_COMPILER`，值分别为本次构建的 `veriq`、`veriq-server` 和 `veriq-compiler` 的绝对路径。API、调度和工作进程共用同一套配置。编译由用例按任务启动一次性编译器，避免另一个常驻编译器竞争队列。
+3. 在权限受限的独立临时目录中创建 `browser-ai-targets.json`，初值为 `[]`。API 和测试使用同一绝对路径作为 `VERIQ_AI_TARGETS_FILE`，测试进程还将该路径赋给 `VERIQ_TEST_AI_TARGETS_FILE`。不要同时设置 `VERIQ_AI_TARGETS`。模拟模型仅监听回环端口，可通过 `VERIQ_TEST_MODEL_PORT` 指定。每轮独立创建文件，结束后随测试环境清理。禁止复用部署授权文件。
+4. 使用当前锁文件匹配的 Chromium 和 Node.js 24。若浏览器安装在自定义目录，设置 `PLAYWRIGHT_BROWSERS_PATH`。主套件保持单个 worker，另外运行组件交互配置及桌面渲染器用例。
+
+### 真实服务补充验证
+
+- 工作区设置由 `browser/components/resource-operation-feedback.spec.ts` 验证归档、修订冲突及归档后只读。`browser/journeys/conversational-agent.spec.ts` 同时验证设置权限撤销、私有会话隔离、计划审批和重复提交。切换工作区后，延迟回复的隔离和恢复在 Agent 对话框内核对。账号级新回复提醒由 `browser/pages/notifications.spec.ts` 单独验证。
+- 执行设备由 `browser/pages/execution-devices.spec.ts` 验证 CLI 登录、设备授权码校验、一次性兑换、部署令牌和撤销。
+- 资源编辑器由 `browser/journeys/case-publish.spec.ts` 验证 HTTP 数据集的授权预览、编译、发布、跨工作区复制及参数绑定。详情仅读取当前工作区选定的版本。
+- `browser/journeys/zz-ai.spec.ts` 使用本地 HTTP 模型端点，单独授权隔离测试工作区。实际连通性、上下文预览、生成和历史均经过服务端。

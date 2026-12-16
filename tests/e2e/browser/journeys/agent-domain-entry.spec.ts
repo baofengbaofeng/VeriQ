@@ -345,9 +345,8 @@ test("report shortcut keeps PNG in the draft until removed for a text-only model
 test("report shortcut waits for model configuration before staging evidence", async ({ page }) => {
     const { agent, downloads, screenshotName, draft } = await openReportAnalysis(page);
     const panel = page.getByRole("dialog", { name: "Agent", exact: true });
-    const setup = panel.getByRole("button", { name: "Model settings", exact: true });
-    await expect(setup).toHaveText("Unconfigured");
-    await expect(setup).toBeEnabled();
+    await expect(panel).toContainText("Model unavailable");
+    await expect(panel.getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
     for (const name of ["Session history", "Add attachments", "Send", "New conversation"]) {
         await expect(panel.getByRole("button", { name, exact: true })).toHaveCount(0);
     }

@@ -1,7 +1,7 @@
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 import { expect, test, type Page } from "@playwright/test";
-import { consoleFixture, workspace } from "../support/mock-console";
+import { consoleFixture, membership, workspace } from "../support/mock-console";
 
 const dashboard = `/quality/dashboard?workspaceId=${workspace.id}`;
 const endpoint = `/api/v1/workspaces/${workspace.id}/quality/dashboard`;
@@ -17,7 +17,7 @@ async function dashboardFixture(
 ) {
     await consoleFixture(page, language, "VIEWER");
     await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) =>
-        route.fulfill({ json: { data: { ...workspace, role: "VIEWER", permissions: allowView ? ["view"] : [] } } }),
+        route.fulfill({ json: { ...membership(workspace), role: "VIEWER", permissions: allowView ? ["view"] : [] } }),
     );
     const periods: string[] = [];
     await page.route(`**${endpoint}?*`, (route) => {
@@ -34,18 +34,16 @@ async function dashboardFixture(
         });
         return route.fulfill({
             json: {
-                data: {
-                    days: 30,
-                    period: range,
-                    startAt: range === "ALL" ? undefined : trend[0]?.at,
-                    startDay: trend[0]?.day,
-                    asOf,
-                    runs: { total, finished: total, passed: total, failed: 0, unstable: 0 },
-                    manual: { total: empty ? 0 : 8, passed: empty ? 0 : 4, failed: 0, blocked: 0 },
-                    defects: { total: empty ? 0 : 3, open: empty ? 0 : 3, inProgress: 0, readyForRetest: 0, closed: 0 },
-                    requirements: { total: empty ? 0 : 6, linked: empty ? 0 : 2 },
-                    periodTrend: trend,
-                },
+                days: 30,
+                period: range,
+                startAt: range === "ALL" ? undefined : trend[0]?.at,
+                startDay: trend[0]?.day,
+                asOf,
+                runs: { total, finished: total, passed: total, failed: 0, unstable: 0 },
+                manual: { total: empty ? 0 : 8, passed: empty ? 0 : 4, failed: 0, blocked: 0 },
+                defects: { total: empty ? 0 : 3, open: empty ? 0 : 3, inProgress: 0, readyForRetest: 0, closed: 0 },
+                requirements: { total: empty ? 0 : 6, linked: empty ? 0 : 2 },
+                periodTrend: trend,
             },
         });
     });
@@ -201,16 +199,14 @@ test("empty and single-point dashboard responses keep the plot height across per
         const total = empty ? 0 : 1;
         await route.fulfill({
             json: {
-                data: {
-                    asOf,
-                    startDay: "2026-06-30",
-                    days: 30,
-                    runs: { total, finished: total, passed: total, failed: 0, unstable: 0 },
-                    manual: { total: 0, passed: 0, failed: 0, blocked: 0 },
-                    defects: { total: 0, open: 0, inProgress: 0, readyForRetest: 0, closed: 0 },
-                    requirements: { total: 0, linked: 0 },
-                    trend: empty ? [] : [{ day: "2026-06-30", runs: 1, passed: 1, failed: 0, unstable: 0 }],
-                },
+                asOf,
+                startDay: "2026-06-30",
+                days: 30,
+                runs: { total, finished: total, passed: total, failed: 0, unstable: 0 },
+                manual: { total: 0, passed: 0, failed: 0, blocked: 0 },
+                defects: { total: 0, open: 0, inProgress: 0, readyForRetest: 0, closed: 0 },
+                requirements: { total: 0, linked: 0 },
+                trend: empty ? [] : [{ day: "2026-06-30", runs: 1, passed: 1, failed: 0, unstable: 0 }],
             },
         });
     });

@@ -72,7 +72,7 @@ await invite(one.workspaceId, "VIEWER");
 assert.equal((await listing(token)).total, 2);
 assert.equal((await call(a, path, token)).role, "VIEWER");
 await edit(a, token, { ...rename, expectedRevision: 2, requestId: randomUUID() }, 403);
-const key = randomUUID();
+const key = "DOC_" + randomUUID().toUpperCase();
 const file = { name: "journey.md", dataBase64: Buffer.from("Dedicated workspace").toString("base64") };
 const input = { key, title: key, files: [file], expectedRevision: 0 };
 const doc = await call(a, "workspaces/" + original + "/assets/import-requirement", token, input);

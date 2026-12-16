@@ -19,12 +19,12 @@ try {
     await expect(page.locator(".vq-account-sessions-table .vq-account-session-current")).toBeVisible({
         timeout: 12000,
     });
-    const key = "case_" + randomUUID();
+    const key = "CASE_" + randomUUID().toUpperCase();
     await page.goto("/resources/cases");
     await button(page, /^(?:新建用例|New case)$/).click();
     const submit = button(page, /^(?:创建资源|Create resource)$/);
     const form = page.locator("form").filter({ has: submit });
-    await form.getByLabel(/^(?:标识|Key)$/, { exact: true }).fill(key);
+    await form.getByLabel(/^(?:标识|Key)$/, { exact: true }).fill(key.toLowerCase());
     await form.getByLabel(/^(?:名称|Name)$/, { exact: true }).fill(key);
     const created = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/resources"));
     await submit.click();
@@ -58,7 +58,7 @@ try {
         await expect(page.getByRole("row", { name: new RegExp(key) })).toHaveCount(count);
     }
     console.log("PASS real React resource creation, persisted draft detail, reload and directory search");
-    const catalogKey = "catalog_" + randomUUID();
+    const catalogKey = "CATALOG_" + randomUUID().toUpperCase();
     // Separate author and publisher sessions. The receipt alone cannot authorize publication.
     const workspace = new URL(reply.url()).pathname.split("/")[4];
     const post = async (path, data, token, status = 200) => {

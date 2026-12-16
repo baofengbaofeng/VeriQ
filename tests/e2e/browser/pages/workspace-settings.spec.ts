@@ -70,6 +70,13 @@ test("shows an acknowledged result before returning to the invitation link", asy
     expect(Math.abs(inviteBox.y + inviteBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(1);
     await invite.click();
     const create = page.getByRole("dialog", { name: "Invite a member", exact: true });
+    const smtp = create.getByRole("checkbox", { name: /SMTP/ });
+    await expect(smtp).toHaveCSS("border-radius", "6px");
+    await expect(smtp).not.toBeChecked();
+    await smtp.press("Space");
+    await expect(smtp).toBeChecked();
+    await smtp.press("Space");
+    await expect(smtp).not.toBeChecked();
     const role = create.getByRole("combobox", { name: "Role", exact: true });
     await expect(role).toHaveAttribute("aria-required", "true");
     await expect(role.getByText("Viewer", { exact: true })).toBeVisible();
@@ -89,16 +96,18 @@ test("shows an acknowledged result before returning to the invitation link", asy
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     let correctLink = false;
     let operationSummary = "";
-    let resultFocused = false;
     try {
         await input.press("Enter");
         await result.waitFor({ state: "visible" });
         if ((await delivery.count()) > 0) throw new Error("The invitation link opened before acknowledgement");
         operationSummary = (await result.textContent()) ?? "";
         const ok = result.getByRole("button", { name: "OK", exact: true });
-        resultFocused = await result.evaluate((dialog) => dialog === document.activeElement);
+        await expect(result).toBeFocused();
         await ok.click();
         const link = delivery.getByRole("textbox", { name: "Invitation link", exact: true });
+        // The portal mounts before the keyboard focus handoff. Poll only a boolean so a failed
+        // focus check cannot include the private one-time URL in its diagnostic.
+        await expect.poll(() => delivery.evaluate((dialog) => dialog === document.activeElement)).toBe(true);
         correctLink = (await link.inputValue()).includes("/invitations/accept#token=");
         await page.keyboard.press("Escape");
         await delivery.waitFor({ state: "hidden" });
@@ -109,7 +118,6 @@ test("shows an acknowledged result before returning to the invitation link", asy
         throw error;
     }
     expect(operationSummary).toContain("Invitation created");
-    expect(resultFocused).toBe(true);
     expect(correctLink).toBe(true);
     await expect(invite).toBeFocused();
     const table = page.getByRole("table", { name: "Invitations" });
@@ -180,4 +188,157 @@ test("an explicit invitation read denial suppresses deferred delivery", async ({
     await expect(page.getByRole("table", { name: "Invitations", exact: true })).toBeVisible();
     await expect(invite).toBeEnabled();
     await expect(delivery).toHaveCount(0);
+});
+
+test("an invalid provider URL leaves the directory and audit unchanged", async ({ page }) => {
+    await installed(page);
+    const { workspaceId, headers } = await editorScope(page, `denied-${randomUUID()}`, null);
+    const root = `/api/v1/workspaces/${workspaceId}`;
+    const provider = {
+        adapter: "OPENAI_COMPATIBLE",
+        baseURL: "https://invalid host",
+        name: "Rejected model",
+        model: "example",
+        enabled: true,
+        apiKey: "isolated-test-only",
+        monthlyBudgetUsd: 1,
+        inputUsdPerMillion: 1,
+        outputUsdPerMillion: 2,
+        maxOutputTokens: 2048,
+        maxRequestUsd: 0.5,
+    };
+    const response = await page.request.post(root + "/ai/providers", { headers, data: provider });
+    expect(response.status()).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "AI_ENDPOINT_INVALID" });
+    for (const path of ["/ai/providers", "/audit?q=ai.provider_configured"]) {
+        const after = await page.request.get(root + path);
+        expect(after.status()).toBe(200);
+        expect(await after.json()).toMatchObject({ items: [], total: 0 });
+    }
+    const custom = await page.request.post(root + "/ai/providers", {
+        headers,
+        data: { ...provider, name: "DeepSeek", baseURL: "https://api.deepseek.com" },
+    });
+    expect(custom.status()).toBe(201);
+    expect(await custom.json()).toMatchObject({ baseURL: "https://api.deepseek.com" });
+});
+
+test("workspace evidence sensitivity defaults off and rejects invalid or stale writes", async ({ page }) => {
+    await installed(page);
+    const { headers, workspaceId } = await editorScope(page, "policy-" + randomUUID(), null);
+    const path = "/api/v1/workspaces/" + workspaceId + "/quality/evidence-policy";
+    const connections = path.replace("evidence-policy", "evidence-connections");
+    const before = await (await page.request.get(connections, { headers })).json();
+    for (const [kind, settings] of [
+        ["GIT", { url: "https://code.example.test/project", branch: "--tags", role: "SOURCE", auth: "NONE" }],
+        ["SSH", { host: "logs.example.test", port: 22, username: "qa", paths: ["/tmp/unsafe;cat"] }],
+        ["LOCAL", { paths: ["relative/path"] }],
+        ["ELK", { url: "https://search.example.test", indices: ["logs-*/_search"] }],
+        ["DATABASE", {}],
+    ]) {
+        const denied = await page.request.post(connections, {
+            headers,
+            data: { kind, settings, enabled: false, name: "Rejected" },
+        });
+        expect(denied.status()).toBe(kind === "DATABASE" ? 400 : 422);
+    }
+    expect(await (await page.request.get(connections, { headers })).json()).toEqual(before);
+    const read = async () => (await page.request.get(path, { headers })).json();
+    expect(await read()).toEqual({ sensitive: false, revision: 0 });
+    for (const data of [
+        { revision: 0 },
+        { sensitive: "yes", revision: 0 },
+        { sensitive: true, revision: -1 },
+        { sensitive: true, revision: 0, extra: true },
+    ]) {
+        const response = await page.request.put(path, { headers, data });
+        expect([400, 422]).toContain(response.status());
+    }
+    expect(await read()).toEqual({ sensitive: false, revision: 0 });
+    await chooseWorkspace(page, workspaceId);
+    await page.goto("/workspaces?tab=evidence-sources");
+    const panel = page.getByRole("region", { name: "Test data sensitivity" });
+    await expect(panel).toHaveCSS("border-top-color", "rgb(245, 158, 11)");
+    await expect(panel).toHaveCSS("background-color", "rgb(255, 251, 235)");
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.evaluate(() => {
+        document.documentElement.dataset.theme = "dark";
+    });
+    await expect(panel).toHaveCSS("border-top-color", "rgba(245, 158, 11, 0.3)");
+    await expect(panel).toHaveCSS("background-color", "rgba(245, 158, 11, 0.1)");
+    await page.evaluate((value) => {
+        if (value) document.documentElement.dataset.theme = value;
+        else delete document.documentElement.dataset.theme;
+    }, theme);
+    const sensitive = panel.getByRole("checkbox");
+    await expect(sensitive).toBeVisible();
+    await expect(sensitive).not.toBeChecked();
+    await expect(panel.getByRole("button", { name: "Save" })).toHaveCount(0);
+    const label = panel.locator("label");
+    const geometry = await label.evaluate((el) => {
+        const row = el.parentElement?.getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        const checkbox = el.querySelector("input")?.getBoundingClientRect();
+        return {
+            gap: (row?.right ?? 0) - bounds.right,
+            centered: Math.abs((checkbox?.top ?? 0) + (checkbox?.height ?? 0) / 2 - bounds.top - bounds.height / 2),
+        };
+    });
+    expect(Math.abs(geometry.gap)).toBeLessThan(2);
+    expect(geometry.centered).toBeLessThan(2);
+    const writes: unknown[] = [];
+    page.on("request", (r) => {
+        if (r.url().endsWith(path) && r.method() === "PUT") writes.push(r.postDataJSON());
+    });
+    const saved = () => page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PUT");
+    const acknowledge = async () => {
+        const feedback = page.getByRole("dialog").filter({ hasText: "Test data sensitivity saved" });
+        await expect(feedback).toBeVisible();
+        await expect(panel.getByText("Test data sensitivity saved")).toHaveCount(0);
+        await feedback.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(feedback).toBeHidden();
+    };
+    const enabling = saved();
+    await label.click();
+    expect((await enabling).ok()).toBeTruthy();
+    await acknowledge();
+    await expect(sensitive).toBeChecked();
+    expect((await page.request.put(path, { headers, data: { sensitive: false, revision: 0 } })).status()).toBe(409);
+    expect(await read()).toEqual({ sensitive: true, revision: 1 });
+    await page.reload();
+    await expect(sensitive).toBeChecked();
+    const dialog = page.getByRole("dialog", { name: "Disable sensitive data protection?" });
+    await sensitive.press("Space");
+    await expect(dialog).toContainText("Playwright");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(sensitive).toBeChecked();
+    await label.click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(sensitive).toBeChecked();
+    expect(writes).toEqual([{ sensitive: true, revision: 0 }]);
+    await label.click();
+    const disabling = saved();
+    await dialog.getByRole("button", { name: "Disable protection", exact: true }).click();
+    expect((await disabling).ok()).toBeTruthy();
+    await acknowledge();
+    await expect(sensitive).not.toBeChecked();
+    expect(await read()).toEqual({ sensitive: false, revision: 2 });
+    expect(writes).toEqual([
+        { sensitive: true, revision: 0 },
+        { sensitive: false, revision: 1 },
+    ]);
+    await page.route("**" + path, async (route) => {
+        if (route.request().method() === "PUT") await route.abort();
+        else await route.continue();
+    });
+    await label.click();
+    const failure = page.getByRole("dialog");
+    await expect(failure).toBeVisible();
+    await expect(failure).not.toContainText("Test data sensitivity saved");
+    await failure.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(sensitive).not.toBeChecked();
+    await expect(sensitive).toBeEnabled();
+    expect(await read()).toEqual({ sensitive: false, revision: 2 });
 });

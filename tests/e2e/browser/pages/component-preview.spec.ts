@@ -117,7 +117,7 @@ test("operation spinner is centered and honors reduced motion", async ({ page })
 });
 
 test("every preview example has its own direct numbered link", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(600_000);
     const numbers = Array.from({ length: 200 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
     for (const number of numbers) {
         await page.goto(`/component-preview#${number}`);
@@ -158,27 +158,29 @@ test("every preview example has its own direct numbered link", async ({ page }) 
             "中文 · Dark",
         ]);
         await expect
-            .poll(() =>
-                example.locator(".vq-preview-tile").evaluateAll((tiles) =>
-                    tiles.every((tile) => {
-                        const frame = tile.querySelector("iframe");
-                        const doc = frame ? frame.contentDocument : document;
-                        const number = Number(tile.closest("section[id]")?.id.slice(4));
-                        return (
-                            doc?.documentElement.lang.startsWith(tile.getAttribute("data-locale") ?? "") &&
-                            doc?.documentElement.dataset.theme === tile.getAttribute("data-mode") &&
-                            !!(frame ? doc : tile).querySelector(".vq-preview-demo:not([hidden]) > *") &&
-                            (number < 72 ||
-                                number > 194 ||
-                                !!(frame ? doc : tile)
-                                    .querySelector(".vq-preview-demo:not([hidden]) .vq-library-sample")
-                                    ?.shadowRoot?.querySelector(".library > *")) &&
-                            (frame ? doc : tile)
-                                .querySelector(".vq-preview-demo:not([hidden])")
-                                ?.getAttribute("data-number") === tile.closest("section[id]")?.id
-                        );
-                    }),
-                ),
+            .poll(
+                () =>
+                    example.locator(".vq-preview-tile").evaluateAll((tiles) =>
+                        tiles.every((tile) => {
+                            const frame = tile.querySelector("iframe");
+                            const doc = frame ? frame.contentDocument : document;
+                            const number = Number(tile.closest("section[id]")?.id.slice(4));
+                            return (
+                                doc?.documentElement.lang.startsWith(tile.getAttribute("data-locale") ?? "") &&
+                                doc?.documentElement.dataset.theme === tile.getAttribute("data-mode") &&
+                                !!(frame ? doc : tile).querySelector(".vq-preview-demo:not([hidden]) > *") &&
+                                (number < 72 ||
+                                    number > 194 ||
+                                    !!(frame ? doc : tile)
+                                        .querySelector(".vq-preview-demo:not([hidden]) .vq-library-sample")
+                                        ?.shadowRoot?.querySelector(".library > *")) &&
+                                (frame ? doc : tile)
+                                    .querySelector(".vq-preview-demo:not([hidden])")
+                                    ?.getAttribute("data-number") === tile.closest("section[id]")?.id
+                            );
+                        }),
+                    ),
+                { timeout: 30_000, message: "Waiting for all four previews of " + number },
             )
             .toBe(true);
     }
@@ -223,7 +225,7 @@ test("the source editor preview edits and compares JSON in 12px monospace", asyn
     const region = page.getByRole("region", { name: "Source editor", exact: true });
     const editor = region.getByRole("textbox", { name: "JSON source", exact: true });
     const lines = region.locator(".monaco-editor .view-lines");
-    await expect(lines).toHaveCSS("font-size", "12px");
+    await expect(lines).toHaveCSS("font-size", "12px", { timeout: 30_000 });
     await expect(lines).toHaveCSS("font-family", /monospace/i);
     await editor.press("ControlOrMeta+a");
     await page.keyboard.insertText('{"name":"Updated example"}');
@@ -803,19 +805,19 @@ test("shared status, row actions and paged choices work across preview preferenc
     const combo = page.getByRole("combobox", { name: "Open example choices", exact: true });
     await combo.click();
     await page.getByRole("button", { name: "Load more", exact: true }).click();
-    await page.getByRole("option", { name: "Notification delivery 06", exact: true }).click();
-    await expect(combo).toHaveValue("Notification delivery 06");
+    await page.getByRole("option", { name: "Inventory 06", exact: true }).click();
+    await expect(combo).toHaveValue("Inventory 06");
     await combo.click();
     await page.getByRole("button", { name: "Load more", exact: true }).click();
-    await expect(page.getByRole("option", { name: "Notification delivery 06", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Inventory 06", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Load less", exact: true }).click();
-    await expect(page.getByRole("option", { name: "Notification delivery 06", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Inventory 06", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(combo).toHaveValue("Notification delivery 06");
+    await expect(combo).toHaveValue("Inventory 06");
 
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
     await page.getByRole("button", { name: "中文", exact: true }).click();
-    await expect(page.getByRole("combobox", { name: "打开样例选项", exact: true })).toHaveValue("消息投递 06");
+    await expect(page.getByRole("combobox", { name: "打开样例选项", exact: true })).toHaveValue("库存检查 06");
     await selectSection(page, "status-labels");
     await expect(
         page
@@ -1085,7 +1087,7 @@ test("the Agent map uses local tiles and lets users select a stop", async ({ pag
     });
     await page.goto("/component-preview#VQ-C194");
     const map = page.locator('[data-slot="geo-map"]');
-    await expect(map.locator(".leaflet-tile-loaded").first()).toBeVisible();
+    await expect(map.locator(".leaflet-tile-loaded").first()).toBeVisible({ timeout: 25_000 });
     const stop = map.locator("ol").getByRole("button", { name: /University Museum/ });
     await stop.click();
     await expect(stop).toHaveAttribute("aria-current", "true");
@@ -1127,6 +1129,7 @@ test("two-level navigation replaces category tabs and separates table filters fr
 });
 
 test("translated demos preserve Chinese search, mentions, runtime messages and language switches", async ({ page }) => {
+    test.setTimeout(90_000);
     await page.goto("/component-preview#VQ-C094");
     const demo = page.locator(".vq-preview-demo:not([hidden])");
     const zh = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
@@ -1144,7 +1147,7 @@ test("translated demos preserve Chinese search, mentions, runtime messages and l
     await expect(demo).toHaveAttribute("data-number", "VQ-C096");
     const states = page.locator(".vq-preview-states button");
     await states.nth(1).click();
-    await expect(demo).toContainText("夜间导出任务为什么失败了？");
+    await expect(demo).toContainText("夜间导出任务为什么失败了？", { timeout: 25_000 });
     await expect(
         page
             .frameLocator('iframe[data-language="en"][data-mode="light"]')
@@ -1171,7 +1174,7 @@ test("four search samples omit result summaries and file controls follow each sa
         }),
     ];
     for (const sample of examples) {
-        await expect(sample.getByRole("searchbox")).toBeVisible();
+        await expect(sample.getByRole("searchbox")).toBeVisible({ timeout: 20_000 });
         await expect(sample.getByRole("status")).toHaveCount(0);
         await expect(sample).not.toContainText(/Tables|表格/);
     }

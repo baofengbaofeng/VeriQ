@@ -90,12 +90,28 @@ assert.deepEqual(
     const base = "/api/v1/workspaces/{wid}/";
     const endpoint = base + "quality/evidence-connections";
     const create = spec.paths[endpoint].post.requestBody.content["application/json"].schema;
-    assert.equal(create.properties.secret.writeOnly, true);
-    assert.ok(create.required.includes("secret"));
-    assert.equal(create.properties.kind.const, "DATABASE");
-    assert.ok(
-        spec.paths[endpoint + "/{id}"].put.requestBody.content["application/json"].schema.required.includes("revision"),
+    const defs = JSON.parse(
+        readFileSync(join(root, "packages/contracts/schemas/platform-v1.schema.json"), "utf8"),
+    ).$defs;
+    assert.match(create.$ref, /EvidenceConnectionWrite$/);
+    assert.match(
+        spec.paths[endpoint + "/{id}"].put.requestBody.content["application/json"].schema.$ref,
+        /EvidenceConnectionUpdate$/,
     );
+    assert.deepEqual(defs.EvidenceConnectionWrite.oneOf.map((s) => s.properties.kind.const).sort(), [
+        "DATABASE",
+        "ELK",
+        "GIT",
+        "LOCAL",
+        "SSH",
+    ]);
+    for (const schema of defs.EvidenceConnectionUpdate.oneOf) {
+        assert.equal(schema.properties.secret.writeOnly, true);
+        assert.ok(schema.required.includes("revision"));
+    }
+    assert.ok(spec.paths[base + "runs/{id}/system-logs"].get);
+    assert.ok(spec.paths[base + "runs/{id}/system-logs/collect"].post);
+    assert.ok(spec.paths[base + "attempts/{id}/source-evidence"].get);
     const verify = spec.paths[base + "runs/{id}/database-evidence/verify-v2"].post;
     assert.match(verify.requestBody.content["application/json"].schema.$ref, /DatabaseEvidenceVerifyV2$/);
     assert.match(verify.responses[200].content["application/json"].schema.$ref, /DatabaseEvidenceSnapshot$/);
@@ -298,7 +314,10 @@ for (const input of [
 }
 const draftSchema = JSON.parse(readFileSync(join(root, draftSchemaPath), "utf8")).$defs;
 assert.ok(draftSchema.ResourceDocumentV1);
-assert.deepEqual(draftSchema.Key, createDraft.requestBody.content["application/json"].schema.properties.key);
+assert.deepEqual(
+    { ...draftSchema.Key, pattern: "^[A-Z_][A-Z0-9_.-]*$" },
+    createDraft.requestBody.content["application/json"].schema.properties.key,
+);
 const editorResource = resourcePath + "/{id}";
 for (const [action, status, required] of [
     ["validate", 202, ["revision", "sourceHash"]],

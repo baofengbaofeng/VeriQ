@@ -76,6 +76,8 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await page.goto(`/reports?workspaceId=${target.workspaceId}&runId=${missingRun}`);
     await expect(selector).toHaveAttribute("data-workspace-id", target.workspaceId);
     expect((await lookup).status()).toBe(404);
+    // The remembered selection must differ from the linked target on page two.
+    await chooseWorkspace(page, fallback.workspaceId);
     await page.goto(`/reports?workspaceId=${target.workspaceId}`);
     await expect(selector).toHaveAttribute("data-workspace-id", target.workspaceId);
     await chooseWorkspace(page, fallback.workspaceId);
@@ -102,8 +104,18 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await chooseLanguage(page, "zh");
     const localizedSelector = workspacePicker(page);
     await expect(localizedSelector).toHaveAttribute("data-workspace-id", other.workspaceId);
-    await page.goto(`/reports?workspaceId=${randomUUID()}`);
+    const unavailable = randomUUID();
+    const unexpectedRuns: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/\/workspaces\/[^/]+\/runs$/.test(path)) unexpectedRuns.push(path);
+    });
+    const rejected = page.waitForResponse((response) => response.url().endsWith(`/workspaces/${unavailable}`));
+    await page.goto(`/reports?workspaceId=${unavailable}`);
+    expect([403, 404]).toContain((await rejected).status());
+    await expect(page.getByRole("button", { name: "重试工作区列表", exact: true })).toBeVisible();
     await expect(localizedSelector).toHaveAttribute("data-workspace-id", "");
+    expect(unexpectedRuns).toEqual([]);
 });
 
 for (const initialResponse of ["stale report", "authentication error"]) {
@@ -155,7 +167,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         const header = { ...summary, finishedCaseCount: cases.length };
         const root = `**/api/v1/workspaces/${ws}`;
         const path = `${root}/runs/${runId}`;
-        const envelope = (data: unknown) => ({ json: { data, requestId: randomUUID() } });
+        const payload = (data: unknown) => ({ json: data });
         const delayed = Promise.withResolvers<void>();
         const firstRead = Promise.withResolvers<void>();
         const completed = Promise.withResolvers<void>();
@@ -172,7 +184,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 firstRead.resolve();
                 await delayed.promise;
                 try {
-                    if (initialResponse === "stale report") await route.fulfill(envelope(running));
+                    if (initialResponse === "stale report") await route.fulfill(payload(running));
                     else
                         await route.fulfill({
                             status: 401,
@@ -187,12 +199,12 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 }
                 return;
             }
-            return route.fulfill(envelope(requests === 2 ? running : header));
+            return route.fulfill(payload(requests === 2 ? running : header));
         });
         await page
             .context()
             .route(path + "/report/cases?*", (route) =>
-                route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
+                route.fulfill(payload({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
             );
         let streamRequests = 0;
         await page.route(`${path}/events/stream`, (route) => {
@@ -207,16 +219,16 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await page
             .context()
             .route(`${path}/attempts/${attemptId}/display`, (route) =>
-                route.fulfill(envelope({ display: null, metadataStatus: "ABSENT", environment: {} })),
+                route.fulfill(payload({ display: null, metadataStatus: "ABSENT", environment: {} })),
             );
         await page
             .context()
             .route(`${root}/attempts/${attemptId}/history*`, (route) =>
-                route.fulfill(envelope({ items: [], nextSequence: 0, hasMore: false })),
+                route.fulfill(payload({ items: [], nextSequence: 0, hasMore: false })),
             );
         await page.context().route(`${root}/attempts/${attemptId}/artifacts?*`, (route) =>
             route.fulfill(
-                envelope({
+                payload({
                     page: 1,
                     size: 25,
                     total: 1,

@@ -80,6 +80,13 @@ v37=database/mysql/migrations/0037_inbox_stream/up.sql
 v38=database/mysql/migrations/0038_attachment_uploads/up.sql
 v39=database/mysql/migrations/0039_offline_lifecycle/up.sql
 v40=database/mysql/migrations/0040_claim_progress/up.sql
+v41=database/mysql/migrations/0041_execution_evidence/up.sql
+v42=database/mysql/migrations/0042_attempt_sources/up.sql
+v43=database/mysql/migrations/0043_analysis/up.sql
+v44=database/mysql/migrations/0044_workspace_archives/up.sql
+v45=database/mysql/migrations/0045_session_devices/up.sql
+v46=database/mysql/migrations/0046_device_login/up.sql
+v47=database/mysql/migrations/0047_assistant_notifications/up.sql
 source_db -e 'CREATE DATABASE veriq_dr_test COLLATE utf8mb4_0900_as_cs'
 source_db veriq_dr_test < "$root/v1"
 source_db veriq_dr_test < "$v2"
@@ -121,6 +128,13 @@ source_db veriq_dr_test < "$v37"
 source_db veriq_dr_test < "$v38"
 source_db veriq_dr_test < "$v39"
 source_db veriq_dr_test < "$v40"
+source_db veriq_dr_test < "$v41"
+source_db veriq_dr_test < "$v42"
+source_db veriq_dr_test < "$v43"
+source_db veriq_dr_test < "$v44"
+source_db veriq_dr_test < "$v45"
+source_db veriq_dr_test < "$v46"
+source_db veriq_dr_test < "$v47"
 source_db veriq_dr_test <<SQL
 INSERT INTO schema_versions(version,digest) VALUES
  (1,UNHEX('$(sha256sum < "$root/v1" | cut -d' ' -f1)')),
@@ -162,7 +176,14 @@ INSERT INTO schema_versions(version,digest) VALUES
  (37,UNHEX('$(sha256sum < "$v37" | cut -d' ' -f1)')),
  (38,UNHEX('$(sha256sum < "$v38" | cut -d' ' -f1)')),
  (39,UNHEX('$(sha256sum < "$v39" | cut -d' ' -f1)')),
- (40,UNHEX('$(sha256sum < "$v40" | cut -d' ' -f1)'));
+ (40,UNHEX('$(sha256sum < "$v40" | cut -d' ' -f1)')),
+ (41,UNHEX('$(sha256sum < "$v41" | cut -d' ' -f1)')),
+ (42,UNHEX('$(sha256sum < "$v42" | cut -d' ' -f1)')),
+ (43,UNHEX('$(sha256sum < "$v43" | cut -d' ' -f1)')),
+ (44,UNHEX('$(sha256sum < "$v44" | cut -d' ' -f1)')),
+ (45,UNHEX('$(sha256sum < "$v45" | cut -d' ' -f1)')),
+ (46,UNHEX('$(sha256sum < "$v46" | cut -d' ' -f1)')),
+ (47,UNHEX('$(sha256sum < "$v47" | cut -d' ' -f1)'));
 INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
 SET @w=LAST_INSERT_ID(), @file=UUID(), @sha=SHA2('offline proof',256);
 INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine)

@@ -99,7 +99,7 @@ test("edits a role and finds the recorded change in the authorized audit", async
     const data = await auditResponse.json();
     expect(data.daily).toEqual(expect.arrayContaining([expect.objectContaining({ count: 1 })]));
     const audit = page.getByRole("table", { name: "Operation audit", exact: true });
-    await expect(audit.getByRole("cell", { name: "workspace.role_policy_updated", exact: true })).toBeVisible();
+    await expect(audit.getByRole("cell", { name: "Update workspace role permissions", exact: true })).toBeVisible();
     const trend = page.getByRole("region", { name: "Audit activity", exact: true });
     await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "250px");
     await expect(trend.locator("svg.recharts-surface").first()).toBeVisible();

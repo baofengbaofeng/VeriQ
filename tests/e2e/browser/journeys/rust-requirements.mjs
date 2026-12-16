@@ -21,7 +21,7 @@ try {
         timeout: 12000,
     });
     await page.goto("/resources/requirements");
-    const key = "order_" + randomUUID();
+    const key = "ORDER_" + randomUUID().toUpperCase();
     const title = "Order acceptance";
     await button(page, /^(?:导入需求|Import requirement)$/).click();
     const dialog = page.getByRole("dialog", { name: /^(?:导入需求|Import requirement)$/ });

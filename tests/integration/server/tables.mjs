@@ -135,7 +135,7 @@ const authored = (data) => ({ kind: "DATASET", document: data });
 const registration = {
     kind: "DATASET",
     name: "Order tree",
-    key: "tree_" + randomUUID(),
+    key: "TREE_" + randomUUID().toUpperCase(),
     content: authored(dataset),
     clientDraftId: randomUUID(),
 };

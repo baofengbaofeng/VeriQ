@@ -46,6 +46,9 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     const waitForRelease = new Promise<void>((resolve) => {
         releaseRevocation = resolve;
     });
+    await page.addInitScript(() => {
+        document.cookie = "veriq_csrf=synthetic; Path=/";
+    });
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/**", async (route) => {
         const request = route.request();

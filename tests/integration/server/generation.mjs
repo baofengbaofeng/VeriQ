@@ -24,7 +24,7 @@ export async function generation({ api, alternate, session, post, conversationId
         assert.equal(status, "RUNNING");
         await sleep(50);
     }
-    const key = randomUUID();
+    const key = "GEN_" + randomUUID().toUpperCase();
     const submit = {
         turnId,
         key,
@@ -54,6 +54,7 @@ export async function generation({ api, alternate, session, post, conversationId
     await notify("/agent-seen", seen, 404, other.token);
     for (let i = 0; i < 2; i++) assert.equal((await notify("/agent-seen", seen)).acknowledged, true);
     assert.ok((await notify("/" + message.id)).readAt);
+    await save({ ...submit, key: key.toLowerCase() }, 400);
     await save({ ...submit, turnId: interrupted }, 409);
     await save({ ...submit, expectedSha256: "0".repeat(64) }, 409);
     await save({ ...submit, source: "changed" }, 400);

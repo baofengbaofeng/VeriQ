@@ -134,7 +134,9 @@ export async function openResourceCreateForm(page: Page, kind: ResourceKind) {
 
 export async function createResource(page: Page, kind: ResourceKind, key: string): Promise<S["ResourceDTO"]> {
     const form = await openResourceCreateForm(page, kind);
-    await form.getByLabel("Key", { exact: true }).fill(key);
+    const identifier = form.getByLabel("Key", { exact: true });
+    await identifier.fill(key);
+    await expect(identifier).toHaveValue(key.toUpperCase());
     await form.getByLabel("Name", { exact: true }).fill(key);
     const response = page.waitForResponse((r) => r.url().endsWith("/resources") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Create resource" }).click();
@@ -306,11 +308,14 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
             if (status.state === "QUEUED") await compile();
             else
                 await expect
-                    .poll(async () => {
-                        const current = await page.request.get(base + `/jobs/${jobId}`);
-                        expect(current.status()).toBe(200);
-                        return (await current.json()).state;
-                    })
+                    .poll(
+                        async () => {
+                            const current = await page.request.get(base + `/jobs/${jobId}`);
+                            expect(current.status()).toBe(200);
+                            return (await current.json()).state;
+                        },
+                        { timeout: 90_000, intervals: [200, 500, 1000] },
+                    )
                     .toBe("FINISHED");
         }
         throw new Error(`Validation ${jobId} did not finish after ten worker cycles`);

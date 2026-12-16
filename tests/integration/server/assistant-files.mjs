@@ -35,7 +35,7 @@ export async function assistantFiles({ imageSupport, a, b, request, send, header
         headers,
         body: JSON.stringify({
             requestId: randomUUID(),
-            key: "spec_" + randomUUID(),
+            key: "SPEC_" + randomUUID().toUpperCase(),
             title: "Checkout rules",
             files: [source, file("neighbor.md", "text/markdown", "neighbor-private")],
         }),

@@ -31,14 +31,38 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
     const context = page.context();
     await consoleFixture(context, language, role);
     await context.route("**/attempts/*/history?*", (route) =>
-        route.fulfill({ json: { data: { items: [], hasMore: false, nextSequence: 0 } } }),
+        route.fulfill({ json: { items: [], hasMore: false, nextSequence: 0 } }),
     );
     let diagnosticReads = 0;
     await context.route(`**${runPath}/**`, (route) => {
         const { pathname, searchParams } = new URL(route.request().url());
-        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const data = (value: unknown) => route.fulfill({ json: value });
         const denied = () => route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Forbidden" } });
         switch (pathname.slice(runPath.length)) {
+            case "/document":
+                return data({
+                    revision: 1,
+                    latest: 1,
+                    manage: false,
+                    execute: false,
+                    repositoryBytes: 0,
+                    run: header.run,
+                    generatedAt: "2026-01-01T00:00:00Z",
+                    attempts: [],
+                    defects: [],
+                    totals: { FAILED: 1 },
+                    confidence: {
+                        algorithm: "VQ-1",
+                        score: 79.99,
+                        availableWeight: 65,
+                        axes: [20, 20, 20, 15, 15, 10].map((weight, i) => ({
+                            weight,
+                            value: i ? 100 : null,
+                            hits: i ? 1 : 0,
+                            total: i ? 1 : 0,
+                        })),
+                    },
+                });
             case "/system-logs":
                 return data({ ...pageData(), sourceConfigured: true });
             case "/report/header":
@@ -125,13 +149,11 @@ test("the first report tab combines diagnosis filters with the complete retry ch
         const size = Number(params.get("size"));
         return route.fulfill({
             json: {
-                data: {
-                    items: matching.slice((position - 1) * size, position * size),
-                    total: matching.length,
-                    totalPages: Math.ceil(matching.length / size),
-                    page: position,
-                    size,
-                },
+                items: matching.slice((position - 1) * size, position * size),
+                total: matching.length,
+                totalPages: Math.ceil(matching.length / size),
+                page: position,
+                size,
             },
         });
     });
@@ -203,10 +225,10 @@ test("eight diagnostic pages load while just one owns the live report stream", a
     await context.route(`**${runPath}/report/header`, (route) =>
         revoke
             ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Forbidden" } })
-            : route.fulfill({ json: { data: liveHeader } }),
+            : route.fulfill({ json: liveHeader }),
     );
     await context.route("**/attempts/*/history?*", (route) =>
-        route.fulfill({ json: { data: { items: [], hasMore: false, nextSequence: 0 } } }),
+        route.fulfill({ json: { items: [], hasMore: false, nextSequence: 0 } }),
     );
     const pages = [page, ...(await Promise.all(Array.from({ length: 7 }, () => context.newPage())))];
     try {
@@ -237,7 +259,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
     let summaryReads = 0;
     await page.route(`**${runPath}/report/header`, (route) => {
         summaryReads++;
-        return route.fulfill({ json: { data: liveHeader } });
+        return route.fulfill({ json: liveHeader });
     });
     await page.route(`**${runPath}/events/stream`, async (route) => {
         await closeStream.promise;
@@ -251,19 +273,17 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         if (selected) displayReads.push(selected);
         return route.fulfill({
             json: {
-                data: {
-                    environment: {},
-                    display: {
-                        title: selected === attemptId ? "First attempt" : "Retry attempt",
-                        caseKey: "demo",
-                        steps: [
-                            {
-                                id: "checkout",
-                                assertions: [],
-                                observers: [{ id: "checkout-request", method: "POST", path: "/checkout" }],
-                            },
-                        ],
-                    },
+                environment: {},
+                display: {
+                    title: selected === attemptId ? "First attempt" : "Retry attempt",
+                    caseKey: "demo",
+                    steps: [
+                        {
+                            id: "checkout",
+                            assertions: [],
+                            observers: [{ id: "checkout-request", method: "POST", path: "/checkout" }],
+                        },
+                    ],
                 },
             },
         });
@@ -319,13 +339,13 @@ test("diagnostic attempt tabs load independently of the report summary and reque
                       },
                   ];
         return route.fulfill({
-            json: { data: { items, nextSequence: after === "0" ? 2 : 3, hasMore: after === "0" } },
+            json: { items, nextSequence: after === "0" ? 2 : 3, hasMore: after === "0" },
         });
     });
     await page.route(`**/attempts/*/artifacts?*`, (route) => {
         evidenceReads.push(new URL(route.request().url()).pathname.split("/").at(-2) ?? "");
         return route.fulfill({
-            json: { data: pageData([{ id: "diagnostic-artifact", kind: "LOG", sizeBytes: 128, state: "AVAILABLE" }]) },
+            json: pageData([{ id: "diagnostic-artifact", kind: "LOG", sizeBytes: 128, state: "AVAILABLE" }]),
         });
     });
     try {
@@ -552,17 +572,15 @@ test("evidence screenshots scale within the preview dialog and remain available 
     }, images);
     await page.route(`**/attempts/${attemptId}/artifacts?*`, (route) =>
         route.fulfill({
-            json: {
-                data: pageData(
-                    images.map(({ id }, index) => ({
-                        id,
-                        attemptId,
-                        kind: "SCREENSHOT",
-                        sizeBytes: Buffer.from(data[index], "base64").length,
-                        state: "AVAILABLE",
-                    })),
-                ),
-            },
+            json: pageData(
+                images.map(({ id }, index) => ({
+                    id,
+                    attemptId,
+                    kind: "SCREENSHOT",
+                    sizeBytes: Buffer.from(data[index], "base64").length,
+                    state: "AVAILABLE",
+                })),
+            ),
         }),
     );
     const reads: string[] = [];
@@ -646,17 +664,15 @@ test("evidence previews render HTML safely and preserve read-only source and log
     });
     await page.route(`**/attempts/${attemptId}/artifacts?*`, (route) =>
         route.fulfill({
-            json: {
-                data: pageData(
-                    files.map(({ id, kind, text }) => ({
-                        id,
-                        kind,
-                        attemptId,
-                        state: "AVAILABLE",
-                        sizeBytes: Buffer.byteLength(text),
-                    })),
-                ),
-            },
+            json: pageData(
+                files.map(({ id, kind, text }) => ({
+                    id,
+                    kind,
+                    attemptId,
+                    state: "AVAILABLE",
+                    sizeBytes: Buffer.byteLength(text),
+                })),
+            ),
         }),
     );
     for (const { id, text } of files) {
@@ -777,7 +793,7 @@ test("execution attempts filter status before paging and open a specific attempt
             payload: first ? { browserVersion: "158.0.8127.18" } : { status: "FAILED" },
             valuesAvailable: true,
         };
-        return route.fulfill({ json: { data: { items: [event], hasMore: first, nextSequence: event.sequence } } });
+        return route.fulfill({ json: { items: [event], hasMore: first, nextSequence: event.sequence } });
     });
     await page.context().route(`**${runPath}/report/cases?*`, (route) => {
         const { searchParams } = new URL(route.request().url());
@@ -790,13 +806,11 @@ test("execution attempts filter status before paging and open a specific attempt
         );
         return route.fulfill({
             json: {
-                data: {
-                    items: matches.slice((current - 1) * size, current * size),
-                    total: matches.length,
-                    totalPages: Math.ceil(matches.length / size),
-                    page: current,
-                    size,
-                },
+                items: matches.slice((current - 1) * size, current * size),
+                total: matches.length,
+                totalPages: Math.ceil(matches.length / size),
+                page: current,
+                size,
             },
         });
     });
@@ -893,12 +907,12 @@ test("run evidence previews and downloads on the current page while attempt evid
         const selected = requirePresent(new URL(route.request().url()).pathname.split("/").at(-2));
         attemptEvidenceReads.push(selected);
         return route.fulfill({
-            json: { data: pageData(artifacts.filter((artifact) => artifact.attemptId === selected)) },
+            json: pageData(artifacts.filter((artifact) => artifact.attemptId === selected)),
         });
     });
     await page.context().route(`**${runPath}/report/cases?*`, (route) => {
         const scope = new URL(route.request().url()).searchParams.get("caseExecutionId");
-        return route.fulfill({ json: { data: pageData(cases.filter((row) => !scope || row.id === scope)) } });
+        return route.fulfill({ json: pageData(cases.filter((row) => !scope || row.id === scope)) });
     });
     await page.context().route(`**${runPath}/report/artifacts?*`, (route) => {
         const params = new URL(route.request().url()).searchParams;
@@ -909,13 +923,11 @@ test("run evidence previews and downloads on the current page while attempt evid
         const size = Number(params.get("size"));
         return route.fulfill({
             json: {
-                data: {
-                    items: rows.slice((page - 1) * size, page * size),
-                    page,
-                    size,
-                    total: rows.length,
-                    totalPages: Math.ceil(rows.length / size),
-                },
+                items: rows.slice((page - 1) * size, page * size),
+                page,
+                size,
+                total: rows.length,
+                totalPages: Math.ceil(rows.length / size),
             },
         });
     });
@@ -1000,19 +1012,17 @@ test("read-only report viewers see evidence metadata without raw file actions", 
     await reportFixture(page);
     await page.route(`**${runPath}/report/artifacts?*`, (route) =>
         route.fulfill({
-            json: {
-                data: pageData([
-                    {
-                        id: "restricted-log",
-                        attemptId,
-                        caseExecutionId,
-                        attemptNo: 1,
-                        kind: "LOG",
-                        state: "AVAILABLE",
-                        sizeBytes: 128,
-                    },
-                ]),
-            },
+            json: pageData([
+                {
+                    id: "restricted-log",
+                    attemptId,
+                    caseExecutionId,
+                    attemptNo: 1,
+                    kind: "LOG",
+                    state: "AVAILABLE",
+                    sizeBytes: 128,
+                },
+            ]),
         }),
     );
     await page.goto(reportPath);
@@ -1054,18 +1064,16 @@ test("all evidence filters by a searchable run case and multiple states and type
         const rows = cases.filter(
             (row) => (!exact || row.id === exact) && `${row.title} ${row.id}`.toLowerCase().includes(term),
         );
-        if (params.get("includeCaseTitles") !== "true") return route.fulfill({ json: { data: pageData() } });
+        if (params.get("includeCaseTitles") !== "true") return route.fulfill({ json: pageData() });
         const page = Number(params.get("page") ?? 1);
         const size = Number(params.get("size"));
         return route.fulfill({
             json: {
-                data: {
-                    items: rows.slice((page - 1) * size, page * size),
-                    page,
-                    size,
-                    total: rows.length,
-                    totalPages: Math.ceil(rows.length / size),
-                },
+                items: rows.slice((page - 1) * size, page * size),
+                page,
+                size,
+                total: rows.length,
+                totalPages: Math.ceil(rows.length / size),
             },
         });
     });
@@ -1084,13 +1092,11 @@ test("all evidence filters by a searchable run case and multiple states and type
         );
         return route.fulfill({
             json: {
-                data: {
-                    items: rows.slice((page - 1) * size, page * size),
-                    page,
-                    size,
-                    total: rows.length,
-                    totalPages: Math.ceil(rows.length / size),
-                },
+                items: rows.slice((page - 1) * size, page * size),
+                page,
+                size,
+                total: rows.length,
+                totalPages: Math.ceil(rows.length / size),
             },
         });
     });
@@ -1225,7 +1231,7 @@ test("a denied query clears the combined attempt rows", async ({ page }) => {
         const { searchParams } = new URL(route.request().url());
         return searchParams.get("q") === "revoked"
             ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "无权查看" } })
-            : route.fulfill({ json: { data: pageData([{ id: caseExecutionId, state: "QUEUED", attempts: [] }]) } });
+            : route.fulfill({ json: pageData([{ id: caseExecutionId, state: "QUEUED", attempts: [] }]) });
     });
     await page.goto(reportPath);
     const attempts = page.getByRole("region", { name: "执行尝试", exact: true });
@@ -1244,22 +1250,20 @@ test("workspace log configuration controls visibility independently of retained 
     await page.route(`**${runPath}/system-logs?*`, (route) =>
         route.fulfill({
             json: {
-                data: {
-                    ...pageData(
-                        configured
-                            ? []
-                            : [
-                                  {
-                                      id: attemptId,
-                                      eventAt: "2026-12-07T00:00:00Z",
-                                      level: "INFO",
-                                      service: "checkout",
-                                      message: "Previously retained",
-                                  },
-                              ],
-                    ),
-                    sourceConfigured: configured,
-                },
+                ...pageData(
+                    configured
+                        ? []
+                        : [
+                              {
+                                  id: attemptId,
+                                  eventAt: "2026-12-07T00:00:00Z",
+                                  level: "INFO",
+                                  service: "checkout",
+                                  message: "Previously retained",
+                              },
+                          ],
+                ),
+                sourceConfigured: configured,
             },
         }),
     );
@@ -1316,13 +1320,11 @@ test("combined report filters, standalone detail and Back preserve the matching 
         const size = Number(query.get("size"));
         return route.fulfill({
             json: {
-                data: {
-                    items: rows.slice((page - 1) * size, page * size),
-                    page,
-                    size,
-                    total: rows.length,
-                    totalPages: Math.ceil(rows.length / size),
-                },
+                items: rows.slice((page - 1) * size, page * size),
+                page,
+                size,
+                total: rows.length,
+                totalPages: Math.ceil(rows.length / size),
             },
         });
     });
@@ -1416,7 +1418,7 @@ for (const [language, theme] of [
         };
         await page.route(`**${runPath}/report/header`, async (route) => {
             await loadReport.promise;
-            await route.fulfill({ json: { data: header } });
+            await route.fulfill({ json: header });
         });
         await page
             .context()
@@ -1427,12 +1429,12 @@ for (const [language, theme] of [
             const params = new URL(route.request().url()).searchParams;
             if (params.get("includeCaseTitles") === "true") {
                 await loadPicker.promise;
-                await route.fulfill({ json: { data: pageData([{ ...row, title: "Recovered case" }]) } });
+                await route.fulfill({ json: pageData([{ ...row, title: "Recovered case" }]) });
                 return;
             }
             const exact = params.has("caseExecutionId");
             await (exact ? loadDrawer.promise : loadCases.promise);
-            await route.fulfill({ json: { data: pageData([row]) } });
+            await route.fulfill({ json: pageData([row]) });
         });
         const zh = language === "zh";
         const message = /正在加载|加载完成|Loading report|Loading case executions|Loading complete/i;
@@ -1563,26 +1565,22 @@ for (const [language, theme] of [
         const historical = "99999999-9999-4999-8999-999999999999";
         await page.context().route(`**${runPath}/report/cases?*`, (route) =>
             route.fulfill({
-                json: {
-                    data: pageData([
-                        { id: caseExecutionId, state: "QUEUED", outcome: null, attempts: [] },
-                        {
-                            id: historical,
-                            state: "FINISHED",
-                            outcome: "PASSED",
-                            attempts: [
-                                { id: attemptId, attemptNo: 1, phase: "FINISHED", facts: {}, compensations: [] },
-                            ],
-                        },
-                    ]),
-                },
+                json: pageData([
+                    { id: caseExecutionId, state: "QUEUED", outcome: null, attempts: [] },
+                    {
+                        id: historical,
+                        state: "FINISHED",
+                        outcome: "PASSED",
+                        attempts: [{ id: attemptId, attemptNo: 1, phase: "FINISHED", facts: {}, compensations: [] }],
+                    },
+                ]),
             }),
         );
         let resume = () => {};
         const blocked = new Promise<void>((resolve) => (resume = resolve));
         await page.context().route(`**${runPath}/attempts/${attemptId}/display`, async (route) => {
             await blocked;
-            await route.fulfill({ json: { data: { environment: {}, display: null, metadataStatus: "ABSENT" } } });
+            await route.fulfill({ json: { environment: {}, display: null, metadataStatus: "ABSENT" } });
         });
         const displayRequest = page.waitForRequest((request) =>
             request.url().endsWith(`/attempts/${attemptId}/display`),
@@ -1620,3 +1618,15 @@ for (const [language, theme] of [
         await expect(attemptsTable.getByRole("rowheader", { name: passed, exact: true })).toBeVisible();
     });
 }
+
+test("report chapter tabs navigate inside the report and show score limits", async ({ page }) => {
+    await reportFixture(page);
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "Report", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "1. Conclusion" })).toBeVisible();
+    await page.getByRole("tab", { name: "Confidence", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "4. Confidence" })).toBeInViewport();
+    await expect(page.getByText(/79.99 \/ 100/)).toBeVisible();
+    await page.getByRole("tab", { name: "Method", exact: true }).click();
+    await expect(page.getByText(/VQ-1/)).toBeInViewport();
+});

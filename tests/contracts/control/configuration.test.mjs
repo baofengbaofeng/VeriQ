@@ -34,7 +34,7 @@ for (const [i, migration] of migrations.entries()) {
     assert.ok(readFileSync(join(root, path), "utf8").trim());
 }
 assert.ok(
-    manifest.includes("87d56c94233075467cd416c1b80d9a4e89aa6a8634af0f98753d9fc268c10686"),
+    manifest.includes("fde38106d31176f23f6d58a874f1217378bc957b3c90441e7481d173d2ac617e"),
     "Review the schema fingerprint when upgrading",
 );
 const installer = readFileSync(join(root, "deploy/standalone/install-oracle.sh"), "utf8");

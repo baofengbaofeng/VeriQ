@@ -22,7 +22,7 @@ export VERIQ_EVIDENCE_SOURCES
 pids=()
 export VERIQ_REPORT_PROBE="$(mktemp)"
 stop_services() {
-    for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+    for pid in ${pids[@]+"${pids[@]}"}; do kill -TERM "$pid" 2>/dev/null || true; done
     wait || true
     unlink "$VERIQ_REPORT_PROBE"
     rm -rf -- "$evidence_dir"

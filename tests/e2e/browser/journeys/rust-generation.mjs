@@ -6,7 +6,7 @@ const { expect } = createRequire(resolve("apps/web/package.json"))("@playwright/
 
 export async function checkGeneration(page, workspace, secret) {
     const prompt = "Inspect checkout " + randomUUID().slice(0, 8);
-    const key = "reviewed_" + randomUUID();
+    const key = "REVIEWED_" + randomUUID().toUpperCase();
     const selected = "?workspaceId=" + workspace;
     await page.goto("/ai/generation-analysis" + selected);
     await page.locator('.vq-ai-request textarea[id$="-prompt"]').fill(prompt);

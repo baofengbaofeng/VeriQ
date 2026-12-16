@@ -90,7 +90,7 @@ export async function workspaceGeneration({ a, b, session, providerId, workspace
     const candidate = await generate({});
     assert.equal(candidate.status, "SUCCEEDED", candidate.errorCode);
     const review = generations + "/" + candidate.id + "/review";
-    const selected = { decision: "ACCEPT_DRAFT", key: "gen_" + randomUUID(), name: "Reviewed draft" };
+    const selected = { decision: "ACCEPT_DRAFT", key: "GEN_" + randomUUID().toUpperCase(), name: "Reviewed draft" };
     const apply = async (origin) =>
         fetch(origin + base + review, {
             method: "POST",

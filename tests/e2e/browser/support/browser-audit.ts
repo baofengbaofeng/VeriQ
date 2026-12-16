@@ -8,6 +8,6 @@ import type { PlatformComponents } from "@veriq/contracts";
 export function acknowledgeBrowserAudit(page: Page) {
     return page.route("**/api/v1/audit/ui-events", async (route) => {
         const body = route.request().postDataJSON() as PlatformComponents["schemas"]["UiAuditBatch"];
-        await route.fulfill({ json: { data: { accepted: body.events.map(({ id }) => id) } } });
+        await route.fulfill({ json: { accepted: body.events.map(({ id }) => id) } });
     });
 }

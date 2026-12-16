@@ -10,7 +10,7 @@ test("initial manual tests loading is centered in the main pane below the breadc
     const firstPage = Promise.withResolvers<void>();
     await page.route(`**/workspaces/${workspace.id}/manual-tests?*`, async (route) => {
         await firstPage.promise;
-        await route.fulfill({ json: { data: pageData([]) } });
+        await route.fulfill({ json: pageData([]) });
     });
     try {
         await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
@@ -247,7 +247,7 @@ for (const [theme, language] of [
         };
         await page.route(`**/api/v1/workspaces/${workspace.id}/manual-tests?*`, (route) =>
             route.fulfill({
-                json: { data: pageData([assignment, { ...assignment, id: randomUUID(), title: "Second test" }]) },
+                json: pageData([assignment, { ...assignment, id: randomUUID(), title: "Second test" }]),
             }),
         );
         await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);

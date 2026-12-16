@@ -14,7 +14,8 @@ export async function installed(page: Pick<Page, "request">, baseURL?: string): 
     const created = await page.request.post("/api/v1/setup", {
         headers: { Origin: new URL(baseURL ?? response.url()).origin, "X-CSRF-Token": setup.csrfToken },
         data: {
-            installationSecret: "browser-operator-secret",
+            installationSecret:
+                process.env.VERIQ_TEST_INSTALLATION_SECRET ?? "veriq-local-isolated-test-setup-only-0001",
             email: "browser-admin@example.com",
             displayName: "Browser Administrator",
             password: "Browser password 123!",

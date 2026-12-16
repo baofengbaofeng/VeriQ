@@ -97,7 +97,7 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
         data: {
-            key: "employee_xlsx",
+            key: "EMPLOYEE_XLSX",
             name: "Excel employees",
             kind: "DATASET",
             content: { kind: "DATASET", document: doc },
@@ -105,7 +105,7 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     });
     expect(created.status(), await created.text()).toBe(201);
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Datasets" }).click();
-    await page.getByRole("link", { name: "Manage Excel employees (employee_xlsx)" }).click();
+    await page.getByRole("link", { name: "Manage Excel employees (EMPLOYEE_XLSX)" }).click();
     const editor = page.getByRole("article");
     await expect(editor.getByRole("heading", { name: "Dataset fields", exact: true })).toBeVisible();
     await expect(editor.getByRole("radiogroup", { name: "Import format" })).toHaveCount(0);
@@ -184,7 +184,7 @@ test("keeps dataset row identity across page size and search changes", async ({ 
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
         data: {
-            key: "employee_pages",
+            key: "EMPLOYEE_PAGES",
             name: "Paged employees",
             kind: "DATASET",
             content: {
@@ -200,7 +200,7 @@ test("keeps dataset row identity across page size and search changes", async ({ 
     });
     expect(created.status(), await created.text()).toBe(201);
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Datasets" }).click();
-    await page.getByRole("link", { name: "Manage Paged employees (employee_pages)" }).click();
+    await page.getByRole("link", { name: "Manage Paged employees (EMPLOYEE_PAGES)" }).click();
     const editor = page.getByRole("article");
     const table = editor.getByRole("table", { name: "Dataset rows" });
     const size = editor.getByRole("combobox", { name: "Dataset rows per page", includeHidden: true });
@@ -241,7 +241,7 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
         data: {
-            key: "drop_tree",
+            key: "DROP_TREE",
             name: "Drop tree",
             kind: "DATASET",
             content: {

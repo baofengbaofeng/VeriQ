@@ -37,18 +37,47 @@ test("server pool budgets and shared storage templates are distinct from credent
     profile("config/observability/tracing", ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]);
 });
 
+test("server node uses one private service identity with four initial slots", () => {
+    const cfg = profile("config/runtime/profiles/server-node", [
+        "VERIQ_LIMIT",
+        "VERIQ_HEADLESS",
+        "VERIQ_RECORD_VIDEO",
+        "VERIQ_RECORD_DOWNLOADS",
+        "VERIQ_PROFILE",
+        "VERIQ_TOKEN_FILE",
+        "VERIQ_SERVER",
+    ]);
+    assert.equal(cfg.VERIQ_LIMIT, "4");
+    assert.equal(cfg.VERIQ_HEADLESS, "1");
+    assert.equal(cfg.VERIQ_TOKEN_FILE, cfg.VERIQ_PROFILE + "/device.token");
+    assert.equal(cfg.VERIQ_RECORD_VIDEO, "0");
+    assert.equal(cfg.VERIQ_RECORD_DOWNLOADS, "0");
+});
+
 test("fresh device profiles start at one slot without capture or credential defaults", () => {
     for (const name of ["headless", "dedicated-runner", "desktop"]) {
         const cfg = profile("config/runtime/profiles/" + name, [
             "VERIQ_LIMIT",
+            "VERIQ_HEADLESS",
             "VERIQ_RECORD_VIDEO",
             "VERIQ_RECORD_DOWNLOADS",
             ...(name === "desktop" ? [] : ["VERIQ_PROFILE", "VERIQ_SERVER"]),
         ]);
         assert.equal(cfg.VERIQ_LIMIT, "1");
+        assert.equal(cfg.VERIQ_HEADLESS, name === "desktop" ? "0" : "1");
         assert.equal(cfg.VERIQ_RECORD_VIDEO, "0");
         assert.equal(cfg.VERIQ_RECORD_DOWNLOADS, "0");
     }
     profile("config/desktop/policies/default", ["VERIQ_ORIGIN"]);
     profile("config/desktop/policies/enterprise", ["VERIQ_ORIGIN", "VERIQ_DESKTOP_UPDATE_KEY_FILE"]);
+});
+
+test("Linux server bundles the managed agent, compiler, CLI and browser worker", () => {
+    const { server } = JSON.parse(readFileSync("distribution/products.json", "utf8"));
+    for (const role of ["veriq", "veriq-compiler", "veriq-agent", "veriq-supervisor", "veriq-worker"])
+        assert.ok(server.roles.includes(role));
+    assert.ok(server.packages.includes("runner-worker"));
+    const enroll = readFileSync("deploy/standalone/enroll-agent.sh", "utf8");
+    assert.match(enroll, /--server-node --share-with-workspace/);
+    assert.doesNotMatch(enroll, /VERIQ_DATABASE_URL|VERIQ_ASSET_KEY/);
 });

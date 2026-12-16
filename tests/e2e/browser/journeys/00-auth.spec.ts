@@ -1,4 +1,4 @@
-import { workspaceResponse, loginSession, currentSession as browserSession } from "../support/control-session";
+import { loginSession, currentSession as browserSession } from "../support/control-session";
 // A default single worker first performs real installation on an empty database, then runs business cases
 // that prepare test accounts through the API.
 import { profileButton, signOut } from "../support/console-controls";
@@ -196,7 +196,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Create administrator" }).click();
     await acknowledge("Operation failed", "Installation secret is invalid");
-    await page.getByRole("textbox", { name: "Installation secret", exact: true }).fill("browser-operator-secret");
+    await page
+        .getByRole("textbox", { name: "Installation secret", exact: true })
+        .fill(process.env.VERIQ_TEST_INSTALLATION_SECRET ?? "veriq-local-isolated-test-setup-only-0001");
     await page.getByRole("button", { name: "Create administrator" }).click();
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -455,7 +457,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(result).toContainText("System administrator permission removed");
         await result.getByRole("button", { name: "OK", exact: true }).click();
         await page.reload();
-        await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
+        // A privilege change invalidates the employee's entire session generation.
+        await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
+        expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+        expect((await page.request.get("/api/v1/admin/users")).status()).toBe(401);
         await confirmUserChange(backup, primaryAdmin, "Grant administrator permission");
         await expect(result).toContainText("System administrator permission granted");
         await result.getByRole("button", { name: "OK", exact: true }).click();
@@ -464,7 +469,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     } finally {
         await backupContext.close();
     }
-    await signOut(page);
+    // Restoring the role must not revive cookies issued to the old generation.
+    expect((await page.request.get("/api/v1/me")).status()).toBe(401);
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("browser-user@example.com");
     await page.getByLabel("Password").fill("Final password 123!");
@@ -637,20 +643,21 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             return (await accountApi.session()).user.email;
         });
         expect(currentSession).toBe("browser-user@example.com");
-        // Continue real UI writes to verify the new identity's Cookie, in-memory CSRF, and Origin at the same
-        // time; do not claim the session is still valid after merely clicking the password input. After the
-        // write completes, read the session again through the current transport to confirm identity.
-        await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
-        await page.getByRole("button", { name: "Add workspace", exact: true }).click();
-        await page.getByLabel("Key").fill(`session-owner-${randomUUID()}`);
-        await page.getByLabel("Name").first().fill("Session owner write");
-        const creation = page.waitForResponse(
+        // Workspace creation requires a system administrator. Exercise a permitted
+        // preference write to verify the current identity's cookie, Origin and CSRF.
+        await expect(page.getByRole("button", { name: "Add workspace", exact: true })).toHaveCount(0);
+        await profileButton(page).click();
+        await page.getByRole("menuitem", { name: "Theme", exact: true }).hover();
+        const save = page.waitForResponse(
             (response) =>
-                response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/workspaces",
+                response.request().method() === "PATCH" &&
+                new URL(response.url()).pathname === "/api/v1/account/preferences",
         );
-        await page.getByRole("button", { name: "Create Workspace" }).click();
-        const created = await creation;
-        expect((await workspaceResponse(created)).role).toBe("OWNER");
+        const theme = await page.locator("html").getAttribute("data-theme");
+        await page
+            .getByRole("menuitemradio", { name: theme === "dark" ? "Light theme" : "Dark theme", exact: true })
+            .click();
+        expect((await save).status()).toBe(200);
         expect(
             await page.evaluate(async () => {
                 const path = "/src/features/accounts/adapters.ts";

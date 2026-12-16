@@ -74,7 +74,7 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
             await sleep(100);
         }
         const publish = async (kind, document) => {
-            const key = "live_" + randomUUID();
+            const key = "LIVE_" + randomUUID().toUpperCase();
             if (kind === "CASE") document.caseKey = key;
             const resource = await call(
                 api,

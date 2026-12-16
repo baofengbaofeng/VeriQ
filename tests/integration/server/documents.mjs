@@ -36,7 +36,7 @@ const upload = (name, source) => ({
 const content = "# Scope\n\nOrders require approval\n";
 const input = {
     requestId: randomUUID(),
-    key: "spec_" + randomUUID(),
+    key: "SPEC_" + randomUUID().toUpperCase(),
     title: "Approval",
     file: upload("rules.md", content),
 };
@@ -44,6 +44,7 @@ const list = async (query = "") => call(a, route + "?q=" + input.key + query, to
 assert.equal((await list()).total, 0);
 for (const data of [
     { key: " " },
+    { key: "lowercase" },
     { title: "" },
     { requestId: "bad" },
     { extra: true },
@@ -190,7 +191,7 @@ assert.equal((await call(b, links, token)).total, 0);
 const sheet = { ...excel, mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 const spreadsheet = await call(a, route, token, {
     ...input,
-    key: "sheet_" + randomUUID(),
+    key: "SHEET_" + randomUUID().toUpperCase(),
     file: sheet,
     requestId: randomUUID(),
 });
@@ -203,7 +204,7 @@ assert.deepEqual(
 );
 const mixed = await call(a, route, token, {
     requestId: randomUUID(),
-    key: "mix_" + randomUUID(),
+    key: "MIX_" + randomUUID().toUpperCase(),
     title: "Combined",
     files: [input.file, sheet],
 });

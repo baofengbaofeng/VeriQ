@@ -47,7 +47,13 @@ async function isolatedApi(
     listResponse?: (path: string, params: URLSearchParams) => Promise<unknown>,
     archived = false,
 ) {
-    const shownRuntime = { ...runtime, ...runtimeOverride };
+    const shownRuntime = {
+        ...runtime,
+        ...runtimeOverride,
+        runtimeId: runtime.id,
+        engineId: runtime.capabilities.engineVersion,
+        online: runtimeOverride?.status === "ONLINE",
+    };
     const writes: { path: string; body: Record<string, unknown> }[] = [];
     await page.addInitScript((locale) => localStorage.setItem("veriq.language", locale), locale);
     await page.route("**/api/v1/**", async (route) => {
@@ -61,7 +67,7 @@ async function isolatedApi(
             total: items.length,
             totalPages: items.length ? 1 : 0,
         });
-        const workspace = { id: workspaceId, name: "Synthetic workspace", role, archived };
+        const workspace = { workspaceId, name: "Synthetic workspace", role, archived };
         const user = {
             id: "user-isolated",
             email: "isolated@example.test",
@@ -83,7 +89,7 @@ async function isolatedApi(
             if (path === `/workspaces/${workspaceId}/service-accounts/${account.id}/tokens`) {
                 await tokenGate;
                 return route.fulfill({
-                    json: { code: "OK", data: { id: "token-isolated", token: "isolated-secret-value" } },
+                    json: { id: "token-isolated", token: "isolated-secret-value" },
                 });
             }
             if (path === "/runtime/enrollments/inspect")
@@ -103,8 +109,8 @@ async function isolatedApi(
             [`/workspaces/${workspaceId}/execution-plans`]: paged([plan]),
             [`/workspaces/${workspaceId}/execution-plans/${plan.id}`]: plan,
             [`/workspaces/${workspaceId}/service-accounts`]: paged([account]),
-            [`/workspaces/${workspaceId}/runtimes`]: paged([shownRuntime]),
-            [`/workspaces/${workspaceId}/runtimes/${runtime.id}`]: shownRuntime,
+            [`/workspaces/${workspaceId}/devices`]: paged([shownRuntime]),
+            [`/workspaces/${workspaceId}/devices/${runtime.id}`]: shownRuntime,
             [`/workspaces/${workspaceId}/resource-version-options/suite-version`]: {
                 id: "suite-version",
                 kind: "SUITE",
@@ -319,10 +325,12 @@ test("registered device table keeps its columns and resets the backend query", a
     const gate = Promise.withResolvers<void>();
     const requests: URLSearchParams[] = [];
     await isolatedApi(page, "VIEWER", "en", undefined, undefined, async (path, params) => {
-        if (!path.endsWith("/runtimes")) return;
+        if (!path.endsWith("/devices")) return;
         requests.push(params);
         if (params.has("q")) await gate.promise;
-        const items = params.has("q") ? [] : [runtime];
+        const items = params.has("q")
+            ? []
+            : [{ ...runtime, runtimeId: runtime.id, engineId: runtime.capabilities.engineVersion, online: false }];
         return { items, page: 1, size: 25, total: items.length, totalPages: Number(!!items.length) };
     });
     await page.goto("/runtimes", { waitUntil: "domcontentloaded" });
@@ -390,7 +398,7 @@ test("registered device table keeps its columns and resets the backend query", a
 test("device status exclusion and search use the same backend page and All resets both", async ({ page }) => {
     const requests: URLSearchParams[] = [];
     await isolatedApi(page, "VIEWER", "en", undefined, undefined, async (path, params) => {
-        if (!path.endsWith("/runtimes")) return;
+        if (!path.endsWith("/devices")) return;
         requests.push(params);
         const items = params.get("excludeStatus") === "OFFLINE" ? [] : [runtime];
         const number = Number(params.get("page"));
@@ -417,12 +425,17 @@ test("device status exclusion and search use the same backend page and All reset
         page: "1",
         size: "10",
         q: "Synthetic",
+        includeRevoked: "true",
         excludeStatus: "OFFLINE",
     });
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(table.getByText(runtime.name)).toBeVisible();
-    expect(Object.fromEntries(requirePresent(requests.at(-1)))).toEqual({ page: "1", size: "10" });
+    expect(Object.fromEntries(requirePresent(requests.at(-1)))).toEqual({
+        page: "1",
+        size: "10",
+        includeRevoked: "true",
+    });
 });
 
 test("archived workspaces keep both device and account tables read-only", async ({ page }) => {

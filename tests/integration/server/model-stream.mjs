@@ -13,6 +13,7 @@ let calls = 0;
 let stream;
 const sockets = new Set();
 const provider = createServer((req, res) => {
+    assert.equal(req.headers.authorization, "Bearer fixture-http-model");
     req.resume();
     calls++;
     sockets.add(req.socket);
@@ -28,7 +29,11 @@ const provider = createServer((req, res) => {
 provider.listen(0, "127.0.0.1");
 await once(provider, "listening");
 process.env.VERIQ_AI_PROVIDERS = JSON.stringify({
-    fixture: { model: "test", endpoint: `http://127.0.0.1:${provider.address().port}/model` },
+    fixture: {
+        model: "test",
+        token: "fixture-http-model",
+        endpoint: `http://127.0.0.1:${provider.address().port}/model`,
+    },
 });
 async function until(read, done) {
     for (let i = 0; i < 200; i++) {

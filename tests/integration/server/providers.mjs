@@ -62,7 +62,7 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
     }
     const text = Array.isArray(body.messages[0].content)
         ? inspectMaterials(body.messages[0].content, anthropic)
-        : body.messages[0].content.startsWith("Answer the user's question")
+        : body.messages[0].content.startsWith("Follow workspaceAgent definition")
           ? reply(body)
           : answer(body, secrets[0]);
     res.setHeader("content-type", "application/json");
@@ -140,7 +140,12 @@ try {
             };
             const create = { ...config, apiKey: secrets[0] };
             await call(a, "", config, 422);
-            await call(a, "", { ...create, baseURL: baseURL + "/unapproved" }, 403);
+            const custom = await call(a, "", { ...create, baseURL: "https://model.example.org/custom" }, 201);
+            assert.equal(custom.baseURL, "https://model.example.org/custom");
+            await call(b, "/" + custom.id, undefined, 200, "DELETE");
+            const denied = await call(a, "", { ...create, baseURL: "invalid URL" }, 422);
+            assert.equal(denied.code, "AI_ENDPOINT_INVALID");
+            assert.equal((await call(b, "?q=local-model")).total, 0);
             await call(b, "", { ...create, baseURL: baseURL + "?token=hidden" }, 422);
             const provider = await call(a, "", create, 201);
             assert.equal(provider.revision, 1);

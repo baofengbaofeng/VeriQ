@@ -42,11 +42,11 @@ test("an authorized Web form preserves the exact chat draft and repeated clicks 
         await expect(heading).toBeVisible();
         await page.getByRole("button", { name: "New conversation", exact: true }).click();
         await expect(page).toHaveURL(destination);
-        expect((await page.request.delete(base, { headers })).status()).toBe(200);
+        expect((await page.request.delete(base, { headers, data: { expectedRevision: 1 } })).status()).toBe(200);
         const closed = await page.request.get(verification.url());
         expect(closed.status(), await closed.text()).toBe(409);
         expect((await closed.json()).code).toBe("WORKSPACE_ARCHIVED");
-        expect(calls()).toBe(2);
+        expect(calls()).toBe(1);
     });
 });
 
@@ -78,7 +78,7 @@ test("archive opens the selected workspace and requires the original confirmatio
         expect(await confirmed.request().headerValue("x-veriq-agent-form")).toMatch(/^[a-f\d-]{36}$/i);
         expect((await (await page.request.get(base)).json()).archived).toBe(true);
         await expect(dialog).toHaveCount(0);
-        expect(calls()).toBe(2);
+        expect(calls()).toBe(1);
     });
 });
 
@@ -100,7 +100,7 @@ test("the sheet keeps its draft while a linked dataset opens its actual detail p
             data: {
                 kind: "DATASET",
                 name: "Inline dataset",
-                key: "inline_dataset",
+                key: "INLINE_DATASET",
                 content: { kind: "DATASET", document },
             },
         });
@@ -112,7 +112,7 @@ test("the sheet keeps its draft while a linked dataset opens its actual detail p
         const panel = page.getByRole("main");
         await expect(page).toHaveURL(`/resources/datasets?workspaceId=${workspaceId}&fromAgentForm=1`);
         const details = panel.getByRole("link", {
-            name: "Manage Inline dataset (inline_dataset)",
+            name: "Manage Inline dataset (INLINE_DATASET)",
             exact: true,
         });
         await expect(draft).toHaveValue("Draft in the active drawer");
@@ -247,7 +247,7 @@ for (const scenario of [
         label: "Manage workspace members and roles",
         reads: ["/api/v1/admin/users"],
     },
-    { capability: "DEVICE_CREDENTIAL_DELIVERY", label: "Review device credential delivery", reads: ["/runtimes"] },
+    { capability: "DEVICE_CREDENTIAL_DELIVERY", label: "Review device credential delivery", reads: ["/devices"] },
     {
         capability: "CI_PLAN_TOKENS",
         label: "Manage CI service accounts and plan tokens",
@@ -293,7 +293,7 @@ for (const scenario of [
                 await expect(panel.getByRole("tab", { name: "Plan tokens", exact: true })).toBeVisible();
                 await expect(panel.getByRole("heading", { name: "Plan list", exact: true })).toHaveCount(0);
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/execution-plans`)).toBe(false);
-                expect(paths.has(`/api/v1/workspaces/${workspaceId}/runtimes`)).toBe(false);
+                expect(paths.has(`/api/v1/workspaces/${workspaceId}/devices`)).toBe(false);
             }
             expect(writes).toEqual([]);
             for (const suffix of scenario.reads)

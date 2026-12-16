@@ -3,6 +3,11 @@ import { expect, test } from "@playwright/test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 
 test("setup cannot replace the administrator after installation", async ({ page }) => {
+    // A previously installed server does not issue new setup cookies. Reuse a
+    // valid double-submit pair to exercise the locked installation guard.
+    await page.addInitScript(() => {
+        document.cookie = "veriq_csrf=" + "a".repeat(64) + "; Path=/";
+    });
     await page.goto("/setup");
     await expect(page.getByRole("heading", { name: "Set up VeriQ" })).toBeVisible();
     await page.getByLabel("Installation secret").fill("browser-operator-secret");

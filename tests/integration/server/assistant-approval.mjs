@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 
 export function reply(body) {
     const prompt = body.messages[0].content;
-    const { question } = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
-    if (question === "Propose the UI cart") return proposal({ key: "uiCart" });
+    const { question, workspaceAgent } = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    assert.ok(workspaceAgent && typeof workspaceAgent === "object");
+    if (question === "Propose the UI cart") return proposal({ key: "UICART" });
     if (question?.startsWith("Draft review ")) return proposal(JSON.parse(question.slice(13)));
     return "Include an empty cart.";
 }
@@ -45,7 +46,7 @@ export async function approvals({ a, b, request, calls, headers, root }) {
     const ask = (spec) => request(a, turns, { requestId: randomUUID(), text: "Draft review " + JSON.stringify(spec) });
     const confirm = (origin, turn, expected = 200, body) =>
         request(origin, turns + "/" + turn.id + "/confirm", body, expected, "POST");
-    const key = "cart_" + randomUUID();
+    const key = "CART_" + randomUUID().toUpperCase();
     const first = await ask({ key });
     assert.equal(first.status, "COMPLETED", first.errorCode);
     assert.equal(first.proposal.resource.key, key);
@@ -75,10 +76,10 @@ export async function approvals({ a, b, request, calls, headers, root }) {
     const stale = await ask({ key, resourceId, revision: 1 });
     assert.equal((await confirm(b, stale, 409)).code, "REVISION_CONFLICT");
     assert.equal((await draft()).revision, 2);
-    const extra = "alpha_" + randomUUID();
+    const extra = "ALPHA_" + randomUUID().toUpperCase();
     const collision = await ask({ key: extra, extra: key });
     await confirm(a, collision, 409);
-    const group = await ask({ key: extra, extra: "another_" + randomUUID() });
+    const group = await ask({ key: extra, extra: "ANOTHER_" + randomUUID().toUpperCase() });
     assert.equal((await confirm(a, collision, 409)).code, "AGENT_PROPOSAL_SUPERSEDED");
     const saved = await confirm(b, group);
     assert.equal(saved.receipt.items.length, 2);
@@ -89,7 +90,9 @@ export async function approvals({ a, b, request, calls, headers, root }) {
     assert.equal(forged.proposal, undefined);
     assert.equal(forged.receipt, undefined);
     await confirm(b, forged, 409);
-    const pending = await ask({ key: "withdrawn" });
-    console.log("PASS explicit draft confirmation across APIs, one receipt, revision conflict, atomic batch rollback and supersession");
+    const pending = await ask({ key: "WITHDRAWN" });
+    console.log(
+        "PASS explicit draft confirmation across APIs, one receipt, revision conflict, atomic batch rollback and supersession",
+    );
     return () => confirm(a, pending, 409);
 }
