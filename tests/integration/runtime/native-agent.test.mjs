@@ -219,7 +219,8 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
     assert.equal(status?.device, device);
     assert.equal(status.online, true);
     const support = join(dir, "support.json");
-    const diagnostics = (vars) => exec(binary("veriq"), ["local", "diagnostics", support], { env: vars, timeout: 10000 });
+    const diagnostics = (vars) =>
+        exec(binary("veriq"), ["local", "diagnostics", support], { env: vars, timeout: 10000 });
     await assert.rejects(diagnostics({ ...env, VERIQ_WORKSPACE: randomUUID() }));
     const summary = JSON.parse((await diagnostics(env)).stdout);
     const bytes = await readFile(support);
@@ -307,7 +308,13 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         ]);
         const pin = JSON.parse(await readFile(join(root, "offline-issuer.json"), "utf8"));
         assert.deepEqual(pin, {
-            issuer: "qa", revision: 2, key: null, server: origin, user: owner, device, workspace,
+            issuer: "qa",
+            revision: 2,
+            key: null,
+            server: origin,
+            user: owner,
+            device,
+            workspace,
             fingerprint: "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
             revoked: ["21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"],
         });
@@ -339,3 +346,119 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
     }
 });
+
+test(
+    "CLI correlates local receipts and never replays an uncertain change",
+    { skip: process.platform === "win32" },
+    async (t) => {
+        const { createServer: listen } = await import("node:net");
+        const root = await mkdtemp(join(tmpdir(), "vq-reply-"));
+        const workspace = randomUUID(),
+            device = randomUUID();
+        const env = { VERIQ_WORKSPACE: workspace, VERIQ_DEVICE: device, VERIQ_PROFILE: root };
+        await writeFile(join(root, "nonce"), randomUUID(), { mode: 0o600 });
+        let response,
+            changes = 0;
+        const server = listen((socket) => {
+            socket.once("data", (bytes) => {
+                const input = JSON.parse(bytes.toString());
+                if (input.op === "pause") changes++;
+                const receipt = response(input);
+                if (receipt !== undefined) socket.end(receipt);
+            });
+        });
+        t.after(async () => {
+            server.close();
+            await rm(root, { recursive: true, force: true });
+        });
+        server.listen(join(root, "agent.sock"));
+        await once(server, "listening");
+        const invoke = () => exec(binary("veriq"), ["local", "pause"], { env, timeout: 10000 });
+        const success = { user: "local", workspace, device, settings: {}, slots: [] };
+        for (const [value, expected] of [
+            [{ ok: false, error: "BUSY" }, "AGENT_BUSY"],
+            [{ ok: false, error: "REJECTED" }, "AGENT_REJECTED"],
+            [{ ok: false, error: "RESULT_UNKNOWN" }, "AGENT_RESULT_UNKNOWN"],
+            [{ ok: true, data: success, v: 2 }, "AGENT_INVALID"],
+            [{ ok: true, data: success, id: "other" }, "AGENT_INVALID"],
+            [{ ok: true, data: { ...success, workspace: "other" } }, "AGENT_SCOPE_DENIED"],
+            [undefined, "AGENT_RESULT_UNKNOWN"],
+            [null, "AGENT_RESULT_UNKNOWN"],
+            ["partial", "AGENT_INVALID"],
+        ]) {
+            const before = changes;
+            response = ({ id }) => {
+                if (value === undefined) return undefined;
+                if (value === null) return "";
+                if (value === "partial") return JSON.stringify({ id, v: 1, ok: true, data: success });
+                return JSON.stringify({ id, v: 1, ...value }) + "\n";
+            };
+            await assert.rejects(invoke(), (error) => error.stderr.includes(expected));
+            assert.equal(changes, before + 1);
+        }
+        response = ({ id }) => JSON.stringify({ id, v: 1, ok: true, data: success }) + "\n";
+        assert.deepEqual(JSON.parse((await invoke()).stdout), success);
+    },
+);
+
+test(
+    "CLI rejects unsafe employee credentials before HTTP and preserves replacements after logout",
+    { skip: process.platform === "win32" },
+    async (t) => {
+        const { chmod, symlink, rename } = await import("node:fs/promises");
+        const root = await mkdtemp(join(tmpdir(), "vq-private-"));
+        const employee = join(root, "employee"),
+            device = join(root, "device");
+        const token = "a".repeat(64);
+        let count = 0;
+        const server = createServer(async (req, res) => {
+            count++;
+            if (req.url === "/api/v1/runtime/logout") {
+                await rename(device, join(root, "old"));
+                await writeFile(device, token, { mode: 0o600 });
+                res.end(
+                    JSON.stringify({
+                        runtimeId: randomUUID(),
+                        workspaceId: randomUUID(),
+                        status: "REVOKED",
+                        trustStatus: "MANAGED",
+                    }),
+                );
+            } else res.end(JSON.stringify({ valid: req.headers.authorization === "Bearer " + token }));
+        });
+        t.after(async () => {
+            server.close();
+            await rm(root, { recursive: true, force: true });
+        });
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const run = (op, file = "employee") =>
+            exec(binary("veriq"), [op], {
+                cwd: root,
+                env: {
+                    VERIQ_SERVER: `http://127.0.0.1:${server.address().port}`,
+                    VERIQ_EMPLOYEE_TOKEN_FILE: file,
+                    VERIQ_TOKEN_FILE: device,
+                },
+            });
+        await writeFile(employee, token, { mode: 0o600 });
+        await chmod(employee, 0o644);
+        const denied = (error) => !error.stderr.includes(token) && error.stderr.includes("private credential");
+        await assert.rejects(run("me"), denied);
+        await chmod(employee, 0o600);
+        await symlink(employee, join(root, "link"));
+        await assert.rejects(run("me", "link"), denied);
+        await writeFile(employee, "x".repeat(8193));
+        await assert.rejects(run("me"), denied);
+        assert.equal(count, 0);
+        await writeFile(employee, token + "\n");
+        assert.equal(JSON.parse((await run("me")).stdout).valid, true);
+        await writeFile(device, token, { mode: 0o600 });
+        await assert.rejects(
+            run("logout"),
+            (error) => error.stderr.includes("revoked remotely") && !error.stderr.includes(token),
+        );
+        assert.equal(await readFile(device, "utf8"), token);
+        assert.equal(count, 2);
+    },
+);

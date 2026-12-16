@@ -1,4 +1,5 @@
 //! Repository-independent wire types for the local report and cache maintenance interfaces.
+pub mod agent_reply;
 pub mod offline;
 
 use serde::{Deserialize, Serialize};

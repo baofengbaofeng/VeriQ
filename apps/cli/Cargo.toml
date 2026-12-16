@@ -5,6 +5,7 @@ edition.workspace=true
 license.workspace=true
 
 [dependencies]
+veriq-desktop-contract = { version = "=0.1.0", path = "../../crates/contracts/desktop" }
 anyhow.workspace=true
 clap.workspace=true
 reqwest.workspace=true

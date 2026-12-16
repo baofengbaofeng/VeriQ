@@ -1,6 +1,8 @@
 //! Browser-independent client. No credentials on the command line or stdout.
 mod diagnostics;
 mod enroll;
+mod local;
+mod private_file;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
@@ -183,101 +185,6 @@ fn workspace() -> Result<Uuid> {
 fn input(path: PathBuf) -> Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
-async fn local(op: Local) -> Result<Value> {
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    #[cfg(unix)]
-    use tokio::net::UnixStream;
-    let dir = PathBuf::from(env::var("VERIQ_PROFILE")?);
-    #[cfg(windows)]
-    let (mut socket, nonce) = veriq_platform_native::ipc_connect(&dir)?;
-    #[cfg(unix)]
-    let (mut socket, nonce) = {
-        let uid = rustix::process::geteuid().as_raw();
-        let m = dir.symlink_metadata()?;
-        ensure!(
-            m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0,
-            "Insecure profile"
-        );
-        let socket = UnixStream::connect(dir.join("agent.sock")).await?;
-        ensure!(socket.peer_cred()?.uid() == uid, "Invalid peer");
-        use rustix::fs::OFlags;
-        use std::{io::Read, os::unix::fs::OpenOptionsExt};
-        let file = std::fs::File::options()
-            .read(true)
-            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-            .open(dir.join("nonce"))?;
-        let meta = file.metadata()?;
-        ensure!(
-            meta.is_file()
-                && meta.nlink() == 1
-                && meta.uid() == uid
-                && meta.mode() & 0o077 == 0
-                && meta.len() <= 128,
-            "Insecure nonce"
-        );
-        let mut nonce = String::new();
-        file.take(129).read_to_string(&mut nonce)?;
-        ensure!(
-            nonce.len() <= 128 && Uuid::parse_str(nonce.trim()).is_ok(),
-            "Invalid Agent nonce"
-        );
-        (socket, nonce)
-    };
-    let mut export = None;
-    let mut data = match op {
-        Local::Diagnostics { output } => {
-            export = Some(output);
-            json!({"op":"status"})
-        }
-        Local::Status => json!({"op":"status"}),
-        Local::Pause => json!({"op":"pause"}),
-        Local::Resume => json!({"op":"resume"}),
-        Local::Configure { settings } => json!({"op":"configure","settings":input(settings)?}),
-        Local::Cancel {
-            attempt,
-            slot,
-            generation,
-            state,
-        } => {
-            json!({"op":"cancel","attempt":attempt,"slot":slot,"generation":generation,"state":state})
-        }
-    };
-    let id = Uuid::new_v4();
-    data["nonce"] = json!(nonce.trim());
-    data["id"] = json!(id);
-    data["v"] = json!(1);
-    data["user"] = json!(env::var("VERIQ_USER").unwrap_or_else(|_| "local".into()));
-    data["workspace"] = json!(workspace()?);
-    data["device"] = json!(env::var("VERIQ_DEVICE")?);
-    let wire = format!("{data}\n");
-    ensure!(wire.len() <= 65536, "Oversize IPC frame");
-    socket.write_all(wire.as_bytes()).await?;
-    let mut reply = String::new();
-    BufReader::new(socket)
-        .take(65536)
-        .read_line(&mut reply)
-        .await?;
-    let out: Value = serde_json::from_str(&reply)?;
-    ensure!(
-        out["v"] == 1 && out["id"] == json!(id) && out["ok"] == true,
-        "Agent rejected command"
-    );
-    let snapshot = &out["data"];
-    ensure!(
-        ["user", "workspace", "device"]
-            .iter()
-            .all(|key| snapshot[*key] == data[*key]),
-        "Invalid Agent scope"
-    );
-    if let Some(path) = export {
-        let bytes = serde_json::to_vec(&diagnostics::snapshot(snapshot))?;
-        write_private(&path, &bytes)?;
-        return Ok(json!({"schema":1,"bytes":bytes.len()}));
-    }
-    Ok(snapshot.clone())
-}
 fn origin() -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
     ensure!(
@@ -331,7 +238,7 @@ async fn execute(op: Command) -> Result<Value> {
             None,
         ),
         Command::Local { command } => {
-            return tokio::time::timeout(Duration::from_secs(5), local(command)).await?;
+            return local::execute(command).await;
         }
         Command::Login { name } => return enroll::login(name).await,
         Command::Status => return enroll::identity(false, None).await,
@@ -438,19 +345,8 @@ async fn execute(op: Command) -> Result<Value> {
         client.get(target)
     };
     let path = PathBuf::from(env::var("VERIQ_EMPLOYEE_TOKEN_FILE")?);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let m = path.symlink_metadata()?;
-        ensure!(
-            m.is_file() && m.mode() & 0o077 == 0 && m.uid() == rustix::process::geteuid().as_raw(),
-            "Credential must be private"
-        );
-    }
-    let res = req
-        .bearer_auth(std::fs::read_to_string(path)?.trim())
-        .send()
-        .await?;
+    let credential = private_file::read(&path, 8192)?;
+    let res = req.bearer_auth(credential.token.trim()).send().await?;
     let status = res.status();
     let json: Value = res.json().await.context("invalid server response")?;
     ensure!(

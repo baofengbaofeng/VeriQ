@@ -3971,6 +3971,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+ "veriq-desktop-contract",
  "veriq-platform-native",
 ]
 

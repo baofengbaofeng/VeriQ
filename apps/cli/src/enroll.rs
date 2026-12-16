@@ -155,23 +155,8 @@ pub(super) async fn login(name: String) -> Result<Value> {
 pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Result<Value> {
     let path = PathBuf::from(env::var_os("VERIQ_TOKEN_FILE").context("Set VERIQ_TOKEN_FILE")?);
     ensure!(path.is_absolute(), "Use an absolute credential path");
-    let m = path.symlink_metadata()?;
-    ensure!(
-        m.is_file() && m.len() == 64,
-        "Expected a private device credential"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            m.mode() & 0o077 == 0 && m.uid() == rustix::process::geteuid().as_raw(),
-            "Credential must be private"
-        );
-    }
-    #[cfg(windows)]
-    veriq_platform_native::private_path(&path, false)?;
-    let token = std::fs::read_to_string(&path)?;
-    ensure!(valid(&token), "Invalid device credential");
+    let credential = private_file::read(&path, 64)?;
+    ensure!(valid(&credential.token), "Invalid device credential");
     let http = client()?;
     let server = origin()?;
     let request = if logout {
@@ -180,7 +165,7 @@ pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Re
     } else {
         http.get(server.join("/api/v1/runtime/self")?)
     };
-    let reply = request.bearer_auth(&token).send().await?;
+    let reply = request.bearer_auth(&credential.token).send().await?;
     ensure!(
         reply.status() == reqwest::StatusCode::OK,
         "Device operation refused ({})",
@@ -198,11 +183,8 @@ pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Re
         .filter(|s| matches!(*s, "MANAGED" | "USER_REGISTERED"))
         .context("Invalid device trust")?;
     if logout {
-        ensure!(
-            status == "REVOKED" && std::fs::read_to_string(&path)? == token,
-            "Credential changed during logout"
-        );
-        std::fs::remove_file(&path)?;
+        ensure!(status == "REVOKED", "Device revocation unconfirmed");
+        credential.remove(&path).context("Device revoked remotely. Local cleanup failed. Check the credential file before removing it manually")?;
     }
     match scope {
         Some(DeviceWorkspace::Use { workspace }) => {

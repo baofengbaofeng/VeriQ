@@ -100,14 +100,14 @@ pub fn private_path(path: &Path, directory: bool) -> io::Result<()> {
     {
         return Err(denied());
     }
-    let mut owner = null_mut();
-    let mut dacl = null_mut();
-    let mut sd = null_mut();
-    // SAFETY: descriptor owns both the SID and the ACL. All ACE access is
-    // bounded by the ACL returned by the OS. Reject unfamiliar access entries.
+    let name = wide(path)?;
+    // SAFETY: the terminated path outlives the descriptor query.
     unsafe {
+        let mut owner = null_mut();
+        let mut dacl = null_mut();
+        let mut sd = null_mut();
         let error = GetNamedSecurityInfoW(
-            wide(path)?.as_ptr(),
+            name.as_ptr(),
             SE_FILE_OBJECT,
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
             &mut owner,
@@ -116,6 +116,83 @@ pub fn private_path(path: &Path, directory: bool) -> io::Result<()> {
             null_mut(),
             &mut sd,
         );
+        check_acl(error, owner, dacl, sd)
+    }
+}
+
+pub fn open_private_credential(path: &Path, deleting: bool) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = File::options()
+        .access_mode(GENERIC_READ | if deleting { DELETE } else { 0 })
+        .share_mode(FILE_SHARE_READ | if deleting { 0 } else { FILE_SHARE_DELETE })
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    credential_identity(&file)?;
+    // SAFETY: the file remains open through the synchronous descriptor check.
+    unsafe {
+        let mut owner = null_mut();
+        let mut dacl = null_mut();
+        let mut sd = null_mut();
+        let error = GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut sd,
+        );
+        check_acl(error, owner, dacl, sd)?;
+    }
+    Ok(file)
+}
+
+fn credential_identity(file: &File) -> io::Result<(u32, u32, u32)> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file owns the handle and info has the required size and alignment.
+    unsafe {
+        if GetFileType(file.as_raw_handle()) != FILE_TYPE_DISK {
+            return Err(denied());
+        }
+        check(GetFileInformationByHandle(file.as_raw_handle(), &mut info))?;
+    }
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(denied());
+    }
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
+}
+
+pub fn remove_private_credential(original: &File, current: &File) -> io::Result<()> {
+    if credential_identity(original)? != credential_identity(current)? {
+        return Err(denied());
+    }
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: mark only the checked open file. The OS copies info before returning.
+    unsafe {
+        check(SetFileInformationByHandle(
+            current.as_raw_handle(),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        ))
+    }
+}
+
+// SAFETY: owner and dacl are backed by the returned security descriptor, owned here.
+unsafe fn check_acl(
+    error: u32,
+    owner: PSID,
+    dacl: *mut ACL,
+    sd: PSECURITY_DESCRIPTOR,
+) -> io::Result<()> {
+    unsafe {
         if error != ERROR_SUCCESS {
             return Err(io::Error::from_raw_os_error(error as i32));
         }
@@ -448,4 +525,28 @@ pub fn create_private_file(path: &Path) -> io::Result<File> {
         ))
         .map(File::from)
     })
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_an_extra_acl_grantee_on_the_open_credential() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        private_directory(&root).unwrap();
+        let path = root.join("credential");
+        drop(create_private_file(&path).unwrap());
+        drop(open_private_credential(&path, false).unwrap());
+        // Use the Everyone SID so the fixture works on localized Windows.
+        let status = std::process::Command::new("icacls.exe")
+            .arg(&path)
+            .args(["/grant", "*S-1-1-0:R"])
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success());
+        assert!(open_private_credential(&path, false).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
