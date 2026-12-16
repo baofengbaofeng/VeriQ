@@ -19,6 +19,7 @@ mod manual;
 mod notifications;
 mod offline;
 mod organization;
+mod otlp;
 mod plan_tokens;
 mod policy;
 mod pools;
@@ -166,6 +167,7 @@ impl Fault {
 }
 #[derive(Clone)]
 pub struct App {
+    exporter: Option<otlp::Export>,
     pools: Option<Arc<pools::Pools>>,
     pool: MySqlPool,
     store: storage::Store,
@@ -209,6 +211,7 @@ impl App {
         );
         Ok(Self {
             pools: None,
+            exporter: None,
             signing: None,
             pool,
             store,
@@ -223,6 +226,7 @@ impl App {
     pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
         self.signing = offline::key()?;
+        self.exporter = otlp::Export::configured()?;
         self.pools = Some(Arc::new(pools::Pools::new(
             &self.pool,
             pools::Limits::configured()?,
@@ -391,6 +395,7 @@ async fn http(
  h.insert("x-cspanid",ctx.span_id().parse().unwrap());
  h.insert("x-trace-id",ctx.trace_id().parse().unwrap());
  h.insert("cache-control","no-store".parse().unwrap());
+ if let Some(exporter)=&app.exporter { exporter.record(&ctx,label,res.status().as_u16(),start.elapsed()); }
  tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label,errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
  res
  }.instrument(ctx.span()).await

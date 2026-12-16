@@ -494,11 +494,22 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
     tx.commit().await?;
     Ok(true)
 }
-pub(super) async fn metrics(db: &mut Db, uid: i64, pools: &pools::Pools) -> Result<Response> {
+pub(super) async fn metrics(
+    db: &mut Db,
+    uid: i64,
+    pools: &pools::Pools,
+    exporter: Option<&otlp::Export>,
+) -> Result<Response> {
     // Only installation administrators may observe other workspaces or the database.
     employees::admin(db, uid).await?;
     let (sources, readers) = veriq_assets::source_pool_occupancy();
     let mut output = pools.metrics();
+    if let Some(exporter) = exporter {
+        output.push_str(&format!(
+            "veriq_otlp_lost_spans_total {}\n",
+            exporter.lost()
+        ));
+    }
     output.push_str(&format!(
         "veriq_source_pools {sources}\nveriq_source_reads {readers}\n"
     ));

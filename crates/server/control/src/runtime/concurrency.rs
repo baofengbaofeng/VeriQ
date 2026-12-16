@@ -29,6 +29,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     let app = App {
         signing: None,
         pools: None,
+        exporter: None,
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
@@ -211,6 +212,7 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
     let app = App {
         signing: None,
         pools: None,
+        exporter: None,
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),

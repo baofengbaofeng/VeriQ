@@ -347,7 +347,13 @@ pub(super) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("GET", ["", "metrics"]) if r.scope().is_none() => {
             r.bearer()?;
-            maintenance::metrics(&mut tx, uid, r.app.pools.as_deref().ok_or(BUSY)?).await?
+            maintenance::metrics(
+                &mut tx,
+                uid,
+                r.app.pools.as_deref().ok_or(BUSY)?,
+                r.app.exporter.as_ref(),
+            )
+            .await?
         }
         (_, ["workspaces", wid, rest @ ..]) => {
             // Serialize changes before reading either membership. In particular two
