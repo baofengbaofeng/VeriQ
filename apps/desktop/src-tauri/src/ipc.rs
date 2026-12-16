@@ -41,6 +41,7 @@ pub enum Command {
     Report {
         request: Box<veriq_desktop_contract::Read>,
     },
+    Recover,
     Pause,
     Resume,
     Cancel {

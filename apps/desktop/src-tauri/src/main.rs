@@ -579,6 +579,9 @@ async fn agent(
         return Err("AGENT_SCOPE_DENIED");
     }
     let selected = member(&me, &scope.workspace)?;
+    if matches!(command, Command::Recover) && !lifecycle::manager(&me, &scope.workspace) {
+        return Err("AGENT_SCOPE_DENIED");
+    }
     if !matches!(command, Command::Status)
         && !matches!(selected["role"].as_str(), Some("ADMIN" | "OWNER"))
     {

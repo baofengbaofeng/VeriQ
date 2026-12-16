@@ -40,6 +40,7 @@ enum Operation {
     Prune {
         policy: veriq_desktop_contract::Retention,
     },
+    Recover {},
     Pause {},
     Resume {},
     Cancel {
@@ -448,14 +449,29 @@ impl Coordinator {
         self.rt.db.maintenance(&self.rt.root).await
     }
     async fn apply(&mut self, request: Request) -> Result<Value> {
-        let db = &self.rt.db;
         ensure!(
             request.user == self.user
                 && request.device == self.rt.device.to_string()
                 && request.workspace == self.workspace.to_string(),
             "scope mismatch"
         );
+        if matches!(request.op, Operation::Recover {}) {
+            ensure!(
+                self.online() && !self.awaiting_confirmation,
+                "recovery denied"
+            );
+            // Reconcile existing attempts through the ordinary proof checks.
+            // Never reissue START, free a slot, or reset a transfer backoff here.
+            for record in self.rt.db.active().await? {
+                if record.phase != "SETTLING" {
+                    self.retry.remove(&record.assignment()?.attempt_id);
+                }
+            }
+            self.supervise().await?;
+        }
+        let db = &self.rt.db;
         match request.op {
+            Operation::Recover {} => {}
             Operation::Prune { .. } => anyhow::bail!("maintenance needs a dedicated request"),
             Operation::Status {} => {}
             Operation::Stop {} | Operation::Maintenance {} => {

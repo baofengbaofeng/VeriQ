@@ -284,6 +284,7 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
             "stopped",
             "restarted paused then resumed",
             "resume without respawn",
+            "recovery without restart",
             "issuer locked",
             "second stop",
             "issuer confirmed",

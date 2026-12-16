@@ -125,12 +125,12 @@ const api: Partial<DesktopBridge> = {
             ].includes(operation)
         )
             return invoke("local_report", { request });
-        if (operation !== "onlineStart" && operation !== "onlineStop") return denied();
+        if (operation !== "onlineStart" && operation !== "onlineStop" && operation !== "recover") return denied();
         const { user, workspace, agent } = await invoke<DesktopState>("desktop_state");
         if (!user || !workspace || !agent?.device) return denied();
         return invoke("agent", {
             scope: { user: user.user.id, workspace: workspace.id, device: agent.device.id },
-            command: { op: operation === "onlineStart" ? "resume" : "pause" },
+            command: { op: operation === "recover" ? "recover" : operation === "onlineStart" ? "resume" : "pause" },
         });
     },
     lifecycle: (action) => invoke("lifecycle", { action }),

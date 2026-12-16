@@ -137,6 +137,8 @@ window.addEventListener("load", async () => {
         await bridge.local({ operation: "onlineStop" });
         await bridge.local({ operation: "onlineStart" });
         check((await bridge.state()).agent.pid === replacement.pid, "resume without respawn");
+        const rechecked = await bridge.local({ operation: "recover" });
+        check(rechecked.inventory.pid === replacement.pid && !rechecked.paused, "recovery without restart");
         const fingerprint = "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9";
         const trust = (revision, revoked = false) =>
             bridge.local({

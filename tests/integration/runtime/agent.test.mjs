@@ -791,6 +791,12 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
         assert.equal(blocked.slots[0].attempt, task.attemptId);
         assert.equal(blocked.slots[0].state, "quarantined");
         assert.equal(blocked.slots[0].reason, "stop_unconfirmed");
+        assert.equal((await ipc(profile, "recover", { workspace: randomUUID() })).ok, false);
+        const rechecked = (await ipc(profile, "recover")).data;
+        assert.equal(rechecked.quarantined, 1);
+        assert.equal(rechecked.available, 0);
+        assert.equal(rechecked.slots[0].attempt, task.attemptId);
+        assert.equal(rechecked.settings.revision, blocked.settings.revision);
         assert.equal((await ipc(profile, "resume")).data.available, 0);
         await sleep(2300);
         assert.equal((await ipc(profile, "status")).data.quarantined, 1);
