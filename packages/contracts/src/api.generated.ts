@@ -5545,10 +5545,13 @@ export interface components {
             requestId: components["schemas"]["Id"];
         };
         WorkspaceWrite: {
+            requestId: components["schemas"]["Id"];
             key: components["schemas"]["Key"];
             name: string;
         };
         WorkspaceRename: {
+            requestId: components["schemas"]["Id"];
+            expectedRevision: number;
             name: string;
         };
         MemberDTO: {
@@ -6357,8 +6360,8 @@ export interface components {
         RequirementParsingRetry: Record<string, never>;
         RequirementDocumentImport: {
             requestId: components["schemas"]["Id"];
-            key: components["schemas"]["Key"];
-            title?: string;
+            key: string;
+            title: string;
             file?: components["schemas"]["RequirementUpload"];
             files?: components["schemas"]["RequirementUpload"][];
         } & ({
@@ -6507,7 +6510,7 @@ export interface components {
             name: string;
             suiteVersionId: components["schemas"]["Id"];
             environmentVersionId: components["schemas"]["Id"];
-            browsers: components["schemas"]["Browser"][];
+            browsers: "chromium"[];
             runtimeIds: components["schemas"]["Id"][];
             /**
              * @enum {string}
@@ -6539,6 +6542,7 @@ export interface components {
             revision: number;
             id: components["schemas"]["Id"];
             workspaceId: components["schemas"]["Id"];
+            enabled?: boolean;
             archived: boolean;
         };
         TriggerRequest: {
@@ -7633,11 +7637,10 @@ export interface components {
             /**
              * @enum {unknown}
              */
-            purpose: "RUNTIME_ENROLLMENT" | "MAINTENANCE" | "EXECUTION";
-            operations?: ("expired-leases/reap" | "fixture-cleanups/reconcile" | "capacity/reconcile"
-                | "artifacts/expire" | "lifecycle/expire" | "trigger" | "read" | "cancel")[];
+            purpose: "RUNTIME_ENROLLMENT" | "EXECUTION";
+            operations?: ("trigger" | "read" | "cancel")[];
             planIds?: components["schemas"]["Id"][];
-        } & (unknown & unknown & unknown);
+        } & (unknown & unknown);
         ServiceEnrollmentRequest: {
             name: string;
             capabilities: components["schemas"]["RuntimeCapabilitiesV1"];
@@ -16743,6 +16746,11 @@ export interface operations {
     listExecutionPlans: {
         parameters: {
             query?: {
+                purpose?: "TOKEN";
+                /**
+                 * @description Comma-separated distinct, canonical public UUIDs.
+                 */
+                ids?: string;
                 /**
                  * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
                  * terms return 400.
@@ -19309,6 +19317,11 @@ export interface operations {
     listRuntimes: {
         parameters: {
             query?: {
+                purpose?: "PLAN";
+                /**
+                 * @description Comma-separated distinct, canonical public UUIDs.
+                 */
+                ids?: string;
                 /**
                  * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
                  * terms return 400.

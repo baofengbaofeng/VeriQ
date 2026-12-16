@@ -182,6 +182,11 @@ try {
     assert.equal(wid, claims.workspace_id);
     assert.equal((await api("workspaces", good)).total, 1);
     await api("workspaces/" + wid, good);
+    const listOnly = issue({ operations: ["POST /api/v1/workspaces/{id}/plans/list"] });
+    await api("workspaces/" + wid + "/plans/create", listOnly, 403, {});
+    await api("workspaces/" + wid + "/plans/unknown", listOnly, 403, {});
+    await api("workspaces/" + wid + "/plans/list", listOnly, 403);
+    await api("workspaces/" + randomUUID() + "/plans/list", listOnly, 403, {});
     await api("workspaces/" + randomUUID(), good, 403);
     await api("events?workspaceId=" + randomUUID(), good, 403);
     await api("me", issue({ operations: ["GET /api/v1/events"] }), 403);

@@ -7001,6 +7001,18 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    { "name": "purpose", "in": "query", "required": false, "schema": { "type": "string", "enum": ["TOKEN"] } },
+                    {
+                        "name": "ids",
+                        "in": "query",
+                        "required": false,
+                        "description": "Comma-separated distinct, canonical public UUIDs.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 1849,
+                            "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,49}$"
+                        }
+                    },
                     {
                         "name": "sort",
                         "in": "query",
@@ -8972,6 +8984,18 @@
                 "tags": ["workspaces"],
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
+                    { "name": "purpose", "in": "query", "required": false, "schema": { "type": "string", "enum": ["PLAN"] } },
+                    {
+                        "name": "ids",
+                        "in": "query",
+                        "required": false,
+                        "description": "Comma-separated distinct, canonical public UUIDs.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 739,
+                            "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,19}$"
+                        }
+                    },
                     {
                         "name": "sort",
                         "in": "query",
@@ -18625,16 +18649,21 @@
             "WorkspaceWrite": {
                 "type": "object",
                 "properties": {
+                    "requestId": { "$ref": "#/components/schemas/Id" },
                     "key": { "$ref": "#/components/schemas/Key" },
                     "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" }
                 },
-                "required": ["key", "name"],
+                "required": ["key", "name", "requestId"],
                 "additionalProperties": false
             },
             "WorkspaceRename": {
                 "type": "object",
-                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" } },
-                "required": ["name"],
+                "properties": {
+                    "requestId": { "$ref": "#/components/schemas/Id" },
+                    "expectedRevision": { "type": "integer", "minimum": 1 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" }
+                },
+                "required": ["name", "expectedRevision", "requestId"],
                 "additionalProperties": false
             },
             "MemberDTO": {
@@ -19602,9 +19631,9 @@
                     "environmentVersionId": { "$ref": "#/components/schemas/Id" },
                     "browsers": {
                         "type": "array",
-                        "items": { "$ref": "#/components/schemas/Browser" },
+                        "items": { "type": "string", "enum": ["chromium"] },
                         "minItems": 1,
-                        "maxItems": 3,
+                        "maxItems": 1,
                         "uniqueItems": true
                     },
                     "runtimeIds": {
@@ -19682,6 +19711,7 @@
                     "revision": { "type": "integer", "minimum": 1, "maximum": 2147483646 },
                     "id": { "$ref": "#/components/schemas/Id" },
                     "workspaceId": { "$ref": "#/components/schemas/Id" },
+                    "enabled": { "type": "boolean" },
                     "archived": { "type": "boolean" }
                 },
                 "required": [
@@ -21673,23 +21703,14 @@
             "ServiceTokenIssue": {
                 "type": "object",
                 "properties": {
-                    "purpose": { "enum": ["RUNTIME_ENROLLMENT", "MAINTENANCE", "EXECUTION"] },
+                    "purpose": { "enum": ["RUNTIME_ENROLLMENT", "EXECUTION"] },
                     "operations": {
                         "type": "array",
                         "items": {
-                            "enum": [
-                                "expired-leases/reap",
-                                "fixture-cleanups/reconcile",
-                                "capacity/reconcile",
-                                "artifacts/expire",
-                                "lifecycle/expire",
-                                "trigger",
-                                "read",
-                                "cancel"
-                            ]
+                            "enum": ["trigger", "read", "cancel"]
                         },
                         "minItems": 1,
-                        "maxItems": 5,
+                        "maxItems": 3,
                         "uniqueItems": true
                     },
                     "planIds": {
@@ -21703,27 +21724,6 @@
                 "required": ["purpose"],
                 "additionalProperties": false,
                 "allOf": [
-                    {
-                        "if": { "properties": { "purpose": { "const": "MAINTENANCE" } } },
-                        "then": {
-                            "required": ["operations"],
-                            "properties": {
-                                "operations": {
-                                    "items": {
-                                        "enum": [
-                                            "expired-leases/reap",
-                                            "fixture-cleanups/reconcile",
-                                            "capacity/reconcile",
-                                            "artifacts/expire",
-                                            "lifecycle/expire"
-                                        ]
-                                    },
-                                    "type": "array"
-                                },
-                                "planIds": false
-                            }
-                        }
-                    },
                     {
                         "if": { "properties": { "purpose": { "const": "RUNTIME_ENROLLMENT" } } },
                         "then": { "properties": { "operations": false, "planIds": false } }
@@ -22707,7 +22707,7 @@
                         "type": "array",
                         "items": { "$ref": "#/components/schemas/Id" },
                         "minItems": 0,
-                        "maxItems": 50,
+                        "maxItems": 100,
                         "uniqueItems": true
                     },
                     "expiresAt": { "type": "string", "format": "date-time" },

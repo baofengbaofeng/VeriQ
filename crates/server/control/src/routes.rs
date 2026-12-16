@@ -448,3 +448,1137 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         _ => "unknown",
     }
 }
+pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static str> {
+    match parts {
+        ["setup"] => match method {
+            "GET" => Some("GET /api/v1/setup"),
+            "POST" => Some("POST /api/v1/setup"),
+            _ => None,
+        },
+        ["auth", "oauth", "config"] => match method {
+            "GET" => Some("GET /api/v1/auth/oauth/config"),
+            _ => None,
+        },
+        ["login"] => match method {
+            "POST" => Some("POST /api/v1/login"),
+            _ => None,
+        },
+        ["identity", "accept-invite"] => match method {
+            "POST" => Some("POST /api/v1/identity/accept-invite"),
+            _ => None,
+        },
+        ["identity", "reset-password"] => match method {
+            "POST" => Some("POST /api/v1/identity/reset-password"),
+            _ => None,
+        },
+        ["desktop", "exchange"] => match method {
+            "POST" => Some("POST /api/v1/desktop/exchange"),
+            _ => None,
+        },
+        ["runtime", "enroll"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enroll"),
+            _ => None,
+        },
+        ["me"] => match method {
+            "GET" => Some("GET /api/v1/me"),
+            _ => None,
+        },
+        ["workspaces"] => match method {
+            "GET" => Some("GET /api/v1/workspaces"),
+            "POST" => Some("POST /api/v1/workspaces"),
+            _ => None,
+        },
+        ["events"] => match method {
+            "GET" => Some("GET /api/v1/events"),
+            _ => None,
+        },
+        ["", "metrics"] => match method {
+            "GET" => Some("GET /metrics"),
+            _ => None,
+        },
+        ["account", "profile"] => match method {
+            "PATCH" => Some("PATCH /api/v1/account/profile"),
+            _ => None,
+        },
+        ["admin", "audit"] => match method {
+            "GET" => Some("GET /api/v1/admin/audit"),
+            _ => None,
+        },
+        ["admin", "audit", "options"] => match method {
+            "GET" => Some("GET /api/v1/admin/audit/options"),
+            _ => None,
+        },
+        ["notifications"] => match method {
+            "GET" => Some("GET /api/v1/notifications"),
+            _ => None,
+        },
+        ["notifications", "read-all"] => match method {
+            "POST" => Some("POST /api/v1/notifications/read-all"),
+            _ => None,
+        },
+        ["notifications", "agent-seen"] => match method {
+            "POST" => Some("POST /api/v1/notifications/agent-seen"),
+            _ => None,
+        },
+        ["notifications", "stream"] => match method {
+            "POST" => Some("POST /api/v1/notifications/stream"),
+            _ => None,
+        },
+        ["runtime", "enrollments", "service"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enrollments/service"),
+            _ => None,
+        },
+        ["runtime", "enrollments"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enrollments"),
+            _ => None,
+        },
+        ["runtime", "enrollments", "inspect"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enrollments/inspect"),
+            _ => None,
+        },
+        ["runtime", "enrollments", "poll"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enrollments/poll"),
+            _ => None,
+        },
+        ["runtime", "self"] => match method {
+            "GET" => Some("GET /api/v1/runtime/self"),
+            _ => None,
+        },
+        ["runtime", "logout"] => match method {
+            "POST" => Some("POST /api/v1/runtime/logout"),
+            _ => None,
+        },
+        ["auth", "invitations", "accept"] => match method {
+            "POST" => Some("POST /api/v1/auth/invitations/accept"),
+            _ => None,
+        },
+        ["admin", "users"] => match method {
+            "GET" => Some("GET /api/v1/admin/users"),
+            "POST" => Some("POST /api/v1/admin/users"),
+            _ => None,
+        },
+        ["auth", "password-reset"] => match method {
+            "POST" => Some("POST /api/v1/auth/password-reset"),
+            _ => None,
+        },
+        ["auth", "password-reset", "confirm"] => match method {
+            "POST" => Some("POST /api/v1/auth/password-reset/confirm"),
+            _ => None,
+        },
+        ["audit", "ui-events"] => match method {
+            "POST" => Some("POST /api/v1/audit/ui-events"),
+            _ => None,
+        },
+        ["audit", "desktop-events"] => match method {
+            "POST" => Some("POST /api/v1/audit/desktop-events"),
+            _ => None,
+        },
+        ["account", "sessions"] => match method {
+            "GET" => Some("GET /api/v1/account/sessions"),
+            _ => None,
+        },
+        ["account", "sessions", "revoke"] => match method {
+            "POST" => Some("POST /api/v1/account/sessions/revoke"),
+            _ => None,
+        },
+        ["account", "password"] => match method {
+            "POST" => Some("POST /api/v1/account/password"),
+            _ => None,
+        },
+        ["account", "preferences"] => match method {
+            "GET" => Some("GET /api/v1/account/preferences"),
+            "PATCH" => Some("PATCH /api/v1/account/preferences"),
+            _ => None,
+        },
+        ["logout"] => match method {
+            "POST" => Some("POST /api/v1/logout"),
+            _ => None,
+        },
+        ["desktop", "authorize"] => match method {
+            "POST" => Some("POST /api/v1/desktop/authorize"),
+            _ => None,
+        },
+        ["account", "skills"] => match method {
+            "GET" => Some("GET /api/v1/account/skills"),
+            "POST" => Some("POST /api/v1/account/skills"),
+            _ => None,
+        },
+        ["runtime", "claims"] => match method {
+            "POST" => Some("POST /api/v1/runtime/claims"),
+            _ => None,
+        },
+        ["runtime", "offline"] => match method {
+            "POST" => Some("POST /api/v1/runtime/offline"),
+            _ => None,
+        },
+        ["runtime", "presence"] => match method {
+            "POST" => Some("POST /api/v1/runtime/presence"),
+            _ => None,
+        },
+        ["runtime", "session", "renew"] => match method {
+            "POST" => Some("POST /api/v1/runtime/session/renew"),
+            _ => None,
+        },
+        ["workspaces", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}"),
+            "PATCH" => Some("PATCH /api/v1/workspaces/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}"),
+            _ => None,
+        },
+        ["reports", _] => match method {
+            "GET" => Some("GET /api/v1/reports/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "members"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/members"),
+            _ => None,
+        },
+        ["workspaces", _, "audit"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/audit"),
+            _ => None,
+        },
+        ["workspaces", _, "audit", "options"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/audit/options"),
+            _ => None,
+        },
+        ["notifications", _] => match method {
+            "GET" => Some("GET /api/v1/notifications/{id}"),
+            _ => None,
+        },
+        ["notifications", _, "read"] => match method {
+            "POST" => Some("POST /api/v1/notifications/{id}/read"),
+            _ => None,
+        },
+        ["notifications", _, "accept"] => match method {
+            "POST" => Some("POST /api/v1/notifications/{id}/accept"),
+            _ => None,
+        },
+        ["workspaces", _, "service-accounts"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/service-accounts"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/service-accounts"),
+            _ => None,
+        },
+        ["runtime", "enrollments", _, "approve"] => match method {
+            "POST" => Some("POST /api/v1/runtime/enrollments/{id}/approve"),
+            _ => None,
+        },
+        ["workspaces", _, "role-policy"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/role-policy"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/role-policy"),
+            _ => None,
+        },
+        ["workspaces", _, "invitations"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/invitations"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/invitations"),
+            _ => None,
+        },
+        ["admin", "users", _] => match method {
+            "PATCH" => Some("PATCH /api/v1/admin/users/{id}"),
+            _ => None,
+        },
+        ["admin", "users", _, "reset-link"] => match method {
+            "POST" => Some("POST /api/v1/admin/users/{id}/reset-link"),
+            _ => None,
+        },
+        ["admin", "users", _, "sessions", "revoke"] => match method {
+            "POST" => Some("POST /api/v1/admin/users/{id}/sessions/revoke"),
+            _ => None,
+        },
+        ["account", "sessions", _] => match method {
+            "DELETE" => Some("DELETE /api/v1/account/sessions/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "requirement-documents"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/requirement-documents"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/requirement-documents"),
+            _ => None,
+        },
+        ["workspaces", _, "resource-version-options"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resource-version-options"),
+            _ => None,
+        },
+        ["workspaces", _, "resources"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/resources"),
+            _ => None,
+        },
+        ["workspaces", _, "credentials"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/credentials"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/credentials"),
+            _ => None,
+        },
+        ["workspaces", _, "auth-adapters"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/auth-adapters"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/auth-adapters"),
+            _ => None,
+        },
+        ["workspaces", _, "devices"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/devices"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/devices"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "check-dataset"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/check-dataset"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "preview-dataset"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/preview-dataset"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "import-dataset"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/import-dataset"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "save-generated-case"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/save-generated-case"),
+            _ => None,
+        },
+        ["workspaces", _, "publications"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/publications"),
+            _ => None,
+        },
+        ["workspaces", _, "compilations"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/compilations"),
+            _ => None,
+        },
+        ["workspaces", _, "execution-plans"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/execution-plans"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/execution-plans"),
+            _ => None,
+        },
+        ["workspaces", _, "draft-trials"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/draft-trials"),
+            _ => None,
+        },
+        ["workspaces", _, "runs"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs"),
+            _ => None,
+        },
+        ["workspaces", _, "manual-tests"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/manual-tests"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/manual-tests"),
+            _ => None,
+        },
+        ["workspaces", _, "test-defects"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/test-defects"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/test-defects"),
+            _ => None,
+        },
+        ["workspaces", _, "test-defects", "execution-options"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/test-defects/execution-options"),
+            _ => None,
+        },
+        ["workspaces", _, "quality", "dashboard"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/quality/dashboard"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "profile"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/profile"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/agent/profile"),
+            _ => None,
+        },
+        ["workspaces", _, "skills"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/skills"),
+            _ => None,
+        },
+        ["account", "skills", _] => match method {
+            "PUT" => Some("PUT /api/v1/account/skills/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "quality", "evidence-policy"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/quality/evidence-policy"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/quality/evidence-policy"),
+            _ => None,
+        },
+        ["workspaces", _, "quality", "evidence-connections"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/quality/evidence-connections"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/quality/evidence-connections"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "providers"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/ai/providers"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/providers"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "generations"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/ai/generations"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/generations"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "generations", "usage"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/ai/generations/usage"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "context"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/context"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "settings"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/settings"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/agent/settings"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/sessions"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", "dataset-copies"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/dataset-copies"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/resources/dataset-copies"),
+            _ => None,
+        },
+        ["workspaces", _, "table-queries"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/table-queries"),
+            _ => None,
+        },
+        ["workspaces", _, "table-queries", "import-preview"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/table-queries/import-preview"),
+            _ => None,
+        },
+        ["workspaces", _, "offline-packages"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/offline-packages"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "activate"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/activate"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "heartbeat"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/heartbeat"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "events"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/events"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "stop"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/stop"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "complete"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/complete"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "reconcile"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/reconcile"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "credentials"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/credentials"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "datasets"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/datasets"),
+            _ => None,
+        },
+        ["reports", _, "artifacts", _] => match method {
+            "GET" => Some("GET /api/v1/reports/{id}/artifacts/{value}"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-uploads", _] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/attachment-uploads/{uploadId}"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/devices/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "grants"] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/devices/{id}/grants"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "trust"] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/devices/{id}/trust"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "credential-delivery"] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/devices/{id}/credential-delivery"),
+            _ => None,
+        },
+        ["workspaces", _, "service-accounts", _, "disable"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/service-accounts/{id}/disable"),
+            _ => None,
+        },
+        ["workspaces", _, "service-accounts", _, "tokens"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/service-accounts/{id}/tokens"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/service-accounts/{id}/tokens"),
+            _ => None,
+        },
+        ["workspaces", _, "members", _] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/members/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/members/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "invitations", _] => match method {
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/invitations/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "requirement-documents", _] => match method {
+            "PATCH" => Some("PATCH /api/v1/workspaces/{id}/requirement-documents/{id}"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/requirement-documents/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "requirement-documents", _, "case-links"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/requirement-documents/{id}/case-links"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/requirement-documents/{id}/case-links"),
+            _ => None,
+        },
+        ["workspaces", _, "requirement-documents", _, "original"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/requirement-documents/{id}/original"),
+            _ => None,
+        },
+        ["workspaces", _, "resource-version-options", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resource-version-options/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}"),
+            "PATCH" => Some("PATCH /api/v1/workspaces/{id}/resources/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "draft"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}/draft"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/resources/{id}/draft"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "versions"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}/versions"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "dependents"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}/dependents"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "validation-preview"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}/validation-preview"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "validate"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/resources/{id}/validate"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "publish"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/resources/{id}/publish"),
+            _ => None,
+        },
+        ["workspaces", _, "jobs", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/jobs/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "jobs", _, "validation-receipt"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/jobs/{id}/validation-receipt"),
+            _ => None,
+        },
+        ["workspaces", _, "credentials", _, "versions"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/credentials/{ref}/versions"),
+            _ => None,
+        },
+        ["workspaces", _, "auth-adapters", _, "revoke"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/auth-adapters/{id}/revoke"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "quota"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/devices/{id}/quota"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/devices/{id}/quota"),
+            _ => None,
+        },
+        ["workspaces", _, "compilations", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/compilations/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "import-requirement"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/import-requirement"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "link-case"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/link-case"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "unlink-case"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/unlink-case"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-trace"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-trace"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-source"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-source"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-attachment"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-attachment"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "save-version"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/save-version"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-version"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-version"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "list-versions"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/list-versions"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "rotate-credential"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/rotate-credential"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-precheck"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-precheck"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "copy-table"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/copy-table"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "replace-table"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/replace-table"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-table"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-table"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "freeze-table"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/freeze-table"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "assign-manual"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/assign-manual"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "record-step"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/record-step"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "complete-manual"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/complete-manual"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-manual"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-manual"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "list-manual"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/list-manual"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "list-defects"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/list-defects"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "open-defect"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/open-defect"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "record-retest"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/record-retest"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-defect"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-defect"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "get-dashboard"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/get-dashboard"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "check-evidence"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/check-evidence"),
+            _ => None,
+        },
+        ["workspaces", _, "assets", "capture-evidence"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/assets/capture-evidence"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "grant-mcp"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/grant-mcp"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "revoke-mcp"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/revoke-mcp"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "approval"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/approval"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "decide"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/decide"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "propose"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/propose"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "apply"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/apply"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "configure"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/configure"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "create-conversation"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/create-conversation"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "conversation"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/conversation"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "rename-conversation"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/rename-conversation"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "archive-conversation"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/archive-conversation"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "history"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/history"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "conversations"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/conversations"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "events"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/events"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "preview"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/preview"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "send"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/send"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "invite"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/invite"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "issue-reset"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/issue-reset"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "list-members"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/list-members"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "list-services"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/list-services"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "update-member"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/update-member"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "remove-member"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/remove-member"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "create-service"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/create-service"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "revoke-service"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/revoke-service"),
+            _ => None,
+        },
+        ["workspaces", _, "identity", "revoke-link"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/identity/revoke-link"),
+            _ => None,
+        },
+        ["workspaces", _, "plans", "create"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/plans/create"),
+            _ => None,
+        },
+        ["workspaces", _, "plans", "list"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/plans/list"),
+            _ => None,
+        },
+        ["workspaces", _, "plans", "setEnabled"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/plans/setEnabled"),
+            _ => None,
+        },
+        ["workspaces", _, "plans", "trigger"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/plans/trigger"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "revoke"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/devices/{id}/revoke"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "cancel"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/attempts/{id}/cancel"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "retry"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/attempts/{id}/retry"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "verify-shutdown"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/attempts/{id}/verify-shutdown"),
+            _ => None,
+        },
+        ["workspaces", _, "compilations", _, "review"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/compilations/{id}/review"),
+            _ => None,
+        },
+        ["workspaces", _, "execution-plans", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/execution-plans/{id}"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/execution-plans/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/execution-plans/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "execution-plans", _, "matrix-preview"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/execution-plans/{id}/matrix-preview"),
+            _ => None,
+        },
+        ["workspaces", _, "execution-plans", _, "trigger"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/execution-plans/{id}/trigger"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "cancel"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/cancel"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "report"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/report"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "report", "header"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/report/header"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "ci-report"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/ci-report"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "junit"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/junit"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "report", "cases"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/report/cases"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "diagnostics"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/diagnostics"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "history"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attempts/{id}/history"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "report", "artifacts"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/report/artifacts"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "artifacts"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attempts/{id}/artifacts"),
+            _ => None,
+        },
+        ["workspaces", _, "manual-tests", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/manual-tests/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "manual-tests", _, "complete"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/manual-tests/{id}/complete"),
+            _ => None,
+        },
+        ["workspaces", _, "test-defects", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/test-defects/{id}"),
+            "PATCH" => Some("PATCH /api/v1/workspaces/{id}/test-defects/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "test-defects", _, "repair-context"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/test-defects/{id}/repair-context"),
+            _ => None,
+        },
+        ["workspaces", _, "devices", _, "browser"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/devices/{id}/browser"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/devices/{id}/browser"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "document"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/document"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/document"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "archive"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/archive"),
+            _ => None,
+        },
+        ["workspaces", _, "skills", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/skills/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "skills", _, "access"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/skills/{id}/access"),
+            _ => None,
+        },
+        ["workspaces", _, "skills", _, "execute"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/skills/{id}/execute"),
+            _ => None,
+        },
+        ["workspaces", _, "quality", "evidence-connections", _] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/quality/evidence-connections/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "system-logs"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/system-logs"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "system-logs", "collect"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/system-logs/collect"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "source-evidence"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attempts/{id}/source-evidence"),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "quality",
+            "evidence-connections",
+            _,
+            "check",
+        ] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/quality/evidence-connections/{id}/check"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "database-evidence"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/database-evidence"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "database-evidence", "verify-v2"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/database-evidence/verify-v2"),
+            _ => None,
+        },
+        ["workspaces", _, "mcp-operations", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/mcp-operations/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "mcp-operations", _, "decision"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/mcp-operations/{id}/decision"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "providers", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/ai/providers/{id}"),
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/ai/providers/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/ai/providers/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "providers", _, "connection-tests"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/providers/{id}/connection-tests"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "generations", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/ai/generations/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "generations", _, "review"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/generations/{id}/review"),
+            _ => None,
+        },
+        ["workspaces", _, "ai", "generations", _, "cancel"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/ai/generations/{id}/cancel"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/sessions/{id}"),
+            "PATCH" => Some("PATCH /api/v1/workspaces/{id}/agent/sessions/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/agent/sessions/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _, "turns"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/sessions/{id}/turns"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions/{id}/turns"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _, "tasks"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/sessions/{id}/tasks"),
+            "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions/{id}/tasks"),
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _, "turns", "stream"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions/{id}/turns/stream"),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "http-preview"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/resources/{id}/http-preview"),
+            _ => None,
+        },
+        ["workspaces", _, "table-queries", _] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/table-queries/{id}"),
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/table-queries/{id}"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/table-queries/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "events", "stream"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/runs/{id}/events/stream"),
+            _ => None,
+        },
+        ["workspaces", _, "offline-packages", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/offline-packages/{id}"),
+            _ => None,
+        },
+        ["uploads", _, _] => match method {
+            "GET" => Some("GET /api/v1/uploads/{id}/{value}"),
+            "PUT" => Some("PUT /api/v1/uploads/{id}/{value}"),
+            "POST" => Some("POST /api/v1/uploads/{id}/{value}"),
+            _ => None,
+        },
+        ["uploads", "offline", _, _] => match method {
+            "GET" => Some("GET /api/v1/uploads/offline/{id}/{value}"),
+            "PUT" => Some("PUT /api/v1/uploads/offline/{id}/{value}"),
+            "POST" => Some("POST /api/v1/uploads/offline/{id}/{value}"),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "service-accounts",
+            _,
+            "tokens",
+            _,
+            "revoke",
+        ] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/service-accounts/{id}/tokens/{id}/revoke"),
+            _ => None,
+        },
+        ["workspaces", _, "requirement-documents", _, "case-links", _] => match method {
+            "DELETE" => Some(
+                "DELETE /api/v1/workspaces/{id}/requirement-documents/{id}/case-links/{linkId}",
+            ),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "resources",
+            _,
+            "versions",
+            _,
+            "compiled-source",
+        ] => match method {
+            "GET" => Some(
+                "GET /api/v1/workspaces/{id}/resources/{id}/versions/{versionId}/compiled-source",
+            ),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "resources",
+            _,
+            "versions",
+            _,
+            "compiled-source",
+            "files",
+        ] => match method {
+            "GET" => Some(
+                "GET /api/v1/workspaces/{id}/resources/{id}/versions/{versionId}/compiled-source/files",
+            ),
+            _ => None,
+        },
+        ["workspaces", _, "resources", _, "versions", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/{id}/versions/{versionId}"),
+            _ => None,
+        },
+        ["workspaces", _, "credentials", _, "versions", _, "revoke"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/credentials/{ref}/versions/{id}/revoke"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "attempts", _, "display"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/attempts/{attemptId}/display"),
+            _ => None,
+        },
+        ["workspaces", _, "attempts", _, "artifacts", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attempts/{id}/artifacts/{artifactId}"),
+            _ => None,
+        },
+        ["workspaces", _, "manual-tests", _, "steps", _] => match method {
+            "PUT" => Some("PUT /api/v1/workspaces/{id}/manual-tests/{id}/steps/{number}"),
+            _ => None,
+        },
+        ["workspaces", _, "test-defects", _, "attachments", _] => match method {
+            "GET" => {
+                Some("GET /api/v1/workspaces/{id}/test-defects/{id}/attachments/{attachmentId}")
+            }
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _, "turns", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}"),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "agent",
+            "sessions",
+            _,
+            "turns",
+            _,
+            "workspace-form",
+        ] => match method {
+            "GET" => Some(
+                "GET /api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}/workspace-form",
+            ),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "agent",
+            "sessions",
+            _,
+            "turns",
+            _,
+            "confirm",
+        ] => match method {
+            "POST" => {
+                Some("POST /api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}/confirm")
+            }
+            _ => None,
+        },
+        ["workspaces", _, "agent", "sessions", _, "tasks", _, "stop"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions/{id}/tasks/{taskId}/stop"),
+            _ => None,
+        },
+        ["workspaces", _, "offline-packages", _, "artifacts", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/offline-packages/{id}/artifacts/{value}"),
+            _ => None,
+        },
+        [
+            "workspaces",
+            _,
+            "agent",
+            "sessions",
+            _,
+            "turns",
+            _,
+            "attachments",
+            _,
+        ] => match method {
+            "GET" => Some(
+                "GET /api/v1/workspaces/{id}/agent/sessions/{id}/turns/{turnId}/attachments/{attachmentId}",
+            ),
+            _ => None,
+        },
+        _ => None,
+    }
+}

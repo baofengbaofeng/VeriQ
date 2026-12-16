@@ -2,6 +2,7 @@
  * Byte and count limits for employee attachment uploads.
  */
 export const attachmentFileBytes = 10 * 1024 * 1024;
+export const attachmentNameCharacters = 255;
 export const attachmentBatchCount = 10;
 
 /**

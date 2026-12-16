@@ -358,15 +358,8 @@ impl Request<'_> {
             | ["reports" | "account", ..] => {}
             _ => return Err(FORBIDDEN),
         }
-        let route = routes::route_label(parts);
-        checked(route != "unknown", FORBIDDEN)?;
-        // Asset, AI, identity and plan actions share one route per domain.
-        // Bind the actual action so read-only tickets cannot invoke a mutation.
-        let route = route.replace("{action}", parts.last().ok_or(FORBIDDEN)?);
-        checked(
-            employee.permits(&format!("{} {route}", self.method)),
-            FORBIDDEN,
-        )
+        let key = routes::permission_key(self.method, parts).ok_or(FORBIDDEN)?;
+        checked(employee.permits(key), FORBIDDEN)
     }
     async fn recheck(&self) -> Result<()> {
         if let Some(employee) = &self.employee {
@@ -554,5 +547,28 @@ mod tests {
         assert_eq!(serde_json::to_value(req).unwrap(), example);
         example["capabilities"]["extra"] = json!(true);
         assert!(serde_json::from_value::<protocol::Claim>(example).is_err());
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::routes::{permission_key, route_label};
+    #[test]
+    fn employee_keys_preserve_action_and_method_without_logging_ids() {
+        let mut path = ["workspaces", "opaque", "plans", "create"];
+        assert_eq!(
+            permission_key("POST", &path),
+            Some("POST /api/v1/workspaces/{id}/plans/create")
+        );
+        assert_eq!(permission_key("GET", &path), None);
+        assert_eq!(route_label(&path), "/api/v1/workspaces/{id}/plans/{action}");
+        path[3] = "unknown-action";
+        assert!(permission_key("POST", &path).is_none());
+        assert!(!route_label(&path).contains("unknown-action"));
+        let stream = ["workspaces", "opaque", "runs", "opaque", "events", "stream"];
+        assert_eq!(
+            permission_key("POST", &stream),
+            Some("POST /api/v1/workspaces/{id}/runs/{id}/events/stream")
+        );
     }
 }

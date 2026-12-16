@@ -2425,8 +2425,8 @@ export type RequirementUpload =
  */
 export type RequirementDocumentImport = {
   requestId: Id;
-  key: Key;
-  title?: string;
+  key: string;
+  title: string;
   file?: RequirementUpload;
   /**
    * @minItems 1

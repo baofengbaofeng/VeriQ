@@ -14,7 +14,12 @@ import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
 export { isAllowedOrigin, validOriginRule } from "./origins.js";
 export type * from "./types.generated.js";
 export type { paths as PlatformPaths, components as PlatformComponents } from "./api.generated.js";
-export { attachmentBatchCount, attachmentBodyBytes, attachmentFileBytes } from "./attachment-limits.js";
+export {
+    attachmentBatchCount,
+    attachmentBodyBytes,
+    attachmentFileBytes,
+    attachmentNameCharacters,
+} from "./attachment-limits.js";
 
 /**
  * Public interface ValidationIssue describes a contract validation issue: code is only SCHEMA_VIOLATION or
@@ -24,6 +29,14 @@ export interface ValidationIssue {
     path: string;
     code: "SCHEMA_VIOLATION" | "INVALID_JSON";
     message: string;
+}
+
+/** Only new V2 field names have this shorter server-side write limit. */
+export const datasetFieldNameLimit = 100;
+
+/** Keep historical reads and independent row keys on the full Key schema. */
+export function writableDatasetField(name: string): boolean {
+    return name.length <= datasetFieldNameLimit && validateSchema("Key", name).length === 0;
 }
 
 function portableJson(value: unknown, ancestors = new Set<object>()): boolean {

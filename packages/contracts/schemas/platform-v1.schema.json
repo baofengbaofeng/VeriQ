@@ -8386,7 +8386,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "uploadId": {
                             "$ref": "#/$defs/Id"
@@ -8404,7 +8404,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "dataBase64": {
                             "type": "string",
@@ -8422,7 +8422,7 @@
             "type": "object",
             "properties": {
                 "id": { "$ref": "#/$defs/Id" },
-                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "name": { "type": "string", "minLength": 1, "maxLength": 255 },
                 "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 }
             },
             "required": ["id", "name", "sizeBytes"],
@@ -8504,7 +8504,7 @@
             "oneOf": [
                 {
                     "type": "object",
-                    "properties": { "line": { "type": "integer", "minimum": 1, "maximum": 25000 } },
+                    "properties": { "line": { "type": "integer", "minimum": 1 } },
                     "required": ["line"],
                     "additionalProperties": false
                 },
@@ -10090,7 +10090,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "type": "string",
@@ -10117,7 +10117,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "type": "string",
@@ -10143,7 +10143,7 @@
             "type": "object",
             "properties": {
                 "requestId": { "$ref": "#/$defs/Id" },
-                "key": { "$ref": "#/$defs/Key" },
+                "key": { "type": "string", "maxLength": 160, "pattern": "^[A-Z_][A-Z0-9_.-]*$" },
                 "title": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
                 "file": { "$ref": "#/$defs/RequirementUpload" },
                 "files": {
@@ -10153,7 +10153,7 @@
                     "items": { "$ref": "#/$defs/RequirementUpload" }
                 }
             },
-            "required": ["requestId", "key"],
+            "required": ["requestId", "key", "title"],
             "oneOf": [
                 { "properties": { "file": {} }, "required": ["file"] },
                 { "properties": { "files": {} }, "required": ["files"] }
@@ -10215,7 +10215,7 @@
                 "key": { "$ref": "#/$defs/Key" },
                 "title": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "revision": { "type": "integer", "minimum": 1 },
-                "sourceName": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "sourceName": { "type": "string", "minLength": 1, "maxLength": 255 },
                 "sourceFormat": { "type": "string", "enum": ["MARKDOWN", "XLSX", "DOCX", "XMIND"] },
                 "sha256": { "$ref": "#/$defs/Sha256" },
                 "createdAt": { "$ref": "#/$defs/Timestamp" },
@@ -10239,7 +10239,7 @@
                         "type": "object",
                         "properties": {
                             "attachmentId": { "$ref": "#/$defs/Id" },
-                            "name": { "type": "string", "minLength": 1, "maxLength": 180 }
+                            "name": { "type": "string", "minLength": 1, "maxLength": 255 }
                         },
                         "required": ["attachmentId", "name"],
                         "additionalProperties": false
@@ -10261,7 +10261,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "$ref": "#/$defs/AgentAttachmentMediaType"
@@ -10282,7 +10282,7 @@
                         "name": {
                             "type": "string",
                             "minLength": 1,
-                            "maxLength": 180
+                            "maxLength": 255
                         },
                         "mediaType": {
                             "$ref": "#/$defs/AgentAttachmentMediaType"
@@ -10313,7 +10313,7 @@
             "type": "object",
             "properties": {
                 "attachmentId": { "$ref": "#/$defs/Id" },
-                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "name": { "type": "string", "minLength": 1, "maxLength": 255 },
                 "mediaType": {
                     "anyOf": [
                         { "$ref": "#/$defs/AgentAttachmentMediaType" },

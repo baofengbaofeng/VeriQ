@@ -387,16 +387,14 @@ test("claim, manifest, frozen subject, compiled bundle and files have exact-byte
     }
 });
 
-/**
- * The execution token and maintenance token share the issuance entry but must not share operation scope; the
- * strict validator accepts all four maintenance permissions and rejects duplicates, unknown values, and
- * cross-purpose mixtures, preventing generated clients from expressing only part of the maintenance capability
- * or wrongly expanding automation authorization.
- */
-test("execution tokens have independent plan scopes and maintenance supports all four operations", () => {
+test("issuance separates enrollment from scoped execution and rejects legacy maintenance grants", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     const operations = ["expired-leases/reap", "fixture-cleanups/reconcile", "capacity/reconcile", "artifacts/expire"];
-    expect(validate("ServiceTokenIssue", { purpose: "MAINTENANCE", operations })).toBe(true);
+    expect(validate("ServiceTokenIssue", { purpose: "RUNTIME_ENROLLMENT" })).toBe(true);
+    expect(validate("ServiceTokenIssue", { purpose: "MAINTENANCE", operations })).toBe(false);
+    for (const operations of [["trigger", "trigger"], ["unknown"], ["capacity/reconcile"]]) {
+        expect(validate("ServiceTokenIssue", { purpose: "EXECUTION", operations, planIds: [id] })).toBe(false);
+    }
     expect(
         validate("ServiceTokenIssue", {
             purpose: "MAINTENANCE",

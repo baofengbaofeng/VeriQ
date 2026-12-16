@@ -1103,6 +1103,27 @@ path("patch", api + "account/preferences", "session", {
         },
     },
 });
+function attachmentInput(object, fields) {
+    return {
+        oneOf: [
+            object({
+                ...fields,
+                dataBase64: {
+                    type: "string",
+                    contentEncoding: "base64",
+                    minLength: 4,
+                    maxLength: 13981016,
+                    description: "At most 10 MiB after decoding.",
+                },
+            }),
+            object({
+                ...fields,
+                uploadId: { type: "string", format: "uuid", not: { const: "00000000-0000-0000-0000-000000000000" } },
+                sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+            }),
+        ],
+    };
+}
 {
     const docs = ws + "requirement-documents",
         detail = docs + "/{id}",
@@ -1117,7 +1138,7 @@ path("patch", api + "account/preferences", "session", {
         properties,
         required,
     });
-    const file = object({
+    const file = attachmentInput(object, {
         name: { ...text, maxLength: 255, pattern: "^[^\\\\/\\p{Cc}]+$" },
         mediaType: {
             type: "string",
@@ -1129,7 +1150,6 @@ path("patch", api + "account/preferences", "session", {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ],
         },
-        dataBase64: { type: "string", minLength: 4, maxLength: 13981016, contentEncoding: "base64" },
     });
     const location = {
         oneOf: [
@@ -1543,6 +1563,15 @@ path("post", ws + "compilations/{id}/review", "session", {
     required: ["requestId", "expectedSha256", "decision"],
     properties: { requestId: uuid, expectedSha256: sha256, decision: { enum: ["APPROVED", "REJECTED"] } },
 });
+function choiceIds(limit) {
+    const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+    return {
+        type: "string",
+        description: "Comma-separated distinct, canonical public UUIDs.",
+        maxLength: 37 * limit - 1,
+        pattern: `^${uuid}(?:,${uuid}){0,${limit - 1}}$`,
+    };
+}
 {
     const plans = ws + "execution-plans",
         detail = plans + "/{id}",
@@ -1586,7 +1615,17 @@ path("post", ws + "compilations/{id}/review", "session", {
         sort: { type: "string" },
     };
     for (const [url, params] of [
-        [plans, { ...paging, archived: { type: "boolean" }, q: { type: "string", maxLength: 512 }, overlapPolicy }],
+        [
+            plans,
+            {
+                ...paging,
+                archived: { type: "boolean" },
+                q: { type: "string", maxLength: 512 },
+                overlapPolicy,
+                purpose: { type: "string", enum: ["TOKEN"] },
+                ids: choiceIds(50),
+            },
+        ],
         [preview, { ...paging, revision }],
     ]) {
         for (const [name, schema] of Object.entries(params))
@@ -1870,18 +1909,11 @@ for (const op of [
     read(defects + "/{id}/attachments/{attachmentId}").responses[200].content = {
         "application/octet-stream": { schema: { type: "string", format: "binary" } },
     };
-    const attachment = closed({
+    const attachment = attachmentInput(closed, {
         name: {
             ...source,
             maxLength: 255,
             description: "A single filename without directory separators or control characters.",
-        },
-        dataBase64: {
-            type: "string",
-            contentEncoding: "base64",
-            minLength: 4,
-            maxLength: 13981016,
-            description: "At most 10 MiB after decoding.",
         },
     });
     path("post", ws + defects, "session", {
@@ -2618,10 +2650,19 @@ const deviceOutput = (() => {
         page,
         size,
         q: { type: "string", maxLength: 512, description: "At most 512 UTF-8 bytes" },
+        purpose: { type: "string", enum: ["PLAN"] },
+        ids: choiceIds(20),
         includeRevoked: { type: "boolean", default: false },
         excludeStatus: { enum: ["", "REVOKED", "PENDING", "ONLINE", "OFFLINE"] },
         sort: {
-            enum: ["", "createdAt:asc", "createdAt:desc", "name:asc", "name:desc", "lastSeenAt:asc", "lastSeenAt:desc"],
+            type: "string",
+            description: "Unique fields, in priority order. Legacy name sorting is supported only by itself.",
+            pattern:
+                "^(?:name:(?:asc|desc)|(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc)" +
+                "(?:,(?:createdAt|trust|lastSeenAt|sharing):(?:asc|desc)){0,3})?$",
+            allOf: ["createdAt", "trust", "lastSeenAt", "sharing"].map((field) => ({
+                not: { pattern: field + ":.*," + field + ":" },
+            })),
         },
     };
     for (const [name, schema] of Object.entries(filters)) directory.parameters.push({ name, in: "query", schema });
@@ -2695,16 +2736,51 @@ writeFileSync(
 
 // Log only contract-owned strings. Malformed IDs, unknown actions, queries and
 // arbitrary paths can carry sensitive values even when they are short.
-const labels = Object.keys(paths)
+// Expand the four domain dispatchers into literal employee permissions.
+// Keep this list independent of client-side audit event names.
+const domainActions = {
+    plans: ["create", "list", "setEnabled", "trigger"],
+    identity: [
+        "invite", "issue-reset", "list-members", "list-services", "update-member", "remove-member",
+        "create-service", "revoke-service", "revoke-link",
+    ],
+    assets: [
+        "import-requirement", "link-case", "unlink-case", "get-trace", "get-source", "get-attachment",
+        "save-version", "get-version", "list-versions", "rotate-credential", "check-dataset", "preview-dataset",
+        "import-dataset", "get-precheck", "copy-table", "replace-table", "get-table", "freeze-table",
+        "assign-manual", "record-step", "complete-manual", "get-manual", "list-manual", "list-defects",
+        "open-defect", "record-retest", "get-defect", "get-dashboard", "check-evidence", "capture-evidence",
+    ],
+    ai: [
+        "grant-mcp", "revoke-mcp", "approval", "decide", "propose", "apply", "save-generated-case",
+        "providers", "configure", "create-conversation", "conversation", "rename-conversation",
+        "archive-conversation", "history", "conversations", "events", "preview", "send",
+    ],
+};
+const employeeTemplate = (p) =>
+    p.replaceAll("{wid}", "{id}").replaceAll("{tokenId}", "{id}").replaceAll("{hash}", "{value}");
+const labels = [];
+const permissions = [];
+for (const p of Object.keys(paths)
     .filter((p) => p.startsWith(api) || p === "/metrics")
-    // Literal actions must precede a sibling parameter matching any segment.
-    .sort((a, b) => a.split("{").length - b.split("{").length)
-    .map((p) => {
-        const segments = (p.startsWith(api) ? p.slice(api.length) : p).split("/");
-        const pattern = segments.map((s) => (s.startsWith("{") ? "_" : JSON.stringify(s)));
-        const label = p.replaceAll("{wid}", "{id}").replaceAll("{tokenId}", "{id}").replaceAll("{hash}", "{value}");
-        return "[" + pattern.join(",") + "]=>" + JSON.stringify(label) + ",";
-    });
+    .sort((a, b) => a.split("{").length - b.split("{").length)) {
+    const segments = (p.startsWith(api) ? p.slice(api.length) : p).split("/");
+    const pattern = segments.map((s) => (s.startsWith("{") ? "_" : JSON.stringify(s)));
+    const label = p.replaceAll("{wid}", "{id}").replaceAll("{tokenId}", "{id}").replaceAll("{hash}", "{value}");
+    labels.push("[" + pattern.join(",") + "]=>" + JSON.stringify(label) + ",");
+    const actions = segments.at(-1) === "{action}" ? domainActions[segments.at(-2)] : [null];
+    for (const action of actions) {
+        if (action && Object.hasOwn(paths, p.replace("{action}", action))) continue;
+        const match = action ? [...pattern.slice(0, -1), JSON.stringify(action)] : pattern;
+        const key = employeeTemplate(action ? p.replace("{action}", action) : p);
+        const methods = Object.keys(paths[p]).filter((m) => /^(get|post|put|patch|delete|head|options)$/.test(m));
+        const arms = methods.map((m) => {
+            const verb = m.toUpperCase();
+            return JSON.stringify(verb) + "=>Some(" + JSON.stringify(verb + " " + key) + "),";
+        });
+        permissions.push("[" + match.join(",") + "]=>match method{" + arms.join("") + "_=>None},");
+    }
+}
 const routes =
     generated +
     Object.entries(clientActions)
@@ -2715,5 +2791,8 @@ const routes =
         .join("") +
     "pub(super) fn route_label(parts:&[&str])-> &'static str {match parts {\n" +
     labels.join("\n") +
-    '\n_=>"unknown",\n}}\n';
+    '\n_=>"unknown",\n}}\n' +
+    "pub(super) fn permission_key(method:&str,parts:&[&str])-> Option<&'static str> {match parts {\n" +
+    permissions.join("\n") +
+    "\n_=>None,\n}}\n";
 writeFileSync(dir + "routes.rs", execFileSync("rustfmt", ["--edition", "2024"], { input: routes }));
