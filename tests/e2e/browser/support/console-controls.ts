@@ -1,3 +1,4 @@
+import { workspaceResponse } from "./control-session";
 /**
  * The browser locates the workspace picker in the banner and profile menu in the sidebar; even if the page or an
  * overlay also has similar controls, the test still operates only on the signed-in shell.
@@ -43,8 +44,9 @@ export async function chooseWorkspace(page: Page, id: string) {
     const target = workspaceOption(page, id);
     if (!(await target.count())) {
         const detail = await page.request.get("/api/v1/workspaces/" + encodeURIComponent(id));
-        expect(detail.status()).toBe(200);
-        await workspacePicker(page).fill((await detail.json()).data.key);
+        const workspace = await workspaceResponse(detail);
+        expect(workspace.workspaceId).toBe(id);
+        await workspacePicker(page).fill(workspace.key);
         await expect(target).toBeVisible();
     }
     await target.click();

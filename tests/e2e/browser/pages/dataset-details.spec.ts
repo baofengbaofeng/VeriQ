@@ -1,3 +1,4 @@
+import { createWorkspace } from "../support/control-session";
 import { test as catalogTest } from "../support/editor-fixture";
 import { verifyResourceDetail } from "../support/resource-pages";
 import { test } from "../support/editor-fixture";
@@ -45,7 +46,7 @@ async function seedResource(
         },
     });
     expect(response.status(), await response.text()).toBe(201);
-    return (await response.json()).data.id as string;
+    return (await response.json()).id as string;
 }
 
 test("dataset details use a dedicated page with breadcrumbs, refresh and draft editing", async ({ page }) => {
@@ -128,12 +129,8 @@ test("dataset detail links never read a mismatched resource draft", async ({ pag
     const datasetId = await seedResource(page, scope, "DATASET");
     const catalogId = await seedResource(page, scope, "ELEMENT_CATALOG");
     const otherKey = `dataset-other-workspace-${randomUUID()}`;
-    const created = await page.request.post("/api/v1/workspaces", {
-        headers: scope.headers,
-        data: { name: otherKey, key: otherKey },
-    });
-    expect(created.status(), await created.text()).toBe(201);
-    const otherId = (await created.json()).data.id;
+    const created = await createWorkspace(page.request, scope.headers, { name: otherKey, key: otherKey });
+    const otherId = created.workspaceId;
     await page.goto(`${listPath}/${datasetId}?workspaceId=${scope.workspaceId}`);
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { name: datasetName, exact: true, level: 1 })).toBeVisible();

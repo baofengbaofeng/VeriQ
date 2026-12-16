@@ -41,7 +41,7 @@ export async function verifyResourceDirectory(page: Page, kind: ResourceKind) {
         await search.fill(query);
         const response = await result;
         expect(response.ok(), await response.text()).toBe(true);
-        expect((await response.json()).data.total).toBe(total);
+        expect((await response.json()).total).toBe(total);
         await expect(table.getByRole("row", { name: new RegExp(key) })).toHaveCount(total);
     }
 }
@@ -54,7 +54,7 @@ export async function verifyResourceDetail(page: Page, kind: ResourceKind) {
     await expect(page.getByRole("heading", { name: key, exact: true, level: 1 })).toBeVisible();
     const draft = await page.request.get(draftPath);
     expect(draft.ok(), await draft.text()).toBe(true);
-    expect((await draft.json()).data).toMatchObject({ revision: 1, content: { kind } });
+    expect(await draft.json()).toMatchObject({ revision: 1, content: { kind } });
     await expect(page.getByRole("tab", { name: "Versions", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Versions", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Versions", exact: true })).toHaveAttribute("aria-selected", "true");

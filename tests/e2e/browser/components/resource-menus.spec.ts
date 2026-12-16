@@ -1,3 +1,4 @@
+import { createWorkspace } from "../support/control-session";
 import { test } from "../support/editor-fixture";
 /**
  * Use the real workspace, sidebar navigation, and resource requests to verify the dedicated page's list and
@@ -378,7 +379,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
         });
         expect(created.status(), await created.text()).toBe(201);
         if (index === 11) {
-            const { id } = (await created.json()).data;
+            const { id } = await created.json();
             const archived = await page.request.patch(`${resources}/${id}`, {
                 headers,
                 data: { name: archivedName, archived: true },
@@ -701,7 +702,7 @@ test("seven resource menus expose creation only on demand and submit their own k
         await form.getByRole("button", { name: "Create resource", exact: true }).click();
         const created = await response;
         expect(created.status(), await created.text()).toBe(201);
-        expect((await created.json()).data).toMatchObject({ kind: menu.kind, key });
+        expect(await created.json()).toMatchObject({ kind: menu.kind, key });
         if (menu.kind === "DATASET") {
             expect(created.request().postDataJSON().content.document.shape).toBe("TREE");
         }
@@ -728,11 +729,7 @@ test("dataset copy is placed beside create and retains its own tone and focus", 
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `menu-copy-${randomUUID()}`);
     const sourceName = `Dataset copy source ${randomUUID().slice(0, 8)}`;
-    const source = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `copy-source-${randomUUID()}`, name: sourceName },
-    });
-    expect(source.status(), await source.text()).toBe(201);
+    await createWorkspace(page.request, headers, { key: `copy-source-${randomUUID()}`, name: sourceName });
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
     const copy = page.getByRole("button", { name: "Copy dataset", exact: true });

@@ -18,7 +18,7 @@ test("register a defect from a real failed manual execution and reopen it", asyn
         },
     });
     expect(execution.status(), await execution.text()).toBe(200);
-    const { data: manual } = await execution.json();
+    const manual = await execution.json();
     const source = `${root}/manual-tests/${manual.id}`;
     const recorded = await page.request.put(source + "/steps/1", {
         headers,
@@ -27,7 +27,7 @@ test("register a defect from a real failed manual execution and reopen it", asyn
     expect(recorded.ok(), await recorded.text()).toBe(true);
     const terminal = await page.request.post(source + "/complete", {
         headers,
-        data: { revision: (await recorded.json()).data.revision },
+        data: { revision: (await recorded.json()).revision },
     });
     expect(terminal.ok(), await terminal.text()).toBe(true);
     await page.getByRole("button", { name: "Create test defect", exact: true }).click();

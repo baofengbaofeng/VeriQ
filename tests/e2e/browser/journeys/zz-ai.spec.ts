@@ -1,4 +1,5 @@
-import { currentSession, installation } from "../support/control-session";
+import { workspacePage, workspaceDirectory, createWorkspace } from "../support/control-session";
+import { installed, signInAdministrator } from "../support/install-console";
 import { test } from "../support/editor-fixture";
 import {
     chooseLanguage,
@@ -20,24 +21,7 @@ const modelPort = Number(process.env.VERIQ_TEST_MODEL_PORT ?? 18890);
 const modelBaseUrl = `http://127.0.0.1:${modelPort}/v1`;
 
 test.beforeAll(async ({ request }) => {
-    const setup = await request.get("/api/v1/setup");
-    const state = await installation(setup);
-    const headers = {
-        Origin: new URL(setup.url()).origin,
-        "X-CSRF-Token": state.csrfToken,
-    };
-    if (!state.initialized) {
-        const r = await request.post("/api/v1/setup", {
-            headers,
-            data: {
-                installationSecret: "browser-operator-secret",
-                email: "browser-admin@example.com",
-                displayName: "AI administrator",
-                password: "Browser password 123!",
-            },
-        });
-        expect(r.status()).toBe(201);
-    }
+    await installed({ request });
 });
 
 /**
@@ -211,7 +195,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
             },
         });
         expect(providerResponse.status()).toBe(201);
-        const providerId = (await providerResponse.json()).data.id;
+        const providerId = (await providerResponse.json()).id;
         await openAiSection(page, "generation-analysis");
         await chooseWorkspace(page, scope.workspaceId);
         await chooseLanguage(page, "en");
@@ -244,7 +228,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         ).toContainText("Requirement-backed draft");
         const cases = `/api/v1/workspaces/${scope.workspaceId}/resources?kind=CASE`;
         const caseList = await page.request.get(cases);
-        expect((await caseList.json()).data.items).toHaveLength(0);
+        expect((await caseList.json()).items).toHaveLength(0);
         const accept = page.getByRole("button", { name: "Accept as DRAFT" });
         const key = page.getByLabel("New resource key");
         await accept.click();
@@ -253,13 +237,13 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await key.fill("invalid/key");
         await accept.click();
         await expect(key).toHaveAttribute("aria-invalid", "true");
-        expect((await (await page.request.get(cases)).json()).data.items).toHaveLength(0);
+        expect((await (await page.request.get(cases)).json()).items).toHaveLength(0);
         await key.fill("reviewed-ai-case");
         const acceptance = page.waitForResponse((r) => r.url().endsWith("/review") && r.request().method() === "POST");
         await page.getByRole("button", { name: "Accept as DRAFT" }).click();
         const accepted = await acceptance;
         expect(accepted.status(), await accepted.text()).toBe(200);
-        const { resourceId } = (await accepted.json()).data;
+        const { resourceId } = await accepted.json();
         await expect(page).toHaveURL(`/resources/cases/${resourceId}?workspaceId=${scope.workspaceId}`);
         await acknowledgeOperation(page, "Generation review saved");
         await expect(page.getByRole("heading", { name: "Reviewed AI case", level: 1 })).toBeVisible();
@@ -327,13 +311,12 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
             .getByLabel("Requirement / expected-result basis")
             .fill("REQ-LOGIN: disabled provider blocks generation.");
         await expect(page.getByRole("button", { name: "Review selected context and estimate" })).toBeDisabled();
-        const other = await page.request.post("/api/v1/workspaces", {
-            headers: scope.headers,
-            data: { key: `ai-other-${randomUUID()}`, name: "Other AI Workspace" },
+        const other = await createWorkspace(page.request, scope.headers, {
+            key: `ai-other-${randomUUID()}`,
+            name: "Other AI Workspace",
         });
-        expect(other.status()).toBe(201);
         await page.reload();
-        await chooseWorkspace(page, (await other.json()).data.id);
+        await chooseWorkspace(page, other.workspaceId);
         await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toBeDisabled();
         await expect(page.getByRole("combobox", { name: "Provider", exact: true })).toContainText("—");
         await expect(page.getByRole("button", { name: "View generation result" })).toHaveCount(0);
@@ -375,7 +358,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             },
         });
         expect(created.status(), await created.text()).toBe(201);
-        const resourceId = (await created.json()).data.id;
+        const resourceId = (await created.json()).id;
         const configured = await page.request.post(base + "/ai/providers", {
             headers: scope.headers,
             data: {
@@ -425,11 +408,11 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             revision: 1,
         });
         await expect(page).toHaveURL(`/resources/cases/${resourceId}?workspaceId=${scope.workspaceId}`);
-        let draft = (await (await page.request.get(base + "/resources/" + resourceId + "/draft")).json()).data;
+        let draft = await (await page.request.get(base + "/resources/" + resourceId + "/draft")).json();
         expect(draft.revision).toBe(2);
         expect(draft.content.document.title).toBe("Requirement-backed draft");
         expect(
-            (await (await page.request.get(base + "/resources?kind=CASE")).json()).data.items.map(
+            (await (await page.request.get(base + "/resources?kind=CASE")).json()).items.map(
                 (r: { id: string }) => r.id,
             ),
         ).toEqual([resourceId]);
@@ -463,11 +446,11 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             decision: "ACCEPT_DRAFT",
             revision: 2,
         });
-        draft = (await (await page.request.get(base + "/resources/" + resourceId + "/draft")).json()).data;
+        draft = await (await page.request.get(base + "/resources/" + resourceId + "/draft")).json();
         expect(draft.revision).toBe(3);
         expect(draft.content.document.title).toBe("Concurrent human revision");
         expect(
-            (await (await page.request.get(base + "/resources?kind=CASE")).json()).data.items.map(
+            (await (await page.request.get(base + "/resources?kind=CASE")).json()).items.map(
                 (r: { id: string }) => r.id,
             ),
         ).toEqual([resourceId]);
@@ -493,21 +476,14 @@ function aiEffectItem<T>(items: readonly T[] | undefined, index = 0): T {
  * and masking a default-selection error.
  */
 async function aiEffectScope(page: Page) {
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toBeVisible();
-    const session = await currentSession(page.request);
-    const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const { headers } = await signInAdministrator(page);
     const workspaces: string[] = [];
     for (const name of ["Alpha", "Beta"]) {
-        const response = await page.request.post("/api/v1/workspaces", {
-            headers,
-            data: { key: `ai-effects-${randomUUID()}`, name: `AI effects ${name}` },
+        const response = await createWorkspace(page.request, headers, {
+            key: `ai-effects-${randomUUID()}`,
+            name: `AI effects ${name}`,
         });
-        expect(response.status()).toBe(201);
-        workspaces.push((await response.json()).data.id);
+        workspaces.push(response.workspaceId);
     }
     return { headers, alpha: aiEffectItem(workspaces), beta: aiEffectItem(workspaces, 1) };
 }
@@ -535,7 +511,7 @@ async function aiEffectProvider(page: Page, headers: Record<string, string>, wor
         },
     });
     expect(response.status()).toBe(201);
-    const provider = (await response.json()).data as PlatformComponents["schemas"]["ProviderDTO"];
+    const provider = (await response.json()) as PlatformComponents["schemas"]["ProviderDTO"];
     expect(provider.monthlyBudgetUsd).toBe(budget);
     return provider;
 }
@@ -551,7 +527,7 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
             data: { requestId: randomUUID() },
         });
         expect(response.status(), await response.text()).toBe(200);
-        expect((await response.json()).data.status).toBe("SUCCEEDED");
+        expect((await response.json()).status).toBe("SUCCEEDED");
     }
     await page.goto("/ai/history");
     await chooseWorkspace(page, workspaceId);
@@ -598,7 +574,7 @@ function aiEffectLists(page: Page, workspaceId: string) {
                 throw new Error(`Missing real scoped response: ${path}`, { cause });
             });
         expect(response.status()).toBe(200);
-        return (await response.json()).data.items as T[];
+        return (await response.json()).items as T[];
     };
     return Promise.all([
         wait<PlatformComponents["schemas"]["ProviderDTO"]>("ai/providers"),
@@ -619,15 +595,14 @@ async function aiEffectWorkspaces(page: Page, firstPage: Response, workspaceIds:
     let response = firstPage;
     for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
         expect(response.status()).toBe(200);
-        const body: PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"] = await response.json();
-        const { items, page: currentPage, totalPages } = body.data;
+        const { items, page: currentPage, totalPages } = workspacePage(await response.json());
         const last = items.at(-1);
         if (!last) throw new Error("Workspace pages must contain new options");
         for (const item of items) {
-            expect(seenIds.has(item.id), "Workspace pages must not repeat IDs").toBe(false);
-            seenIds.add(item.id);
+            expect(seenIds.has(item.workspaceId), "Workspace pages must not repeat IDs").toBe(false);
+            seenIds.add(item.workspaceId);
         }
-        await expect(workspaceOption(page, last.id)).toBeVisible();
+        await expect(workspaceOption(page, last.workspaceId)).toBeVisible();
         if (workspaceIds.every((id) => seenIds.has(id))) {
             await page.keyboard.press("Escape");
             return;
@@ -662,11 +637,8 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
                 await aiEffectProvider(page, scope.headers, id, 23),
             ].reverse(),
         );
-    const listed = (await (await page.request.get("/api/v1/workspaces", { params: { size: 100 } })).json()).data
-        .items as {
-        id: string;
-    }[];
-    const firstWorkspaceId = aiEffectItem(listed).id;
+    const listed = await workspaceDirectory(page.request, { page: 1, size: 100 });
+    const firstWorkspaceId = aiEffectItem(listed.items).workspaceId;
     const initial = aiEffectLists(page, firstWorkspaceId);
     const firstPage = page.waitForResponse((response) => {
         const url = new URL(response.url());
@@ -710,7 +682,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await chooseWorkspace(page, manualWorkspace);
     const [providers] = await switched;
     const providerRows = (await (await page.request.get(`/api/v1/workspaces/${manualWorkspace}/ai/providers`)).json())
-        .data.items as PlatformComponents["schemas"]["ProviderDTO"][];
+        .items as PlatformComponents["schemas"]["ProviderDTO"][];
     expect(providers?.map((p) => p.id)).toEqual(providerRows.map((p) => p.id));
     const knownBeta = ownProviders.get(scope.beta);
     expect(providerRows.map((p) => p.id)).toEqual(knownBeta?.map((p) => p.id));
@@ -754,7 +726,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         await acknowledgeOperation(page, "Context preview is ready for review");
         const context = await response;
         expect(context.status()).toBe(200);
-        const dto = (await context.json()).data as PlatformComponents["schemas"]["AiContextDTO"];
+        const dto = (await context.json()) as PlatformComponents["schemas"]["AiContextDTO"];
         expect(dto.contextHash).toMatch(/^[a-f0-9]{64}$/);
         expect(dto.provenance).toEqual([]);
         await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toContainText(
@@ -915,7 +887,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         const alphaHistory = async () => {
             const response = await page.request.get(`/api/v1/workspaces/${scope.alpha}/ai/generations`);
             expect(response.status()).toBe(200);
-            return (await response.json()).data.items as PlatformComponents["schemas"]["GenerationDTO"][];
+            return (await response.json()).items as PlatformComponents["schemas"]["GenerationDTO"][];
         };
         await expect.poll(async () => (await alphaHistory()).map((g) => g.status)).toEqual(["SUCCEEDED"]);
         const [completed] = await alphaHistory();
@@ -923,7 +895,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
             `/api/v1/workspaces/${scope.alpha}/ai/generations/${aiEffectItem([completed]).id}`,
         );
         expect(detail.status()).toBe(200);
-        expect((await detail.json()).data).toMatchObject({
+        expect(await detail.json()).toMatchObject({
             status: "SUCCEEDED",
             purpose: "BOUNDARY_SUGGESTION",
         });

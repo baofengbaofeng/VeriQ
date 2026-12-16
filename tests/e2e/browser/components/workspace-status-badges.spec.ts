@@ -47,7 +47,7 @@ test("Workspace member account statuses use readable badges in both themes", asy
         });
         expect(response.status()).toBe(201);
         if (status === "disabled") {
-            const id: string = (await response.json()).data.id;
+            const id: string = (await response.json()).id;
             const disabled = await page.request.patch(`/api/v1/admin/users/${id}`, {
                 headers,
                 data: { disabled: true },

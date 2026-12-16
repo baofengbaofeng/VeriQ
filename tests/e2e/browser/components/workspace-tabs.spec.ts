@@ -1,3 +1,4 @@
+import { createWorkspace, workspaceResponse } from "../support/control-session";
 /**
  * The settings page uses a real workspace and a disabled model provider to verify keyboard, browser history,
  * and server permissions, without initiating a billable model call.
@@ -113,8 +114,7 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     await installed(page);
     const { workspaceId, key } = await editorScope(page, `workspace-mutations-${randomUUID()}`);
     const detailsResponse = await page.request.get(`/api/v1/workspaces/${workspaceId}`);
-    expect(detailsResponse.ok()).toBe(true);
-    const { createdAt } = (await detailsResponse.json()).data;
+    const { createdAt } = await workspaceResponse(detailsResponse);
     await page.goto("/workspaces");
     await chooseWorkspace(page, workspaceId);
     const basics = page.getByRole("tabpanel", { name: "Basic information" });
@@ -472,7 +472,7 @@ test("execution environments link to Workspace authentication and credentials", 
     await form.getByRole("button", { name: "Create resource" }).click();
     const response = await created;
     expect(response.status()).toBe(201);
-    const { id } = (await response.json()).data;
+    const { id } = await response.json();
     const detailPath = `/resources/environments/${id}?workspaceId=${workspaceId}`;
     await acknowledgeOperation(page, "Resource created");
     const authLink = page.getByRole("link", { name: "Manage authentication and credentials" });
@@ -548,12 +548,11 @@ test("Workspace viewers can open the credential tab without loading identity sum
     test.setTimeout(90_000);
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `identity-viewer-${randomUUID()}`);
-    const privateWorkspace = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `identity-private-${randomUUID()}`, name: "Private identity Workspace" },
+    const privateWorkspace = await createWorkspace(page.request, headers, {
+        key: `identity-private-${randomUUID()}`,
+        name: "Private identity Workspace",
     });
-    expect(privateWorkspace.status()).toBe(201);
-    const privateId: string = (await privateWorkspace.json()).data.id;
+    const privateId: string = privateWorkspace.workspaceId;
     const provider = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
         headers,
         data: {
@@ -578,7 +577,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         data: { email, role: "VIEWER", sendEmail: false },
     });
     expect(invite.status()).toBe(201);
-    const invitation: string = (await invite.json()).data.invitationUrl;
+    const invitation: string = (await invite.json()).invitationUrl;
     const context = await browser.newContext();
     try {
         const viewer = await context.newPage();
@@ -642,12 +641,11 @@ test("workspace settings tabs isolate member management and provider configurati
     await page.setViewportSize({ width: 1280, height: 800 });
     await installed(page);
     const scope = await editorScope(page, `tabs-${randomUUID()}`);
-    const other = await page.request.post("/api/v1/workspaces", {
-        headers: scope.headers,
-        data: { name: "Second settings space", key: `tabs-${randomUUID()}` },
+    const other = await createWorkspace(page.request, scope.headers, {
+        name: "Second settings space",
+        key: `tabs-${randomUUID()}`,
     });
-    expect(other.status()).toBe(201);
-    const otherId: string = (await other.json()).data.id;
+    const otherId: string = other.workspaceId;
     await page.goto("/workspaces?view=compact#settings");
     await chooseWorkspace(page, scope.workspaceId);
     const tabs = page.getByRole("tablist", { name: "Workspace settings" });
@@ -737,7 +735,7 @@ test("workspace settings tabs isolate member management and provider configurati
     const createdResponse = await created;
     expect(createdResponse.status()).toBe(201);
     await operationResult.getByRole("button", { name: "OK" }).click();
-    const originalId: string = (await createdResponse.json()).data.id;
+    const originalId: string = (await createdResponse.json()).id;
     const original = providerRow("Disabled UI provider");
     await expect(providerForm.getByRole("button", { name: "Test connection" })).toBeDisabled();
     await expect(secretField).toHaveValue("");
@@ -788,7 +786,7 @@ test("workspace settings tabs isolate member management and provider configurati
     const expectSelectedProvider = async (id: string, name: string) => {
         const listed = await page.request.get(providerPath);
         expect(listed.status()).toBe(200);
-        const items: { id: string; name: string; enabled: boolean }[] = (await listed.json()).data.items;
+        const items: { id: string; name: string; enabled: boolean }[] = (await listed.json()).items;
         expect(items.map((item) => [item.id, item.name, item.enabled])).toEqual([[id, name, false]]);
         const label = `${name} · Disabled`;
         await expect(aiPicker).toContainText(label);
@@ -832,7 +830,7 @@ test("workspace settings tabs isolate member management and provider configurati
     const addedResponse = await added;
     expect(addedResponse.status()).toBe(201);
     await operationResult.getByRole("button", { name: "OK" }).click();
-    const remainingId: string = (await addedResponse.json()).data.id;
+    const remainingId: string = (await addedResponse.json()).id;
     await page.keyboard.press("Escape");
     const remaining = providerRow("Remaining UI provider");
     await expect(remaining).toBeVisible();
@@ -883,7 +881,7 @@ test("workspace settings tabs isolate member management and provider configurati
         expect((await removed).status()).toBe(200);
         const refreshed = await capturedResponse;
         expect(refreshed.status()).toBe(200);
-        const providers: { id: string }[] = (await refreshed.json()).data.items;
+        const providers: { id: string }[] = (await refreshed.json()).items;
         expect(providers.map(({ id }) => id)).toEqual([remainingId]);
         await expect(page.locator(".vq-operation-result")).toHaveAttribute("data-result", "pending");
         await expect(

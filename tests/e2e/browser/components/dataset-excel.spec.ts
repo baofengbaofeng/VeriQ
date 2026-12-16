@@ -251,7 +251,7 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
         },
     });
     expect(created.status(), await created.text()).toBe(201);
-    const { id } = (await created.json()).data;
+    const { id } = await created.json();
     await page.goto(`/resources/datasets/${id}?workspaceId=${workspaceId}`);
     const editor = page.getByRole("article");
     const tabs = editor.getByRole("tablist", { name: "Dataset editor" });

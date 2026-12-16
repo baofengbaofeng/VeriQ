@@ -93,7 +93,7 @@ test("manual assignment validates required steps and persists after reload", asy
     await save.click();
     const response = await created;
     expect(response.status(), await response.text()).toBe(200);
-    const { data } = await response.json();
+    const data = await response.json();
     expect(data).toMatchObject({
         title,
         state: "PENDING",
@@ -133,7 +133,7 @@ test("manual assignment validates required steps and persists after reload", asy
     await expect(details.getByRole("button", { name: "Edit result", exact: true })).toHaveCount(0);
     const saved = await page.request.get(`${workspaceRoot}/manual-tests/${data.id}`);
     expect(saved.ok(), await saved.text()).toBe(true);
-    expect((await saved.json()).data).toMatchObject({
+    expect(await saved.json()).toMatchObject({
         state: "PASSED",
         steps: [
             { outcome: "PASSED", observation: "Order information is visible" },
@@ -147,7 +147,7 @@ test("manual assignment validates required steps and persists after reload", asy
         data: { email: `tester-${randomUUID()}@example.com`, role: "EDITOR" },
     });
     expect(invite.status(), await invite.text()).toBe(201);
-    const link = new URL((await invite.json()).data.invitationUrl);
+    const link = new URL((await invite.json()).invitationUrl);
     const teammate = "Manual QA teammate";
     const accepted = await page.request.post("/api/v1/auth/invitations/accept", {
         headers,
@@ -158,7 +158,7 @@ test("manual assignment validates required steps and persists after reload", asy
         },
     });
     expect(accepted.ok(), await accepted.text()).toBe(true);
-    const teammateId = (await accepted.json()).data.id;
+    const teammateId = (await accepted.json()).id;
     const pendingTitle = "Manual testing with another assignee";
     const assigned = await page.request.post(`${workspaceRoot}/manual-tests`, {
         headers,
@@ -216,7 +216,7 @@ test("manual assignment validates required steps and persists after reload", asy
     expect(checked.get("assigneeIds")?.split(",").sort()).toEqual([data.assigneeId, teammateId].sort());
     expect(checked.get("states")).toBe("PASSED,PENDING");
     expect(checked.get("page")).toBe("1");
-    expect((await filtered.json()).data.total).toBe(2);
+    expect((await filtered.json()).total).toBe(2);
     await expect(row).toBeVisible();
     await expect(pending).toBeVisible();
 

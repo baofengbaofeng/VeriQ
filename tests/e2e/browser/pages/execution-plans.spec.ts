@@ -66,7 +66,7 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     await tokenDialog.getByRole("button", { name: "Issue token", exact: true }).press("Enter");
     const issueResponse = await issued;
     expect(issueResponse.status()).toBe(201);
-    const tokenId: string = (await issueResponse.json()).data.id;
+    const tokenId: string = (await issueResponse.json()).id;
     const delivery = page.getByRole("region", { name: "One-time token", exact: true });
     const dismiss = delivery.getByRole("button", { name: "Dismiss token", exact: true });
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });

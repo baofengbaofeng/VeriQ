@@ -1,4 +1,14 @@
-import { currentSession, issuedCsrf } from "../support/control-session";
+import {
+    workspaceDirectory,
+    submitWorkspace,
+    renameWorkspace,
+    loginSession,
+    workspaceResponse,
+    createWorkspace,
+    expectFailure,
+    currentSession,
+} from "../support/control-session";
+import { installed } from "../support/install-console";
 import { randomUUID } from "node:crypto";
 import { acknowledgeOperation, test, origin as testOrigin } from "../support/editor-fixture";
 import {
@@ -15,31 +25,50 @@ import { withCleanup } from "../support/case-profile-cleanup";
 // evidence automatically collected by tests does not retain the token in the link.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
+test("workspace receipts reject invalid writes and replay only the original operation", async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error("Expected the configured test origin");
+    await installed(page);
+    const { request } = page;
+    const login = await loginSession(request, new URL(baseURL).origin, {
+        email: "browser-admin@example.com",
+        password: "Browser password 123!",
+    });
+    const { user, headers } = await currentSession(request);
+    expect(user.accountId).toBe(login.user.accountId);
+    const key = "receipt-" + randomUUID();
+    const input = { key, name: "Receipt check", requestId: randomUUID() };
+    const directory = () => workspaceDirectory(request, { page: 1, size: 10, q: key });
+    const invalid = await submitWorkspace(request, headers, { ...input, name: " " });
+    await expectFailure(invalid, 422, "INVALID_INPUT");
+    const stale = { ...headers, "X-CSRF-Token": randomUUID() };
+    await expectFailure(await submitWorkspace(request, stale, input), 403, "FORBIDDEN");
+    expect((await directory()).total).toBe(0);
+
+    const created = await createWorkspace(request, headers, input);
+    expect(await createWorkspace(request, headers, input)).toEqual(created);
+    const reused = await submitWorkspace(request, headers, { ...input, name: "Conflicting replay" });
+    await expectFailure(reused, 409, "STATE_CONFLICT");
+    expect((await directory()).items).toEqual([created]);
+
+    const { workspaceId, revision } = created;
+    const change = { name: "Updated", expectedRevision: revision, requestId: randomUUID() };
+    const updated = await renameWorkspace(request, headers, workspaceId, change);
+    expect(await renameWorkspace(request, headers, workspaceId, change)).toEqual(updated);
+    const outdated = await submitWorkspace(request, headers, {
+        workspaceId,
+        name: "Stale",
+        expectedRevision: revision,
+    });
+    await expectFailure(outdated, 409, "STATE_CONFLICT");
+    expect((await directory()).items).toEqual([updated]);
+});
+
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }, testInfo) => {
     test.setTimeout(90_000);
     const suffix = randomUUID().slice(0, 10);
     const operatorEmail = `workspace-operator-${suffix}@example.com`;
     const viewerEmail = `workspace-viewer-${suffix}@example.com`;
-    const state = await page.request.get("/api/v1/setup");
-    if (!(await state.json()).initialized) {
-        const csrfToken = issuedCsrf(state);
-        expect(
-            (
-                await page.request.post("/api/v1/setup", {
-                    headers: {
-                        Origin: testOrigin,
-                        "X-CSRF-Token": csrfToken,
-                    },
-                    data: {
-                        installationSecret: "browser-operator-secret",
-                        email: "browser-admin@example.com",
-                        displayName: "Browser Administrator",
-                        password: "Browser password 123!",
-                    },
-                })
-            ).status(),
-        ).toBe(201);
-    }
+    await installed(page);
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -49,20 +78,12 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     // Keep the unrelated space created by the shared administrator, then switch to this case's independent
     // operator to observe the empty state; spaces left by other suites continue to exist, and this also
     // verifies the administrator identity does not automatically gain member permission for unrelated spaces.
-    const setupSession = await currentSession(page.request);
-    const setupHeaders = {
-        Origin: testOrigin,
-        "X-CSRF-Token": setupSession.csrfToken,
-    };
-    const unrelated = await page.request.post("/api/v1/workspaces", {
-        headers: setupHeaders,
-        data: {
-            key: `workspace-fixture-unrelated-${suffix}`,
-            name: "Retained unrelated Workspace",
-        },
+    const { headers: setupHeaders } = await currentSession(page.request);
+    const unrelated = await createWorkspace(page.request, setupHeaders, {
+        key: `workspace-fixture-unrelated-${suffix}`,
+        name: "Retained unrelated Workspace",
     });
-    expect(unrelated.status(), await unrelated.text()).toBe(201);
-    const unrelatedId = (await unrelated.json()).data.id;
+    const unrelatedId = unrelated.workspaceId;
     const isolated = await page.request.post("/api/v1/admin/users", {
         headers: setupHeaders,
         data: {
@@ -78,7 +99,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByLabel("Password").fill("Workspace operator password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toContainText("Workspace test operator");
-    expect((await page.request.get("/api/v1/workspaces/" + unrelatedId)).status()).toBe(403);
+    await expectFailure(await page.request.get("/api/v1/workspaces/" + unrelatedId), 403, "FORBIDDEN");
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(page.getByText("No Workspaces yet.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add workspace", exact: true }).click();
@@ -131,7 +152,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByRole("button", { name: "Create invitation" }).click();
     const createdInvite = await created;
     expect(createdInvite.status()).toBe(201);
-    const invitation: string = (await createdInvite.json()).data.invitationUrl;
+    const invitation: string = (await createdInvite.json()).invitationUrl;
     const invitationDialog = page.getByRole("dialog", { name: "Invitation link", exact: true });
     const invitationField = invitationDialog.getByRole("textbox", { name: "Invitation link", exact: true });
     const confirmDelivery = async (expected: string) => {
@@ -179,7 +200,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.getByRole("article")).toContainText("Your role cannot manage this Workspace or its members.");
     const viewerWorkspace = await viewer.request.get(`/api/v1/workspaces/${alpha}`);
     expect(viewerWorkspace.status()).toBe(200);
-    expect((await viewerWorkspace.json()).data.role).toBe("VIEWER");
+    expect((await workspaceResponse(viewerWorkspace)).role).toBe("VIEWER");
     await viewer.getByRole("tab", { name: "Members", exact: true }).first().click();
     const ownMembership = viewer
         .getByRole("table", { name: "Members", exact: true })
@@ -265,7 +286,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
             const response = await route.fetch();
             try {
                 expect(response.status()).toBe(200);
-                const users: { email: string; isMember: boolean; role?: string | null }[] = (await response.json()).data
+                const users: { email: string; isMember: boolean; role?: string | null }[] = (await response.json())
                     .items;
                 expect(users.find((user) => user.email === viewerEmail)).toMatchObject({
                     isMember: true,
@@ -317,8 +338,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByRole("searchbox", { name: "Search users", exact: true }).fill(viewerEmail);
     const betaResponse = await betaDirectory;
     expect(betaResponse.status()).toBe(200);
-    const betaUsers: { email: string; isMember: boolean; role?: string | null }[] = (await betaResponse.json()).data
-        .items;
+    const betaUsers: { email: string; isMember: boolean; role?: string | null }[] = (await betaResponse.json()).items;
     const betaViewer = betaUsers.find((user) => user.email === viewerEmail);
     expect(betaViewer?.isMember).toBe(false);
     expect(betaViewer?.role ?? null).toBeNull();
@@ -329,11 +349,11 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     // An existing account joins through the invitation page's normal inline login, with the token kept only in
     // component memory; the admin API creates only the real prerequisite account, and accepting the invitation
     // still goes through user operations in an independent browser context, checking the address bar.
-    const csrf = await currentSession(page.request).csrfToken;
+    const { headers } = await currentSession(page.request);
     expect(
         (
             await page.request.post("/api/v1/admin/users", {
-                headers: { Origin: testOrigin, "X-CSRF-Token": csrf },
+                headers,
                 data: {
                     email: "existing-workspace@example.com",
                     displayName: "Existing Member",
@@ -354,7 +374,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await inviteDialog.getByRole("button", { name: "Create invitation", exact: true }).click();
     const existingReceipt = await existingCreated;
     expect(existingReceipt.status()).toBe(201);
-    const existingInvitation: string = (await existingReceipt.json()).data.invitationUrl;
+    const existingInvitation: string = (await existingReceipt.json()).invitationUrl;
     await confirmDelivery(existingInvitation);
     const existingContext = await browser.newContext();
     const existingPage = await existingContext.newPage();

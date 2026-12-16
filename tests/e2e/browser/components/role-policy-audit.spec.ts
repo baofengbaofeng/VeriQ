@@ -84,7 +84,7 @@ test("edits a role and finds the recorded change in the authorized audit", async
     await acknowledgeOperation(page, "Role permissions saved");
     const policy = await page.request.get(policyPath);
     expect(policy.ok(), await policy.text()).toBe(true);
-    expect((await policy.json()).data.roles.VIEWER).toContain("edit");
+    expect((await policy.json()).roles.VIEWER).toContain("edit");
 
     await page.goto(`/reports/audit?workspaceId=${workspaceId}`);
     await expect(page.getByRole("heading", { name: "Operation audit", exact: true })).not.toBeFocused();
@@ -96,7 +96,7 @@ test("edits a role and finds the recorded change in the authorized audit", async
     await search.fill("workspace.role_policy_updated");
     const auditResponse = await filtered;
     expect(auditResponse.ok()).toBe(true);
-    const { data } = await auditResponse.json();
+    const data = await auditResponse.json();
     expect(data.daily).toEqual(expect.arrayContaining([expect.objectContaining({ count: 1 })]));
     const audit = page.getByRole("table", { name: "Operation audit", exact: true });
     await expect(audit.getByRole("cell", { name: "workspace.role_policy_updated", exact: true })).toBeVisible();

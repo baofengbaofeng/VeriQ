@@ -1,3 +1,4 @@
+import { workspaceResponse, loginSession, currentSession as browserSession } from "../support/control-session";
 // A default single worker first performs real installation on an empty database, then runs business cases
 // that prepare test accounts through the API.
 import { profileButton, signOut } from "../support/console-controls";
@@ -217,16 +218,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     if (!baseURL) throw new Error("Expected the configured VeriQ test URL");
     const origin = baseURL;
     const otherContext = await browser.newContext({ baseURL });
-    const otherLogin = await otherContext.request.post("/api/v1/login", {
-        headers: {
-            Origin: origin,
-        },
-        data: {
-            email: "browser-admin@example.com",
-            password: "Browser password 123!",
-        },
+    await loginSession(otherContext.request, origin, {
+        email: "browser-admin@example.com",
+        password: "Browser password 123!",
     });
-    expect(otherLogin.status()).toBe(200);
     await otherContext.close();
     await page.reload();
     await expect(sessionTable).toContainText("Other session");
@@ -438,11 +433,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("row", { name: /Browser Administrator/ })).toBeVisible();
     await expect(userSearch).toHaveValue("");
 
-    const actorResponse = await page.request.get(`${origin}/api/v1/me`);
-    expect(actorResponse.status()).toBe(200);
+    const { user } = await browserSession(page.request);
     pendingAdminRecovery = {
         origin,
-        targetId: (await actorResponse.json()).accountId,
+        targetId: user.accountId,
         targetEmail: "browser-admin@example.com",
         backupEmail: "browser-second-admin@example.com",
         backupPassword: "Second password 123!",
@@ -656,8 +650,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         );
         await page.getByRole("button", { name: "Create Workspace" }).click();
         const created = await creation;
-        expect(created.status()).toBe(201);
-        expect((await created.json()).data.role).toBe("OWNER");
+        expect((await workspaceResponse(created)).role).toBe("OWNER");
         expect(
             await page.evaluate(async () => {
                 const path = "/src/features/accounts/adapters.ts";

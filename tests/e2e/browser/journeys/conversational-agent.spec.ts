@@ -1,4 +1,5 @@
-import { installation, issuedCsrf } from "../support/control-session";
+import { createWorkspace, loginSession, currentSession, expectFailure } from "../support/control-session";
+import { installed } from "../support/install-console";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { origin as testOrigin } from "../support/editor-fixture";
 /**
@@ -23,19 +24,7 @@ let modelCalls = 0;
 let hold: { entered: () => void; released: Promise<void> } | undefined;
 
 test.beforeAll(async ({ request }) => {
-    const state = await installation(await request.get("/api/v1/setup"));
-    if (!state.initialized) {
-        const response = await request.post("/api/v1/setup", {
-            headers: { Origin: testOrigin, "X-CSRF-Token": state.csrfToken },
-            data: {
-                installationSecret: "browser-operator-secret",
-                email: "browser-admin@example.com",
-                displayName: "Browser administrator",
-                password: "Browser password 123!",
-            },
-        });
-        expect(response.status()).toBe(201);
-    }
+    await installed({ request });
     model = createServer(async (request, response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -129,7 +118,7 @@ async function provider(page: Page, workspaceId: string, headers: Record<string,
         },
     });
     expect(result.status(), await result.text()).toBe(201);
-    return ((await result.json()).data as S["ProviderDTO"]).id;
+    return ((await result.json()) as S["ProviderDTO"]).id;
 }
 
 /**
@@ -195,10 +184,10 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Plan preview" })).toContainText("Conversation smoke");
-    expect((await (await page.request.get(`${base}/execution-plans`)).json()).data.items).toHaveLength(0);
+    expect((await (await page.request.get(`${base}/execution-plans`)).json()).items).toHaveLength(0);
     await page.getByRole("button", { name: "Confirm save plan" }).click();
     await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
-    const [saved] = (await (await page.request.get(`${base}/execution-plans`)).json()).data.items;
+    const [saved] = (await (await page.request.get(`${base}/execution-plans`)).json()).items;
     expect(saved.name).toBe(plan.name);
     output = {
         reply: "Change the plan name and keep its selections.",
@@ -231,7 +220,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         lost = request.postDataJSON();
         const response = await route.fetch();
         expect(response.status(), await response.text()).toBe(200);
-        lostTurn = (await response.json()).data as S["AgentTurnDTO"];
+        lostTurn = (await response.json()) as S["AgentTurnDTO"];
         expect(lostTurn.receipt).toMatchObject({ decision: "ENQUEUED" });
         await route.abort();
     });
@@ -239,7 +228,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await acknowledgeOperation(page, "Unable to complete the request. Try again", "failed");
     const sessionList = await page.request.get(`${base}/agent/sessions`);
-    const sessionId = (await sessionList.json()).data.items[0].id;
+    const sessionId = (await sessionList.json()).items[0].id;
     output = {
         reply: "A second client proposes another run.",
         proposal: { type: "TRIGGER_PLAN", planId: saved.id, planRevision: saved.revision },
@@ -249,7 +238,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         data: { requestId: crypto.randomUUID(), text: "Queue a second run from the other client" },
     });
     expect(newer.status(), await newer.text()).toBe(200);
-    const replacement = (await newer.json()).data.id;
+    const replacement = (await newer.json()).id;
     expect(replacement).not.toBe(lost?.expectedProposalId);
     const previousCalls = modelCalls;
     const settings = await page.request.put(`${base}/agent/settings`, {
@@ -282,8 +271,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const repeated = await replay;
     expect(repeated.status(), await repeated.text()).toBe(200);
     expect(repeated.request().postDataJSON()).toEqual(lost);
-    expect((await repeated.json()).data).toEqual(lostTurn);
-    expect((await (await page.request.get(`${base}/runs`)).json()).data.items).toHaveLength(1);
+    expect(await repeated.json()).toEqual(lostTurn);
+    expect((await (await page.request.get(`${base}/runs`)).json()).items).toHaveLength(1);
     await expect(page.getByRole("button", { name: "Confirm run saved plan" })).toBeVisible();
     const run = page.getByRole("region", { name: "Run status" });
     await expect(run).toContainText("ENQUEUED");
@@ -300,7 +289,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(reportHref.searchParams.get("workspaceId")).toBe(scope.workspaceId);
     const authorized = await page.request.get(`${base}/runs/${runId}/report`);
     expect(authorized.status(), await authorized.text()).toBe(200);
-    expect((await authorized.json()).data.run.id).toBe(runId);
+    expect((await authorized.json()).run.id).toBe(runId);
     expect((await stream).url()).toContain(`${base}/runs/${runId}`);
     const cancelled = await page.request.post(`${base}/runs/${runId}/cancel`, {
         headers: scope.headers,
@@ -348,12 +337,11 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
  */
 test("a delayed model reply cannot repopulate another Workspace", async ({ page }) => {
     const first = await editorScope(page, `conversation-first-${crypto.randomUUID()}`);
-    const second = await page.request.post("/api/v1/workspaces", {
-        headers: first.headers,
-        data: { key: `conversation-second-${crypto.randomUUID()}`, name: "Second conversation Workspace" },
+    const second = await createWorkspace(page.request, first.headers, {
+        key: `conversation-second-${crypto.randomUUID()}`,
+        name: "Second conversation Workspace",
     });
-    expect(second.status()).toBe(201);
-    const secondId = (await second.json()).data.id;
+    const secondId = second.workspaceId;
     const id = await provider(page, first.workspaceId, first.headers);
     const secondProvider = await provider(page, secondId, first.headers);
     const otherSettings = await page.request.put(`/api/v1/workspaces/${secondId}/agent/settings`, {
@@ -385,10 +373,10 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
         await entered.promise;
         await chooseWorkspace(page, secondId);
         released.resolve();
-        const sessions = (await (await page.request.get(`${base}/sessions`)).json()).data.items;
+        const sessions = (await (await page.request.get(`${base}/sessions`)).json()).items;
         const history = `${base}/sessions/${sessions[0].id}/turns`;
         await expect
-            .poll(async () => (await (await page.request.get(history)).json()).data.items[0]?.reply)
+            .poll(async () => (await (await page.request.get(history)).json()).items[0]?.reply)
             .toBe("Private delayed reply.");
         await showAgentSessions(page);
         const directory = page.getByRole("searchbox", { name: "Search conversations", exact: true });
@@ -476,7 +464,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     expect(modelCalls).toBe(callsBefore + 2);
     const persisted = await page.request.get(`${base}/sessions/${strictSessionId}/turns`);
     expect(persisted.status(), await persisted.text()).toBe(200);
-    const turns = (await persisted.json()).data.items as S["AgentTurnDTO"][];
+    const turns = (await persisted.json()).items as S["AgentTurnDTO"][];
     expect(turns.map((turn) => ({ text: turn.text, status: turn.status }))).toEqual([
         { text, status: "COMPLETED" },
         { text, status: "COMPLETED" },
@@ -499,7 +487,7 @@ async function completedStreamTurn(view: Page, response: BrowserResponse, text: 
     history.search = new URLSearchParams({ page: "1", size: "25" }).toString();
     const listed = await view.request.get(history.href);
     expect(listed.status(), await listed.text()).toBe(200);
-    const data = (await listed.json()).data as S["AgentTurnDTOPageEnvelope"]["data"];
+    const data = (await listed.json()) as S["AgentTurnDTOPageEnvelope"]["data"];
     const turns = data.items.filter((turn) => turn.text === text);
     expect(turns).toHaveLength(1);
     const [turn] = turns;
@@ -523,19 +511,14 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
         data: { email, displayName: "Authorization member", password, systemAdmin: false },
     });
     expect(user.status(), await user.text()).toBe(201);
-    const userId: string = (await user.json()).data.id;
-    const login = await member.request.post("/api/v1/login", {
-        headers: { Origin: memberOrigin },
-        data: { email, password },
-    });
-    expect(login.status(), await login.text()).toBe(200);
-    const headers = { Origin: memberOrigin, "X-CSRF-Token": issuedCsrf(login) };
+    const userId: string = (await user.json()).id;
+    const { headers } = await loginSession(member.request, memberOrigin, { email, password });
     const invite = await owner.request.post(`${workspace}/invitations`, {
         headers: scope.headers,
         data: { email, role },
     });
     expect(invite.status(), await invite.text()).toBe(201);
-    const fragment = new URL((await invite.json()).data.invitationUrl).hash;
+    const fragment = new URL((await invite.json()).invitationUrl).hash;
     const token = new URLSearchParams(fragment.slice(1)).get("token");
     const accepted = await member.request.post("/api/v1/auth/invitations/accept", { headers, data: { token } });
     expect(accepted.status(), await accepted.text()).toBe(200);
@@ -546,12 +529,17 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
     });
     expect(configured.status(), await configured.text()).toBe(200);
     async function membership(role: S["MemberWrite"]["role"], status: S["MemberWrite"]["status"]) {
+        const directory = await owner.request.get(`${workspace}/members`, { params: { userId } });
+        expect(directory.status()).toBe(200);
+        const { items } = await directory.json();
+        expect(items).toEqual([expect.objectContaining({ userId, revision: expect.any(Number) })]);
+        const expectedRevision: number = items[0].revision;
         const response = await owner.request.put(`${workspace}/members/${userId}`, {
             headers: scope.headers,
-            data: { role, status } satisfies S["MemberWrite"],
+            data: { role, status, expectedRevision },
         });
         expect(response.status(), await response.text()).toBe(200);
-        expect((await response.json()).data).toMatchObject({ userId, role, status });
+        expect(await response.json()).toMatchObject({ userId, role, status, revision: expectedRevision + 1 });
     }
 
     return { scope, workspace, userId, membership };
@@ -622,7 +610,7 @@ async function newAgentSession(page: Page, title: string) {
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     const created = await creating;
     expect(created.status(), await created.text()).toBe(201);
-    const session = (await created.json()).data as S["AgentSessionDTO"];
+    const session = (await created.json()) as S["AgentSessionDTO"];
     await expectSelectedSession(page, session.title);
     await agentConversationAction(page, "Rename conversation");
     const dialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
@@ -643,7 +631,7 @@ async function newAgentSession(page: Page, title: string) {
  */
 async function queueableAgentPlan(owner: Page, scope: EditorScope, workspace: string, userId: string) {
     const assets = await agentAssets(scope.workspaceId);
-    const grant = await owner.request.put(`${workspace}/runtimes/${assets.runtimeId}/grants`, {
+    const grant = await owner.request.put(`${workspace}/devices/${assets.runtimeId}/grants`, {
         headers: scope.headers,
         data: { workspaceId: scope.workspaceId, userIds: [userId], sharedWithWorkspace: false },
     });
@@ -663,7 +651,7 @@ async function queueableAgentPlan(owner: Page, scope: EditorScope, workspace: st
         data: { ...plan, variables: {} },
     });
     expect(saved.status(), await saved.text()).toBe(201);
-    const savedPlan = (await saved.json()).data as S["ExecutionPlanDTO"];
+    const savedPlan = (await saved.json()) as S["ExecutionPlanDTO"];
     return { plan, savedPlan };
 }
 
@@ -680,15 +668,14 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     test.info().annotations.push({ type: "browser", description: browser.version() });
     const scope = await editorScope(page, `conversation-retry-r12-${crypto.randomUUID()}`);
     const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
-    const identity = await page.request.get("/api/v1/me");
-    expect(identity.status(), await identity.text()).toBe(200);
-    const { plan, savedPlan } = await queueableAgentPlan(page, scope, workspace, (await identity.json()).accountId);
+    const { user } = await currentSession(page.request);
+    const { plan, savedPlan } = await queueableAgentPlan(page, scope, workspace, user.accountId);
     const replacement = await page.request.post(`${workspace}/execution-plans`, {
         headers: scope.headers,
         data: { ...plan, name: "Replacement Agent plan", variables: {} },
     });
     expect(replacement.status(), await replacement.text()).toBe(201);
-    const nextPlan = (await replacement.json()).data as S["ExecutionPlanDTO"];
+    const nextPlan = (await replacement.json()) as S["ExecutionPlanDTO"];
     const providerId = await provider(page, scope.workspaceId, scope.headers);
     const settings = await page.request.put(`${workspace}/agent/settings`, {
         headers: scope.headers,
@@ -724,7 +711,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         if (new URL(response.url()).pathname !== endpoint || response.request().method() !== "GET" || !response.ok()) {
             return false;
         }
-        const data = (await response.json()).data as S["AgentTurnDTOPageEnvelope"]["data"];
+        const data = (await response.json()) as S["AgentTurnDTOPageEnvelope"]["data"];
         return data.items.some((turn) => turn.text === originalText);
     });
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(originalText);
@@ -782,7 +769,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
                 const refresh = reopened ? reopenedRefresh : firstRefresh;
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
-                const data = (await response.json()).data as S["AgentTurnDTOPageEnvelope"]["data"];
+                const data = (await response.json()) as S["AgentTurnDTOPageEnvelope"]["data"];
                 expect(data.items.some((turn) => turn.id === newer.id)).toBe(true);
                 refresh.resolve();
                 await releaseHistory.promise;
@@ -821,12 +808,12 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         await expect(page.getByText("Review the replacement run proposal.")).toBeVisible();
         const before = await page.request.get(endpoint);
         expect(before.status(), await before.text()).toBe(200);
-        const beforeTurns = (await before.json()).data.items as S["AgentTurnDTO"][];
+        const beforeTurns = (await before.json()).items as S["AgentTurnDTO"][];
         expect(beforeTurns.map((turn) => turn.id)).toEqual([first.id, newer.id]);
         expect(beforeTurns.filter((turn) => turn.receipt)).toHaveLength(0);
         const beforeRuns = await page.request.get(`${workspace}/runs`);
         expect(beforeRuns.status(), await beforeRuns.text()).toBe(200);
-        expect((await beforeRuns.json()).data.items).toHaveLength(0);
+        expect((await beforeRuns.json()).items).toHaveLength(0);
         await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(phrase);
 
         const accepted = await send(page, "confirmation");
@@ -844,17 +831,17 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         expect(attempted.requestId).not.toBe(original.requestId);
         expect(attempted).toMatchObject({ text: phrase, expectedProposalId: newer.id });
         expect(accepted.status(), await accepted.text()).toBe(200);
-        const confirmed = (await accepted.json()).data as S["AgentTurnDTO"];
+        const confirmed = (await accepted.json()) as S["AgentTurnDTO"];
         expect(confirmed.receipt).toMatchObject({ type: "TRIGGER_PLAN", planId: nextPlan.id, decision: "ENQUEUED" });
         await expect(page.getByRole("region", { name: "Run status" })).toContainText("ENQUEUED");
         const history = await page.request.get(endpoint);
         expect(history.status(), await history.text()).toBe(200);
-        const recorded = (await history.json()).data.items as S["AgentTurnDTO"][];
+        const recorded = (await history.json()).items as S["AgentTurnDTO"][];
         expect(recorded.map((turn) => turn.id)).toEqual([first.id, newer.id, confirmed.id]);
         expect(recorded.map((turn) => turn.receipt)).toEqual([undefined, confirmed.receipt, confirmed.receipt]);
         const runs = await page.request.get(`${workspace}/runs`);
         expect(runs.status(), await runs.text()).toBe(200);
-        expect((await runs.json()).data.items).toEqual([expect.objectContaining({ id: confirmed.relatedRunId })]);
+        expect((await runs.json()).items).toEqual([expect.objectContaining({ id: confirmed.relatedRunId })]);
         expect(confirmationPosts).toBe(2);
         expect(modelCalls).toBe(calls);
     } finally {
@@ -912,7 +899,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
                 const url = new URL(input, location.origin);
                 if (url.pathname === sessionPath && url.searchParams.get("archived") === "false") {
                     const response = await fetch(input, options);
-                    if (response.ok && (await response.clone().json()).data.items.length === 0) {
+                    if (response.ok && (await response.clone().json()).items.length === 0) {
                         observeInitial();
                         await initialDirectoryRelease;
                     }
@@ -1009,7 +996,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(message).toBeEnabled();
         const readableHistory = await member.request.get(historyPath);
         expect(readableHistory.status(), await readableHistory.text()).toBe(200);
-        const priorTurns = (await readableHistory.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id);
+        const priorTurns = (await readableHistory.json()).items.map((turn: S["AgentTurnDTO"]) => turn.id);
         await membership("VIEWER", "ACTIVE");
         const afterWriteDetail = view.waitForResponse(
             (response) => response.url().endsWith(detailPath) && response.request().method() === "GET",
@@ -1024,14 +1011,14 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             // observing route, so interception switching does not interfere with the same batch of requests.
             () => Promise.all([send.click(), afterWriteDetail, afterWriteHistory]),
         );
-        expect(refused.status).toBe(200);
-        expect(refused.contentType).toContain("text/event-stream");
-        expect(refused.body).toBe('event: error\ndata: {"code": "WORKSPACE_FORBIDDEN"}\n\n');
+        expect(refused.status).toBe(403);
+        expect(refused.contentType).toContain("application/json");
+        expect(JSON.parse(refused.body)).toMatchObject({ code: "FORBIDDEN" });
         expect((await afterWriteDetail).status()).toBe(200);
         const stillReadable = await afterWriteHistory;
         expect(stillReadable.status()).toBe(200);
-        expect((await stillReadable.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id)).toEqual(priorTurns);
-        await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
+        expect((await stillReadable.json()).items.map((turn: S["AgentTurnDTO"]) => turn.id)).toEqual(priorTurns);
+        await acknowledgeOperation(view, "FORBIDDEN", "failed");
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await membership("EDITOR", "ACTIVE");
 
@@ -1052,7 +1039,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             }
             const response = await route.fetch();
             expect(response.status(), await response.text()).toBe(200);
-            expect((await response.json()).data.receipt.type).toBe("SAVE_PLAN");
+            expect((await response.json()).receipt.type).toBe("SAVE_PLAN");
             writeReady.resolve(request.postDataJSON());
             await releaseWrite.promise;
             await route.fulfill({ response });
@@ -1081,7 +1068,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await view.route(detailRoute, async (route) => {
             const response = await route.fetch();
             expect(response.status(), await response.text()).toBe(200);
-            expect((await response.json()).data.title).toBe(title);
+            expect((await response.json()).title).toBe(title);
             detailReady.resolve();
             await releaseDetail.promise;
             await route.fulfill({ response });
@@ -1101,9 +1088,9 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         releaseHistory.resolve();
         const refusal = await denied;
         expect(refusal.request().method()).toBe("GET");
-        expect((await refusal.json()).code).toBe("WORKSPACE_FORBIDDEN");
-        test.info().annotations.push({ type: "agent-revocation", description: "GET 403 WORKSPACE_FORBIDDEN" });
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        await expectFailure(refusal, 403, "FORBIDDEN");
+        test.info().annotations.push({ type: "agent-revocation", description: "GET 403 FORBIDDEN" });
+        await expect(view.getByRole("alert")).toHaveText("FORBIDDEN");
         await expect(sessionEntry(view, title)).toHaveCount(0);
         await expect(sessionEntry(view, title, true)).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
@@ -1183,19 +1170,17 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const repeated = await replay;
         expect(repeated.status(), await repeated.text()).toBe(200);
         expect(repeated.request().postDataJSON()).toEqual(original);
-        expect((await repeated.json()).data.receipt.type).toBe("SAVE_PLAN");
+        expect((await repeated.json()).receipt.type).toBe("SAVE_PLAN");
         await expect.poll(record).toEqual([]);
         const plans = await page.request.get(`${workspace}/execution-plans`);
         expect(
-            (await plans.json()).data.items.filter(
-                (plan: S["ExecutionPlanDTO"]) => plan.name === "Delayed private plan",
-            ),
+            (await plans.json()).items.filter((plan: S["ExecutionPlanDTO"]) => plan.name === "Delayed private plan"),
         ).toHaveLength(1);
 
         // When the report itself is missing or expired only the card collapses and the conversation remains;
         // only after the report really receives workspace denial is the whole workspace view removed.
         const runs = await page.request.get(`${workspace}/runs`);
-        const [run] = (await runs.json()).data.items as S["RunDTO"][];
+        const [run] = (await runs.json()).items as S["RunDTO"][];
         const reportPath = `${workspace}/runs/${run.id}/report/header`;
         const reportRoute = (url: URL) => url.pathname === reportPath;
         const refreshRun = card.getByRole("button", { name: "Refresh run status" });
@@ -1215,11 +1200,11 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await view.route(reportRoute, async (route) => {
             const response = await route.fetch({ url: absentRun });
             expect(response.status(), await response.text()).toBe(404);
-            expect((await response.json()).code).toBe("RUN_NOT_FOUND");
+            expect((await response.json()).code).toBe("NOT_FOUND");
             await route.fulfill({ response });
         });
         await refreshRun.click();
-        await expect(card.getByRole("alert")).toHaveText("RUN_NOT_FOUND");
+        await expect(card.getByRole("alert")).toHaveText("NOT_FOUND");
         await expect(card.getByText("QUEUED", { exact: true })).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await view.unroute(reportRoute);
@@ -1239,8 +1224,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             (response) => reportRoute(new URL(response.url())) && response.status() === 403,
         );
         await refreshRun.click();
-        expect((await (await deniedReport).json()).code).toBe("WORKSPACE_FORBIDDEN");
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        await expectFailure(await deniedReport, 403, "FORBIDDEN");
+        await expect(view.getByRole("alert")).toHaveText("FORBIDDEN");
         await expect(card).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         await expect(sessionEntry(view, title)).toHaveCount(0);
@@ -1265,7 +1250,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             data: { title: "Owner private session" },
         });
         expect(foreign.status(), await foreign.text()).toBe(201);
-        const foreignId = ((await foreign.json()).data as S["AgentSessionDTO"]).id;
+        const foreignId = ((await foreign.json()) as S["AgentSessionDTO"]).id;
         const view = await member.newPage();
         await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
         const retained = "Retained member session";
@@ -1302,12 +1287,12 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
                     url: new URL(`${workspace}/agent/sessions/${foreignId}`, memberOrigin).href,
                 });
                 expect(response.status(), await response.text()).toBe(404);
-                expect((await response.json()).code).toBe("AGENT_SESSION_NOT_FOUND");
+                expect((await response.json()).code).toBe("NOT_FOUND");
                 await route.fulfill({ response });
             },
         );
         await view.getByRole("button", { name: "Refresh conversation" }).click();
-        await expect(view.getByRole("alert")).toHaveText("AGENT_SESSION_NOT_FOUND");
+        await expect(view.getByRole("alert")).toHaveText("NOT_FOUND");
         await showAgentSessions(view);
         await expect(listEntry(removed)).toHaveCount(0);
         await expect(sessionEntry(view, removed, true)).toHaveCount(0);
@@ -1334,7 +1319,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
                 if (params.get("archived") === "true" && params.get("q") === archived) {
-                    expect((await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title)).toEqual([
+                    expect((await response.json()).items.map((item: S["AgentSessionDTO"]) => item.title)).toEqual([
                         archived,
                     ]);
                     filteredArchiveReads++;
@@ -1412,7 +1397,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                     if (typeof input === "string" && input.endsWith("/events/stream")) {
                         await holdOpen();
                         options?.signal?.throwIfAborted();
-                        throw new Error("Error invoking remote method 'streamOpen': Error: WORKSPACE_FORBIDDEN");
+                        throw new Error("Error invoking remote method 'streamOpen': Error: FORBIDDEN");
                     }
                     return fetch(input, options);
                 };
@@ -1439,7 +1424,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             await view.getByRole("button", { name: "Confirm run saved plan" }).click();
             const confirmed = await confirmation;
             expect(confirmed.status(), await confirmed.text()).toBe(200);
-            const runId = (await confirmed.json()).data.receipt.runId;
+            const runId = (await confirmed.json()).receipt.runId;
             expect((await detail).status()).toBe(200);
             expect((await history).status()).toBe(200);
             const card = view.getByRole("region", { name: "Run status" });
@@ -1457,15 +1442,15 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             }
             releaseStream.resolve();
             if (status === "ACTIVE") {
-                await expect(card.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+                await expect(card.getByRole("alert")).toHaveText("FORBIDDEN");
                 await expect.poll(() => checks.map((response) => response.status())).toEqual([200]);
                 await expect(card.getByText("QUEUED", { exact: true })).toHaveCount(0);
                 await expect(view.getByText(reply, { exact: true })).toBeVisible();
                 await expect(sessionEntry(view, title)).toBeVisible();
             } else {
                 await expect.poll(() => checks.map((response) => response.status())).toEqual([403]);
-                expect((await checks[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
-                await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+                expect((await checks[0].json()).code).toBe("FORBIDDEN");
+                await expect(view.getByRole("alert")).toHaveText("FORBIDDEN");
                 await expect(card).toHaveCount(0);
                 await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
                 await expect(sessionEntry(view, title)).toHaveCount(0);
@@ -1515,8 +1500,8 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             });
             await save.click();
             await expect.poll(() => writes.map((response) => response.status())).toEqual([403]);
-            expect((await writes[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
-            await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
+            expect((await writes[0].json()).code).toBe("FORBIDDEN");
+            await acknowledgeOperation(view, "FORBIDDEN", "failed");
             // Revoking permissions on the shared observer reclaims the cache and triggers a header re-read;
             // every time must check the current permission, not replace authorization verification with fixed
             // request counts.
@@ -1534,7 +1519,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 await expect(view.getByText(reply)).toBeVisible();
                 await expect(sessionEntry(view, title)).toBeVisible();
             } else {
-                expect((await checks[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
+                expect((await checks[0].json()).code).toBe("FORBIDDEN");
                 await expect(view.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
                 await expect(view.getByText(reply)).toHaveCount(0);
                 await expect(sessionEntry(view, title)).toHaveCount(0);
@@ -1551,7 +1536,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                         response.status() === 200,
                 );
                 await view.getByRole("button", { name: "Retry", exact: true }).click();
-                const reloadedSettings = (await (await recoveredSettings).json()).data as S["AgentSettingsDTO"];
+                const reloadedSettings = (await (await recoveredSettings).json()) as S["AgentSettingsDTO"];
                 expect(reloadedSettings.defaultProviderId).not.toBeNull();
                 await showAgentSessions(view);
                 await expect(sessionEntry(view, title)).toBeVisible();
@@ -1660,7 +1645,7 @@ for (const read of ["settings", "sessions"] as const) {
                     try {
                         const response = await route.fetch();
                         expect(response.status()).toBe(200);
-                        expect((await response.json()).data.providerStatus).toBe("UNCONFIGURED");
+                        expect((await response.json()).providerStatus).toBe("UNCONFIGURED");
                         stored.resolve();
                         await release.promise;
                         await route.fulfill({ response });
@@ -1684,11 +1669,11 @@ for (const read of ["settings", "sessions"] as const) {
                     : view.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
             const [denial] = await Promise.all([denied, triggerRead]);
             expect(denial.status()).toBe(403);
-            expect((await denial.json()).code).toBe("WORKSPACE_FORBIDDEN");
+            await expectFailure(denial, 403, "FORBIDDEN");
             await expect(settings).toBeHidden();
             await expect(modelState).toHaveCount(0);
             await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
-            await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+            await expect(view.getByRole("alert")).toHaveText("FORBIDDEN");
             await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
             await expect(sessionEntry(view, title)).toHaveCount(0);
             await expect(save).toHaveCount(0);
@@ -1710,7 +1695,7 @@ for (const read of ["settings", "sessions"] as const) {
             await expect(settings).toBeHidden();
             await expect(modelState).toHaveCount(0);
             await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
-            await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+            await expect(view.getByRole("alert")).toHaveText("FORBIDDEN");
             await expect(view.getByRole("dialog", { name: "Operation succeeded", exact: true })).toHaveCount(0);
             await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
             await expect(save).toHaveCount(0);
@@ -1723,7 +1708,7 @@ for (const read of ["settings", "sessions"] as const) {
             await view.getByRole("button", { name: "Retry", exact: true }).click();
             const freshSettings = await restored;
             expect(freshSettings.status()).toBe(200);
-            expect((await freshSettings.json()).data.providerStatus).toBe("UNCONFIGURED");
+            expect((await freshSettings.json()).providerStatus).toBe("UNCONFIGURED");
             const modelControl = view.getByRole("button", { name: "Model settings", exact: true });
             await expect(modelControl).toBeEnabled();
             await expect(modelState).toHaveText("Unconfigured");

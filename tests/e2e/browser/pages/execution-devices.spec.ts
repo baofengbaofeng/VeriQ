@@ -1,4 +1,4 @@
-import { currentSession, installation } from "../support/control-session";
+import { createWorkspace, currentSession } from "../support/control-session";
 import { chooseWorkspace } from "../support/console-controls";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
@@ -106,22 +106,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     test.setTimeout(60_000);
     if (!baseURL) throw new Error("Runtime browser tests require a base URL");
     const origin = new URL(baseURL).origin;
-    const state = await installation(await page.request.get("/api/v1/setup"));
-    const headers = { Origin: origin, "X-CSRF-Token": state.csrfToken };
-    if (!state.initialized)
-        expect(
-            (
-                await page.request.post("/api/v1/setup", {
-                    headers,
-                    data: {
-                        installationSecret: "browser-operator-secret",
-                        email: "browser-admin@example.com",
-                        displayName: "Browser Administrator",
-                        password: "Browser password 123!",
-                    },
-                })
-            ).status(),
-        ).toBe(201);
+    await installed(page);
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -129,15 +114,10 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
     const session = await currentSession(page.request);
-    headers["X-CSRF-Token"] = session.csrfToken;
-    const ws = (
-        await (
-            await page.request.post("/api/v1/workspaces", {
-                headers,
-                data: { key: `runtime-browser-${randomUUID()}`, name: "Runtime Browser" },
-            })
-        ).json()
-    ).data.id;
+    const { workspaceId: ws } = await createWorkspace(page.request, session.headers, {
+        key: `runtime-browser-${randomUUID()}`,
+        name: "Runtime Browser",
+    });
     await selectRuntimeWorkspace(page, ws);
     await expect(page.getByText("No registered Runtimes in this Workspace")).toBeVisible();
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-device-"));
@@ -278,14 +258,10 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
     const session = await currentSession(page.request);
-    const ws = (
-        await (
-            await page.request.post("/api/v1/workspaces", {
-                headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
-                data: { key: `runtime-cloud-browser-${randomUUID()}`, name: "Cloud Browser" },
-            })
-        ).json()
-    ).data.id;
+    const { workspaceId: ws } = await createWorkspace(page.request, session.headers, {
+        key: `runtime-cloud-browser-${randomUUID()}`,
+        name: "Cloud Browser",
+    });
     await selectRuntimeWorkspace(page, ws);
     await page.getByRole("tab", { name: "Deployment service accounts", exact: true }).click();
     await page.getByRole("button", { name: "Create service account", exact: true }).click();

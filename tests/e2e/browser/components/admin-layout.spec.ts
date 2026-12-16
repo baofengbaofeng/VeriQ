@@ -1,4 +1,11 @@
-import { currentSession, issuedCsrf } from "../support/control-session";
+import {
+    workspacePage,
+    workspaceResponse,
+    createWorkspace,
+    expectFailure,
+    loginSession,
+    currentSession,
+} from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { configureConversationProvider } from "../support/agent-conversation-form";
 /**
@@ -524,7 +531,7 @@ test("dataset creation opens a centered dialog without replacing the current lis
     await form.getByRole("button", { name: "Create resource", exact: true }).click();
     const created = await response;
     expect(created.status()).toBe(201);
-    expect((await created.json()).data).toMatchObject({
+    expect(await created.json()).toMatchObject({
         kind: "DATASET",
         name: "Console dataset",
         key: "console_data",
@@ -737,7 +744,7 @@ test("header creates and retains an authorized workspace across navigation", asy
         if (name === "Beta") {
             const conflict = page.waitForResponse((r) => r.url().endsWith("/workspaces") && r.status() === 409);
             await dialog.getByRole("button", { name: "Create Workspace" }).click();
-            await conflict;
+            await expectFailure(await conflict, 409, "STATE_CONFLICT");
             await acknowledgeOperation(page, /.+/, "failed");
             await expect(dialog.getByLabel("Name")).toHaveValue(name);
             await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", ids[0]);
@@ -748,8 +755,7 @@ test("header creates and retains an authorized workspace across navigation", asy
         );
         await dialog.getByRole("button", { name: "Create Workspace" }).click();
         const created = await response;
-        expect(created.status()).toBe(201);
-        const id: string = (await created.json()).data.id;
+        const { workspaceId: id } = await workspaceResponse(created);
         ids.push(id);
         await acknowledgeOperation(page, "Workspace created");
         await expect(dialog).toBeHidden();
@@ -825,7 +831,7 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     const sessions = `/api/v1/workspaces/${workspaceId}/agent/sessions`;
     const created = await page.request.post(sessions, { headers, data: { title } });
     expect(created.status()).toBe(201);
-    const archived = await page.request.delete(`${sessions}/${(await created.json()).data.id}`, { headers });
+    const archived = await page.request.delete(`${sessions}/${(await created.json()).id}`, { headers });
     expect(archived.status()).toBe(200);
     const profile = profileButton(page);
     await profile.press("Enter");
@@ -946,8 +952,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
 }) => {
     test.setTimeout(480_000);
     await signIn(operator);
-    const session = await currentSession(operator.request);
-    const headers = { Origin: new URL(operator.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const { headers } = await currentSession(operator.request);
     const longName = `Browser Administrator${" Long display name".repeat(5)}`;
     const email = `layout-${randomUUID()}@example.com`;
     const password = "Layout long name password 123!";
@@ -956,7 +961,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
         data: { email, displayName: longName, password, systemAdmin: true },
     });
     expect(created.status()).toBe(201);
-    const ownedUser = (await created.json()).data.id;
+    const ownedUser = (await created.json()).id;
     const ownedWorkspaces: string[] = [];
     let context: Awaited<ReturnType<typeof browser.newContext>> | undefined;
     let releaseQueries: (() => Promise<void>) | undefined;
@@ -975,15 +980,10 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await page.getByLabel("Password").fill(password);
             await page.getByRole("button", { name: "Sign in" }).click();
             await expect(page.locator("dl")).toBeVisible();
-            const ownedSession = await currentSession(page.request);
-            const ownedHeaders = { Origin: new URL(page.url()).origin, "X-CSRF-Token": ownedSession.csrfToken };
+            const { headers: ownedHeaders } = await currentSession(page.request);
             const key = `aaa-${randomUUID()}-${"workspace".repeat(8)}`;
-            const workspace = await page.request.post("/api/v1/workspaces", {
-                headers: ownedHeaders,
-                data: { key, name: key },
-            });
-            expect(workspace.status()).toBe(201);
-            const scope = { workspaceId: (await workspace.json()).data.id as string, key, headers: ownedHeaders };
+            const workspace = await createWorkspace(page.request, ownedHeaders, { key, name: key });
+            const scope = { workspaceId: workspace.workspaceId, key, headers: ownedHeaders };
             ownedWorkspaces.push(scope.workspaceId);
             const banner = page.getByRole("banner");
             await page.setViewportSize({ width: 1280, height: 900 });
@@ -993,12 +993,11 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await expect(user.getByText(longName, { exact: true })).toHaveCSS("font-size", "12px");
             const picker = workspacePicker(page);
             for (let i = 0; i < 100; i++) {
-                const response = await page.request.post("/api/v1/workspaces", {
-                    headers: scope.headers,
-                    data: { key: `zz-${randomUUID()}`, name: `Workspace ${i}` },
+                const response = await createWorkspace(page.request, scope.headers, {
+                    key: `zz-${randomUUID()}`,
+                    name: `Workspace ${i}`,
                 });
-                expect(response.status()).toBe(201);
-                ownedWorkspaces.push((await response.json()).data.id);
+                ownedWorkspaces.push(response.workspaceId);
             }
             await page.goto("/resources/fixtures?section=assets#draft");
             await chooseWorkspace(page, scope.workspaceId);
@@ -1127,19 +1126,12 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
                                 async () => {
                                     const setup = await maintenance.get("/api/v1/setup");
                                     expect(setup.status()).toBe(200);
-                                    const loggedIn = await maintenance.post("/api/v1/login", {
-                                        headers: {
-                                            Origin: headers.Origin,
-                                        },
-                                        data: { email, password },
-                                    });
-                                    expect(loggedIn.status()).toBe(200);
-                                    const identity = await loggedIn.json();
+                                    const { user: identity, headers: maintenanceHeaders } = await loginSession(
+                                        maintenance,
+                                        headers.Origin,
+                                        { email, password },
+                                    );
                                     expect(identity.accountId).toBe(ownedUser);
-                                    const maintenanceHeaders = {
-                                        Origin: headers.Origin,
-                                        "X-CSRF-Token": issuedCsrf(loggedIn),
-                                    };
                                     for (const id of ownedWorkspaces) {
                                         const archived = await maintenance.delete(`/api/v1/workspaces/${id}`, {
                                             headers: maintenanceHeaders,
@@ -1173,20 +1165,15 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await expect(
         page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Workspaces" }),
     ).toHaveCount(0);
-    const session = await currentSession(page.request);
-    const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const { headers } = await currentSession(page.request);
     const keyPrefix = `zzzz-picker-${randomUUID()}`;
     let laterWorkspace: string | undefined;
     for (let i = 0; i < 101; i++) {
-        const created = await page.request.post("/api/v1/workspaces", {
-            headers,
-            data: {
-                key: `${keyPrefix}-${String(i).padStart(3, "0")}`,
-                name: `Menu workspace ${i}`,
-            },
+        const created = await createWorkspace(page.request, headers, {
+            key: `${keyPrefix}-${String(i).padStart(3, "0")}`,
+            name: `Menu workspace ${i}`,
         });
-        expect(created.status()).toBe(201);
-        if (i === 100) laterWorkspace = (await created.json()).data.id;
+        if (i === 100) laterWorkspace = created.workspaceId;
     }
     if (!laterWorkspace) throw new Error("Expected a workspace beyond the first directory page");
     await page.reload();
@@ -1231,10 +1218,10 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
         await action.press("Enter");
         const fetched = await response;
         expect(fetched.status()).toBe(200);
-        const data: { items: { id: string }[]; page: number; totalPages: number } = (await fetched.json()).data;
-        const added = data.items.find((item) => !before.has(item.id));
+        const data = workspacePage(await fetched.json());
+        const added = data.items.find((item) => !before.has(item.workspaceId));
         if (!added) throw new Error("Expected a new member workspace from this page");
-        await expect(workspaceOption(page, added.id)).toBeVisible();
+        await expect(workspaceOption(page, added.workspaceId)).toBeVisible();
         if (data.page >= data.totalPages) break;
     }
     await expect(more).toBeHidden();

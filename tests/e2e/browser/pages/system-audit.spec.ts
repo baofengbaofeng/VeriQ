@@ -16,7 +16,7 @@ test("system administrators reach the real audit listing and apply server search
     await search.fill("missing-system-event");
     const filtered = await loaded;
     expect(filtered.ok(), await filtered.text()).toBe(true);
-    expect((await filtered.json()).data.total).toBe(0);
+    expect((await filtered.json()).total).toBe(0);
     const chart = page.getByRole("region", { name: "Audit activity", exact: true });
     const lastDay = chart.getByRole("button", { name: "24 hours", exact: true });
     const period = page.waitForResponse((response) => {
@@ -31,7 +31,7 @@ test("system administrators reach the real audit listing and apply server search
     expect(params.get("page")).toBe("1");
     expect(params.get("q")).toBe("missing-system-event");
     expect(Date.parse(params.get("toAt") ?? "") - Date.parse(params.get("fromAt") ?? "")).toBe(86_400_000);
-    expect((await response.json()).data.trend.unit).toBe("hour");
+    expect((await response.json()).trend.unit).toBe("hour");
     await expect(lastDay).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Filter audit records" });

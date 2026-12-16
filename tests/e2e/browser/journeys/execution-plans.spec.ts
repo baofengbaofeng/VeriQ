@@ -1,3 +1,4 @@
+import { createWorkspace } from "../support/control-session";
 /**
  * Use the real database, compilation Agent, and browser forms to verify plan and service-token management; all
  * resources are produced by actual issuance endpoints, and the test does not intercept APIs or inject fake
@@ -27,14 +28,14 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         data: { name: "Enrollment fixture" },
     });
     expect(enrollmentAccount.status()).toBe(201);
-    const accountId: string = (await enrollmentAccount.json()).data.id;
+    const accountId: string = (await enrollmentAccount.json()).id;
     const enrollment = await page.request.post(`${base}/service-accounts/${accountId}/tokens`, {
         headers: scope.headers,
         data: { purpose: "RUNTIME_ENROLLMENT" },
     });
     expect(enrollment.status()).toBe(201);
     const registered = await page.request.post("/api/v1/runtime/enrollments/service", {
-        headers: { Authorization: `Bearer ${(await enrollment.json()).data.token}` },
+        headers: { Authorization: `Bearer ${(await enrollment.json()).token}` },
         data: {
             name: "Plan browser fixture",
             sharedWithWorkspace: true,
@@ -42,8 +43,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         },
     });
     expect(registered.status()).toBe(201);
-    const runtimeId: string = (await registered.json()).data.runnerId;
-    const trusted = await page.request.put(`${base}/runtimes/${runtimeId}/trust`, {
+    const runtimeId: string = (await registered.json()).runnerId;
+    const trusted = await page.request.put(`${base}/devices/${runtimeId}/trust`, {
         headers: scope.headers,
         data: { trustStatus: "MANAGED", allowCredentialDelivery: true },
     });
@@ -55,26 +56,24 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
             data: { kind, key, name: key, content: { kind, document } },
         });
         expect(created.status(), await created.text()).toBe(201);
-        const resource = (await created.json()).data,
+        const resource = await created.json(),
             path = base + "/resources/" + resource.id;
-        const preview = (await (await page.request.get(path + "/validation-preview")).json()).data;
+        const preview = await (await page.request.get(path + "/validation-preview")).json();
         const queued = await page.request.post(path + "/validate", {
             headers: scope.headers,
             data: { revision: preview.revision, sourceHash: preview.sourceHash },
         });
         expect(queued.status()).toBe(202);
         await compiler.compile();
-        const receipt = (
-            await (
-                await page.request.get(base + "/jobs/" + (await queued.json()).data.id + "/validation-receipt")
-            ).json()
-        ).data;
+        const receipt = await (
+            await page.request.get(base + "/jobs/" + (await queued.json()).id + "/validation-receipt")
+        ).json();
         const published = await page.request.post(path + "/publish", {
             headers: scope.headers,
             data: { revision: preview.revision, validationReceiptId: receipt.id },
         });
         expect(published.status(), await published.text()).toBe(201);
-        return { resource, version: (await published.json()).data };
+        return { resource, version: await published.json() };
     }
     try {
         const catalog = await publish("ELEMENT_CATALOG", "catalog", {
@@ -94,32 +93,28 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
             schemaVersion: "1.0",
             cases: [{ versionId: caseVersion.version.id }],
         });
-        const secret = (
-            await (
-                await page.request.post(base + "/credentials", {
-                    headers: scope.headers,
-                    data: {
-                        secretRef: "reader",
-                        value: { token: "synthetic-ui-ci-secret" },
-                        allowedIdentityIds: ["reader"],
+        const secret = await (
+            await page.request.post(base + "/credentials", {
+                headers: scope.headers,
+                data: {
+                    secretRef: "reader",
+                    value: { token: "synthetic-ui-ci-secret" },
+                    allowedIdentityIds: ["reader"],
+                },
+            })
+        ).json();
+        const adapter = await (
+            await page.request.post(base + "/auth-adapters", {
+                headers: scope.headers,
+                data: {
+                    configuration: {
+                        kind: "HTTP_BEARER",
+                        identityPath: "/me",
+                        identityPointer: "/id",
                     },
-                })
-            ).json()
-        ).data;
-        const adapter = (
-            await (
-                await page.request.post(base + "/auth-adapters", {
-                    headers: scope.headers,
-                    data: {
-                        configuration: {
-                            kind: "HTTP_BEARER",
-                            identityPath: "/me",
-                            identityPointer: "/id",
-                        },
-                    },
-                })
-            ).json()
-        ).data;
+                },
+            })
+        ).json();
         const environment = await publish("ENVIRONMENT", "environment", {
             schemaVersion: "1.0",
             baseURL: "https://business.test",
@@ -168,7 +163,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         const saveResponse = await saved;
         expect(saveResponse.status(), await saveResponse.text()).toBe(201);
         await acknowledgeOperation(page, "Execution plan created");
-        const plan = (await saveResponse.json()).data;
+        const plan = await saveResponse.json();
         const plans = page.getByRole("table", { name: "Plan list", exact: true });
         const row = plans
             .getByRole("row")
@@ -238,8 +233,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         );
         await updated.getByRole("button", { name: "Trigger", exact: true }).click();
         const triggerResponse = await triggered;
-        expect(triggerResponse.status(), await triggerResponse.text()).toBe(202);
-        const runId: string = (await triggerResponse.json()).data.runId;
+        expect(triggerResponse.status(), await triggerResponse.text()).toBe(200);
+        const runId: string = (await triggerResponse.json()).runId;
         await acknowledgeOperation(page, "Run enqueued");
         const triggerStatus = page.getByRole("dialog", { name: "Trigger status", exact: true });
         for (const value of [runId, "Enqueued", "Queued", "Managed cloud"]) {
@@ -327,13 +322,12 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
             .click();
         await acknowledgeOperation(page, "Execution plan archived");
         await expect(updated.getByRole("cell", { name: "Archived", exact: true })).toBeVisible();
-        const other = await page.request.post("/api/v1/workspaces", {
-            headers: scope.headers,
-            data: { key: `t16-other-${randomUUID()}`, name: "T16 other" },
+        const other = await createWorkspace(page.request, scope.headers, {
+            key: `t16-other-${randomUUID()}`,
+            name: "T16 other",
         });
-        expect(other.status()).toBe(201);
         await page.reload();
-        await chooseWorkspace(page, (await other.json()).data.id);
+        await chooseWorkspace(page, other.workspaceId);
         await expect(page.getByRole("rowheader", { name: "Concurrent update", exact: true })).toHaveCount(0);
         await expect(oneTime).toHaveCount(0);
         await expect(page.getByRole("textbox", { name: "Plan name", exact: true })).toHaveCount(0);

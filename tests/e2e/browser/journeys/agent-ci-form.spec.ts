@@ -36,11 +36,11 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         const response = await committed;
         expect(response.status()).toBe(201);
         expect(await response.request().headerValue("X-VeriQ-Agent-Form")).toBe(turnId);
-        const account = (await response.json()).data.id;
+        const account = (await response.json()).id;
         await acknowledgeOperation(page, "Service account created");
         const history = await page.request.get(turns);
         expect(history.status()).toBe(200);
-        const stored: Turn[] = (await history.json()).data.items;
+        const stored: Turn[] = (await history.json()).items;
         expect(stored.find((row) => row.id === turnId)?.workspaceFormReceipts).toMatchObject([
             { action: "service_account.created", targetId: account, capability: "CI_PLAN_TOKENS" },
         ]);
@@ -61,7 +61,7 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         expect(ordinary.status()).toBe(201);
         expect(await ordinary.request().headerValue("X-VeriQ-Agent-Form")).toBeNull();
         await acknowledgeOperation(page, "Service account created");
-        const after: Turn[] = (await (await page.request.get(turns)).json()).data.items;
+        const after: Turn[] = (await (await page.request.get(turns)).json()).items;
         expect(after.find((row) => row.id === turnId)?.workspaceFormReceipts).toHaveLength(1);
     });
 });

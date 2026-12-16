@@ -109,7 +109,7 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
             },
         });
         expect(provider.status(), await provider.text()).toBe(201);
-        const providerId = (await provider.json()).data.id;
+        const providerId = (await provider.json()).id;
         const settings = await page.request.put(`${base}/agent/settings`, {
             headers,
             data: { defaultProviderId: providerId, agentProviderId: null },
@@ -153,7 +153,7 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         await expect(page.getByRole("list", { name: "Tool activity" })).toContainText("Succeeded");
         expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toContain("prepare_resource_draft_v1");
         expect(requests[2].messages.at(-1)?.role).toBe("tool");
-        const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).data.items;
+        const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).items;
         const session = `${base}/agent/sessions/${sessions[0].id}`;
         const conversation = page.getByRole("button", { name: "Session history", exact: true });
         await expect(page.locator(".vq-agent-thread-title")).toHaveText(/^Configure checkout dataset/);
@@ -161,10 +161,10 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         const preview = page.getByRole("region", { name: "Resource draft preview" });
         await expect(preview).toContainText("Checkout data");
         const resources = `${base}/resources?kind=DATASET`;
-        expect((await (await page.request.get(resources)).json()).data.items).toHaveLength(0);
+        expect((await (await page.request.get(resources)).json()).items).toHaveLength(0);
         await page.getByRole("button", { name: "Confirm save resource draft", exact: true }).click();
         await expect(page.getByRole("region", { name: "Resource draft saved", exact: true })).toBeVisible();
-        const drafts = (await (await page.request.get(resources)).json()).data.items;
+        const drafts = (await (await page.request.get(resources)).json()).items;
         expect(drafts).toHaveLength(1);
         expect(drafts[0]).toMatchObject({ key: "agent-checkout", kind: "DATASET" });
         expect(drafts[0].latestVersionId ?? null).toBeNull();
@@ -187,11 +187,11 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         await expect
             .poll(async () => {
                 const response = await page.request.get(`${session}/turns`);
-                const data = (await response.json()).data.items as { text: string; status: string }[];
+                const data = (await response.json()).items as { text: string; status: string }[];
                 return data.find(({ text }) => text === "Design billing retry tests")?.status;
             })
             .toBe("COMPLETED");
-        const saved = (await (await page.request.get(session)).json()).data;
+        const saved = await (await page.request.get(session)).json();
         expect(saved.title).toBe("Reviewed checkout");
         const history = await page.request.get(`${session}/turns`);
         expect(await history.text()).not.toContain(notes);

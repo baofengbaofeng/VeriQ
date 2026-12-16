@@ -1,4 +1,5 @@
-import { installation, issuedCsrf } from "../support/control-session";
+import { workspaceDirectory, loginSession } from "../support/control-session";
+import { installed } from "../support/install-console";
 import { test, acknowledgeOperation, origin as testOrigin } from "../support/editor-fixture";
 /**
  * VeriQ scope tests directly mount the product Provider and a real QueryClient, observing via committed
@@ -344,22 +345,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
             page.on("request", requestStarted);
             page.on("requestfinished", requestFinished);
             page.on("requestfailed", requestFailed);
-            const setup = await installation(await page.request.get("/api/v1/setup"));
-            if (!setup.initialized) {
-                expect(
-                    (
-                        await page.request.post("/api/v1/setup", {
-                            headers: { Origin: testOrigin, "X-CSRF-Token": setup.csrfToken },
-                            data: {
-                                installationSecret: "browser-operator-secret",
-                                email: "browser-admin@example.com",
-                                displayName: "Browser Administrator",
-                                password: "Browser password 123!",
-                            },
-                        })
-                    ).status(),
-                ).toBe(201);
-            }
+            await installed(page);
             /**
              * Site initialization does not prove this case's operator exists; an independent administrator
              * session creates an active system administrator, the page must still sign in normally, and that
@@ -369,14 +355,12 @@ test("three GUI routes retain manual selection across real directory refetch", a
             const actorEmail = `w2b-${randomUUID()}@example.com`;
             const administrator = await request.newContext({ baseURL: testOrigin });
             try {
-                const login = await administrator.post("/api/v1/login", {
-                    headers: { Origin: testOrigin },
-                    data: { email: "browser-admin@example.com", password: "Browser password 123!" },
+                const { headers } = await loginSession(administrator, testOrigin, {
+                    email: "browser-admin@example.com",
+                    password: "Browser password 123!",
                 });
-                expect(login.status()).toBe(200);
-                const session = { csrfToken: issuedCsrf(login) };
                 const created = await administrator.post("/api/v1/admin/users", {
-                    headers: { Origin: testOrigin, "X-CSRF-Token": session.csrfToken },
+                    headers,
                     data: {
                         email: actorEmail,
                         displayName: "Workspace operator",
@@ -385,7 +369,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     },
                 });
                 expect(created.status()).toBe(201);
-                const actor = (await created.json()).data;
+                const actor = await created.json();
                 expect(actor).toMatchObject({ email: actorEmail, disabled: false, systemAdmin: true });
             } finally {
                 await administrator.dispose();
@@ -417,8 +401,8 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 await expect(page.getByRole("article")).toContainText("W2B " + name);
                 ids.push(await selectedWorkspaceId(page));
             }
-            const membership = (await (await page.request.get("/api/v1/workspaces")).json()).data;
-            expect(membership.items.map((workspace: { id: string }) => workspace.id).sort()).toEqual([...ids].sort());
+            const membership = await workspaceDirectory(page.request, { page: 1, size: 25 });
+            expect(membership.items.map((workspace) => workspace.workspaceId).sort()).toEqual([...ids].sort());
             expect(membership.items.map((workspace: { role: string }) => workspace.role)).toEqual(["OWNER", "OWNER"]);
             expect(membership.totalPages).toBe(1);
             const [alpha, beta] = ids;

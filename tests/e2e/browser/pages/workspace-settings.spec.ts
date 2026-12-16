@@ -1,3 +1,4 @@
+import { createWorkspace } from "../support/control-session";
 /**
  * Verify real invitation issuance and confirmation receipts in an isolated browser case, disabling tracing,
  * video, and screenshots for pages holding credentials.
@@ -16,14 +17,12 @@ test("each tab keeps its authorized workspace title through reload and clears it
     await installed(page);
     const first = await editorScope(page, `first-${randomUUID()}`, "/workspaces");
     const secondName = `第二工作区 & QA <${randomUUID().slice(0, 8)}>`;
-    const created = await page.request.post("/api/v1/workspaces", {
-        headers: first.headers,
-        data: { key: `second-${randomUUID()}`, name: secondName },
+    const second = await createWorkspace(page.request, first.headers, {
+        key: `second-${randomUUID()}`,
+        name: secondName,
     });
-    expect(created.status()).toBe(201);
-    const second = (await created.json()).data;
     const other = await page.context().newPage();
-    await other.goto(`/quality/dashboard?workspaceId=${second.id}`);
+    await other.goto(`/quality/dashboard?workspaceId=${second.workspaceId}`);
     const tagline = "Reproducible verification, reliable software quality.";
     await expect(other).toHaveTitle(`VeriQ · ${secondName} · ${tagline}`);
     await other.goto("/account");

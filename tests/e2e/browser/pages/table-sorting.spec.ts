@@ -1,25 +1,21 @@
-import { currentSession } from "../support/control-session";
+import { loginSession, currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
 
 async function signIn(page: Page, baseURL?: string, email = "browser-admin@example.com") {
     const setup = await page.request.get("/api/v1/setup");
-    const login = await page.request.post("/api/v1/login", {
-        headers: {
-            Origin: new URL(baseURL ?? setup.url()).origin,
-        },
-        data: { email, password: "Browser password 123!" },
+    await loginSession(page.request, new URL(baseURL ?? setup.url()).origin, {
+        email,
+        password: "Browser password 123!",
     });
-    expect(login.status()).toBe(200);
     await page.goto("/admin/users");
 }
 
 test("ordered preferences follow the employee into a fresh browser context", async ({ page, browser, baseURL }) => {
     await installed(page, baseURL);
     await signIn(page, baseURL);
-    const currentSort = async () =>
-        (await (await page.request.get("/api/v1/account/preferences")).json()).data.sorts.users;
+    const currentSort = async () => (await (await page.request.get("/api/v1/account/preferences")).json()).sorts.users;
     await page.getByRole("button", { name: "Sort", exact: true }).click();
     for (const [field, direction] of [
         ["Enabled status", "Ascending"],
@@ -51,13 +47,10 @@ test("ordered preferences follow the employee into a fresh browser context", asy
 test("display preferences follow the employee without browser storage", async ({ page, baseURL, browser }) => {
     await installed(page, baseURL);
     await signIn(page, baseURL);
-    const session = await page.request.get("/api/v1/me");
+    const { headers } = await currentSession(page.request);
     const email = "preferences-" + randomUUID() + "@example.test";
     const created = await page.request.post("/api/v1/admin/users", {
-        headers: {
-            Origin: new URL(baseURL ?? session.url()).origin,
-            "X-CSRF-Token": (await currentSession(page.request)).csrfToken,
-        },
+        headers,
         data: { email, displayName: "Preference owner", password: "Browser password 123!", systemAdmin: false },
     });
     expect(created.status()).toBe(201);
@@ -77,7 +70,7 @@ test("display preferences follow the employee without browser storage", async ({
         await first.getByRole("menuitem", { name: "Language", exact: true }).hover();
         await first.getByRole("menuitemradio", { name: "中文" }).click();
         await expect
-            .poll(async () => (await (await first.request.get("/api/v1/account/preferences")).json()).data)
+            .poll(async () => await (await first.request.get("/api/v1/account/preferences")).json())
             .toMatchObject({ timeZone: "Asia/Tokyo", language: "zh", theme: "dark" });
         await signIn(second, baseURL, email);
         await expect(second.locator("html")).toHaveAttribute("lang", "zh-CN");

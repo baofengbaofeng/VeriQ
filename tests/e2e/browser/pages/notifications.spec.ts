@@ -1,4 +1,4 @@
-import { identityFixture } from "../support/control-session";
+import { createWorkspace, expectFailure, identityFixture } from "../support/control-session";
 /**
  * Verify the sidebar notification read and handling flow through real accounts and workspace invitations,
  * isolating browser accounts to observe recipient identity boundaries.
@@ -536,12 +536,8 @@ test("workspace invitations support separate read and accept actions in the inbo
 
         // A real account receives an invitation in another workspace; after marking all read, request the
         // workspace detail again, confirming that the read operation grants no member access.
-        const second = await page.request.post("/api/v1/workspaces", {
-            headers,
-            data: { key: `${name}-other`, name: `${name}-other` },
-        });
-        expect(second.status()).toBe(201);
-        const other = (await second.json()).data.id as string;
+        const second = await createWorkspace(page.request, headers, { key: `${name}-other`, name: `${name}-other` });
+        const other = second.workspaceId;
         const pending = await page.request.post(`/api/v1/workspaces/${other}/invitations`, {
             headers,
             data: { email, role: "VIEWER", sendEmail: false },
@@ -555,7 +551,7 @@ test("workspace invitations support separate read and accept actions in the inbo
             .getByRole("button", { name: "确定", exact: true })
             .click();
         await expect(all).toBeDisabled();
-        expect((await inbox.request.get(`/api/v1/workspaces/${other}`)).status()).toBe(403);
+        await expectFailure(await inbox.request.get(`/api/v1/workspaces/${other}`), 403, "FORBIDDEN");
 
         const waiting = await recipient.newPage();
         const streams: string[] = [];

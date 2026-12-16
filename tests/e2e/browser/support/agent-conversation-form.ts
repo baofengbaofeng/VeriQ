@@ -114,7 +114,7 @@ export async function configureConversationProvider(
     expect(created.status(), await created.text()).toBe(201);
     const settings = await page.request.put(`${base}/agent/settings`, {
         headers,
-        data: { defaultProviderId: (await created.json()).data.id, agentProviderId: null },
+        data: { defaultProviderId: (await created.json()).id, agentProviderId: null },
     });
     expect(settings.status(), await settings.text()).toBe(200);
 }

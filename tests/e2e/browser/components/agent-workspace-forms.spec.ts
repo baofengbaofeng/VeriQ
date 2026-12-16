@@ -66,7 +66,7 @@ test("archive opens the selected workspace and requires the original confirmatio
         await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(dialog).toHaveCount(0);
         const base = `/api/v1/workspaces/${workspaceId}`;
-        expect((await (await page.request.get(base)).json()).data.archived).toBe(false);
+        expect((await (await page.request.get(base)).json()).archived).toBe(false);
         await expect(page).toHaveURL(entry);
         await archive.click();
         const result = page.waitForResponse(
@@ -76,7 +76,7 @@ test("archive opens the selected workspace and requires the original confirmatio
         const confirmed = await result;
         expect(confirmed.status()).toBe(200);
         expect(await confirmed.request().headerValue("x-veriq-agent-form")).toMatch(/^[a-f\d-]{36}$/i);
-        expect((await (await page.request.get(base)).json()).data.archived).toBe(true);
+        expect((await (await page.request.get(base)).json()).archived).toBe(true);
         await expect(dialog).toHaveCount(0);
         expect(calls()).toBe(2);
     });
@@ -141,7 +141,7 @@ test("the inbox preserves the draft until the employee opens the private reply",
             data: { title: `Unopened notification ${randomUUID()}` },
         });
         expect(created.status(), await created.text()).toBe(201);
-        const sessionId = (await created.json()).data.id;
+        const sessionId = (await created.json()).id;
         const reply = await page.request.post(`${sessions}/${sessionId}/turns/stream`, {
             headers,
             data: { requestId: randomUUID(), text: "Prepare a private inbox notice" },
@@ -150,7 +150,7 @@ test("the inbox preserves the draft until the employee opens the private reply",
         async function inboxNotice() {
             const list = await page.request.get("/api/v1/notifications");
             expect(list.status()).toBe(200);
-            return (await list.json()).data.items.find(
+            return (await list.json()).items.find(
                 (row: { sessionId?: string; kind: string }) =>
                     row.kind === "AGENT_REPLY" && row.sessionId === sessionId,
             );

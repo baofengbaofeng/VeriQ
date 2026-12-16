@@ -1,6 +1,6 @@
-import { currentSession, installation } from "../support/control-session";
+import { workspaceDirectory, createWorkspace } from "../support/control-session";
+import { installed, signInAdministrator } from "../support/install-console";
 import { consoleFixture } from "../support/mock-console";
-import { origin as testOrigin } from "../support/editor-fixture";
 import {
     chooseLanguage,
     chooseWorkspace,
@@ -12,47 +12,12 @@ import {
 import { test } from "../support/editor-fixture";
 import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { PlatformComponents } from "@veriq/contracts";
 test("reports show real Workspace history and clear scope on switch", async ({ page }) => {
-    const state = await installation(await page.request.get("/api/v1/setup"));
-    if (!state.initialized)
-        expect(
-            (
-                await page.request.post("/api/v1/setup", {
-                    headers: {
-                        Origin: testOrigin,
-                        "X-CSRF-Token": state.csrfToken,
-                    },
-                    data: {
-                        installationSecret: "browser-operator-secret",
-                        email: "browser-admin@example.com",
-                        displayName: "Browser Administrator",
-                        password: "Browser password 123!",
-                    },
-                })
-            ).status(),
-        ).toBe(201);
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toBeVisible();
-    const session = await currentSession(page.request);
-    const headers = {
-        Origin: testOrigin,
-        "X-CSRF-Token": session.csrfToken,
-    };
+    await installed(page);
+    const { headers } = await signInAdministrator(page);
     const key = randomUUID();
-    const a = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `reports-a-${key}`, name: "Reports A" },
-    });
-    const b = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `reports-b-${key}`, name: "Reports B" },
-    });
-    expect(a.status()).toBe(201);
-    expect(b.status()).toBe(201);
+    const a = await createWorkspace(page.request, headers, { key: `reports-a-${key}`, name: "Reports A" });
+    const b = await createWorkspace(page.request, headers, { key: `reports-b-${key}`, name: "Reports B" });
     // Start navigation in the same event turn and hand focus to the top bar, verifying that navigation commit
     // does not interrupt the employee's already-started next action.
     await page.getByRole("link", { name: "Reports", exact: true }).evaluate((link: HTMLAnchorElement) => {
@@ -64,9 +29,9 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     ).toBeVisible();
     await expect(profileButton(page)).toBeFocused();
     await chooseLanguage(page, "en");
-    await chooseWorkspace(page, (await a.json()).data.id);
+    await chooseWorkspace(page, a.workspaceId);
     await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
-    await chooseWorkspace(page, (await b.json()).data.id);
+    await chooseWorkspace(page, b.workspaceId);
     await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     await expect(page.getByText("Select a run to inspect its report.", { exact: true })).toHaveCount(0);
 });
@@ -77,44 +42,21 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
  * replace subscription and history acceptance produced by the managed engine.
  */
 async function reportSession(page: Page) {
-    const setup = await installation(await page.request.get("/api/v1/setup"));
-    if (!setup.initialized) {
-        const response = await page.request.post("/api/v1/setup", {
-            headers: { Origin: testOrigin, "X-CSRF-Token": setup.csrfToken },
-            data: {
-                installationSecret: "browser-operator-secret",
-                email: "browser-admin@example.com",
-                displayName: "Browser Administrator",
-                password: "Browser password 123!",
-            },
-        });
-        expect(response.status()).toBe(201);
-    }
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toBeVisible();
-    const session = await currentSession(page.request);
-    return { Origin: testOrigin, "X-CSRF-Token": session.csrfToken };
+    await installed(page);
+    const session = await signInAdministrator(page);
+    return session.headers;
 }
 
 test("reports discover URL workspace on a later genuine page and retain manual choice", async ({ page }) => {
     test.setTimeout(240_000);
     const headers = await reportSession(page);
-    type WorkspacePage = PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"]["data"];
-    const readDirectory = async (pageNumber: number): Promise<WorkspacePage> => {
-        const response = await page.request.get("/api/v1/workspaces", { params: { page: pageNumber, size: 100 } });
-        expect(response.status()).toBe(200);
-        return (await response.json()).data;
-    };
+    const readDirectory = (pageNumber: number) => workspaceDirectory(page.request, { page: pageNumber, size: 100 });
     const existing = await readDirectory(1);
     for (let index = existing.total; index <= 100; index += 1) {
-        const response = await page.request.post("/api/v1/workspaces", {
-            headers,
-            data: { key: `reports-page-${randomUUID()}`, name: `Report pagination ${index}` },
+        await createWorkspace(page.request, headers, {
+            key: `reports-page-${randomUUID()}`,
+            name: `Report pagination ${index}`,
         });
-        expect(response.status()).toBe(201);
     }
     const first = await readDirectory(1);
     if (first.totalPages < 2 || !first.items.length) throw new Error("Expected genuine workspace pagination");
@@ -126,40 +68,40 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     // Opening the specified Run from the conversation requires directly verifying the second page's workspace;
     // an unknown Run is still rejected by the real report API and must not fall back to another workspace.
     const missingRun = randomUUID();
-    const runPath = `/workspaces/${target.id}/runs/${missingRun}`;
+    const runPath = `/workspaces/${target.workspaceId}/runs/${missingRun}`;
     const lookup = page.waitForResponse(
         (response) =>
             response.url().endsWith(runPath + "/report/header") || response.url().endsWith(runPath + "/events/stream"),
     );
-    await page.goto(`/reports?workspaceId=${target.id}&runId=${missingRun}`);
-    await expect(selector).toHaveAttribute("data-workspace-id", target.id);
+    await page.goto(`/reports?workspaceId=${target.workspaceId}&runId=${missingRun}`);
+    await expect(selector).toHaveAttribute("data-workspace-id", target.workspaceId);
     expect((await lookup).status()).toBe(404);
-    await page.goto(`/reports?workspaceId=${target.id}`);
-    await expect(selector).toHaveAttribute("data-workspace-id", target.id);
-    await chooseWorkspace(page, fallback.id);
+    await page.goto(`/reports?workspaceId=${target.workspaceId}`);
+    await expect(selector).toHaveAttribute("data-workspace-id", target.workspaceId);
+    await chooseWorkspace(page, fallback.workspaceId);
     const menu = await openWorkspaceMenu(page);
-    const option = workspaceOption(page, target.id).and(menu.getByRole("option"));
+    const option = workspaceOption(page, target.workspaceId).and(menu.getByRole("option"));
     await expect(option).toHaveCount(0);
     await page.getByRole("button", { name: "Load more", exact: true }).click();
     await option.click();
-    await expect(selector).toHaveAttribute("data-workspace-id", target.id);
-    await chooseWorkspace(page, fallback.id);
+    await expect(selector).toHaveAttribute("data-workspace-id", target.workspaceId);
+    await chooseWorkspace(page, fallback.workspaceId);
     await chooseLanguage(page, "en");
     await expect(
         page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Reports", { exact: true }),
     ).toBeVisible();
-    await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
+    await expect(selector).toHaveAttribute("data-workspace-id", fallback.workspaceId);
     // The same real list also covers first-screen visible targets and missing targets, and page navigation
     // creates a selection lifecycle; do not assume creation order is server order, as all targets and fallback
     // items come from the API page just read.
-    await page.goto(`/reports?workspaceId=${fallback.id}`);
-    await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
-    const other = first.items.find((item) => item.id !== fallback.id);
+    await page.goto(`/reports?workspaceId=${fallback.workspaceId}`);
+    await expect(selector).toHaveAttribute("data-workspace-id", fallback.workspaceId);
+    const other = first.items.find((item) => item.workspaceId !== fallback.workspaceId);
     if (!other) throw new Error("Expected a manual alternative workspace");
-    await chooseWorkspace(page, other.id);
+    await chooseWorkspace(page, other.workspaceId);
     await chooseLanguage(page, "zh");
     const localizedSelector = workspacePicker(page);
-    await expect(localizedSelector).toHaveAttribute("data-workspace-id", other.id);
+    await expect(localizedSelector).toHaveAttribute("data-workspace-id", other.workspaceId);
     await page.goto(`/reports?workspaceId=${randomUUID()}`);
     await expect(localizedSelector).toHaveAttribute("data-workspace-id", "");
 });
@@ -167,12 +109,11 @@ test("reports discover URL workspace on a later genuine page and retain manual c
 for (const initialResponse of ["stale report", "authentication error"]) {
     test(`a delayed ${initialResponse} cannot replace the live terminal report or its evidence`, async ({ page }) => {
         const headers = await reportSession(page);
-        const created = await page.request.post("/api/v1/workspaces", {
-            headers,
-            data: { key: `reports-${randomUUID()}`, name: "Report subscription ordering" },
+        const created = await createWorkspace(page.request, headers, {
+            key: `reports-${randomUUID()}`,
+            name: "Report subscription ordering",
         });
-        expect(created.status(), await created.text()).toBe(201);
-        const ws = (await created.json()).data.id;
+        const ws = created.workspaceId;
         const runId = randomUUID();
         const attemptId = randomUUID();
         const gate = { passed: true, reasons: [] };

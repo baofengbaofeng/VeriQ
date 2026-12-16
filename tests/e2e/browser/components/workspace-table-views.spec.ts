@@ -1,3 +1,4 @@
+import { createWorkspace } from "../support/control-session";
 /**
  * Verify cross-page search and scope reset of console tables through a real workspace; invitations are created
  * by the server and the report empty state comes from the actual run-list endpoint.
@@ -42,10 +43,10 @@ test("Workspace invitation search covers records beyond the first server page", 
     }
     const response = await page.request.get(invitations);
     expect(response.status()).toBe(200);
-    const first = (await response.json()).data;
+    const first = await response.json();
     const second = await page.request.get(invitations, { params: { page: 2, size: 25 } });
     expect(second.status()).toBe(200);
-    const [older] = (await second.json()).data.items;
+    const [older] = (await second.json()).items;
     expect(older.email).toMatch(key);
     expect(first.items.some(({ email }: { email: string }) => email === older.email)).toBe(false);
 
@@ -179,12 +180,11 @@ test("Members filters use server roles and reset only the current table", async 
 test("Run history search retains the real empty result and clears on Workspace change", async ({ page }) => {
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `report-search-${randomUUID()}`);
-    const response = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `report-search-${randomUUID()}`, name: "Second report search scope" },
+    const response = await createWorkspace(page.request, headers, {
+        key: `report-search-${randomUUID()}`,
+        name: "Second report search scope",
     });
-    expect(response.status()).toBe(201);
-    const otherId: string = (await response.json()).data.id;
+    const otherId: string = response.workspaceId;
     await page.goto("/reports");
     await chooseWorkspace(page, workspaceId);
     const search = page.getByRole("searchbox", { name: "Search run history" });

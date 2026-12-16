@@ -1,4 +1,5 @@
-import { currentSession, installation } from "../support/control-session";
+import { workspacePage, createWorkspace, renameWorkspace } from "../support/control-session";
+import { installed, signInAdministrator } from "../support/install-console";
 import { test } from "../support/editor-fixture";
 /**
  * The VeriQ resource regression establishes test preconditions only through real installation, sign-in, and
@@ -47,35 +48,15 @@ test("resources restore workspace focus on selection and retain unsaved values a
 }) => {
     if (!baseURL) throw new Error("Missing Playwright base URL");
     const origin = new URL(baseURL).origin;
-    const setup = await installation(await page.request.get("/api/v1/setup"));
-    if (!setup.initialized)
-        expect(
-            (
-                await page.request.post("/api/v1/setup", {
-                    headers: { Origin: origin, "X-CSRF-Token": setup.csrfToken },
-                    data: {
-                        installationSecret: "browser-operator-secret",
-                        email: "browser-admin@example.com",
-                        displayName: "Browser Administrator",
-                        password: "Browser password 123!",
-                    },
-                })
-            ).status(),
-        ).toBe(201);
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toBeVisible();
-    const session = await currentSession(page.request);
+    await installed(page);
+    const session = await signInAdministrator(page);
     const ids: string[] = [];
     for (const name of ["Alpha", "Beta"]) {
-        const response = await page.request.post("/api/v1/workspaces", {
-            headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
-            data: { key: `aaa-resource-${randomUUID()}`, name: `Resource ${name}` },
+        const response = await createWorkspace(page.request, session.headers, {
+            key: `aaa-resource-${randomUUID()}`,
+            name: `Resource ${name}`,
         });
-        expect(response.status()).toBe(201);
-        ids.push((await response.json()).data.id);
+        ids.push(response.workspaceId);
     }
     const [alpha, beta] = ids as [string, string];
     const firstDirectoryPage = (url: URL) =>
@@ -90,7 +71,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     });
     const listing = await captureTextResponse(page, "GET", firstDirectoryPage, () => page.goto("/resources/datasets"));
     expect(listing.status).toBe(200);
-    const firstPage = JSON.parse(listing.body).data;
+    const firstPage = workspacePage(JSON.parse(listing.body));
     const selector = workspacePicker(page);
     // This tab can restore an authorized selection that predates the two new workspaces.
     await expect(selector).toHaveAttribute("data-workspace-id", /.+/);
@@ -99,7 +80,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         .poll(() => queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${selected}/resources`))
         .toBe(true);
     await openWorkspaceMenu(page);
-    const seenIds = new Set<string>(firstPage.items.map((row: { id: string }) => row.id));
+    const seenIds = new Set<string>(firstPage.items.map((row) => row.workspaceId));
     while (!seenIds.has(alpha) || !seenIds.has(beta)) {
         const more = page.getByRole("button", { name: "Load more", exact: true });
         await expect(more).toBeVisible();
@@ -112,10 +93,11 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await more.click();
         const response = await nextPage;
         expect(response.status()).toBe(200);
-        const items = (await response.json()).data.items;
-        for (const item of items) seenIds.add(item.id);
-        expect(items.length).toBeGreaterThan(0);
-        await expect(workspaceOption(page, items.at(-1).id)).toHaveCount(1);
+        const items = workspacePage(await response.json()).items;
+        for (const item of items) seenIds.add(item.workspaceId);
+        const last = items.at(-1);
+        if (!last) throw new Error("Expected a populated workspace page");
+        await expect(workspaceOption(page, last.workspaceId)).toHaveCount(1);
     }
     await page.keyboard.press("Escape");
     await chooseWorkspace(page, beta);
@@ -148,16 +130,15 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await stagedResponse.finished();
     expect(stagedResponse.status()).toBe(200);
     const loaded = new URL(stagedResponse.url());
-    expect((await stagedResponse.json()).data.page).toBe(Number(loaded.searchParams.get("page")));
+    expect(workspacePage(await stagedResponse.json()).page).toBe(Number(loaded.searchParams.get("page")));
     const selectedDirectoryPage = (url: URL) =>
         url.origin === loaded.origin &&
         url.pathname === loaded.pathname &&
         ["page", "size", "q"].every((name) => url.searchParams.get(name) === loaded.searchParams.get(name));
-    const renamed = await page.request.patch(`/api/v1/workspaces/${beta}`, {
-        headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
-        data: { name: "Resource Beta refreshed" },
+    await renameWorkspace(page.request, session.headers, beta, {
+        expectedRevision: 1,
+        name: "Resource Beta refreshed",
     });
-    expect(renamed.status()).toBe(200);
     let captured!: () => void;
     let release!: () => void;
     let completed!: () => void;
@@ -209,8 +190,8 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await finished;
         const refreshedPage = await refreshed;
         await refreshedPage.finished();
-        expect((await refreshedPage.json()).data.items).toContainEqual(
-            expect.objectContaining({ id: beta, name: "Resource Beta refreshed" }),
+        expect(workspacePage(await refreshedPage.json()).items).toContainEqual(
+            expect.objectContaining({ workspaceId: beta, name: "Resource Beta refreshed" }),
         );
         await expect(selector).toHaveValue("Resource Beta refreshed");
         await expect(selector).toHaveAttribute("data-workspace-id", beta);

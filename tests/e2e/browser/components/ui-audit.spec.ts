@@ -13,10 +13,7 @@ test("browser navigation audit retains a lost receipt across reload and remains 
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: /^(Sign in|登录)$/ }).click();
     await expect(page).toHaveURL(/\/account$/);
-    const headers = {
-        Origin: new URL(page.url()).origin,
-        "X-CSRF-Token": (await currentSession(page.request)).csrfToken,
-    };
+    const { headers } = await currentSession(page.request);
     const email = `ui-audit-${randomUUID()}@example.test`;
     const password = "Browser audit password 123!";
     const created = await page.request.post("/api/v1/admin/users", {
@@ -61,7 +58,7 @@ test("browser navigation audit retains a lost receipt across reload and remains 
                 params: { actorId, source: "ui", q: "viewWorkspaces" },
             });
             expect(response.ok()).toBe(true);
-            const data = (await response.json()).data as Schemas["ReportAuditDTO"];
+            const data = (await response.json()) as Schemas["ReportAuditDTO"];
             return data.items.map(({ action, source, workspaceId }) => ({ action, source, workspaceId }));
         })
         .toEqual([{ action: "ui.200.viewWorkspaces", source: "ui", workspaceId: null }]);
@@ -82,7 +79,7 @@ test("browser navigation audit retains a lost receipt across reload and remains 
                 params: { actorId, source: "ui", q: "dismissSheet" },
             });
             expect(response.ok()).toBe(true);
-            const data = (await response.json()).data as Schemas["ReportAuditDTO"];
+            const data = (await response.json()) as Schemas["ReportAuditDTO"];
             return data.items.map(({ action, source, workspaceId }) => ({ action, source, workspaceId }));
         })
         .toEqual([{ action: "ui.200.dismissSheet", source: "ui", workspaceId: null }]);

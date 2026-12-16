@@ -19,7 +19,7 @@ test("adapter creation shows its returned version in the shared success dialog",
     await page.getByRole("button", { name: "Create adapter version" }).click();
     const response = await posted;
     expect(response.status()).toBe(201);
-    const versionId = (await response.json()).data.versionId;
+    const versionId = (await response.json()).versionId;
     expect(versionId).toMatch(/^[\da-f-]{36}$/);
     const result = page.getByRole("dialog", { name: "Operation succeeded" });
     await expect(result).toBeVisible();

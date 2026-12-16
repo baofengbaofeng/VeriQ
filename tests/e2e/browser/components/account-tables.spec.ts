@@ -1,4 +1,4 @@
-import { currentSession, identityFixture } from "../support/control-session";
+import { expectFailure, loginSession, currentSession, identityFixture } from "../support/control-session";
 /**
  * The admin page uses real accounts, sessions, and authorized workspace data to check page replacement,
  * filter-wide visible summaries, and empty-table layout, without forging server cursors.
@@ -113,8 +113,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await page.getByLabel("Password").fill(fixtureAdmin.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Personal information", exact: true })).toBeVisible();
-    const session = await currentSession(page.request);
-    const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const { headers } = await currentSession(page.request);
     const displayName = `Directory user ${randomUUID()}`;
     const email = `user-drawer-${randomUUID()}@example.test`;
     const duplicate = `duplicate-${randomUUID()}@example.test`;
@@ -150,8 +149,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     );
     await submit.click();
     const conflictResponse = await conflict;
-    expect(conflictResponse.status()).toBe(409);
-    expect((await conflictResponse.json()).code).toBe("CONFLICT");
+    await expectFailure(conflictResponse, 409, "STATE_CONFLICT");
     await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
@@ -295,14 +293,7 @@ test("account sessions can be searched, paginated and revoked individually", asy
     const other = await browser.newContext({ baseURL, userAgent });
     try {
         const setup = await other.request.get("/api/v1/setup");
-        const response = await other.request.post("/api/v1/login", {
-            headers: {
-                Origin: new URL(setup.url()).origin,
-                "User-Agent": userAgent,
-            },
-            data: fixtureAdmin,
-        });
-        expect(response.status()).toBe(200);
+        await loginSession(other.request, new URL(setup.url()).origin, fixtureAdmin);
         await page.goto("/account");
         const search = page.getByRole("searchbox", { name: "Search sessions" });
         const revoke = page.getByRole("button", { name: "Revoke all sessions and sign out" });
@@ -430,14 +421,14 @@ test("credential version dialogs match workspace dialog typography and spacing",
         data: { secretRef: "layout_example", allowedIdentityIds: ["reader"], value: { token: "synthetic-layout" } },
     });
     expect(response.status()).toBe(201);
-    const { versionId } = (await response.json()).data;
+    const { versionId } = await response.json();
     const longRef = `long_${"x".repeat(120)}`;
     const longVersion = await page.request.post(`/api/v1/workspaces/${workspaceId}/credentials`, {
         headers,
         data: { secretRef: longRef, allowedIdentityIds: ["reader"], value: { token: "synthetic-long-reference" } },
     });
     expect(longVersion.status()).toBe(201);
-    const longVersionId: string = (await longVersion.json()).data.versionId;
+    const longVersionId: string = (await longVersion.json()).versionId;
 
     const measure = (dialog: Locator) =>
         dialog.evaluate(async (element) => {
@@ -703,14 +694,14 @@ test("archived workspace shows authentication and credential versions read-only"
     };
     const adapter = await page.request.post(`${base}/auth-adapters`, { headers, data: { configuration } });
     expect(adapter.status()).toBe(201);
-    const adapterId: string = (await adapter.json()).data.versionId;
+    const adapterId: string = (await adapter.json()).versionId;
     const syntheticToken = "archive-table-synthetic-test-value";
     const credential = await page.request.post(`${base}/credentials`, {
         headers,
         data: { secretRef: "archived_example", allowedIdentityIds: ["reader"], value: { token: syntheticToken } },
     });
     expect(credential.status()).toBe(201);
-    const credentialId: string = (await credential.json()).data.versionId;
+    const credentialId: string = (await credential.json()).versionId;
 
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const outerTab = page.getByRole("tab", { name: "Authentication and credentials", exact: true });

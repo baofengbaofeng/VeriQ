@@ -97,10 +97,10 @@ test("create users with the selected platform role and reset the default on reop
         const response = await created;
         expect(response.status()).toBe(201);
         expect(response.request().postDataJSON().systemAdmin).toBe(administrator);
-        expect((await response.json()).data.systemAdmin).toBe(administrator);
+        expect((await response.json()).systemAdmin).toBe(administrator);
         await acknowledgeOperation(page, "User created");
         const directory = await page.request.get("/api/v1/admin/users", { params: { q: email, workspaceId } });
-        expect((await directory.json()).data.items).toEqual([
+        expect((await directory.json()).items).toEqual([
             expect.objectContaining({ email, systemAdmin: administrator, isMember: false }),
         ]);
     }

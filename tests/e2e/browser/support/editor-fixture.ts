@@ -1,10 +1,11 @@
-import { currentSession } from "./control-session";
+import { signInAdministrator } from "./install-console";
+import { createWorkspace, currentSession, type SessionHeaders } from "./control-session";
 import { resourcePageAt, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 /**
  * These test helpers prepare data through the real editor interface and control API, and start a separate
  * server-side compilation process to generate trusted receipts.
  */
-import { chooseWorkspace } from "./console-controls";
+import { chooseWorkspace, profileButton } from "./console-controls";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
@@ -29,10 +30,10 @@ function restoreConsoleDefaults(page: Page, origin: string) {
         const session = await page.request.get(origin + "/api/v1/me");
         if (session.status() === 401) return;
         expect(session.ok()).toBeTruthy();
-        const { csrfToken, user } = await currentSession(page.request, session);
+        const { headers, user } = await currentSession(page.request, session);
         if (user.email !== "browser-admin@example.com") return;
         const restored = await page.request.patch(endpoint, {
-            headers: { Origin: origin, "X-CSRF-Token": csrfToken },
+            headers,
             data,
         });
         expect(restored.status()).toBe(200);
@@ -72,20 +73,14 @@ const resourceEntry = {
 export type EditorScope = {
     workspaceId: string;
     key: string;
-    headers: Record<string, string>;
+    headers: SessionHeaders;
 };
 export async function editorScope(
     page: Page,
     key: string,
     entry: string | null = "/resources/datasets",
 ): Promise<EditorScope> {
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toBeVisible();
-    const session = await currentSession(page.request);
-    const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const { headers } = await signInAdministrator(page);
     // This administrator is reused across browser contexts, including retries after a worker was interrupted.
     // A new context alone cannot reset server-side preferences.
     if (
@@ -99,15 +94,10 @@ export async function editorScope(
         expect(reset.status()).toBe(200);
         if (!entry) {
             await page.reload();
-            await expect(page.locator("dl")).toBeVisible();
+            await expect(profileButton(page)).toBeVisible();
         }
     }
-    const response = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key, name: key, requestId: crypto.randomUUID() },
-    });
-    expect(response.status(), await response.text()).toBe(201);
-    const workspaceId = (await response.json()).workspaceId;
+    const { workspaceId } = await createWorkspace(page.request, headers, { key, name: key });
     if (entry) {
         await page.goto(entry);
         await chooseWorkspace(page, workspaceId);

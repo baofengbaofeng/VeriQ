@@ -13,14 +13,14 @@ test("a newly created workspace exposes an empty persisted AI history", async ({
         data: { email, role: "VIEWER" },
     });
     expect(invitation.status(), await invitation.text()).toBe(201);
-    const link = new URL((await invitation.json()).data.invitationUrl);
+    const link = new URL((await invitation.json()).invitationUrl);
     const token = new URLSearchParams(link.hash.slice(1)).get("token");
     const accepted = await page.request.post("/api/v1/auth/invitations/accept", {
         headers,
         data: { token, displayName: callerName, password: "Former QA password 123!" },
     });
     expect(accepted.ok(), await accepted.text()).toBe(true);
-    const callerId = (await accepted.json()).data.id;
+    const callerId = (await accepted.json()).id;
     const disabled = await page.request.patch(`/api/v1/admin/users/${callerId}`, {
         headers,
         data: { disabled: true },
@@ -45,7 +45,7 @@ test("a newly created workspace exposes an empty persisted AI history", async ({
         return url.pathname === `/api/v1/workspaces/${workspaceId}/members` && url.searchParams.get("q") === callerName;
     });
     await caller.fill(callerName);
-    const directory = (await (await members).json()).data.items;
+    const directory = (await (await members).json()).items;
     expect(directory).toEqual([expect.objectContaining({ userId: callerId, userDisabled: true })]);
     await page.getByRole("option", { name: new RegExp(`${callerName}.*Disabled`) }).click();
     await filter.getByRole("button", { name: /^Select start date/u }).click();
