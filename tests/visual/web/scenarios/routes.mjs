@@ -107,6 +107,9 @@ function controlResponse(path, current) {
     };
     if (path === `${base}/devices`) return { json: list(device) };
     if (path === `${base}/devices/${runtime.id}`) return { json: device };
+    if (path === `${base}/devices/${runtime.id}/browser`) return { json: { health: "UNKNOWN" } };
+    if (path === `${base}/devices/${runtime.id}/quota`)
+        return { json: { quota: device.quota, revision: device.revision } };
 }
 
 async function serve(route, dist, state) {
@@ -156,7 +159,9 @@ async function deviceJourney(page, profile, capture, state) {
     const button = (name) => page.getByRole("button", { name, exact: true });
     const modal = page.getByRole("dialog");
     await button("View device details").press("Enter");
-    await modal.waitFor();
+    await modal.getByRole("status").filter({ hasText: "UNKNOWN" }).waitFor();
+    assert(await modal.getByRole("checkbox", { name: "Enable headless browser" }).isDisabled());
+    await modal.getByRole("spinbutton", { name: /Concurrency quota/, disabled: false }).waitFor();
     await capture(page, profile, "device-detail", "Open QA Linux details with Enter");
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "hidden" });

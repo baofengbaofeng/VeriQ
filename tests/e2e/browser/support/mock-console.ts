@@ -41,6 +41,19 @@ export async function consoleFixture(target: Page | BrowserContext, language = "
         else if (path === "/account/preferences") data = { sorts: {} };
         else if (path === "/workspaces") data = pageData([selected]);
         else if (path === "/workspaces/" + workspace.id) data = selected;
+        else if (path === `/workspaces/${workspace.id}/agent/profile`)
+            data = {
+                revision: 0,
+                name: "VeriQ",
+                definition: "",
+                prompt: "",
+                autoAnalyze: false,
+                autoReport: true,
+                logs: false,
+                repositories: false,
+                database: false,
+                defaultSkills: [],
+            };
         else if (path.endsWith("/database-evidence")) data = { plans: [], items: [] };
         else if (path === "/notifications/stream") return route.fulfill({ contentType: "text/event-stream", body: "" });
         else if (path === "/notifications")

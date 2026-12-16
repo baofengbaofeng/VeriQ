@@ -98,6 +98,22 @@ export async function chooseLanguage(page: Page, language: "en" | "zh") {
     await page.getByRole("menuitemradio", { name: language === "zh" ? "中文" : "English", exact: true }).press("Enter");
 }
 
+/** Preview, generation and result actions reserve the widest translated label plus standard button padding. */
+export async function expectAiActionSize(action: Locator) {
+    await expect(action).toBeVisible();
+    await expect(action).toHaveCSS("padding-inline", "12px");
+    await expect(action).toHaveCSS("height", "36px");
+    const widest = await action
+        .locator(".vq-ai-action-label > span")
+        .evaluateAll((labels) => Math.max(...labels.map((label) => label.getBoundingClientRect().width)));
+    const size = await action.evaluate((button) => ({
+        inner: button.clientWidth,
+        content: button.scrollWidth,
+    }));
+    expect(size.inner).toBe(Math.round(widest + 2 * 12));
+    expect(size.content).toBeLessThanOrEqual(size.inner);
+}
+
 /**
  * Open either AI page through its sidebar group, even when the group has been collapsed.
  */

@@ -1,5 +1,6 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { test } from "../support/editor-fixture";
+import type { components } from "@veriq/contracts/openapi";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
@@ -356,16 +357,30 @@ test("diagnostic attempt tabs load independently of the report summary and reque
             json: {
                 environment: {},
                 display: {
+                    caseVersionId: "33333333-3333-4333-8333-333333333333",
                     title: selected === attemptId ? "First attempt" : "Retry attempt",
                     caseKey: "demo",
                     steps: [
                         {
                             id: "checkout",
-                            assertions: [],
-                            observers: [{ id: "checkout-request", method: "POST", path: "/checkout" }],
+                            sourceId: "checkout",
+                            sourcePath: "/steps/0",
+                            action: "CLICK",
+                            order: 1,
+                            assertions: [
+                                {
+                                    id: "result",
+                                    sourceId: "result",
+                                    sourcePath: "/steps/0/after/0",
+                                    type: "STATUS",
+                                    expectedSource,
+                                    severity: "BLOCK",
+                                },
+                            ],
+                            observers: [{ id: "checkout-request", kind: "REQUEST", method: "POST", path: "/checkout" }],
                         },
                     ],
-                },
+                } satisfies components["schemas"]["ReportCaseDisplayDTO"],
             },
         });
     });
@@ -510,6 +525,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(assertion.nth(9)).toHaveText("502");
         await expect(assertion.nth(10)).toHaveText("ASSERTION_FAILED");
         const observer = eventTable.locator("tbody tr").nth(1);
+        await expect(observer).toContainText("Main");
         await expect(observer).not.toContainText("/checkout");
         const requestHeading = eventTable.getByRole("columnheader", { name: "Request correlation", exact: true });
         const requestCell = observer.getByRole("cell").last();
@@ -914,7 +930,7 @@ test("execution attempts filter status before paging and open a specific attempt
         "Business: Failed",
         "Cleanup: Not required",
         "Evidence: Complete",
-        "Duration: 17000 ms",
+        "Time from activation to closure: 17000 ms",
     ]);
     const timeline = details.getByRole("table", { name: "Steps and assertions" });
     await expect(timeline.locator("tbody tr")).toHaveCount(2);

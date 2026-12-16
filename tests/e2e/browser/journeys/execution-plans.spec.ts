@@ -99,10 +99,12 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
     await page.setViewportSize({ width: 1280, height: 800 });
     await chooseLanguage(page, "en");
     await row.getByRole("button", { name: "Edit", exact: true }).click();
-    const { id, workspaceId, archived, suiteVersionNo, ...body } = plan;
+    // The read model also contains server-owned fields that are invalid on update.
+    const { id, revision } = plan;
+    const body = saveResponse.request().postDataJSON();
     const concurrent = await page.request.put(base + "/execution-plans/" + id, {
         headers: scope.headers,
-        data: { ...body, name: "Concurrent update" },
+        data: { ...body, revision, name: "Concurrent update" },
     });
     expect(concurrent.status()).toBe(200);
     await page.getByRole("textbox", { name: "Plan name", exact: true }).fill("Unsaved local update");

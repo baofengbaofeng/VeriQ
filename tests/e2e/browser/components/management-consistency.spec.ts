@@ -6,7 +6,7 @@ import { resizeDrawer } from "../support/resize-drawer";
  */
 import { expect, test } from "@playwright/test";
 import type { Runtime } from "../../../../apps/web/src/features/runtimes/adapters";
-import { editSource, openAiSection, searchAiReference } from "../support/console-controls";
+import { editSource, expectAiActionSize, openAiSection, searchAiReference } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 
 test("the console keeps its desktop layout and scrolls the page below the minimum width", async ({ page }) => {
@@ -1661,7 +1661,8 @@ for (const [language, theme] of [
         });
         const generateBounds = requirePresent(await generate.boundingBox());
         expect(generateBounds.width).toBeCloseTo(previewBounds.width, 0);
-        expect(generateBounds.width).toBeLessThan(240);
+        await expectAiActionSize(generate);
+        expect(generateBounds.width).toBeLessThan(promptBounds.width);
         await generate.click();
         const completed = page.getByRole("dialog", { name: zh ? "建议输出 · 已完成" : "Proposed output · Completed" });
         await expect(completed).toHaveClass(/\bvq-sheet\b/);

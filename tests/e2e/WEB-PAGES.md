@@ -2,21 +2,25 @@
 
 路由以 `apps/web/src/main.tsx`、`apps/web/src/app/ConsoleApp.tsx` 和各资源的路由定义为准。下表按当前目录列出页面用例和跨页验证，路径相对于 `tests/e2e/browser`。参数化资源详情单独计为页面。设置页签、右推窗、报告详情和 Agent 窗口归属其所在页面或跨页流程。
 
+需求文档页的用例关联覆盖 Markdown 原文行号、Excel 单元格和多附件编号。上传文件名包含另一个文件名与 `#` 的附件时，`journeys/rust-requirements.mjs` 对照导入响应、刷新后详情和关联预览中的行号与原文。`pages/requirements.spec.ts` 核对提交的行号及关联列表回显。
+
+执行计划的并发修改用例复用创建请求的可写字段并提交当前修订号，验证旧修订保存失败后草稿仍在。报告页核对步骤来源和从激活到关闭的耗时。AI 页与 `components/management-consistency.spec.ts` 共用按钮尺寸检查，覆盖无可用模型及审核上下文后的状态。
+
 用例详情还由 `journeys/case-publish.spec.ts` 跨页验证。更换命名数据集时暂停版本详情响应，确认不能提前保存，恢复后核对新版本和断言参数。
 
 | 页面或入口 | 页面与跨页用例 |
 | --- | --- |
-| `/setup` | `pages/setup.spec.ts` |
+| `/setup` | `pages/setup.spec.ts`、`journeys/00-auth.spec.ts` |
 | `/login` | `pages/login.spec.ts` |
 | `/reset` | `pages/password-reset.spec.ts` |
 | `/reset/confirm` | `pages/password-reset-confirmation.spec.ts` |
 | `/invitations/accept` | `pages/invitation-acceptance.spec.ts` |
-| `/account` | `pages/account.spec.ts`、`journeys/skill-workspace.spec.ts` |
-| `/workspaces` | `pages/workspace-settings.spec.ts`、`journeys/rust-environment.mjs`、`journeys/skill-workspace.spec.ts` |
+| `/account` | `pages/account.spec.ts`、`journeys/skill-workspace.spec.ts`、`journeys/test-agent-workflow.spec.ts` |
+| `/workspaces` | `pages/workspace-settings.spec.ts`、`journeys/rust-environment.mjs`、`journeys/skill-workspace.spec.ts`、`journeys/workspaces.spec.ts`、`journeys/rust-workspaces.mjs`、`journeys/rust-providers.mjs`、`journeys/rust-assistant.mjs` |
 | `/resources/element-catalogs` | `pages/element-catalogs.spec.ts` |
 | `/resources/element-catalogs/:catalogId` | `pages/element-catalog-details.spec.ts`、`journeys/rust-resources.mjs` |
-| `/resources/datasets` | `pages/datasets.spec.ts` |
-| `/resources/datasets/:datasetId` | `pages/dataset-details.spec.ts` |
+| `/resources/datasets` | `pages/datasets.spec.ts`、`journeys/rust-copies.mjs` |
+| `/resources/datasets/:datasetId` | `pages/dataset-details.spec.ts`、`journeys/rust-http-preview.mjs`、`journeys/rust-tables.mjs` |
 | `/resources/fixtures` | `pages/fixtures.spec.ts` |
 | `/resources/fixtures/:resourceId` | `pages/fixture-details.spec.ts` |
 | `/resources/assertion` | `pages/assertions.spec.ts` |
@@ -29,20 +33,20 @@
 | `/resources/cases/:resourceId` | `pages/case-details.spec.ts` |
 | `/resources/suites` | `pages/suites.spec.ts` |
 | `/resources/suites/:resourceId` | `pages/suite-details.spec.ts` |
-| `/resources/requirements` | `pages/requirements.spec.ts`、`journeys/rust-requirements.mjs` |
+| `/resources/requirements` | `pages/requirements.spec.ts`、`journeys/rust-requirements.mjs`、`journeys/agent-domain-entry.spec.ts` |
 | `/quality/dashboard` | `pages/quality-dashboard.spec.ts` |
-| `/quality/manual-tests` | `pages/manual-tests.spec.ts` |
-| `/quality/test-defects` | `pages/test-defects.spec.ts` |
-| `/execution-plans` | `pages/execution-plans.spec.ts`、`journeys/conversational-agent.spec.ts` |
-| `/runtimes` | `pages/execution-devices.spec.ts` |
-| `/reports` | `pages/reports.spec.ts`、`journeys/reports.spec.ts`（跨页工作区链接、拒绝后的空选中状态与禁止回退请求） |
+| `/quality/manual-tests` | `pages/manual-tests.spec.ts`、`journeys/rust-manual.mjs` |
+| `/quality/test-defects` | `pages/test-defects.spec.ts`、`journeys/rust-defects.mjs` |
+| `/execution-plans` | `pages/execution-plans.spec.ts`、`journeys/conversational-agent.spec.ts`、`journeys/execution-plans.spec.ts`、`journeys/agent-ci-form.spec.ts`、`journeys/rust-plans.mjs` |
+| `/runtimes` | `pages/execution-devices.spec.ts`、`journeys/bundles.spec.ts` |
+| `/reports` | `pages/reports.spec.ts`、`journeys/reports.spec.ts`（跨页工作区链接、拒绝后的空选中状态与禁止回退请求）、`journeys/trace-viewer.spec.ts`、`journeys/rust-reports.mjs`、`journeys/rust-database-evidence.mjs`、`journeys/rust-live-dataset.mjs` |
 | `/reports/audit` | `pages/workspace-audit.spec.ts` |
-| `/ai/generation-analysis` | `pages/ai-generation-analysis.spec.ts` |
+| `/ai/generation-analysis` | `pages/ai-generation-analysis.spec.ts`、`journeys/rust-generation.mjs` |
 | `/ai/history` | `pages/ai-history.spec.ts` |
-| `/admin/users` | `pages/admin-users.spec.ts` |
+| `/admin/users` | `pages/admin-users.spec.ts`、`pages/table-sorting.spec.ts` |
 | `/admin/audit` | `pages/system-audit.spec.ts` |
 | `/notifications` | `pages/notifications.spec.ts` |
-| `/integrations/mcp/review` | `pages/mcp-review.spec.ts` |
+| `/integrations/mcp/review` | `pages/mcp-review.spec.ts`、`journeys/rust-mcp.mjs` |
 | `/component-preview` | `pages/component-preview.spec.ts` |
 | `/`、未注册路径 | `pages/routing.spec.ts` |
 
