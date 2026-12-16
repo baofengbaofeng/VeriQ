@@ -48,11 +48,22 @@ async function* events(res) {
 }
 assert.equal((await open(a, "0", randomUUID())).status, 403);
 assert.equal((await open(b, "-1")).status, 422);
+async function disconnects() {
+    const response = await fetch(a + "/metrics", { headers: { authorization: "Bearer " + session.token } });
+    assert.equal(response.status, 200);
+    return Number((await response.text()).match(/^veriq_sse_disconnects_total (\d+)$/m)[1]);
+}
+const before = await disconnects();
 const first = events(await open(a));
 const { value: checkpoint } = await first.next();
 const { value: inFlight } = await first.next();
 assert.ok(BigInt(inFlight.id) > BigInt(checkpoint.id));
 await first.return();
+const until = Date.now() + 10000;
+while ((await disconnects()) === before) {
+    assert.ok(Date.now() < until, "SSE disconnect was not observed on the serving node");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+}
 const resumed = events(await open(b, checkpoint.id));
 assert.deepEqual((await resumed.next()).value, inFlight);
 await post("logout", {}, session.token);

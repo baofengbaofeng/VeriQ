@@ -438,6 +438,18 @@ while ((await details()).capacity === "HELD") {
 const quarantined = await details();
 assert.equal(quarantined.capacity, "QUARANTINED");
 assert.equal(quarantined.proof, null);
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const scrape = await fetch(a + "/metrics", { headers: { authorization: "Bearer " + token } });
+assert.equal(scrape.status, 200);
+const measurements = Object.fromEntries(
+    (await scrape.text())
+        .trim()
+        .split("\n")
+        .map((line) => line.split(" ")),
+);
+for (const metric of ["quarantine_age_seconds", "claim_seconds_count", "claim_seconds_sum", "claim_empty_total"]) {
+    assert.ok(+measurements["veriq_" + metric] > 0, metric);
+}
 await call(a, root + "attempts/" + sibling.attemptId + "/retry", token, { fencingToken: sibling.fencingToken }, 409);
 await call(b, verify, token, { ...review, confirmedStopped: false }, 422);
 assert.equal((await details()).capacity, "QUARANTINED");

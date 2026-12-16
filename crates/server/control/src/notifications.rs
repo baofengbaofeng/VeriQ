@@ -343,6 +343,7 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     let headers = r.headers.clone();
     let app = r.app.clone();
     let events = async_stream::stream! {
+    let stream_lifetime=crate::traffic::Stream::open();
        let request=Request{employee:None,app:&app,headers:&headers,rid:"notifications",query:"",method:"POST",body:b"{}"};
        let mut previous=String::new();
        let mut current=first;
@@ -356,6 +357,7 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
            if owner!=uid{break;}
            current=next;
        }
+    stream_lifetime.finish();
     };
     Ok(Sse::new(events)
         .keep_alive(KeepAlive::default())

@@ -503,6 +503,7 @@ pub(super) async fn stream(r: &Request<'_>, wid: &str, rid: &str) -> Result<Resp
         rid.to_owned(),
     );
     let stream = async_stream::stream! {
+    let stream_lifetime=crate::traffic::Stream::open();
         let mut current=first;
         let mut previous=input.cursor.unwrap_or_default();
         loop{
@@ -533,6 +534,7 @@ pub(super) async fn stream(r: &Request<'_>, wid: &str, rid: &str) -> Result<Resp
                 }
             }
         }
+    stream_lifetime.finish();
     };
     Ok(Sse::new(stream)
         .keep_alive(KeepAlive::default())

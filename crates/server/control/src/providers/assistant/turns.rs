@@ -235,6 +235,7 @@ async fn respond(start: Value, job: Option<Pending>, stream: bool) -> Result<Res
         }));
     }
     let events = async_stream::stream! {
+    let stream_lifetime=crate::traffic::Stream::open();
     yield Ok::<_,std::convert::Infallible>(Event::default().event("start").data(start.to_string()));
     let result=match job{Some(job)=>job.await.unwrap_or(Err(BUSY)),None=>Ok(start)};
     match result{
@@ -253,6 +254,7 @@ async fn respond(start: Value, job: Option<Pending>, stream: bool) -> Result<Res
     }
     Err(e)=>yield Ok(Event::default().event("error").data(json!({"code":e.1}).to_string()))
     }
+    stream_lifetime.finish();
     };
     Ok(Sse::new(events)
         .keep_alive(KeepAlive::default())

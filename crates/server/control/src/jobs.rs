@@ -244,6 +244,7 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     auth::access(&mut tx, uid, &wid).await?;
     tx.commit().await?;
     let stream = async_stream::stream! {
+    let stream_lifetime=crate::traffic::Stream::open();
     loop{
     let mut request=Request{employee:None,app:&app,headers:&headers,rid:"stream",query:"",method:"GET",body:&[]};
     let result:Result<Vec<MySqlRow>>=async{
@@ -263,6 +264,7 @@ pub(super) async fn stream(r: &Request<'_>) -> Result<Response> {
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
     }
+    stream_lifetime.finish();
     };
     Ok(Sse::new(stream)
         .keep_alive(KeepAlive::default())

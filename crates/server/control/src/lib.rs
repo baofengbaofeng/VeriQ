@@ -40,6 +40,7 @@ mod service_accounts;
 mod setup;
 mod storage;
 mod tables;
+mod traffic;
 mod uploads;
 use axum::{
     Json, Router,
@@ -408,6 +409,7 @@ async fn http(
  h.insert("x-cspanid",ctx.span_id().parse().unwrap());
  h.insert("x-trace-id",ctx.trace_id().parse().unwrap());
  h.insert("cache-control","no-store".parse().unwrap());
+ if parts==["runtime","claims"] {traffic::claim(res.status().as_u16(),start.elapsed());}
  if let Some(exporter)=&app.exporter { exporter.record(&ctx,label,res.status().as_u16(),start.elapsed()); }
  tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label,errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
  res

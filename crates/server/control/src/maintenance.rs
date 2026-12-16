@@ -281,9 +281,11 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     tx.commit().await?;
     let source: String = row.get("source");
     let editor: bool = row.try_get("editor")?;
+    let started = std::time::Instant::now();
     let output = compile(&source, editor)
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
+    tracing::info!(target:"veriq",source="compiler",event="compile.finished",proc_time=started.elapsed().as_secs_f64(),editor);
     if editor {
         return resources::compiler::finish(app, &row, next, output).await;
     }
@@ -504,6 +506,7 @@ pub(super) async fn metrics(
     employees::admin(db, uid).await?;
     let (sources, readers) = veriq_assets::source_pool_occupancy();
     let mut output = pools.metrics();
+    output.push_str(&traffic::metrics());
     if let Some(exporter) = exporter {
         output.push_str(&format!(
             "veriq_otlp_lost_spans_total {}\n",
@@ -554,6 +557,14 @@ pub(super) async fn metrics(
         (
             "quarantined",
             "SELECT COUNT(*) FROM attempts WHERE capacity='QUARANTINED'",
+        ),
+        (
+            // A reservation changes state once on entry to quarantine. Attempt
+            // edits and operator inspection must not reset this clock.
+            "quarantine_age_seconds",
+            "SELECT CAST(COALESCE(TIMESTAMPDIFF(SECOND,MIN(r.updated_at),UTC_TIMESTAMP(6)),0) AS SIGNED)
+             FROM attempts a JOIN capacity_reservations r ON r.attempt_id=a.id
+             WHERE a.capacity='QUARANTINED' AND r.state='QUARANTINED'",
         ),
         (
             "frozen_pools",
