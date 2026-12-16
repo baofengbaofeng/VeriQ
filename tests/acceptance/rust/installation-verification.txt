@@ -1,15 +1,15 @@
 Verified veriq-cli-0.1.0-linux-x64.tar.gz with 272 files
 Activated cli 0.1.0
-Verified veriq-server-0.1.0-linux-x64.tar.gz with 2418 files
+Verified veriq-server-0.1.0-linux-x64.tar.gz with 2421 files
 Activated server 0.1.0
-Verified veriq-runtime-0.1.0-linux-x64.tar.gz with 1766 files
+Verified veriq-runtime-0.1.0-linux-x64.tar.gz with 1796 files
 Activated runtime 0.1.0
 veriq 0.1.0
 Removed verified releases. External state retained.
 Removed verified releases. External state retained.
 Removed verified releases. External state retained.
 PASS signed server installation, live upgrade guard, IPC and preserved operator data
-Verified veriq-desktop-0.1.0-linux-x64.tar.gz with 2633 files
+Verified veriq-desktop-0.1.0-linux-x64.tar.gz with 2641 files
 Activated desktop 0.1.0
 Removed verified releases. External state retained.
 PASS signed desktop installation, X11 window and preserved operator data

@@ -1,5 +1,5 @@
 Candidate records checked with four signed archives
-81d566ffa18199cb2af699a1f13e3f8216f803457ca39246096fd2d263b5528d  veriq-cli-0.1.0-linux-x64.tar.gz
-0a9bc1a7e798a189b9255a0134a37ed92655abc61132067cf24600fb1139f3ee  veriq-desktop-0.1.0-linux-x64.tar.gz
-fb407d30b2d94bc951a2477ee4f25d76dac59dae27e74ea01c1958869af0cee7  veriq-runtime-0.1.0-linux-x64.tar.gz
-d492f27e809af631ccd4e83f2b4bf416b3795f612458c0a60c8080a4b54052a0  veriq-server-0.1.0-linux-x64.tar.gz
+12fcc4abc3d99d7a972fe49e72a9e4d4c16c6e798706324d1cf90875abffa7d5  veriq-cli-0.1.0-linux-x64.tar.gz
+e6e22aa06565d85c9a1c6ff3e17997e40106f2127aaef6bc4fa2a4f801facc0d  veriq-desktop-0.1.0-linux-x64.tar.gz
+911d3d03b778e15bb0be9ebaf79334d9c1407e97b885e181fa50846fa9dd0c97  veriq-runtime-0.1.0-linux-x64.tar.gz
+bd8f0d815838dc272c6ef35eed09c57c3134b5f24e5ecaf085c0ff10b31a8255  veriq-server-0.1.0-linux-x64.tar.gz
