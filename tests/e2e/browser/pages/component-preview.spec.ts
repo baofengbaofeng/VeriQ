@@ -535,6 +535,13 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(loading.getByRole("status")).toHaveAccessibleName("Loading…");
     await expect(loading.getByRole("status")).toHaveText("");
     await expect(loading.getByRole("status").locator("svg")).toBeVisible();
+    const spinnerBox = requirePresent(await loading.getByRole("status").locator("svg").boundingBox());
+    const cellBox = requirePresent(await loading.getByRole("cell").boundingBox());
+    expect(spinnerBox.x + spinnerBox.width / 2).toBeCloseTo(cellBox.x + cellBox.width / 2, 0);
+    expect(spinnerBox.y + spinnerBox.height / 2).toBeCloseTo(cellBox.y + cellBox.height / 2, 0);
+    for (const table of [loading, empty, tables.getByRole("table", { name: "With rows", exact: true })]) {
+        await expect(table.getByRole("columnheader", { name: "Status" })).toHaveCSS("text-align", "center");
+    }
     await expect(loading.getByRole("columnheader", { name: "ID" })).toBeVisible();
     await expect(empty.getByRole("status")).toHaveText("No data");
     await expect(tables.getByRole("table", { name: "With rows", exact: true }).getByRole("row")).toHaveCount(4);

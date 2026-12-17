@@ -258,7 +258,11 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                             <thead>
                                 <tr>
                                     {columns.map(({ label }) => (
-                                        <th key={label} scope="col">
+                                        <th
+                                            key={label}
+                                            scope="col"
+                                            className={label === tx("Status") ? "vq-table-center" : undefined}
+                                        >
                                             {label}
                                         </th>
                                     ))}

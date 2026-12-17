@@ -689,6 +689,26 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "Choose HTTP_BEARER for bearer tokens, HTTP_SESSION for a login API, or BROWSER_SSO for browser sign-in.",
     ],
     "Submission mode": ["提交方式", "Submission mode"],
+    "Submission mode hint": [
+        "登录页直接提交表单时选原生表单，由 JavaScript 发起登录请求时选脚本提交。",
+        "Choose Native form for a standard form submission or Script submission if JavaScript sends the login request.",
+    ],
+    "Username locator hint": [
+        "优先用账号框的字段标签。没有标签时，选元素 ID 或占位符。",
+        "Use the username field’s label if available. Otherwise choose its element ID or placeholder.",
+    ],
+    "Password locator hint": [
+        "优先用密码框的字段标签。没有标签时，选元素 ID 或占位符。",
+        "Use the password field’s label if available. Otherwise choose its element ID or placeholder.",
+    ],
+    "Submit locator hint": [
+        "优先用登录按钮的名称。控件不是按钮时，选元素 ID 或可见文本。",
+        "Use the login button’s name. For other controls, choose an element ID or visible text.",
+    ],
+    "Challenge locator hint": [
+        "选择识别验证码等额外验证控件的方式。下方所有定位值都使用这一方式。",
+        "Choose how to detect challenges such as a verification code field. The same method applies to every value below.",
+    ],
     "Native form": ["原生表单", "Native form"],
     "Script submission": ["脚本提交", "Script submission"],
     "Field label": ["字段标签", "Field label"],

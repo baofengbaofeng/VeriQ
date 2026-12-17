@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import type { ReactNode } from "react";
+import { useState, type PointerEvent, type ReactNode } from "react";
 import "./top-popover.css";
 
 /** The portal keeps the full text outside clipped table cells. Keyboard users can open it with Enter or Space. */
@@ -16,12 +16,28 @@ export function TopPopover({
     disabled?: boolean;
     className?: string;
 }) {
+    // Only track the pointer over the trigger. The panel stays still while the user reads or scrolls it.
+    const [anchor, setAnchor] = useState<Popover.Positioner.Props["anchor"]>();
+    function trackPointer(event: PointerEvent<HTMLButtonElement>) {
+        if (event.pointerType === "touch") {
+            setAnchor(undefined);
+            return;
+        }
+        const point = new DOMRect(event.clientX, event.clientY, 0, 0);
+        setAnchor({ contextElement: event.currentTarget, getBoundingClientRect: () => point });
+    }
+
     return (
         <Popover.Root>
             <Popover.Trigger
                 type="button"
                 disabled={disabled}
                 className={className}
+                onPointerEnter={trackPointer}
+                onPointerMove={trackPointer}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") setAnchor(undefined);
+                }}
                 openOnHover
                 delay={180}
                 closeDelay={180}
@@ -31,11 +47,13 @@ export function TopPopover({
             <Popover.Portal>
                 <Popover.Positioner
                     className="vq-popover-position"
+                    anchor={anchor}
+                    positionMethod="fixed"
                     side="top"
                     sideOffset={8}
                     arrowPadding={8}
                     collisionPadding={12}
-                    collisionAvoidance={{ side: "none", align: "shift" }}
+                    collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
                 >
                     <Popover.Popup className="vq-top-popover">
                         <Popover.Arrow className="vq-popover-arrow" />

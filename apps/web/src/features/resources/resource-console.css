@@ -19,16 +19,15 @@
 .vq-resources[data-console]
     .vq-resource-table-scroll
     :is(
+        [data-column-id="catalogElementCount"],
+        [data-column-id="catalogReferenceCount"],
+        [data-column-id="datasetSize"],
         [data-column-id="draftStepCount"],
         [data-column-id="caseLatestVersion"],
         [data-column-id="suiteDraftCaseCount"],
         [data-column-id="hasUnpublishedChanges"],
         [data-column-id="suiteLatestVersion"]
     ) {
-    text-align: center;
-}
-
-.vq-resource-table-scroll table[data-vq-table] > tbody > tr > td.vq-suite-impact-version {
     text-align: center;
 }
 

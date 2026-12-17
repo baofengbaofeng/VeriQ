@@ -173,7 +173,11 @@ export function ServiceAccounts({
     const accountColumns = [
         { label: tx("Service account name"), value: (row: S["ServiceAccountDTO"]) => row.name },
         ...(executionOnly ? [] : addedColumns),
-        { label: tx("Status"), value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled") },
+        {
+            label: tx("Status"),
+            className: "vq-table-center",
+            value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled"),
+        },
     ];
     // Search and download share the token metadata projection already displayed by the UI; the secret delivered
     // once at issuance never enters the table data.

@@ -1,6 +1,6 @@
 import { AgentError } from "./feedback";
 import { useAgentWorkspaceReadAccess } from "./sessions/workspace-read-access";
-import { useMemo, useState, useCallback } from "react";
+import { useId, useMemo, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox } from "@veriq/ui";
 import { Button, Field } from "../../components";
@@ -89,6 +89,7 @@ function AuthorizedPreferences({
     const w = workspace.id,
         adapter = useMemo(() => new CloudAgentAdapter(w), [w]),
         providers = useMemo(() => new CloudAiAdapter(w), [w]);
+    const permissionId = useId();
     const { settings, key } = useAgentSettings(workspace, owner, adapter, signal, denied);
     const [draft, setDraft] = useState<Profile>(),
         profile = useProfile(w, owner),
@@ -160,33 +161,57 @@ function AuthorizedPreferences({
                         </Field>
                         {(
                             [
-                                ["autoReport", "自动生成报告", "Generate reports automatically"],
+                                [
+                                    "autoReport",
+                                    "自动生成报告",
+                                    "Generate reports automatically",
+                                    "执行结束且结果可用后，自动生成该次执行的报告。",
+                                    "Generate a run report when the run ends and its results are available.",
+                                ],
                                 [
                                     "autoAnalyze",
                                     "失败时自动分析（需要可用模型，可能产生费用）",
                                     "Analyze failures automatically (model charges may apply)",
+                                    "需同时开启自动生成报告。执行失败、出错或结果不稳定时，尝试分析原因。",
+                                    "Requires automatic reports. Request an analysis for failed, errored or unstable runs.",
                                 ],
-                                ["logs", "允许向模型提供关联日志", "Allow correlated logs in model context"],
+                                [
+                                    "logs",
+                                    "允许向模型提供关联日志",
+                                    "Allow correlated logs in model context",
+                                    "仅在允许模型查看非敏感任务的相关日志片段时开启。",
+                                    "Enable only if the model may read log excerpts from non-sensitive runs.",
+                                ],
                                 [
                                     "repositories",
                                     "允许向模型提供源码与知识库片段",
                                     "Allow repository excerpts in model context",
+                                    "分析需要参考仓库内容时开启。请先确认相关片段可发送给模型。",
+                                    "Enable if analysis requires repository context and the excerpts may be sent to the model.",
                                 ],
                                 [
                                     "database",
                                     "允许向模型提供非敏感任务的数据库验证结论",
                                     "Allow database verdicts for non-sensitive runs",
+                                    "需要模型结合数据库校验的通过或失败结果分析问题时开启。",
+                                    "Enable to include pass or fail results from database checks in the analysis.",
                                 ],
                             ] as const
-                        ).map(([k, zh, en]) => (
-                            <label key={k} className="vq-skills-line">
-                                <Checkbox
-                                    checked={p[k]}
-                                    disabled={!can}
-                                    onChange={() => setDraft({ ...p, [k]: !p[k] })}
-                                />
-                                {t(zh, en)}
-                            </label>
+                        ).map(([k, zh, en, hintZh, hintEn]) => (
+                            <div className="vq-ai-enabled-field" key={k}>
+                                <label className="vq-skills-line">
+                                    <Checkbox
+                                        aria-describedby={permissionId + k}
+                                        checked={p[k]}
+                                        disabled={!can}
+                                        onChange={() => setDraft({ ...p, [k]: !p[k] })}
+                                    />
+                                    {t(zh, en)}
+                                </label>
+                                <span id={permissionId + k} className="vq-field-hint">
+                                    {t(hintZh, hintEn)}
+                                </span>
+                            </div>
                         ))}
                     </section>
                     {can && (

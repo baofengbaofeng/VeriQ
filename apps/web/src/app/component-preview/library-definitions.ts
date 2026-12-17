@@ -355,17 +355,17 @@ export const libraryNotes = {
     },
     "VQ-C084": {
         zh: [
-            "在触发器上方展示全文，消息中的 Markdown 渲染后显示。",
-            "悬停、点击或按回车打开，按 Esc 关闭。长文可在气泡内滚动。",
+            "在鼠标上方展示全文，消息中的 Markdown 渲染后显示。",
+            "悬停时跟随鼠标，移入气泡后位置固定，长文可滚动。也可点击或按回车打开，按 Esc 关闭。",
             "TailAdmin · 默认气泡面板，跟随明暗主题。",
-            "标题栏显示通知类型，正文独立滚动。两者左对齐，箭头指向触发器。",
+            "通知类型与正文左对齐。箭头指向鼠标，键盘打开时指向触发器。上方空间不足时在下方显示。",
             "默认可操作，禁用后无法更改。",
         ],
         en: [
-            "Show full content above the trigger. Render Markdown in messages.",
-            "Hover, click or press Enter to open. Scroll inside for long text. Escape closes the popover.",
+            "Show full content above the pointer. Render Markdown in messages.",
+            "Follow the pointer on hover. Hold the panel still while reading or scrolling inside it. Click or press Enter to open and Escape to close.",
             "TailAdmin · Default popover in light and dark themes.",
-            "Use the notification type as the header. Left-align the header and scrollable body. Point the arrow at the trigger.",
+            "Left-align the notification type and body. Point the arrow at the pointer or, for keyboard users, the trigger. Open below if space above is limited.",
             "Interactive by default. Disabled prevents changes.",
         ],
     },

@@ -413,7 +413,7 @@ export function SuitePlanImpact({
                     <thead>
                         <tr>
                             <th scope="col">{tx("Plan name")}</th>
-                            <th scope="col" className="vq-table-compact">
+                            <th scope="col" className="vq-table-center vq-table-compact">
                                 {tx("Suite version")}
                             </th>
                             <th scope="col">{tx("Environment version")}</th>
@@ -436,7 +436,7 @@ export function SuitePlanImpact({
                         {rows.map((plan) => (
                             <tr key={plan.id}>
                                 <td>{plan.name}</td>
-                                <td className="vq-suite-impact-version">
+                                <td>
                                     {plan.suiteVersionNo ? (
                                         <Tooltip focusable content={plan.suiteVersionId}>
                                             <span>v{plan.suiteVersionNo}</span>

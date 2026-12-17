@@ -60,15 +60,30 @@
     gap: 8px;
     text-align: center;
     overflow-wrap: anywhere;
-    border: 1px dashed var(--vq-profile-border);
+    border: 1px dashed #d0d5dd;
     border-radius: 12px;
-    padding: 32px;
+    padding: 40px;
     background: var(--vq-canvas);
+    color: #344054;
+    font-size: 14px;
+    line-height: 20px;
     cursor: pointer;
+}
+.vq-skill-drop > strong + span {
+    max-width: min(100%, 290px);
+}
+[data-theme="dark"] .vq-skill-drop {
+    color: #98a2b3;
+    border-color: #344054;
 }
 .vq-skill-drop:is(:hover, :focus-visible, [data-active]) {
     border-color: #465fff;
+}
+.vq-skill-drop[data-active] {
     background: var(--vq-brand-soft);
+}
+.vq-skill-drop:focus-visible {
+    outline: 2px solid rgb(70 95 255 / 20%);
 }
 .vq-skill-upload-icon {
     display: grid;
@@ -77,13 +92,21 @@
     height: 68px;
     border-radius: 50%;
     background: var(--vq-border);
+    color: var(--vq-profile-body);
     margin-block-end: 8px;
 }
 .vq-skill-drop strong {
+    color: #1d2939;
+    font-size: 20px;
+    line-height: 28px;
     font-weight: 600;
     max-width: 100%;
 }
+[data-theme="dark"] .vq-skill-drop strong {
+    color: rgb(255 255 255 / 90%);
+}
 .vq-skill-drop u {
-    color: var(--vq-brand-dark);
+    color: #465fff;
+    font-weight: 500;
     margin-block-start: 8px;
 }

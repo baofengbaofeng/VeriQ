@@ -345,7 +345,13 @@ test("report shortcut keeps PNG in the draft until removed for a text-only model
 test("report shortcut waits for model configuration before staging evidence", async ({ page }) => {
     const { agent, downloads, screenshotName, draft } = await openReportAnalysis(page);
     const panel = page.getByRole("dialog", { name: "Agent", exact: true });
-    await expect(panel.getByRole("button", { name: "No AI Provider configured" })).toBeVisible();
+    const configure = panel.getByRole("button", { name: "No AI Provider configured" });
+    await expect(configure).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const promptBox = await configure.boundingBox();
+    const bodyBox = await panel.locator(".vq-agent-unconfigured").boundingBox();
+    if (!promptBox || !bodyBox) throw new Error("Missing Agent setup prompt");
+    expect(promptBox.x + promptBox.width / 2).toBeCloseTo(bodyBox.x + bodyBox.width / 2, 0);
+    expect(promptBox.y + promptBox.height / 2).toBeCloseTo(bodyBox.y + bodyBox.height / 2, 0);
     await expect(panel.getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
     for (const name of ["Session history", "Add attachments", "Send", "New conversation"]) {
         await expect(panel.getByRole("button", { name, exact: true })).toHaveCount(0);

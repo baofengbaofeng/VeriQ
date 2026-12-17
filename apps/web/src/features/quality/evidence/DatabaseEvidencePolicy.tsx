@@ -116,7 +116,11 @@ function PolicyTable({
                     <thead>
                         <tr>
                             {columns.map((column) => (
-                                <th key={column} scope="col">
+                                <th
+                                    key={column}
+                                    scope="col"
+                                    className={column === "Verification rules" ? "vq-table-center" : undefined}
+                                >
                                     {tx(column)}
                                 </th>
                             ))}

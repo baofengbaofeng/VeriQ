@@ -22,7 +22,6 @@
     overflow: hidden;
     background: var(--vq-surface);
     color: var(--vq-profile-body);
-    font-weight: 500;
     line-height: 16px;
 }
 
@@ -267,7 +266,6 @@
     border-radius: 6px;
     color: var(--vq-profile-body);
     font: inherit;
-    font-weight: 500;
     line-height: 18px;
     cursor: pointer;
     overflow-wrap: anywhere;

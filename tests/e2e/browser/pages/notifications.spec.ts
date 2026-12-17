@@ -234,13 +234,36 @@ test("the account item opens the notification list directly and restores focus o
     await expect(summary).toHaveText(englishSummary);
     await expect(summary.locator("[title]")).toHaveCount(0);
     await expect(summary.getByRole("button")).toHaveAccessibleName(englishSummary);
-    await summary.hover();
+    const trigger = summary.getByRole("button");
+    const bounds = await trigger.boundingBox();
+    if (!bounds) throw new Error("Missing message trigger");
     const popover = page.locator(".vq-top-popover");
+    const checkAnchor = async (x: number, y: number) => {
+        await expect
+            .poll(async () => {
+                const arrow = await popover.locator(".vq-popover-arrow").boundingBox();
+                const panel = await popover.boundingBox();
+                if (!arrow || !panel) return false;
+                return Math.abs(arrow.x + arrow.width / 2 - x) <= 1 && Math.abs(panel.y + panel.height + 8 - y) <= 1;
+            })
+            .toBe(true);
+    };
+    for (const fraction of [0.25, 0.75]) {
+        const x = Math.round(bounds.x + bounds.width * fraction);
+        const y = Math.round(bounds.y + bounds.height * fraction);
+        await page.mouse.move(x, y);
+        await checkAnchor(x, y);
+    }
     await expect(popover.getByRole("heading")).toHaveText("Plan run finished");
     await expect(popover.locator(".vq-popover-scroll")).toHaveText(englishSummary);
     await expect(popover.locator(".vq-popover-header")).toHaveCSS("padding", "12px 20px");
     await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("padding", "20px");
     await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+    await trigger.press("Enter");
+    await checkAnchor(bounds.x + bounds.width / 2, bounds.y);
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
     await expect(summary).toHaveText(englishSummary);
     await expect(summary).toHaveCSS("text-overflow", "ellipsis");
     await expect(page.getByRole("tooltip")).toHaveCount(0);

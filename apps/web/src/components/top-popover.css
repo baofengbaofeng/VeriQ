@@ -60,6 +60,15 @@
     background: inherit;
     clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
+.vq-popover-arrow[data-side="bottom"] {
+    top: -6px;
+    bottom: auto;
+    background: oklch(96.7% 0.003 264.542);
+    clip-path: polygon(0 100%, 50% 0, 100% 100%);
+}
+[data-theme="dark"] .vq-popover-arrow[data-side="bottom"] {
+    background: oklch(27.8% 0.033 256.848);
+}
 [data-theme="dark"] .vq-top-popover {
     background: #1e2635;
 }

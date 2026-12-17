@@ -265,7 +265,11 @@ export function OperationAudit({
                         <thead>
                             <tr>
                                 {auditColumns.map((caption) => (
-                                    <th key={caption} scope="col">
+                                    <th
+                                        key={caption}
+                                        scope="col"
+                                        className={caption === "Outcome" ? "vq-table-center" : undefined}
+                                    >
                                         {caption === "Audit time" ? (
                                             <Tooltip content={timeZone}>
                                                 <span>{tx(caption)}</span>

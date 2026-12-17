@@ -665,7 +665,7 @@ function IdentityForms({
             name={name}
             control={auth.control}
             render={({ field }) => (
-                <Field label={tx(label)} htmlFor={authTypeId + name} required>
+                <Field label={tx(label)} htmlFor={authTypeId + name} hint={tx(`${label} hint`)} required>
                     <Select
                         id={authTypeId + name}
                         value={field.value ?? ""}

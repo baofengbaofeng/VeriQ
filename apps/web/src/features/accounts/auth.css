@@ -60,9 +60,11 @@
     align-items: center;
     justify-content: center;
     margin: 0;
-    height: 56px;
-    min-width: 56px;
-    padding-inline: 16px;
+    --vq-control-height: 56px;
+    --vq-current-control-inline-padding: 16px;
+    height: var(--vq-control-height);
+    min-width: var(--vq-control-height);
+    padding-inline: var(--vq-current-control-inline-padding);
     border-radius: 100px;
     background: #465fff;
     color: white;

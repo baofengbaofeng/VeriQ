@@ -553,7 +553,6 @@ textarea,
 }
 .vq-select-trigger[data-appearance="default-dropdown"] {
     border-radius: 10px;
-    font-weight: 500;
     line-height: 20px;
 }
 .vq-select-trigger[data-appearance="default-dropdown"] .vq-select-icon {
@@ -883,7 +882,6 @@ tbody tr:hover td {
     border-radius: 10px;
     background: var(--vq-surface);
     color: var(--vq-secondary);
-    font-weight: 500;
 }
 .vq-filter-button:hover,
 .vq-filter-button[data-state="open"] {
@@ -912,13 +910,11 @@ tbody tr:hover td {
     gap: 12px;
     border-radius: 8px;
     color: var(--vq-secondary);
-    font-weight: 500;
     cursor: pointer;
     outline: none;
 }
 .vq-select-content[data-appearance="default-dropdown"] .vq-select-item {
     border-radius: 8px;
-    font-weight: 500;
     color: var(--vq-secondary);
 }
 .vq-dropdown-separator {
@@ -990,7 +986,6 @@ tbody tr:hover td {
     font-weight: 500;
 }
 .vq-workspace-form input:where(:not(.vq-choice)) {
-    font-weight: 500;
     border-radius: 8px;
 }
 /*

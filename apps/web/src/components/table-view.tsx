@@ -158,7 +158,7 @@ export function Table({
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ["data-vq-number", "data-column-id"],
+            attributeFilter: ["class", "data-slot", "data-vq-number", "data-column-id"],
         });
         return () => observer.disconnect();
     }, []);

@@ -33,6 +33,10 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     }
     const theme = page.getByRole("button", { name: "Dark mode" });
     await expect(theme).toHaveCSS("width", "56px");
+    const language = page.getByRole("button", { name: "English", exact: true });
+    await expect(language).toHaveCSS("height", "56px");
+    expect((await language.boundingBox())?.y).toBe((await theme.boundingBox())?.y);
+    await expect(tagline).toHaveCSS("font-size", "16px");
     await theme.click();
     await expect(logo).toHaveAttribute("src", /logo-dark/);
     await theme.click();

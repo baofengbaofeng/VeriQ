@@ -182,6 +182,11 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     await attempts.getByRole("button", { name: "Next", exact: true }).click();
     const recoveredRow = attempts.getByRole("row").filter({ hasText: "Retry recovery" });
     await expect(recoveredRow).toContainText("Execution failed");
+    await expect(attempts.getByRole("columnheader", { name: "Diagnostics", exact: true })).toHaveCSS(
+        "text-align",
+        "center",
+    );
+    await expect(recoveredRow.locator(".report-attempt-diagnostics")).toHaveCSS("justify-content", "center");
     const filter = attempts.getByRole("button", { name: "Filter", exact: true });
     await filter.click();
     await page.getByRole("menuitem", { name: "Diagnostic type", exact: true }).press("ArrowRight");
@@ -483,6 +488,13 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(start.nth(5)).toBeEmpty();
         await expect(start.nth(11)).toBeEmpty();
         const assertion = eventTable.locator("tbody tr").nth(2).getByRole("cell");
+        for (const [index, name] of [
+            [5, "Duration"],
+            [6, "Severity"],
+        ] as const) {
+            await expect(eventTable.getByRole("columnheader", { name })).toHaveCSS("text-align", "center");
+            await expect(assertion.nth(index)).toHaveCSS("text-align", "center");
+        }
         await expect(assertion.nth(5)).toHaveText("45 ms");
         const duration = assertion.nth(5).locator(".report-duration-pill");
         await expect(duration.locator("span")).toHaveText(["45", "ms"]);

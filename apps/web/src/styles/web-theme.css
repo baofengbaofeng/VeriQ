@@ -517,7 +517,7 @@
     justify-content: space-between;
     border: 1px solid var(--vq-border);
     box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
-    font-weight: 500;
+    font-weight: 400;
 }
 .vq-workspace-picker span,
 .vq-workspace-option-name {

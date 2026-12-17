@@ -246,6 +246,12 @@ for (const language of ["en", "zh"] as const) {
         const dotBox = await account.locator(".vq-notification-dot").boundingBox();
         const triggerBox = await account.boundingBox();
         if (!dotBox || !triggerBox) throw new Error("Missing account unread indicator");
+        const avatarBox = await account.locator(".vq-avatar").boundingBox();
+        if (!avatarBox) throw new Error("Missing account avatar");
+        expect(dotBox.x).toBeLessThan(avatarBox.x + avatarBox.width);
+        expect(dotBox.x + dotBox.width).toBeGreaterThan(avatarBox.x + avatarBox.width);
+        expect(dotBox.y).toBeLessThan(avatarBox.y);
+        expect(dotBox.y + dotBox.height).toBeGreaterThan(avatarBox.y);
         expect(dotBox.x).toBeGreaterThanOrEqual(triggerBox.x);
         expect(dotBox.y).toBeGreaterThanOrEqual(triggerBox.y);
         expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(triggerBox.x + triggerBox.width);
@@ -467,10 +473,15 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await expect(page.getByRole("table", { name: "Provider", exact: true })).toBeVisible();
     await expect(page.getByLabel("Write-only API key")).toHaveCount(0);
     const trigger = page.getByRole("button", { name: "New provider", exact: true });
+    await expect(trigger.locator("svg")).toHaveCSS("width", "16px");
+    await expect(trigger.locator("svg")).toHaveCSS("height", "16px");
     await trigger.click();
     const form = page.getByRole("dialog", { name: "New provider", exact: true });
     await expect(form).toBeFocused();
-    await form.getByRole("textbox", { name: "Name", exact: true }).fill("Example model");
+    const providerName = form.getByRole("textbox", { name: "Name", exact: true });
+    const titleBox = requirePresent(await form.getByRole("heading", { name: "New provider" }).boundingBox());
+    expect(requirePresent(await providerName.boundingBox()).x).toBeCloseTo(titleBox.x, 0);
+    await providerName.fill("Example model");
     await form.getByRole("textbox", { name: "Model", exact: true }).fill("example-model");
     await form.getByLabel("Write-only API key").fill("keep-on-failure");
     await form.getByRole("button", { name: "Save provider", exact: true }).click();
@@ -898,7 +909,9 @@ test("administrator audit keeps the table during loading and clears backend filt
         "Outcome",
         "Time",
     ]);
-    await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
+    const outcomeHeader = table.getByRole("columnheader", { name: "Outcome", exact: true });
+    await expect(outcomeHeader).toHaveCSS("text-align", "center");
+    await expect(table.getByRole("cell", { name: "Succeeded" })).toHaveCSS("text-align", "center");
     const chart = page.getByRole("region", { name: "Audit activity", exact: true });
     const area = chart.locator(".recharts-area-area");
     await expect(area).toBeVisible();
@@ -1092,6 +1105,7 @@ test("administrator audit keeps the table during loading and clears backend filt
         release();
     }
     await expect(table.getByRole("cell", { name: "No data" })).toBeVisible();
+    await expect(outcomeHeader).toHaveCSS("text-align", "center");
     await expect(chart).toBeVisible();
     await expect(area).toBeAttached();
     await expect(area).not.toHaveAttribute("d", filteredArea);
@@ -1205,6 +1219,65 @@ test("catalog creation marks custom format errors in the original hints", async 
 });
 
 for (const locale of ["en", "zh"]) {
+    test(`every visible adapter and credential control has localized guidance below it (${locale})`, async ({
+        page,
+    }) => {
+        const en = locale === "en";
+        await consoleFixture(page, locale);
+        await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`);
+        const form = page.locator(".vq-identity-form:visible");
+        const choices = form.getByRole("combobox");
+        const choose = async (index: number, name: string) => {
+            await choices.nth(index).click();
+            const option = page.getByRole("option", { name, exact: true });
+            await expect(option).toHaveCSS("font-weight", "400");
+            await option.click();
+        };
+        const checkControls = async (expected: number) => {
+            const inputs = form.locator("input:not([type=hidden]):visible, textarea:visible, [role=combobox]:visible");
+            await expect(inputs).toHaveCount(expected);
+            const missing = await inputs.evaluateAll(
+                (nodes, english) =>
+                    nodes.flatMap((node) => {
+                        const hint = node.closest(".vq-field")?.querySelector<HTMLElement>(".vq-field-hint");
+                        const text = hint?.innerText.trim();
+                        const ids = node.getAttribute("aria-describedby")?.split(/\s+/);
+                        if (
+                            hint &&
+                            text &&
+                            ids?.includes(hint.id) &&
+                            hint.offsetHeight &&
+                            (english ? /[a-z]/i.test(text) && !text.endsWith(" hint") : /[一-龥]/.test(text)) &&
+                            hint.getBoundingClientRect().top >= node.getBoundingClientRect().bottom - 1 &&
+                            getComputedStyle(node).fontWeight === "400"
+                        )
+                            return [];
+                        return [node.getAttribute("name") || node.id];
+                    }),
+                en,
+            );
+            expect(missing).toEqual([]);
+            await expect(page.locator(".vq-data-table-toolbar .vq-field-hint")).toHaveCount(0);
+        };
+        await checkControls(3);
+        await choose(0, "HTTP_SESSION");
+        await checkControls(4);
+        await choose(0, "BROWSER_SSO");
+        await checkControls(19);
+        await choose(1, en ? "Script submission" : "脚本提交");
+        await choose(2, en ? "Element ID" : "元素 ID");
+        await choose(3, en ? "Placeholder" : "占位符");
+        await choose(4, en ? "Visible text" : "可见文本");
+        await choose(5, en ? "Field label" : "字段标签");
+        await checkControls(19);
+        await page.getByRole("tab", { name: en ? "Credential versions" : "凭证固定版本", exact: true }).click();
+        await checkControls(5);
+        await choose(1, "HTTP_SESSION");
+        await checkControls(6);
+        await choose(0, en ? "New version" : "新版本");
+        await checkControls(6);
+    });
+
     test(`credential fields show localized inline validation (${locale})`, async ({ page }) => {
         const en = locale === "en";
         await consoleFixture(page, locale);
@@ -2448,7 +2521,16 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
     await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: pageData([model]) }));
     await page.goto("/workspaces?tab=agent-settings");
     const settings = page.getByRole("tabpanel", { name: "Agent settings" });
-    await settings.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
+    await expect(settings.getByRole("textbox", { name: "Agent name" })).toHaveCount(0);
+    const controls = settings.locator(".vq-ai-request-group").nth(1).locator("textarea, input[type=checkbox]");
+    await expect(controls).toHaveCount(7);
+    for (const control of await controls.all()) {
+        await expect(control).toHaveAccessibleDescription(/\S+/);
+    }
+    const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
+    await expect(provider).toHaveAccessibleDescription(/\S+/);
+    await expect(provider).toHaveCSS("font-weight", "400");
+    await provider.click();
     await page.getByRole("option", { name: "Example model · model", exact: true }).click();
     await settings.getByRole("button", { name: "Save model settings", exact: true }).click();
     const result = page.locator(".vq-operation-result");

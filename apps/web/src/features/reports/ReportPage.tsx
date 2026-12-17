@@ -1372,7 +1372,11 @@ function ReportAttempts({
                                 </th>
                                 <th scope="col">{t("environment")}</th>
                                 <th scope="col">{label}</th>
-                                {workspaceId && <th scope="col">{t("diagnostics.column")}</th>}
+                                {workspaceId && (
+                                    <th scope="col" className="vq-table-center">
+                                        {t("diagnostics.column")}
+                                    </th>
+                                )}
                                 {hasActions && <TableActionHeader />}
                             </tr>
                         </thead>

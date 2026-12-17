@@ -182,7 +182,9 @@ export function DiagnosticAttemptEvents({
                                 local.header(
                                     column,
                                     t(column),
-                                    column === "duration" ? "report-event-duration" : "vq-table-compact",
+                                    column === "duration"
+                                        ? "vq-table-center report-event-duration"
+                                        : "vq-table-center vq-table-compact",
                                 )
                             ) : (
                                 <th key={column} scope="col">

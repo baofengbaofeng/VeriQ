@@ -176,7 +176,13 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                                     <th
                                         key={column}
                                         scope="col"
-                                        className={column === "Total steps" ? "vq-manual-step-count" : undefined}
+                                        className={
+                                            column === "Total steps"
+                                                ? "vq-manual-step-count"
+                                                : column === "Status"
+                                                  ? "vq-table-center"
+                                                  : undefined
+                                        }
                                     >
                                         {tx(column)}
                                     </th>

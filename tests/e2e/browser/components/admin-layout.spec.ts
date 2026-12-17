@@ -638,7 +638,7 @@ test("Workspace create fields keep their default fill for pointer and keyboard f
                 }
                 await expect(field).toBeFocused();
                 await expect(label).toHaveCSS("font-weight", "550");
-                await expect(field).toHaveCSS("font-weight", "500");
+                await expect(field).toHaveCSS("font-weight", "400");
                 await expect(field).toHaveCSS("border", resting.border);
                 await expect(field).toHaveCSS("outline-style", "none");
                 await expect(field).toHaveCSS("box-shadow", "none");

@@ -33,6 +33,15 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     await page.getByRole("tab", { name: "My skills" }).click();
     await page.getByRole("button", { name: "Upload skill" }).click();
     const dialog = page.getByRole("dialog", { name: "Upload skill" });
+    const dropzone = dialog.getByRole("button", { name: "Browse file" });
+    await expect(dropzone).toHaveCSS("border-style", "dashed");
+    await expect(dropzone.locator("strong")).toHaveCSS("font-size", "20px");
+    const nameBox = await dialog.locator('[name="name"]').boundingBox();
+    const codeBox = await dialog.locator('[name="code"]').boundingBox();
+    expect(nameBox?.y).toEqual(codeBox?.y);
+    for (const field of ["name", "code", "description"]) {
+        await expect(dialog.locator(`[name="${field}"]`)).toHaveAccessibleDescription(/\S+/);
+    }
     await dialog.locator('[name="name"]').fill(copy.name);
     await dialog.locator('[name="code"]').fill(code.toLowerCase());
     await expect(dialog.locator('[name="code"]')).toHaveValue(code);

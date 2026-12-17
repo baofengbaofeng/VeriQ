@@ -64,6 +64,10 @@
     gap: 6px;
 }
 
+.report-attempt-diagnostics {
+    justify-content: center;
+}
+
 .report-attempt-capsules .report-attempt-capsule {
     --vq-control-height: max-content;
     --vq-current-control-inline-padding: 0px;
