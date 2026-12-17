@@ -16,6 +16,7 @@ import { TableResetButton } from "../../components/TableFilters";
 import { AuditFilterDialog, auditSources, auditOutcomes, emptyAuditFilters } from "./AuditFilterDialog";
 import { auditMessages } from "./audit-messages";
 import { auditPeriodRange } from "./audit-period";
+import { canExportWorkspaceTable } from "../workspaces/workspace-access";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import "./operation-audit.css";
@@ -42,9 +43,12 @@ function operationLabel(action: string) {
     return tx(Object.hasOwn(auditMessages, key) ? key : "Other operation");
 }
 
+function auditLabel(name: string | null | undefined, identifier: string | null) {
+    return name || (identifier && auditUuid.test(identifier) ? tx("Audit name unavailable") : identifier);
+}
 function AuditIdentifierCell({ name, identifier }: { name?: string | null; identifier: string | null }) {
     const uuid = identifier && auditUuid.test(identifier) ? identifier : null;
-    const label = name || (uuid ? tx("Audit name unavailable") : identifier);
+    const label = auditLabel(name, identifier);
     return (
         <td data-vq-identifier={(!name && !uuid && !!identifier) || undefined}>
             {uuid ? (
@@ -72,7 +76,7 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
             );
         return (
             <Panel title={tx("Operation audit")} hideTitle>
-                <OperationAudit key={user.id} identity={user.id} />
+                <OperationAudit key={user.id} identity={user.id} exportAllowed={user.systemAdmin} />
             </Panel>
         );
     }
@@ -85,6 +89,7 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
                     identity={user.id}
                     workspaceId={workspace.id}
                     workspaceName={workspace.name}
+                    exportAllowed={canExportWorkspaceTable(workspace)}
                     signal={signal}
                 />
             )}
@@ -98,11 +103,13 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
  */
 export function OperationAudit({
     identity,
+    exportAllowed = false,
     workspaceId,
     workspaceName,
     signal,
 }: {
     identity: string;
+    exportAllowed?: boolean;
     workspaceId?: string;
     workspaceName?: string;
     signal?: AbortSignal;
@@ -231,6 +238,16 @@ export function OperationAudit({
                 label={title}
                 view={{ ...query.view, rows, filteredCount: shown?.total }}
                 busy={loading || query.isFetching}
+                exportAllowed={query.isSuccess && exportAllowed}
+                exportColumns={[
+                    { label: tx("Audit workspace"), value: (row) => auditLabel(row.workspaceName, row.workspaceId) },
+                    { label: tx("Audit operation"), value: (row) => operationLabel(row.action) },
+                    { label: tx("Audit actor"), value: (row) => auditLabel(row.actorName, row.actorId) },
+                    { label: tx("Audit target"), value: (row) => auditLabel(row.targetLabel, row.targetId) },
+                    { label: tx("Source"), value: (row) => display(auditSources, row.source) },
+                    { label: tx("Outcome"), value: (row) => display(auditOutcomes, row.outcome) },
+                    { label: tx("Audit time"), value: (row) => displayedTime(row.createdAt) },
+                ]}
                 searchLabel={tx("Search audit operations")}
                 beforeDownload={
                     <>

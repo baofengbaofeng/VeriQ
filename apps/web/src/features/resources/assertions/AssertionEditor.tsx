@@ -296,9 +296,10 @@ export function AssertionFields({
     const boolean = ["visible", "enabled", "checked", "attached", "editable", "exists"].includes(operator);
     return (
         <>
-            <Field name={`${path}.id`} label={tx("断言 ID / Assertion ID")} />
+            <Field name={`${path}.id`} label={tx("断言 ID / Assertion ID")} hint={tx("Assertion identifier hint")} />
             <ResourceSelectField
                 label={tx("断言类型 / Assertion type")}
+                hint={tx("Assertion type hint")}
                 required
                 value={type}
                 onValueChange={(selection) => {
@@ -324,6 +325,7 @@ export function AssertionFields({
             <Field
                 name={`${path}.severity`}
                 label={tx("严重性 / Severity")}
+                hint={tx("Assertion severity hint")}
                 options={["BLOCK", "CONTINUE_FAIL", "WARN"]}
             />
             <Field
@@ -331,7 +333,13 @@ export function AssertionFields({
                 label={tx("预期依据 / Expected source")}
                 hint={tx("Describe where the expected result comes from.")}
             />
-            <Field name={`${path}.timeoutMs`} label={tx("超时 ms / Timeout")} number optional />
+            <Field
+                name={`${path}.timeoutMs`}
+                label={tx("超时 ms / Timeout")}
+                hint={tx("Assertion timeout hint")}
+                number
+                optional
+            />
             {type === "template" ? (
                 <>
                     <VersionField
@@ -346,6 +354,7 @@ export function AssertionFields({
                 <>
                     <ResourceSelectField
                         label={tx("运算符 / Operator")}
+                        hint={tx("Assertion operator hint")}
                         required={"operator" in a}
                         value={operator}
                         onValueChange={(selection) => {
@@ -441,6 +450,7 @@ export function AssertionFields({
                     {type !== "responseSchema" && (
                         <ResourceSelectField
                             label={tx("预期值方式 / Expected value mode")}
+                            hint={tx("Assertion expected mode hint")}
                             required
                             value={"datasetExpected" in a ? "dataset" : "literal"}
                             onValueChange={(selection) => {
@@ -473,11 +483,25 @@ export function AssertionFields({
                             scope={scope}
                         />
                     ) : boolean ? (
-                        <Field name={`${path}.expected`} label={tx("预期 / Expected")} check />
+                        <Field
+                            name={`${path}.expected`}
+                            label={tx("预期 / Expected")}
+                            hint={tx("Expected flag hint")}
+                            check
+                        />
                     ) : number ? (
-                        <Field name={`${path}.expected`} label={tx("预期 / Expected")} number />
+                        <Field
+                            name={`${path}.expected`}
+                            label={tx("预期 / Expected")}
+                            hint={tx("Assertion expected hint")}
+                            number
+                        />
                     ) : ["ui", "url", "request"].includes(type) ? (
-                        <Field name={`${path}.expected`} label={tx("预期 / Expected")} />
+                        <Field
+                            name={`${path}.expected`}
+                            label={tx("预期 / Expected")}
+                            hint={tx("Assertion expected hint")}
+                        />
                     ) : (
                         <JsonField
                             name={`${path}.expected`}

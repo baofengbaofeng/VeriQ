@@ -757,7 +757,7 @@ function IdentityForms({
                 prefix={tabPrefix}
                 activate={setTab}
                 label={tx("Authentication and credentials sections")}
-                variant="default"
+                variant="line"
             />
             <SettingsPanel tab="adapters" prefix={tabPrefix} selected={tab}>
                 <Section title={tx(identityTabs[0].label)}>

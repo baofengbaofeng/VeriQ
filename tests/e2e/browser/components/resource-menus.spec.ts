@@ -664,7 +664,7 @@ test("seven resource menus expose creation only on demand and submit their own k
     for (const [index, menu] of menus.entries()) {
         if (index !== 0) await sidebar.getByRole("link", { name: menu.link, exact: true }).click();
         await expect(page).toHaveURL(`/resources/${menu.path}`);
-        await expect(page.getByText("No resources in this Workspace", { exact: true })).toBeVisible();
+        await expect(page.getByText("No data", { exact: true })).toBeVisible();
         await expect(form).toHaveCount(0);
         await expect(page.getByRole("button", { name: "New resource", exact: true })).toHaveCount(0);
         const start = page.getByRole("button", { name: menu.create, exact: true });

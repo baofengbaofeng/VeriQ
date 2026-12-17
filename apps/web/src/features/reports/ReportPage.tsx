@@ -303,8 +303,7 @@ function RunHistory({
     const cloud = adapter.cloudWorkspaceId;
     const zh = useAppLocale().language === "zh";
     const [chosen, choose] = useState<string[]>([]);
-    const [archived, archive] = useState("");
-    const query = { ...reportFilterQuery(filters), ...(archived ? { archived: archived === "true" } : {}) };
+    const query = reportFilterQuery(filters);
     const runs = useCollectionPage({
         sorting: {
             table: "runs",
@@ -317,7 +316,6 @@ function RunHistory({
     });
     const runView = { ...runs.view, rows: runs.isError ? [] : (runs.data?.items ?? []) };
     const reset = () => {
-        archive("");
         choose([]);
         setFilters(emptyReportFilters);
         runView.setSearch("");
@@ -342,34 +340,22 @@ function RunHistory({
                 busy={runs.isFetching || runs.isError}
                 beforeDownload={
                     <>
-                        {cloud && (
-                            <select
-                                aria-label={zh ? "归档状态" : "Archive status"}
-                                value={archived}
-                                onChange={(e) => {
-                                    archive(e.target.value);
-                                    choose([]);
-                                    runView.setSearch("");
-                                }}
-                            >
-                                <option value="">{zh ? "全部任务" : "All runs"}</option>
-                                <option value="true">{zh ? "已归档" : "Archived"}</option>
-                                <option value="false">{zh ? "未归档" : "Unarchived"}</option>
-                            </select>
-                        )}
-                        {manage && cloud && (
-                            <ArchiveButton
-                                ids={chosen}
-                                workspace={cloud}
-                                done={() => {
-                                    choose([]);
-                                    void runs.refetch();
-                                }}
-                            />
-                        )}
-                        {filterable && <FilterDialogButton onClick={() => setFilterOpen(true)} />}
+                        {(filterable || cloud) && <FilterDialogButton onClick={() => setFilterOpen(true)} />}
                         <TableResetButton onReset={reset} />
                     </>
+                }
+                actions={
+                    manage &&
+                    cloud && (
+                        <ArchiveButton
+                            ids={chosen}
+                            workspace={cloud}
+                            done={() => {
+                                choose([]);
+                                void runs.refetch();
+                            }}
+                        />
+                    )
                 }
                 exportAllowed={allowTableExport}
                 exportColumns={[
@@ -474,9 +460,11 @@ function RunHistory({
             </DataTable>
             {filterOpen && (
                 <ReportFilterDialog
+                    includeArchive={!!cloud}
                     value={filters}
                     onClose={() => setFilterOpen(false)}
                     onApply={(next) => {
+                        choose([]);
                         setFilters(next);
                         runView.setPage(1);
                         setFilterOpen(false);

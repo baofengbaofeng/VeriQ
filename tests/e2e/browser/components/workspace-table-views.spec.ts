@@ -190,5 +190,5 @@ test("Run history search retains the real empty result and clears on Workspace c
     await expect(page.getByText("No data", { exact: true })).toBeVisible();
     await chooseWorkspace(page, otherId);
     await expect(search).toHaveValue("");
-    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
+    await expect(page.getByText("No data", { exact: true })).toBeVisible();
 });

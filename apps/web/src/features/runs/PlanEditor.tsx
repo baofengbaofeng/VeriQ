@@ -295,6 +295,11 @@ export function PlanEditor({
                 />
             </Field>
             <div className="vq-plan-spaced-field">
+                {!validBrowsers && (
+                    <p role="alert">
+                        {tx("Select Chromium to replace the incompatible browser selection.")} {browsers.join(", ")}
+                    </p>
+                )}
                 <Field
                     label={tx("浏览器 / Browsers")}
                     hint={tx("Execution plans require Chromium.")}
@@ -302,11 +307,6 @@ export function PlanEditor({
                     invalid={planErrors.browsers}
                     required
                 >
-                    {!validBrowsers && (
-                        <p role="alert">
-                            {tx("Select Chromium to replace the incompatible browser selection.")} {browsers.join(", ")}
-                        </p>
-                    )}
                     <FilterMultiSelect
                         id="plan-browsers"
                         label={tx("浏览器 / Browsers")}

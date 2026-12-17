@@ -404,7 +404,7 @@ function ElementFields({ path }: { path: string }) {
     const textLocator = by === "text" || by === "label" || by === "placeholder";
     return (
         <>
-            <Field name={`${path}.key`} label={tx("元素 Key / Element key")} />
+            <Field name={`${path}.key`} label={tx("元素 Key / Element key")} hint={tx("Element key guidance")} />
             <Field
                 name={`${path}.scope`}
                 label={tx("父作用域 Key / Parent scope")}
@@ -419,6 +419,7 @@ function ElementFields({ path }: { path: string }) {
             />
             <ResourceSelectField
                 label={tx("定位方式 / Locator")}
+                hint={tx("Locator method guidance")}
                 required
                 value={by}
                 onValueChange={(selection) =>
@@ -446,7 +447,12 @@ function ElementFields({ path }: { path: string }) {
                         value={locator.role}
                         onValueChange={(role) => set(`${path}.locator.role`, role)}
                     />
-                    <Field name={`${path}.locator.name`} label={tx("可访问名称 / Accessible name")} optional />
+                    <Field
+                        name={`${path}.locator.name`}
+                        label={tx("可访问名称 / Accessible name")}
+                        hint={tx("Accessible name guidance")}
+                        optional
+                    />
                     <Field
                         name={`${path}.locator.exact`}
                         label={tx("精确匹配 / Exact")}
@@ -472,10 +478,18 @@ function ElementFields({ path }: { path: string }) {
                                         ? "XPath"
                                         : "VeriQ-ID"
                         }
-                        hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : undefined}
+                        hint={
+                            by === "css" || by === "xpath" ? tx("Catalog selector hint") : tx("Locator value guidance")
+                        }
                     />
                     {textLocator && (
-                        <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check defaultChecked />
+                        <Field
+                            name={`${path}.locator.exact`}
+                            label={tx("精确匹配 / Exact")}
+                            check
+                            defaultChecked
+                            hint={tx("Locator exact guidance")}
+                        />
                     )}
                 </>
             )}

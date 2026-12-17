@@ -234,7 +234,7 @@ function RoleEditor({
                     prefix={tabPrefix}
                     activate={setRole}
                     label={tx("Role")}
-                    variant="default"
+                    variant="line"
                 />
                 {roles.map((id) => (
                     <SettingsPanel key={id} tab={id} prefix={tabPrefix} selected={role}>

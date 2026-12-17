@@ -20,12 +20,12 @@ import { Auth } from "../../accounts/auth-context";
 import { useWorkspace } from "../../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../../workspaces/WorkspaceDirectory";
 import type { Workspace } from "../../workspaces/adapters";
-import { hasWorkspacePermission } from "../../workspaces/workspace-access";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { FilterDialogButton } from "../../../components/FilterDialogButton";
 import { ManualAssignmentDialog } from "./ManualAssignmentDialog";
 import { ManualStateBadge, ManualTestDetail } from "./ManualTestDetail";
 import { ManualFilterDialog, emptyManualFilters } from "./ManualFilterDialog";
-import { manualTestId, manualTestsApi, type ManualTest } from "./manual-api";
+import { manualStates, manualTestId, manualTestsApi, type ManualTest } from "./manual-api";
 import "./manual-tests.css";
 
 export function ManualTestsPage() {
@@ -45,11 +45,14 @@ export function ManualTestsPage() {
     );
 }
 
+function linkedName(id?: string, label?: string) {
+    return id ? label || tx("Linked name unavailable") : "";
+}
 function LinkedLabel({ id, label }: { id?: string; label?: string }) {
     if (!id) return null;
     return (
         <Tooltip focusable content={id} disableHoverableContent>
-            <span>{label || tx("Linked name unavailable")}</span>
+            <span>{linkedName(id, label)}</span>
         </Tooltip>
     );
 }
@@ -146,6 +149,22 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                 searchLabel={tx("Search manual tests")}
                 view={{ ...list.view, rows, filteredCount: listData?.total }}
                 busy={list.isFetching}
+                exportAllowed={list.isSuccess && canExportWorkspaceTable(workspace)}
+                exportColumns={[
+                    { label: tx("Manual test title"), value: (row) => row.title },
+                    {
+                        label: tx("Requirement revision"),
+                        value: (row) => linkedName(row.documentId, row.documentLabel),
+                    },
+                    {
+                        label: tx("Published case version"),
+                        value: (row) => linkedName(row.caseVersionId, row.caseVersionLabel),
+                    },
+                    { label: tx("Total steps"), value: (row) => row.stepCount },
+                    { label: tx("Manual test assignee"), value: (row) => linkedName(row.assigneeId, row.assigneeName) },
+                    { label: tx("Status"), value: (row) => tx(manualStates[row.state][0]) },
+                    { label: tx("Assigned at"), value: (row) => timestamp(row.createdAt) },
+                ]}
                 beforeDownload={
                     <>
                         <FilterDialogButton onClick={() => setFilterOpen(true)} />

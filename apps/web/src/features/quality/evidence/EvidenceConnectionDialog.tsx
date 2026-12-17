@@ -358,15 +358,21 @@ function ConnectionForm({
                 )}
             </fieldset>
             <div className="vq-evidence-form-footer">
-                <label className="vq-evidence-checkbox" htmlFor={enabledId}>
-                    <Checkbox
-                        id={enabledId}
-                        name="enabled"
-                        disabled={busy}
-                        defaultChecked={connection?.enabled ?? true}
-                    />
-                    {tx("Enable connection")}
-                </label>
+                <div className="vq-field">
+                    <label className="vq-evidence-checkbox" htmlFor={enabledId}>
+                        <Checkbox
+                            id={enabledId}
+                            aria-describedby={enabledId + "-hint"}
+                            name="enabled"
+                            disabled={busy}
+                            defaultChecked={connection?.enabled ?? true}
+                        />
+                        {tx("Enable connection")}
+                    </label>
+                    <small id={enabledId + "-hint"} className="vq-field-hint">
+                        {tx("Enable connection hint")}
+                    </small>
+                </div>
                 <div className="vq-workspace-form-actions">
                     <Dialog.Close asChild>
                         <Button tone="secondary" disabled={busy}>

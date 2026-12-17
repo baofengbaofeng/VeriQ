@@ -357,7 +357,7 @@ test("registered device table keeps its columns and resets the backend query", a
     } finally {
         gate.resolve();
     }
-    await expect(table.getByText("No matching devices")).toBeVisible();
+    await expect(table.getByText("No data")).toBeVisible();
     expect(requests.at(-1)?.get("q")).toBe("missing");
     expect(await rowHeight()).toBe(loadedHeight);
     await page.getByRole("button", { name: "All", exact: true }).click();
@@ -467,16 +467,26 @@ test("reports reset search and outcome through the backend", async ({ page }) =>
     await search.fill("missing");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Filter reports" });
+    await dialog.getByRole("combobox", { name: "Archive status" }).click();
+    await page.getByRole("option", { name: "Unarchived", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Outcome" }).click();
     await dialog.getByRole("option", { name: "Passed", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Outcome" }).press("Escape");
     await dialog.getByRole("button", { name: "Apply filters" }).click();
     await expect
-        .poll(() => requests.some((params) => params.get("outcomes") === "PASSED" && params.get("q") === "missing"))
+        .poll(() =>
+            requests.some(
+                (params) =>
+                    params.get("archived") === "false" &&
+                    params.get("outcomes") === "PASSED" &&
+                    params.get("q") === "missing",
+            ),
+        )
         .toBe(true);
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
-    await expect(page.getByRole("table", { name: "Run history" }).getByText("No runs in this Workspace")).toBeVisible();
+    await expect.poll(() => requests.at(-1)?.has("archived")).toBe(false);
+    await expect(page.getByRole("table", { name: "Run history" }).getByText("No data")).toBeVisible();
 });
 
 test("token issuance blocks closing while pending and delivers the secret once after acknowledgment", async ({

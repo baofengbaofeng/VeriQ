@@ -146,6 +146,43 @@ for (const language of ["en", "zh"] as const) {
                 name: draftFieldLabels[kind][language === "en" ? 0 : 1],
                 exact: true,
             });
+            const zh = language === "zh";
+            if (kind === "ASSERTION") {
+                const labels = zh
+                    ? ["断言 ID", "断言类型", "严重性", "超时 ms", "运算符", "预期值方式"]
+                    : ["Assertion ID", "Assertion type", "Severity", "Timeout", "Operator", "Expected value mode"];
+                for (const [index, name] of labels.entries())
+                    await expect(
+                        scope.getByRole(index === 0 ? "textbox" : index === 3 ? "spinbutton" : "combobox", {
+                            name,
+                            exact: true,
+                        }),
+                    ).toHaveAccessibleDescription(/\S/);
+            }
+            if (kind === "FIXTURE") {
+                for (const section of zh ? ["输入 Schema", "输出 Schema"] : ["Input schema", "Output schema"]) {
+                    const add = scope.getByRole("table", { name: section, exact: true }).locator("tfoot");
+                    for (const role of ["textbox", "checkbox", "combobox"] as const)
+                        await expect(add.getByRole(role)).toHaveAccessibleDescription(/\S/);
+                }
+            }
+            if (kind === "ENVIRONMENT") {
+                await expect(
+                    scope.getByLabel(zh ? "应用构建 SHA" : "Build SHA", { exact: true }),
+                ).toHaveAccessibleDescription(/Git/);
+                await expect(
+                    scope.getByLabel(zh ? "允许来源 1" : "Allowed origins 1", { exact: true }),
+                ).toHaveAccessibleDescription(/https:/);
+            }
+            if (kind === "FLOW") {
+                const critical = scope.getByRole("checkbox", { name: zh ? "关键步骤" : "Critical", exact: true });
+                await expect(critical).toHaveAccessibleDescription(/持久化|persistence/);
+                await expect(scope.getByText(zh ? "关键步骤" : "Critical", { exact: true })).toBeVisible();
+            }
+            if (kind === "CASE")
+                await expect(
+                    scope.getByLabel(zh ? "持久化检查点" : "Persistence checkpoint", { exact: true }),
+                ).toHaveAccessibleDescription(/写入|write/);
             if (kind !== "SUITE") await field.fill("");
             const submit =
                 kind === "SUITE"

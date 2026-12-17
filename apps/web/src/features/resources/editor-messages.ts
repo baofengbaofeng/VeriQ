@@ -5,6 +5,70 @@
  * conversion.
  */
 export const editorMessages: Record<string, readonly [string, string]> = {
+    "Requirement file": ["文件", "File"],
+    "Schema root hint": ["选择整个数据的类型。", "Choose the type of the entire value."],
+    "Schema extra hint": ["勾选后可包含未声明的字段。", "Allow fields not declared here."],
+    "Schema type hint": ["嵌套对象或数组选 json。", "Use json for nested objects or arrays."],
+    "Schema property hint": ["填写当前对象内唯一的字段名。", "Use a unique name within this object."],
+    "Schema required hint": ["勾选后此字段必填。", "Require this property."],
+    "Step critical guidance": ["标记关键写入，供持久化检查定位。", "Mark a critical write for persistence checks."],
+    "Checkpoint guidance": [
+        "写入用例需选择验证落库结果的步骤，读取用例可留空。",
+        "For write cases choose a step verifying persisted changes. Leave blank for read cases.",
+    ],
+    "Assertion identifier hint": [
+        "为断言填写唯一标识，便于在执行报告中定位。",
+        "Use a unique ID to identify this assertion in run reports.",
+    ],
+    "Assertion type hint": [
+        "按要检查的界面、请求或响应选择断言类型。",
+        "Choose the type of check for the page, request or response.",
+    ],
+    "Assertion severity hint": [
+        "选择失败时停止执行、继续并记为失败，或仅记录警告。",
+        "On failure, stop, continue with a failure, or record a warning.",
+    ],
+    "Assertion timeout hint": [
+        "填写等待断言成立的毫秒数。留空使用默认超时。",
+        "Enter the wait time in milliseconds or leave blank for the default timeout.",
+    ],
+    "Assertion operator hint": ["选择实际结果需要满足的条件。", "Choose the condition the actual result must meet."],
+    "Assertion expected mode hint": [
+        "直接填写预期值，或从数据集读取。",
+        "Enter a literal value or read it from a dataset.",
+    ],
+    "Assertion expected hint": ["根据运算符填写要比较的预期值。", "Specify the expected value for this operator."],
+    "Expected flag hint": ["勾选表示预期条件成立。", "Check if the condition should be true."],
+    "Element key guidance": [
+        "填写供步骤和断言引用的唯一元素标识。",
+        "Use a unique key for steps and assertions to reference this element.",
+    ],
+    "Locator method guidance": [
+        "选择查找此元素所用的属性或选择器。",
+        "Choose the attribute or selector used to find this element.",
+    ],
+    "Role guidance": ["选择元素在无障碍树中的角色。", "Choose the element’s role in the accessibility tree."],
+    "Accessible name guidance": [
+        "填写元素的可访问名称以区分相同角色的元素。",
+        "Provide an accessible name to distinguish elements with the same role.",
+    ],
+    "Locator value guidance": [
+        "填写页面上与定位方式对应的值。",
+        "Enter the value on the page for the selected locator.",
+    ],
+    "Locator exact guidance": ["勾选后匹配完整文本。", "Check to match the entire text."],
+    "Dataset type guidance": [
+        "按字段的实际数据类型选择，例如文本选 string。",
+        "Match the field’s data type, such as string for text.",
+    ],
+    "Dataset pointer guidance": [
+        "填写相对于每行数据的 JSON 指针，例如 /user/name。",
+        "Enter a JSON Pointer relative to each row, such as /user/name.",
+    ],
+    "Build SHA guidance": [
+        "可选。填写当前部署版本的 Git 提交哈希，用于追溯构建。",
+        "Optionally enter the Git commit hash of the deployed build.",
+    ],
     "Parameter type": ["参数类型", "Parameter type"],
     "Parameter type hint": ["选择调用时传入的值类型。", "Choose the value type expected from the caller."],
     "Remove parameter": ["删除参数", "Remove parameter"],
@@ -183,7 +247,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "Select the type of value supplied at execution time.",
     ],
     "Case fixture field name hint": [
-        "填写 Fixture 准备阶段使用的输入字段名。",
+        "填写夹具准备阶段使用的输入字段名。",
         "Enter the input field name used by the fixture’s prepare phase.",
     ],
     "Case fixture field type hint": ["选择字段值的数据类型。", "Choose the field’s value type."],
@@ -206,7 +270,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "The fixture receives null for this field. No value is required.",
     ],
     "Case fixture input hint": [
-        "为所选 Fixture 的准备阶段绑定参数。可引用主数据集字段和初始变量。",
+        "为所选夹具的准备阶段绑定参数。可引用主数据集字段和初始变量。",
         "Bind parameters for the selected fixture’s prepare phase using primary dataset fields and initial variables.",
     ],
     "字段值 / Field value": ["字段值", "Field value"],
@@ -223,7 +287,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "Loading bindings…": ["正在读取绑定", "Loading bindings…"],
     "No bindings available": ["暂无可用绑定", "No bindings available"],
-    "No fixture input bindings": ["暂无 Fixture 输入绑定", "No fixture input bindings"],
+    "No fixture input bindings": ["暂无夹具输入绑定", "No fixture input bindings"],
     "Case settings": ["用例设置", "Case settings"],
     "Case kind help": [
         "READ 用于读取、检查页面或数据。WRITE 用于提交或修改数据，需要指定用于确认持久化结果的步骤。",
@@ -568,13 +632,13 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "读写类型 / Case kind": ["读写类型", "Case kind"],
     "业务角色 / Business role": ["业务角色", "Business role"],
     "元素目录版本 / Catalog version": ["元素目录版本", "Catalog version"],
-    "Fixture 版本 / Fixture version": ["Fixture 版本", "Fixture version"],
+    "Fixture 版本 / Fixture version": ["夹具版本", "Fixture version"],
     "数据集版本 / Dataset version": ["数据集版本", "Dataset version"],
     "持久化检查点 / Persistence checkpoint": ["持久化检查点", "Persistence checkpoint"],
     "初始变量类型声明 / Initial variable declarations": ["初始变量类型声明", "Initial variable declarations"],
     "No initial variables": ["暂无初始变量", "No initial variables"],
     "删除变量 / Remove variable": ["删除变量", "Remove variable"],
-    "Fixture 输入绑定 / Fixture input bindings": ["Fixture 输入绑定", "Fixture input bindings"],
+    "Fixture 输入绑定 / Fixture input bindings": ["夹具输入绑定", "Fixture input bindings"],
     "步骤 / Steps": ["步骤", "Steps"],
     "步骤 ID / Step ID": ["步骤 ID", "Step ID"],
     "动作 / Action": ["动作", "Action"],
@@ -654,9 +718,9 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "应用构建 SHA / Build SHA": ["应用构建 SHA", "Build SHA"],
     "允许来源 / Allowed origins": ["允许来源", "Allowed origins"],
     "业务角色身份 / Business role identities": ["业务角色身份", "Business role identities"],
-    "Fixture URL": ["Fixture 地址", "Fixture URL"],
-    "移除 Fixture 身份 / Remove fixture identity": ["移除 Fixture 身份", "Remove fixture identity"],
-    "添加独立 Fixture 身份 / Add fixture identity": ["添加独立 Fixture 身份", "Add fixture identity"],
+    "Fixture URL": ["夹具地址", "Fixture URL"],
+    "移除 Fixture 身份 / Remove fixture identity": ["移除夹具身份", "Remove fixture identity"],
+    "添加独立 Fixture 身份 / Add fixture identity": ["添加独立夹具身份", "Add fixture identity"],
     "Version ID": ["版本 ID", "Version ID"],
     "Authentication and credentials sections": ["认证与凭证分类", "Authentication and credentials sections"],
     "认证适配器 / Authentication adapters": ["认证适配器", "Authentication adapters"],

@@ -3,6 +3,7 @@ import { createWorkspace, expectFailure, identityFixture } from "../support/cont
  * Verify the sidebar notification read and handling flow through real accounts and workspace invitations,
  * isolating browser accounts to observe recipient identity boundaries.
  */
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { test } from "../support/editor-fixture";
 import { expect, type Page } from "@playwright/test";
@@ -113,7 +114,16 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     await expect(markAll).toBeEnabled();
     const sort = toolbar.getByRole("button", { name: "排序", exact: true });
     await expect(reset.locator("xpath=following-sibling::*[1]")).toHaveText("排序");
-    await expect(sort.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
+    await expect(sort.locator("xpath=following-sibling::*[1]")).toHaveText("下载");
+    const download = toolbar.getByRole("button", { name: "下载", exact: true });
+    await expect(download.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain('"通知类型","消息","时间","状态"');
+    expect(csv).toContain("A synthetic reply");
+    expect(csv).not.toContain("Last paragraph");
+    expect(csv).not.toContain(workspaceId);
+    for (const item of items) expect(csv).not.toContain(item.id);
     const [resetBox, markAllBox] = await Promise.all([reset.boundingBox(), markAll.boundingBox()]);
     if (!resetBox || !markAllBox) throw new Error("Notification toolbar actions are missing");
     expect(markAllBox.y).toBeCloseTo(resetBox.y, 0);
@@ -162,6 +172,7 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     const loading = table.getByRole("status", { name: "正在加载 VeriQ…" });
     try {
         await search.fill("not in inbox");
+        await expect(download).toBeDisabled();
         await expect(loading.locator("svg")).toBeVisible({ timeout: 3000 });
         await expect(loading).toHaveText("");
         await expect(search).toBeFocused();

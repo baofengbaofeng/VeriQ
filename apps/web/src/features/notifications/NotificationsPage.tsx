@@ -15,6 +15,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../transport/api";
 import { Button } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { TableViewport, Table, TableBody, TableStateCell, DataTable } from "../../components/table-view";
 import { StatusTag } from "../../components/StatusTag";
 import { TableFilters } from "../../components/TableFilters";
@@ -107,6 +108,7 @@ function NotificationDetail({ id }: { id: string }) {
  * and filter parameters, and still shows only the server's current page when the unread set updates.
  */
 export function NotificationsPage() {
+    const timestamp = useTableTimestamp();
     const { language } = useAppLocale();
     const { owner, signal, liveUpdates, error, retry, accessGeneration } = useInbox();
     const [params] = useSearchParams();
@@ -191,7 +193,14 @@ export function NotificationsPage() {
                     },
                 }}
                 searchLabel={label}
-                busy={list.isPending || unavailable}
+                busy={list.isFetching || unavailable}
+                exportAllowed={!!current && list.isSuccess}
+                exportColumns={[
+                    { label: tx("Notification type"), value: (row) => noticeTitle(row) },
+                    { label: tx("Message"), value: (row) => noticeMessage(row, language) },
+                    { label: tx("Time"), value: (row) => timestamp(row.occurredAt) },
+                    { label: tx("Status"), value: (row) => tx(row.readAt ? "Read" : "Unread") },
+                ]}
                 actions={<MarkInboxRead list={current} receivedAt={list.dataUpdatedAt} />}
                 beforeDownload={
                     <TableFilters

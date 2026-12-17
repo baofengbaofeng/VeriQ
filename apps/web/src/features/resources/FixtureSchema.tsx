@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type FocusEventHandler } from "react";
 import { type JsonValue, validateSchema } from "@veriq/contracts";
 import { Button, Checkbox, DialogActions, Section } from "@veriq/ui";
 import { Field as FormField } from "../../components";
@@ -43,6 +43,7 @@ function Definition({
             <ResourceSelectField
                 label={label}
                 hideLabel
+                hint={tx("Schema type hint")}
                 value={type}
                 onValueChange={(next) => {
                     setEditingJson(next === "json");
@@ -68,6 +69,23 @@ function Definition({
                 />
             )}
         </div>
+    );
+}
+
+function PropertyName({
+    name,
+    label,
+    onBlur,
+}: {
+    name: string;
+    label: string;
+    onBlur: FocusEventHandler<HTMLInputElement>;
+}) {
+    const id = useId();
+    return (
+        <FormField hideLabel htmlFor={id} label={label} hint={tx("Schema property hint")}>
+            <input id={id} defaultValue={name} onBlur={onBlur} />
+        </FormField>
     );
 }
 
@@ -107,12 +125,19 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
     return (
         <Section title={label}>
             <div className="vq-schema-tools">
-                <Field name={path + ".type"} label={tx("根类型 / Root type")} options={types} optional />
+                <Field
+                    name={path + ".type"}
+                    label={tx("根类型 / Root type")}
+                    options={types}
+                    hint={tx("Schema root hint")}
+                    optional
+                />
                 {object && typeof schema.additionalProperties !== "object" && (
                     <Field
                         name={path + ".additionalProperties"}
                         label={tx("允许附加字段 / Allow extra properties")}
                         check
+                        hint={tx("Schema extra hint")}
                         defaultChecked
                     />
                 )}
@@ -144,6 +169,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                         label: requiredLabel,
                         render: (key) => (
                             <Checkbox
+                                aria-describedby={id + "-required"}
                                 aria-label={requiredLabel + " · " + key}
                                 checked={required.includes(key)}
                                 onChange={(e) =>
@@ -157,17 +183,23 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                             />
                         ),
                         input: (
-                            <Checkbox
-                                aria-label={requiredLabel + " · " + label}
-                                checked={mandatory}
-                                onChange={(e) => setMandatory(e.target.checked)}
-                            />
+                            <div className="vq-field vq-schema-required">
+                                <Checkbox
+                                    aria-describedby={id + "-required"}
+                                    aria-label={requiredLabel + " · " + label}
+                                    checked={mandatory}
+                                    onChange={(e) => setMandatory(e.target.checked)}
+                                />
+                                <small id={id + "-required"} className="vq-field-hint">
+                                    {tx("Schema required hint")}
+                                </small>
+                            </div>
                         ),
                     }}
                     renderName={(key) => (
-                        <input
-                            aria-label={tx("{{value0}} property {{value1}}", { value0: label, value1: key })}
-                            defaultValue={key}
+                        <PropertyName
+                            label={tx("{{value0}} property {{value1}}", { value0: label, value1: key })}
+                            name={key}
                             onBlur={(event) => {
                                 const input = event.currentTarget;
                                 const next = input.value;
@@ -211,6 +243,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                             <FormField
                                 htmlFor={id}
                                 label={label + " · " + propertyLabel}
+                                hint={tx("Schema property hint")}
                                 hideLabel
                                 invalid={!!name && !valid}
                             >

@@ -1,5 +1,14 @@
+import { consoleFixture } from "../support/mock-console";
 import { identityFixture } from "../support/control-session";
 import { expect, test } from "@playwright/test";
+
+test("an incomplete MCP review link retains the review breadcrumb", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    await page.goto("/integrations/mcp/review");
+    const breadcrumb = page.getByRole("navigation", { name: "面包屑导航", exact: true });
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("审阅 MCP 操作");
+    await expect(page.getByRole("alert")).toContainText("操作审阅链接无效");
+});
 
 test("employee reviews and approves a frozen MCP operation", async ({ page, baseURL }) => {
     const workspaceId = "00000000-0000-4000-8000-000000000021";

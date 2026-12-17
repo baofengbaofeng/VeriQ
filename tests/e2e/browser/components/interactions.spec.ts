@@ -256,7 +256,7 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
     });
     await page.goto("/tests/interaction-fixture.html?resource-directory");
     await expect(page.getByRole("columnheader", { name: "Name", exact: true })).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText("No resources in this Workspace", { exact: true })).toBeVisible();
+    await expect(page.getByText("No data", { exact: true })).toBeVisible();
     expect(completedReads).toBeGreaterThan(0);
 });
 
@@ -1586,7 +1586,7 @@ test("dataset field removal confirms before deleting and cancellation preserves 
     await fields.getByRole("button", { name: "Remove field", exact: true }).click();
     await confirmation.getByRole("button", { name: "Remove field", exact: true }).click();
     await expect(confirmation).toHaveCount(0);
-    await expect(fields.getByText("No dataset fields.", { exact: true })).toBeVisible();
+    await expect(fields.getByText("No data", { exact: true })).toBeVisible();
     await expect(value).toHaveCount(0);
     await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(1);
 });
@@ -2839,7 +2839,7 @@ test("dataset editor keeps column headers above empty results", async ({ page })
         .getByRole("dialog", { name: "Remove field", exact: true })
         .getByRole("button", { name: "Remove field", exact: true })
         .click();
-    const emptyFields = fields.getByText("No dataset fields.", { exact: true });
+    const emptyFields = fields.getByText("No data", { exact: true });
     await expect(emptyFields).toBeVisible();
     await expect(emptyFields).toHaveCSS("min-height", "48px");
     await expect(emptyFields).toHaveCSS("place-items", "center");
@@ -3207,10 +3207,8 @@ test("workspace administrators edit roles and membership status and confirm remo
         await expect(dialog.getByText(hint, { exact: true })).toHaveCSS("font-size", "12px");
     }
     const setLanguage = (language: "en" | "zh") =>
-        page.evaluate(async (language) => {
-            const modulePath = "/src/i18n/locale.ts";
-            const { appI18n } = await import(/* @vite-ignore */ modulePath);
-            await appI18n.changeLanguage(language);
+        page.evaluate((newValue) => {
+            window.dispatchEvent(new StorageEvent("storage", { key: "veriq.language", newValue }));
         }, language);
     await setLanguage("zh");
     const localized = page.getByRole("dialog", { name: "编辑成员关系" });
@@ -3946,7 +3944,7 @@ test("table loading messages use the shared centered status style", async ({ pag
     const loading = page.locator(".vq-data-table").getByRole("status");
     try {
         await page.goto("/tests/interaction-fixture.html?resource-directory");
-        await expect(page.getByText("No resources in this Workspace", { exact: true })).toBeVisible({
+        await expect(page.getByText("No data", { exact: true })).toBeVisible({
             timeout: 60_000,
         });
         // Complete dynamic module loading first, then observe the suspended directory request in the new page
@@ -4211,7 +4209,7 @@ test("version comparison reads only selected bodies and the selected version fil
     await sourceSheet.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("searchbox", { name: "Search files", exact: true }).fill("missing");
     await expect.poll(() => fileSearches.includes("missing")).toBe(true);
-    await expect(filesTable).toContainText("No generated files");
+    await expect(filesTable).toContainText("No data");
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(filesTable.getByRole("cell", { name: "case1.ts", exact: true })).toBeVisible();
     expect(summaries.length).toBeGreaterThan(0);
@@ -4317,6 +4315,12 @@ for (const shape of ["TABLE", "TREE"]) {
             .click();
         const adding = page.getByRole("dialog", { name: "Add field", exact: true });
         await adding.getByRole("textbox", { name: "Field name", exact: true }).fill("title");
+        await expect(adding.getByRole("combobox", { name: "Field type", exact: true })).toHaveAccessibleDescription(
+            /string/,
+        );
+        await expect(adding.getByRole("textbox", { name: "Field pointer", exact: true })).toHaveAccessibleDescription(
+            /JSON Pointer/,
+        );
         await adding.getByRole("textbox", { name: "Field pointer", exact: true }).fill("/display_name");
         await adding.getByRole("button", { name: "Apply", exact: true }).click();
         const card = fields.locator(".vq-dataset-field-card").filter({ has: page.getByText("title", { exact: true }) });
@@ -5082,6 +5086,17 @@ test.describe("element catalog upgrade", () => {
                 .click();
             const roles = page.getByRole("combobox", { name: "ARIA role", exact: true });
             await expect(roles).toHaveValue(/legacy-role/);
+            const dialog = page.getByRole("dialog").last();
+            for (const label of language === "en"
+                ? ["Element key", "Locator", "Accessible name"]
+                : ["元素 Key", "定位方式", "可访问名称"]) {
+                await expect(
+                    dialog.getByRole(label === "Locator" || label === "定位方式" ? "combobox" : "textbox", {
+                        name: label,
+                        exact: true,
+                    }),
+                ).toHaveAccessibleDescription(/\S/);
+            }
             await expect(
                 page.getByRole("textbox", {
                     name: language === "en" ? "Parent scope" : "父作用域 Key",

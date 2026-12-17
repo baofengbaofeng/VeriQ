@@ -121,7 +121,7 @@ export function AriaRoleCombobox({
     // After selecting an option, replace the input's display value with the corresponding role; the menu responds
     // only to user input and explicit opening, avoiding reopening right after a selection.
     return (
-        <Field label={label} htmlFor={id} required hint={supported ? undefined : tx("Unsupported ARIA role")}>
+        <Field label={label} htmlFor={id} required hint={supported ? tx("Role guidance") : tx("Unsupported ARIA role")}>
             <ComboBox
                 ref={host}
                 className="vq-workspace-combobox vq-agent-combobox"

@@ -13,10 +13,12 @@ export function EnvironmentValues({
     name,
     label,
     required = false,
+    describedBy,
 }: {
     name: string;
     label: string;
     required?: boolean;
+    describedBy?: string;
 }) {
     const values = useValue<string[] | undefined>(name) ?? [];
     const rows = usePrimitiveRows(values.length);
@@ -76,6 +78,7 @@ export function EnvironmentValues({
                                         <td>
                                             <input
                                                 aria-label={label + " " + (index + 1)}
+                                                aria-describedby={describedBy}
                                                 value={values[index] ?? ""}
                                                 aria-required="true"
                                                 onChange={(event) =>

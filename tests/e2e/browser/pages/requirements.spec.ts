@@ -4,6 +4,26 @@ import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
+test("read-only requirement lists keep current page download disabled", async ({ page }) => {
+    await consoleFixture(page, "en", "VIEWER");
+    await page.route("**/requirement-documents?*", (route) =>
+        route.fulfill({
+            json: pageData([
+                {
+                    documentId: crypto.randomUUID(),
+                    title: "Refund policy",
+                    key: "refund",
+                    revision: 1,
+                    createdAt: workspace.createdAt,
+                },
+            ]),
+        }),
+    );
+    await page.goto("/resources/requirements");
+    await expect(page.getByRole("cell", { name: "Refund policy" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+});
+
 test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
     await consoleFixture(page);
     const uploads = await captureUploads(page, "REQUIREMENT");
@@ -531,6 +551,11 @@ for (const zh of [false, true]) {
             return route.fulfill({ json: pageData([]) });
         });
         await page.goto("/resources/requirements");
+        const download = page.getByRole("button", { name: zh ? "下载" : "Download", exact: true });
+        await expect(download).toBeDisabled();
+        await page.getByRole("button", { name: zh ? "导入需求" : "Import requirement", exact: true }).click();
+        await expect(page.getByRole("dialog").locator('input[type="file"]')).toHaveAccessibleName(zh ? "文件" : "File");
+        await page.keyboard.press("Escape");
         const search = page.getByRole("searchbox", { name: zh ? "搜索需求文档" : "Search requirement documents" });
         await search.fill("refund");
         await expect.poll(() => query.get("q")).toBe("refund");

@@ -103,7 +103,6 @@ export const plansMessages: Record<string, readonly [string, string]> = {
     "Plan variables": ["计划变量", "Plan variables"],
     "执行设备 / Runtimes": ["执行设备", "Runtimes"],
     "Execution device name": ["设备名称", "Device name"],
-    "Execution device description": ["设备说明", "Device description"],
     "Select all execution devices": ["全选执行设备", "Select all execution devices"],
     "Select execution device {{name}}": ["选择执行设备 {{name}}", "Select execution device {{name}}"],
     "A plan can include up to {{count}} execution devices.": [

@@ -8,7 +8,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import "./quality-evidence.css";
 import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../../components/SettingsTabs";
 import { useId, useRef, useState } from "react";
-import { Button, Select, SelectItem } from "../../../components";
+import { TableFilters, TableResetButton } from "../../../components/TableFilters";
+import { Button } from "../../../components";
 import { useCollectionPage } from "../../../components/collection-page";
 import { ErrorState } from "../../../components/ErrorState";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
@@ -37,10 +38,12 @@ const evidenceConnectionListKey = (path: string, section: Section) => ["evidence
 export function EvidenceConnections({
     workspaceId,
     archived,
+    exportAllowed,
     signal,
 }: {
     workspaceId: string;
     archived: boolean;
+    exportAllowed: boolean;
     signal?: AbortSignal;
 }) {
     useAppLocale();
@@ -88,7 +91,7 @@ export function EvidenceConnections({
                     activate={setSelected}
                     prefix={prefix}
                     label={tx("Evidence sources")}
-                    variant="default"
+                    variant="line"
                 />
             </SettingsTabHeader>
             {(["logs", "git", "database"] as const).map((id) => (
@@ -101,6 +104,7 @@ export function EvidenceConnections({
                         section={id}
                         workspaceId={workspaceId}
                         archived={archived}
+                        exportAllowed={exportAllowed}
                         signal={lifetime?.signal}
                     />
                 </SettingsPanel>
@@ -210,6 +214,7 @@ function ConnectionList({
     workspaceId,
     active,
     archived,
+    exportAllowed,
     signal,
 }: {
     sectionId: string;
@@ -218,6 +223,7 @@ function ConnectionList({
     workspaceId: string;
     active: boolean;
     archived: boolean;
+    exportAllowed: boolean;
     signal?: AbortSignal;
 }) {
     useAppLocale();
@@ -254,6 +260,11 @@ function ConnectionList({
     const label = tx(git ? "Git repositories" : database ? "Database connections" : "Log connections");
     const rows = signal && connections.isSuccess && connections.isFetchedAfterMount ? connections.data.items : [];
     const view = { ...connections.view, rows };
+    const reset = () => {
+        setKind("all");
+        view.setSearch("");
+        view.setPage(1);
+    };
     const reload = () => void client.invalidateQueries({ queryKey: key });
     const columns = 5 + Number(git) + (database ? 2 : 0) + Number(!archived);
     const check = (connection: EvidenceConnection, trigger: HTMLElement) => {
@@ -289,36 +300,68 @@ function ConnectionList({
                           : "Search log connections",
                 )}
                 busy={connections.isFetching}
+                exportAllowed={exportAllowed && active && !!signal && !signal.aborted}
+                exportColumns={[
+                    { label: tx("Connection name"), value: (row) => row.name },
+                    { label: tx(git ? "Repository role" : "Connection type"), value: connectionCategory },
+                    {
+                        label: tx(git ? "Repository URL" : database ? "Database endpoint" : "Log details"),
+                        value: (row) => connectionAddresses(row).join("\n"),
+                    },
+                    ...(git
+                        ? [
+                              {
+                                  label: tx("Branch"),
+                                  value: (row: EvidenceConnection) => (row.kind === "GIT" ? row.settings.branch : ""),
+                              },
+                          ]
+                        : []),
+                    ...(database
+                        ? [
+                              {
+                                  label: tx("环境 / Environment"),
+                                  value: (row: EvidenceConnection) =>
+                                      row.kind === "DATABASE"
+                                          ? client.getQueryData<string>(
+                                                environmentNameKey(workspaceId, row.settings.environmentId),
+                                            ) || row.settings.environmentId
+                                          : "",
+                              },
+                              {
+                                  label: tx("Evidence object count"),
+                                  value: (row: EvidenceConnection) =>
+                                      row.kind === "DATABASE" ? row.settings.objects.length : undefined,
+                              },
+                          ]
+                        : []),
+                    { label: tx("Status"), value: (row) => tx(row.enabled ? "Enabled" : "Disabled") },
+                    {
+                        label: tx("Credential"),
+                        value: (row) => tx(row.credentialConfigured ? "Credential configured" : "No saved credential"),
+                    },
+                ]}
                 beforeDownload={
-                    <>
-                        {section === "logs" && (
-                            <Select
-                                value={kind}
-                                onValueChange={(value) =>
-                                    setKind(logConnectionKinds.find((candidate) => candidate === value) ?? "all")
-                                }
-                                aria-label={tx("Filter log connection type")}
-                                size="compact"
-                                appearance="default-dropdown"
-                            >
-                                <SelectItem value="all">{tx("All log connection types")}</SelectItem>
-                                {logConnectionKinds.map((value) => (
-                                    <SelectItem key={value} value={value}>
-                                        {tx(connectionKindLabel[value])}
-                                    </SelectItem>
-                                ))}
-                            </Select>
-                        )}
-                        <Button
-                            tone="secondary"
-                            onClick={() => {
-                                setKind("all");
-                                view.setSearch("");
-                            }}
-                        >
-                            {tx("Table show all")}
-                        </Button>
-                    </>
+                    section === "logs" ? (
+                        <TableFilters
+                            filters={[
+                                {
+                                    label: tx("Connection type"),
+                                    value: kind === "all" ? "" : kind,
+                                    choices: [
+                                        ["", tx("All log connection types")],
+                                        ...logConnectionKinds.map(
+                                            (value) => [value, tx(connectionKindLabel[value])] as const,
+                                        ),
+                                    ],
+                                    onChange: (value) =>
+                                        setKind(logConnectionKinds.find((candidate) => candidate === value) ?? "all"),
+                                },
+                            ]}
+                            onReset={reset}
+                        />
+                    ) : (
+                        <TableResetButton onReset={reset} />
+                    )
                 }
             >
                 <TableViewport as="section" aria-label={tx("Evidence connection table")} tabIndex={0}>
@@ -440,7 +483,7 @@ function connectionCategory(row: EvidenceConnection) {
     return tx(repositoryRoleLabel[row.settings.role]);
 }
 
-function ConnectionAddress({ connection }: { connection: EvidenceConnection }) {
+function connectionAddresses(connection: EvidenceConnection) {
     let values: string[];
     switch (connection.kind) {
         case "DATABASE": {
@@ -466,7 +509,10 @@ function ConnectionAddress({ connection }: { connection: EvidenceConnection }) {
             break;
         }
     }
-    return [...new Set(values)].map((value) => <ConnectionText key={value} value={value} />);
+    return [...new Set(values)];
+}
+function ConnectionAddress({ connection }: { connection: EvidenceConnection }) {
+    return connectionAddresses(connection).map((value) => <ConnectionText key={value} value={value} />);
 }
 
 function ConnectionText({ value, id }: { value: string; id?: string }) {
@@ -480,9 +526,11 @@ function ConnectionText({ value, id }: { value: string; id?: string }) {
     );
 }
 
+const environmentNameKey = (workspaceId: string, id: string) =>
+    ["workspace", workspaceId, "evidence-environment-name", id] as const;
 function EnvironmentName({ workspaceId, id, signal }: { workspaceId: string; id: string; signal?: AbortSignal }) {
     const environment = useQuery({
-        queryKey: ["workspace", workspaceId, "evidence-environment-name", id],
+        queryKey: environmentNameKey(workspaceId, id),
         enabled: !!signal && !signal.aborted,
         queryFn: async ({ signal: reading }) => {
             const resource = await new CloudResourceAdapter(workspaceId).resource(

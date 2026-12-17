@@ -122,7 +122,7 @@ function DatasetFieldDialog({
                         }}
                     />
                 </Field>
-                <Field label={tx("Field type")} required htmlFor={`${id}-type`}>
+                <Field label={tx("Field type")} hint={tx("Dataset type guidance")} required htmlFor={`${id}-type`}>
                     <Select
                         id={`${id}-type`}
                         value={field.type}
@@ -140,7 +140,7 @@ function DatasetFieldDialog({
                     </Select>
                 </Field>
                 {pointer !== undefined && (
-                    <Field label={tx("Field pointer")} htmlFor={`${id}-pointer`}>
+                    <Field label={tx("Field pointer")} hint={tx("Dataset pointer guidance")} htmlFor={`${id}-pointer`}>
                         <input
                             id={`${id}-pointer`}
                             value={pointer}

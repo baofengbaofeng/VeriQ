@@ -119,6 +119,7 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
         "/reports/audit",
         [{ label: execution.label }, { label: "Reports", to: "/reports" }, { label: "Operation audit" }],
     ],
+    ["/integrations/mcp/review", [{ label: "Review MCP operation" }]],
     ["/notifications", [{ label: "Notifications" }]],
     ["/invitations/accept", [{ label: "Accept Workspace invitation" }]],
     ["/login", [{ label: "Sign in to VeriQ" }]],

@@ -26,7 +26,7 @@ import { Auth } from "../accounts/auth-context";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import type { Workspace } from "../workspaces/adapters";
-import { hasWorkspacePermission } from "../workspaces/workspace-access";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { RequirementBody } from "./RequirementBody";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { TableFilters } from "../../components/TableFilters";
@@ -146,6 +146,17 @@ function RequirementDocuments({
                 searchLabel={tx("Search requirement documents")}
                 view={{ ...list.view, rows, filteredCount: data?.total }}
                 busy={list.isFetching}
+                exportAllowed={list.isSuccess && canExportWorkspaceTable(workspace)}
+                exportColumns={[
+                    { label: tx("Key"), value: (row) => row.key },
+                    { label: tx("Requirement title"), value: (row) => row.title ?? row.sourceName },
+                    { label: tx("Revision"), value: (row) => row.revision },
+                    { label: tx("Parsing status"), value: (row) => tx(parseLabels[row.parseStatus ?? "PARSED"]) },
+                    { label: tx("Attachment count"), value: (row) => row.attachmentCount },
+                    { label: tx("Linked case count"), value: (row) => row.linkedCaseCount },
+                    { label: tx("Requirement submitter"), value: (row) => row.importedBy?.displayName },
+                    { label: tx("Audit time"), value: (row) => timestamp(row.createdAt) },
+                ]}
                 beforeDownload={
                     <>
                         <TableFilters
@@ -697,7 +708,7 @@ function RequirementImportDialog({
                     />
                 </Field>
                 <Field
-                    label={tx("File")}
+                    label={tx("Requirement file")}
                     htmlFor={`${id}-file`}
                     required
                     invalid={Boolean(fileError)}

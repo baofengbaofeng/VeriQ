@@ -464,8 +464,11 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     align-items: start;
     gap: 8px;
 }
-.vq-case-step-id-row > .vq-choice {
-    margin-block-start: calc(1.5em + var(--vq-control-height, 36px) / 2 - 4px);
+.vq-case-step-id-row > .vq-field {
+    max-inline-size: 10em;
+}
+.vq-case-step-id-row > .vq-field .vq-check {
+    min-block-size: var(--vq-control-height, 36px);
 }
 .vq-case-step-item-flow .vq-suite-flow {
     margin-block-start: 8px;
@@ -653,6 +656,11 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     align-items: center;
     column-gap: 8px;
 }
+.vq-case-checkpoint .vq-field-hint {
+    grid-column: 1 / -1;
+    max-inline-size: 23rem;
+    white-space: normal;
+}
 .vq-case-checkpoint .vq-select-trigger {
     inline-size: 100%;
 }
@@ -704,7 +712,17 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     margin-inline-start: auto;
 }
 .vq-schema-tools .vq-check {
+    flex-wrap: wrap;
     min-height: var(--vq-control-height, 36px);
+}
+.vq-schema-tools .vq-check .vq-field-hint {
+    flex-basis: 100%;
+}
+.vq-schema-required {
+    justify-items: center;
+}
+.vq-schema-definition .vq-field-hint {
+    white-space: normal;
 }
 .vq-schema-definition,
 .vq-schema-items {

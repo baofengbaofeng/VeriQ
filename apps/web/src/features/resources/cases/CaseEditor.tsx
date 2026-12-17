@@ -32,7 +32,7 @@ import {
 import { Checkbox, Section } from "@veriq/ui";
 import { Field as FormField } from "../../../components";
 import { DetailTable } from "../../../components/DetailTable";
-import { Tooltip } from "../../../components/Tooltip";
+
 import {
     DraftFieldTarget,
     Field,
@@ -453,6 +453,7 @@ export function CaseEditor({
         <Field
             name="content.document.persistenceCheckpointStepId"
             label={tx("持久化检查点 / Persistence checkpoint")}
+            hint={tx("Checkpoint guidance")}
             options={[...new Set(steps.map((step) => step.id).filter((id) => typeof id === "string" && id.length > 0))]}
             selectContentClassName="vq-case-checkpoint-menu"
             showUnlistedValue
@@ -670,6 +671,7 @@ function StepFields({
     const step = useValue<StepV1>(path),
         set = useSet();
     const defaults = useNetworkDefault(recordingPages?.network);
+    const criticalHint = useId();
     if (!step) return null;
     const extraction = (first?: string): ExtractionV1 => ({
         source: `response:${first ?? "observer"}`,
@@ -902,13 +904,19 @@ function StepFields({
                     <div className="vq-fields">
                         <div className="vq-case-step-id-row">
                             {stepId}
-                            <Tooltip content={tx("关键步骤 / Critical")}>
-                                <Checkbox
-                                    aria-label={tx("关键步骤 / Critical")}
-                                    checked={step.critical ?? false}
-                                    onChange={(event) => set(`${path}.critical`, event.currentTarget.checked)}
-                                />
-                            </Tooltip>
+                            <div className="vq-field">
+                                <label className="vq-check">
+                                    <Checkbox
+                                        aria-describedby={criticalHint}
+                                        checked={step.critical ?? false}
+                                        onChange={(event) => set(`${path}.critical`, event.currentTarget.checked)}
+                                    />
+                                    {tx("关键步骤 / Critical")}
+                                </label>
+                                <small id={criticalHint} className="vq-field-hint">
+                                    {tx("Step critical guidance")}
+                                </small>
+                            </div>
                         </div>
                         {executionSettings}
                     </div>

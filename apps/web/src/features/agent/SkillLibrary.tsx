@@ -118,6 +118,7 @@ function SkillAction({
 export function SkillLibrary({
     workspace,
     personal,
+    exportAllowed = false,
     manage,
     selected,
     onSelect,
@@ -126,6 +127,7 @@ export function SkillLibrary({
 }: {
     workspace: string;
     personal?: boolean;
+    exportAllowed?: boolean;
     manage?: boolean;
     selected?: string[];
     onSelect?: (ids: string[]) => void;
@@ -142,6 +144,15 @@ export function SkillLibrary({
         [output, setOutput] = useState("");
     const base = personal ? "/account/skills" : path(workspace);
     const label = personal ? t("我的技能", "My skills") : t("工作区技能", "Workspace skills");
+    const kindLabel = (item: Skill) =>
+        (item.scripted ? t("脚本", "Script") : t("文档", "Document")) +
+        (!item.enabled || !item.permitted
+            ? t(" · 停用", " · Disabled")
+            : item.approved
+              ? t(" · 已批准", " · Approved")
+              : item.shared
+                ? t(" · 共享", " · Shared")
+                : "");
     const listing = useCollectionPage({
         queryKey: ["skills", workspace, base, manage, kinds],
         initial: { page: 1, pageSize: 10, search: initial },
@@ -184,7 +195,15 @@ export function SkillLibrary({
             <DataTable
                 label={label}
                 view={{ ...listing.view, rows: listing.data?.items ?? [] }}
-                busy={listing.isPending}
+                busy={listing.isFetching}
+                exportAllowed={listing.isSuccess && (personal || exportAllowed)}
+                exportColumns={[
+                    { label: t("名称", "Name"), value: (item) => item.name },
+                    { label: t("编码", "Code"), value: (item) => item.code },
+                    { label: t("版本", "Version"), value: (item) => "V" + item.revision },
+                    { label: t("类型", "Type"), value: kindLabel },
+                    { label: t("使用次数", "Uses"), value: (item) => item.uses },
+                ]}
                 searchLabel={t("搜索名称或编码", "Search by name or code")}
                 searchMaxLength={200}
                 beforeDownload={
@@ -245,16 +264,7 @@ export function SkillLibrary({
                                             <code>{item.code}</code>
                                         </td>
                                         <td>V{item.revision}</td>
-                                        <td>
-                                            {item.scripted ? t("脚本", "Script") : t("文档", "Document")}
-                                            {!item.enabled || !item.permitted
-                                                ? t(" · 停用", " · Disabled")
-                                                : item.approved
-                                                  ? t(" · 已批准", " · Approved")
-                                                  : item.shared
-                                                    ? t(" · 共享", " · Shared")
-                                                    : ""}
-                                        </td>
+                                        <td>{kindLabel(item)}</td>
                                         <td>{item.uses}</td>
                                         <TableActionCell>
                                             <RowActions>
@@ -521,7 +531,12 @@ export function SkillLibrary({
                 {removal && (
                     <>
                         <p>{removal.name}</p>
-                        <Button type="button" disabled={a.busy} onClick={() => mutate(removal, "DELETE", true)}>
+                        <Button
+                            tone="danger"
+                            type="button"
+                            disabled={a.busy}
+                            onClick={() => mutate(removal, "DELETE", true)}
+                        >
                             {t("确认删除", "Delete")}
                         </Button>
                     </>

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
@@ -385,8 +386,21 @@ test("log connections search and paginate through the workspace API", async ({ p
     await expect(logs.getByRole("cell", { name: "第二页日志", exact: true })).toBeVisible();
     expect(reads).toContainEqual({ group: "LOG", page: "2", size: "10", q: "checkout" });
     expect(reads.some((request) => request.kind === "GIT")).toBe(false);
-    await logs.getByRole("combobox", { name: "筛选日志连接类型" }).click();
-    await page.getByRole("option", { name: "SSH 日志文件" }).click();
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        logs.getByRole("button", { name: "下载", exact: true }).click(),
+    ]);
+    const csv = await readFile(await download.path(), "utf8");
+    expect(csv).toContain("第二页日志");
+    expect(csv).toContain("/logs/checkout.log@checkout.example.test:22");
+    expect(csv).not.toContain("Checkout log");
+    expect(csv).not.toContain(sshConnection.id);
+    expect(csv).not.toContain(sshConnection.settings.username);
+    await logs.getByRole("button", { name: "筛选", exact: true }).click();
+    await page.getByRole("menuitem", { name: "连接类型" }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "SSH 日志文件" }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await expect.poll(() => reads).toContainEqual({ kind: "SSH", page: "1", size: "10", q: "checkout" });
     await logs.getByRole("button", { name: "查看全部", exact: true }).click();
     await expect(logs.getByRole("cell", { name: "Checkout log", exact: true })).toBeVisible();
@@ -535,6 +549,9 @@ test("new log connections use one tab per type and preserve inactive drafts", as
     await page.goto("/workspaces?tab=evidence-sources");
     await page.getByRole("button", { name: "添加日志连接", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "添加日志连接" });
+    await expect(dialog.getByRole("checkbox", { name: "启用连接", exact: true })).toHaveAccessibleDescription(
+        /采集证据/,
+    );
     const tabs = dialog.getByRole("tablist", { name: "连接类型" });
     await expect(tabs.getByRole("tab")).toHaveText(["本地文件", "Elasticsearch", "SSH 日志文件"]);
     const local = dialog.getByRole("tabpanel", { name: "本地文件" });

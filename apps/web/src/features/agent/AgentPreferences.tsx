@@ -8,7 +8,7 @@ import { FormDialog } from "../../components/FormDialog";
 import { Notice, useAction } from "../../components/ui";
 import { request } from "../../transport/api";
 import type { Workspace } from "../workspaces/adapters";
-import { hasWorkspacePermission } from "../workspaces/workspace-access";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { CloudAgentAdapter } from "./adapters";
 import { CloudAiAdapter } from "../ai/adapters";
 import { ModelSettingsForm, useAgentSettings } from "./ModelSettings";
@@ -258,6 +258,7 @@ function AuthorizedPreferences({
                             )}
                             <SkillLibrary
                                 workspace={w}
+                                exportAllowed={canExportWorkspaceTable(workspace)}
                                 manage
                                 selected={p.defaultSkills}
                                 onSelect={(defaultSkills) => setDraft({ ...p, defaultSkills })}

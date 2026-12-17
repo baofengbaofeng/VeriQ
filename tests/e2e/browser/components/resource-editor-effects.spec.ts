@@ -107,7 +107,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await chooseWorkspace(page, alpha);
     await expect(selector).toHaveAttribute("data-workspace-id", alpha);
     await expect.soft(selector).toBeFocused();
-    await expect(page.getByText("No resources in this Workspace")).toBeVisible();
+    await expect(page.getByText("No data")).toBeVisible();
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
@@ -174,7 +174,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
         await chooseWorkspace(page, beta);
-        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
+        await expect(page.getByText("No data")).toBeVisible();
         const start = page.getByRole("button", { name: "New dataset", exact: true });
         const form = resourceCreateForm(page);
         await start.click();
@@ -217,7 +217,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await chooseWorkspace(page, alpha);
         await expect(selector).toHaveAttribute("data-workspace-id", alpha);
         await expect(selector).toBeFocused();
-        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
+        await expect(page.getByText("No data")).toBeVisible();
         await expect(form).toHaveCount(0);
         await start.click();
         await expect(key).toHaveValue("");

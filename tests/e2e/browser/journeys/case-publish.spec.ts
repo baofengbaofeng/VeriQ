@@ -98,7 +98,7 @@ test("resource forms save a canonical case and publish only after server-side va
         await page.goto("/resources/element-catalogs");
         await expect(page.getByRole("heading", { name: "Element catalog", exact: true })).toBeVisible();
         await chooseWorkspace(page, workspace.workspaceId);
-        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
+        await expect(page.getByText("No data")).toBeVisible();
         await openResourceCreateForm(page, "ELEMENT_CATALOG");
         await resourceCreateForm(page).getByLabel("Key", { exact: true }).fill("catalog");
         await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Browser catalog");
@@ -1217,7 +1217,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await chooseWorkspace(page, secondWorkspace.workspaceId);
     await expect(page.getByRole("article")).toHaveCount(0);
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
-    await expect(page.getByText("No resources in this Workspace")).toBeVisible();
+    await expect(page.getByText("No data")).toBeVisible();
 });
 
 test("fixture binding picker exposes declared initial variables without future outputs", async ({ page }) => {

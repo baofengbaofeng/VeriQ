@@ -1,14 +1,20 @@
 import { readPlanPage } from "./plan-queries";
 import { pageSelection } from "./plan-access";
-import { UuidText } from "@veriq/ui";
-import { Checkbox } from "@veriq/ui";
+import { UuidText, Checkbox, Button } from "@veriq/ui";
 import type { Page, PageQuery } from "../../lib/page-query";
 import { useCollectionPage } from "../../components/collection-page";
 import { tx } from "../../i18n/locale";
 import { useId, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { runtimeApi, type Runtime } from "../runtimes/adapters";
-import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import {
+    type TableDataView,
+    TableViewport,
+    Table,
+    TableStateCell,
+    DataTable,
+    TableBody,
+} from "../../components/table-view";
 
 const maxPlanDevices = 20;
 const maxTokenPlans = 50;
@@ -68,38 +74,103 @@ type Props = {
     disabled: boolean;
 };
 
+type Choice = Pick<Runtime, "id" | "name"> & { trustStatus?: Runtime["trustStatus"] };
+type Read = (params: PageQuery & { ids?: string }, signal: AbortSignal) => Promise<Page<Choice>>;
+
 export function PlanDeviceTable(props: Props) {
-    return <Choices {...props} devices />;
+    const { workspace, signal } = props;
+    const queryKey = ["workspace", workspace, "plan-runtimes", "choices"];
+    const read: Read = (params, current) =>
+        runtimeApi.list(workspace, { ...params, purpose: "PLAN" }, AbortSignal.any([signal, current]));
+    // Keep selected devices in place. Fetch another authorized batch only on explicit demand.
+    const list = useInfiniteQuery({
+        queryKey,
+        initialPageParam: 1,
+        queryFn: ({ pageParam, signal }) => read({ page: pageParam, size: 100 }, signal),
+        getNextPageParam: ({ page, totalPages }) => (page < totalPages ? page + 1 : undefined),
+        gcTime: 0,
+    });
+    const rows = [...new Map(list.data?.pages.flatMap((batch) => batch.items).map((row) => [row.id, row])).values()];
+    return (
+        <>
+            <Choices
+                {...props}
+                devices
+                queryKey={queryKey}
+                read={read}
+                rows={rows}
+                loading={list.isPending}
+                error={list.error}
+                more={list.hasNextPage}
+            />
+            {list.hasNextPage && (
+                <Button
+                    type="button"
+                    tone="secondary"
+                    disabled={props.disabled || list.isFetching}
+                    onClick={() => void list.fetchNextPage()}
+                >
+                    {tx("Load more")}
+                </Button>
+            )}
+        </>
+    );
 }
 
 export function AuthorizedPlanTable(props: Props) {
-    return <Choices {...props} devices={false} />;
-}
-
-type Choice = Pick<Runtime, "id" | "name"> & { trustStatus?: Runtime["trustStatus"] };
-
-function Choices({ workspace, signal, selected, onChange, disabled, devices }: Props & { devices: boolean }) {
-    const limit = devices ? maxPlanDevices : maxTokenPlans;
-    const label = tx(devices ? "执行设备 / Runtimes" : "授权计划 / Allowed plans");
-    const queryKey = ["workspace", workspace, devices ? "plan-runtimes" : "plans", "choices"];
-    const read = async (params: PageQuery & { ids?: string }, query: AbortSignal): Promise<Page<Choice>> => {
-        const active = AbortSignal.any([signal, query]);
-        return devices
-            ? runtimeApi.list(workspace, { ...params, purpose: "PLAN" }, active)
-            : readPlanPage(workspace, { ...params, purpose: "TOKEN", archived: false }, active);
-    };
+    const { workspace, signal } = props;
+    const queryKey = ["workspace", workspace, "plans", "choices"];
+    const read: Read = (params, current) =>
+        readPlanPage(workspace, { ...params, purpose: "TOKEN", archived: false }, AbortSignal.any([signal, current]));
     const choices = useCollectionPage({
         queryKey,
         queryFn: ({ pageParam, signal }) => read(pageParam, signal),
-        sorting: devices ? { table: "planDevices", fields: { trust: tx("Device trust") } } : undefined,
         gcTime: 0,
     });
     const rows = choices.isSuccess && !choices.isFetching ? choices.data.items : [];
+    return (
+        <Choices
+            {...props}
+            devices={false}
+            queryKey={queryKey}
+            read={read}
+            rows={rows}
+            loading={choices.isFetching}
+            error={choices.error}
+            view={{ ...choices.view, rows }}
+        />
+    );
+}
+
+function Choices({
+    selected,
+    onChange,
+    disabled,
+    devices,
+    queryKey,
+    read,
+    rows,
+    loading,
+    error,
+    view,
+    more,
+}: Props & {
+    devices: boolean;
+    queryKey: string[];
+    read: Read;
+    rows: Choice[];
+    loading: boolean;
+    error: Error | null;
+    view?: TableDataView<Choice>;
+    more?: boolean;
+}) {
+    const limit = devices ? maxPlanDevices : maxTokenPlans;
+    const label = tx(devices ? "执行设备 / Runtimes" : "授权计划 / Allowed plans");
     const ids = rows.map((row) => row.id);
     const missing = selected.filter((id) => !ids.includes(id));
     const details = useQuery({
         queryKey: [...queryKey, "selected", missing],
-        enabled: !choices.isFetching && missing.length > 0,
+        enabled: !loading && missing.length > 0,
         queryFn: ({ signal }) => read({ ids: missing.join(","), size: missing.length }, signal),
         retry: false,
         gcTime: 0,
@@ -109,14 +180,14 @@ function Choices({ workspace, signal, selected, onChange, disabled, devices }: P
     );
     const selection = pageSelection(selected, ids, limit);
     const limitHintId = useId();
-    const columns = devices ? 4 : 2;
+    const columns = devices ? 3 : 2;
     return (
         <>
             <DataTable
                 label={label}
-                view={{ ...choices.view, rows }}
-                busy={disabled || choices.isFetching}
-                searchLabel={tx(devices ? "Search devices" : "Search execution plans")}
+                view={view}
+                busy={disabled || loading}
+                searchLabel={devices ? undefined : tx("Search execution plans")}
             >
                 <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
                     <Table aria-label={label} numberRows={false}>
@@ -132,28 +203,27 @@ function Choices({ workspace, signal, selected, onChange, disabled, devices }: P
                                         )}
                                         aria-describedby={selection.overLimit ? limitHintId : undefined}
                                         checked={selection.checked}
-                                        disabled={disabled || !ids.length || selection.overLimit}
+                                        disabled={disabled || !ids.length || selection.overLimit || more}
                                         onChange={() => onChange(selection.next)}
                                     />
                                 </th>
                                 <th scope="col">{tx(devices ? "Execution device name" : "Plan name")}</th>
                                 {devices && (
-                                    <>
-                                        <th scope="col">{tx("Execution device description")}</th>
-                                        <th scope="col">{tx("Device trust")}</th>
-                                    </>
+                                    <th scope="col" className="vq-table-center">
+                                        {tx("Device trust")}
+                                    </th>
                                 )}
                             </tr>
                         </thead>
-                        <TableBody columns={columns} loading={choices.isFetching} loadingLabel={label}>
-                            {choices.error && (
+                        <TableBody columns={columns} loading={loading} loadingLabel={label}>
+                            {error && (
                                 <tr>
                                     <TableStateCell colSpan={columns}>
-                                        <span role="alert">{tx(choices.error.message)}</span>
+                                        <span role="alert">{tx(error.message)}</span>
                                     </TableStateCell>
                                 </tr>
                             )}
-                            {!choices.error && !rows.length && (
+                            {!error && !rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={columns}>
                                         {tx(devices ? "No eligible execution devices." : "No active execution plans.")}
@@ -161,7 +231,6 @@ function Choices({ workspace, signal, selected, onChange, disabled, devices }: P
                                 </tr>
                             )}
                             {rows.map(({ id, name, trustStatus }) => {
-                                const [title, ...description] = name.split(/\s*·\s*/);
                                 const checked = selected.includes(id);
                                 return (
                                     <tr key={id}>
@@ -181,13 +250,8 @@ function Choices({ workspace, signal, selected, onChange, disabled, devices }: P
                                                 }
                                             />
                                         </td>
-                                        <td>{devices ? title : name}</td>
-                                        {devices && (
-                                            <>
-                                                <td>{description.join(" · ")}</td>
-                                                <td>{tx(`Trust: ${trustStatus}`)}</td>
-                                            </>
-                                        )}
+                                        <td>{devices ? name.split(/\s*·\s*/).join(" · ") : name}</td>
+                                        {devices && <td className="vq-table-center">{tx(`Trust: ${trustStatus}`)}</td>}
                                     </tr>
                                 );
                             })}
@@ -205,7 +269,7 @@ function Choices({ workspace, signal, selected, onChange, disabled, devices }: P
                     )}
                 </small>
             )}
-            {!choices.isFetching &&
+            {!loading &&
                 missing.map((id) => (
                     <div key={id}>
                         <Checkbox

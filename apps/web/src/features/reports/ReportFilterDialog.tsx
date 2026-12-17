@@ -2,7 +2,7 @@ import { parseAbsolute, parseDateTime, toCalendarDateTime, toZoned } from "@inte
 import { DialogActions } from "@veriq/ui";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Field, Input } from "../../components";
+import { Button, Field, Input, Select, SelectItem } from "../../components";
 import { FilterMultiSelect } from "../../components/CollectionFilterFields";
 import { FormDialog } from "../../components/FormDialog";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
@@ -12,6 +12,7 @@ import { reportI18n } from "./i18n";
 
 type Run = RunReport["run"];
 export type ReportFilters = {
+    archived?: boolean;
     sources: Run["source"][];
     states: Run["state"][];
     outcomes: (NonNullable<Run["outcome"]> | "PENDING")[];
@@ -33,8 +34,9 @@ const outcomes: ReportFilters["outcomes"] = [
 ];
 export const emptyReportFilters: ReportFilters = { sources: [], states: [], outcomes: [], from: "", to: "" };
 
-export function reportFilterQuery({ sources, states, outcomes, from, to }: ReportFilters) {
+export function reportFilterQuery({ sources, states, outcomes, from, to, archived }: ReportFilters) {
     return {
+        ...(archived !== undefined && { archived }),
         ...(sources.length && { sources: sources.join(",") }),
         ...(states.length && { states: states.join(",") }),
         ...(outcomes.length && { outcomes: outcomes.join(",") }),
@@ -64,10 +66,12 @@ function reportInstant(input: string, timeZone: string, applied: string) {
 }
 
 export function ReportFilterDialog({
+    includeArchive,
     value,
     onApply,
     onClose,
 }: {
+    includeArchive: boolean;
     value: ReportFilters;
     onApply: (filters: ReportFilters) => void;
     onClose: () => void;
@@ -107,6 +111,19 @@ export function ReportFilterDialog({
                     onApply({ ...draft, from, to });
                 }}
             >
+                {includeArchive && (
+                    <Field label={t("archiveStatus")} htmlFor={`${id}-archive`}>
+                        <Select
+                            id={`${id}-archive`}
+                            value={String(draft.archived ?? "all")}
+                            onValueChange={(value) => set("archived", value === "all" ? undefined : value === "true")}
+                        >
+                            <SelectItem value="all">{t("allRuns")}</SelectItem>
+                            <SelectItem value="true">{t("archivedRuns")}</SelectItem>
+                            <SelectItem value="false">{t("unarchivedRuns")}</SelectItem>
+                        </Select>
+                    </Field>
+                )}
                 <Field label={t("runSource")} htmlFor={`${id}-sources`}>
                     <FilterMultiSelect
                         id={`${id}-sources`}

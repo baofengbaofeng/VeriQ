@@ -8,7 +8,7 @@ import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { IconButton } from "../../components/Button";
-import { hasWorkspacePermission } from "../workspaces/workspace-access";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
  * Runtime management page: under the selected Workspace it lists devices, approves enrollment, configures
@@ -369,6 +369,21 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                         view={{ ...runtimes.view, rows: runtimes.data?.items ?? [] }}
                         searchLabel={tx("Search devices")}
                         busy={runtimes.isFetching}
+                        exportAllowed={runtimes.isSuccess && canExportWorkspaceTable(workspace)}
+                        exportColumns={[
+                            { label: tx("Name"), value: (row) => row.name },
+                            { label: tx("Device location"), value: (row) => deviceLabels(row).location },
+                            {
+                                label: tx("Browser mode"),
+                                value: (row) =>
+                                    row.headless == null ? "" : row.headless ? tx("Headless") : tx("Windowed"),
+                            },
+                            { label: tx("Device owner type"), value: (row) => deviceLabels(row).owner },
+                            { label: tx("Status"), value: (row) => deviceLabels(row).status },
+                            { label: tx("Current trust"), value: (row) => deviceLabels(row).trust },
+                            { label: tx("Sharing"), value: (row) => deviceLabels(row).sharing },
+                            { label: tx("Last seen"), value: (row) => row.lastSeenAt && timestamp(row.lastSeenAt) },
+                        ]}
                         beforeDownload={
                             <TableFilters
                                 filters={[
@@ -821,7 +836,7 @@ function RuntimeRadioField({
 const runtimeStatusTones = { PENDING: "warning", ONLINE: "success", OFFLINE: "neutral", REVOKED: "danger" } as const;
 const runtimeTrustTones = { MANAGED: "success", USER_REGISTERED: "neutral", REVOKED: "danger" } as const;
 
-function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
+function deviceLabels(runtime: Runtime) {
     const location = tx(`Device location: ${runtime.location}`);
     const owner = !runtime.ownerType
         ? tx("Workspace device")
@@ -830,12 +845,17 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
           : tx("Service account device");
     const status = tx(`Device status: ${runtime.status}`);
     const trust = tx(`Trust: ${runtime.trustStatus}`);
-    const lastSeen = runtime.lastSeenAt && <time dateTime={runtime.lastSeenAt}>{timestamp(runtime.lastSeenAt)}</time>;
+
     const sharing = runtime.sharedWithWorkspace
         ? tx("Shared with Workspace")
         : runtime.sharedWithUserIds.length
           ? tx("Shared with selected members")
           : tx("Private");
+    return { location, owner, status, trust, sharing };
+}
+function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
+    const { location, owner, status, trust, sharing } = deviceLabels(runtime);
+    const lastSeen = runtime.lastSeenAt && <time dateTime={runtime.lastSeenAt}>{timestamp(runtime.lastSeenAt)}</time>;
     const details = (
         <DetailTable
             label={tx("Device details")}
@@ -976,6 +996,28 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                 view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
                 searchLabel={tx("Search deployment accounts")}
                 busy={accounts.isFetching}
+                exportAllowed={accounts.isSuccess && canExportWorkspaceTable(workspace)}
+                exportColumns={[
+                    { label: tx("Name"), value: (row) => row.name },
+                    {
+                        label: tx("Service account created at"),
+                        value: (row) => row.createdAt && displayTimestamp(row.createdAt),
+                    },
+                    {
+                        label: tx("Service account creator"),
+                        value: (row) =>
+                            row.createdBy?.kind === "SYSTEM"
+                                ? tx("Service account created by system")
+                                : row.createdBy?.displayName,
+                    },
+                    {
+                        label: tx("Last token issued at"),
+                        value: (row) => row.lastIssuedAt && displayTimestamp(row.lastIssuedAt),
+                    },
+                    { label: tx("Status"), value: (row) => tx(row.disabled ? "Disabled" : "Enabled") },
+                    { label: tx("Active token count"), value: (row) => row.activeTokenCount },
+                    { label: tx("Owned registered device count"), value: (row) => row.registeredDeviceCount },
+                ]}
                 beforeDownload={
                     <TableFilters
                         filters={[

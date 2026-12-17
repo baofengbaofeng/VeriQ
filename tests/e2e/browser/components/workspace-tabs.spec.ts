@@ -362,6 +362,16 @@ test("Workspace lists group tools and keyboard filters in both languages", async
             await panel.getByRole("tab", { name: section, exact: true }).click();
             const searchbox = page.getByRole("searchbox", { name: search, exact: true });
             const toolbar = panel.locator(".vq-data-table-toolbar").filter({ has: searchbox });
+            if (index === 0) {
+                const membership = panel.getByRole("columnheader", {
+                    name: language === "en" ? "Membership" : "成员状态",
+                    exact: true,
+                });
+                await expect(membership).toHaveCSS("text-align", "center");
+                const column = await membership.evaluate((cell: HTMLTableCellElement) => cell.cellIndex);
+                const cell = panel.getByRole("table").getByRole("row").nth(1).locator("td, th").nth(column);
+                await expect(cell).toHaveCSS("text-align", "center");
+            }
             const [sizeName, filterName, resetName, sortName, downloadName] = controls;
             const pageSize = toolbar.getByRole("combobox", { name: sizeName, exact: true });
             const filter = toolbar.getByRole("button", { name: filterName, exact: true });
@@ -771,7 +781,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await secretField.fill("unsubmitted-fixture-key");
     await page.keyboard.press("Escape");
     await chooseWorkspace(page, otherId);
-    await expect(panel.getByText("No providers configured", { exact: false })).toBeVisible();
+    await expect(panel.getByText("No data", { exact: false })).toBeVisible();
     await expect(original).toHaveCount(0);
     await expect(secretField).toHaveCount(0);
     await chooseWorkspace(page, scope.workspaceId);

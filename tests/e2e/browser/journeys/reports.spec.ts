@@ -30,9 +30,9 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     await expect(profileButton(page)).toBeFocused();
     await chooseLanguage(page, "en");
     await chooseWorkspace(page, a.workspaceId);
-    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
+    await expect(page.getByText("No data", { exact: true })).toBeVisible();
     await chooseWorkspace(page, b.workspaceId);
-    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
+    await expect(page.getByText("No data", { exact: true })).toBeVisible();
     await expect(page.getByText("Select a run to inspect its report.", { exact: true })).toHaveCount(0);
 });
 

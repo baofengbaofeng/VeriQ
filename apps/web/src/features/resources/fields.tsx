@@ -980,7 +980,17 @@ export function JsonField({
  * Whether empty strings are allowed is decided by the business Schema; the control preserves input verbatim and does
  * not automatically trim, deduplicate, or wrap it in a UI-marked object.
  */
-export function StringList({ name, label, choices }: { name: string; label: string; choices?: string[] }) {
+export function StringList({
+    name,
+    label,
+    choices,
+    describedBy,
+}: {
+    name: string;
+    label: string;
+    choices?: string[];
+    describedBy?: string;
+}) {
     useAppLocale();
     const value = useValue<string[] | undefined>(name) ?? [],
         set = useSet();
@@ -1006,13 +1016,23 @@ export function StringList({ name, label, choices }: { name: string; label: stri
                         </label>
                     ))
                 ) : (
-                    <FreeStringRows name={name} label={label} value={value} />
+                    <FreeStringRows describedBy={describedBy} name={name} label={label} value={value} />
                 )}
             </fieldset>
         </DraftFieldTarget>
     );
 }
-function FreeStringRows({ name, label, value }: { name: string; label: string; value: string[] }) {
+function FreeStringRows({
+    name,
+    label,
+    value,
+    describedBy,
+}: {
+    name: string;
+    label: string;
+    value: string[];
+    describedBy?: string;
+}) {
     useAppLocale();
     const rows = usePrimitiveRows(value.length),
         set = useSet();
@@ -1032,6 +1052,7 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
                 <div className="vq-actions" key={id}>
                     <input
                         aria-label={`${label} ${index + 1}`}
+                        aria-describedby={describedBy}
                         value={value[index] ?? ""}
                         onChange={(e) =>
                             set(

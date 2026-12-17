@@ -219,7 +219,12 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
             <RolePolicy workspaceId={id} identity={identity} signal={signal} archived={ws.archived} onSaved={refresh} />
         ),
         "evidence-sources": tab === "evidence-sources" && canManageEvidence && (
-            <EvidenceConnections workspaceId={id} archived={ws.archived} signal={signal} />
+            <EvidenceConnections
+                exportAllowed={canExportWorkspaceTable(ws)}
+                workspaceId={id}
+                archived={ws.archived}
+                signal={signal}
+            />
         ),
     };
     return (
@@ -698,7 +703,7 @@ function WorkspaceMembers({
                         activate={setSection}
                         prefix={prefix}
                         label={tx("Members")}
-                        variant="default"
+                        variant="line"
                     />
                 </SettingsTabHeader>
             )}
@@ -837,7 +842,7 @@ function WorkspaceMembers({
                                                 {tx("System administrator")}
                                             </th>
                                             <th className="vq-table-compact">{tx("Created")}</th>
-                                            <th className="vq-table-compact">{tx("Membership")}</th>
+                                            <th className="vq-table-center vq-table-compact">{tx("Membership")}</th>
                                             {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
                                         </tr>
                                     </thead>
@@ -873,7 +878,7 @@ function WorkspaceMembers({
                                                         {workspaceTimestamp(user.createdAt)}
                                                     </time>
                                                 </td>
-                                                <td>
+                                                <td className="vq-table-center">
                                                     {user.role ? tx(user.role) : tx("Non-member")}
                                                     {user.role && !user.isMember && <> · {tx("Disabled")}</>}
                                                 </td>

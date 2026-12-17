@@ -8,7 +8,7 @@ import { EnvironmentValues } from "./EnvironmentValues";
 import { RoleTable } from "./RoleTable";
 import { IdentityVersions } from "./IdentityVersions";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Field, List, StringList, useValue, useSet } from "../fields";
 import { Button, Section } from "@veriq/ui";
 /**
@@ -83,6 +83,7 @@ export function EnvironmentFields({
     authoring?: { readOnly: boolean; busy: boolean };
 }) {
     useAppLocale();
+    const originHint = useId();
     const fixture = useValue<unknown>("content.document.fixtureIdentity"),
         set = useSet();
     return (
@@ -109,18 +110,30 @@ export function EnvironmentFields({
                         label={tx("时区 / Timezone")}
                         hint={tx("Use a timezone such as Asia/Shanghai.")}
                     />
-                    <Field name="content.document.buildSha" label={tx("应用构建 SHA / Build SHA")} optional />
+                    <Field
+                        name="content.document.buildSha"
+                        label={tx("应用构建 SHA / Build SHA")}
+                        hint={tx("Build SHA guidance")}
+                        optional
+                    />
                 </div>
-                <p className="vq-field-hint">{tx("Allowed origin wildcard guidance")}</p>
                 {authoring ? (
                     <EnvironmentValues
                         name="content.document.allowedOrigins"
+                        describedBy={originHint}
                         label={tx("允许来源 / Allowed origins")}
                         required
                     />
                 ) : (
-                    <StringList name="content.document.allowedOrigins" label={tx("允许来源 / Allowed origins")} />
+                    <StringList
+                        name="content.document.allowedOrigins"
+                        describedBy={originHint}
+                        label={tx("允许来源 / Allowed origins")}
+                    />
                 )}
+                <p id={originHint} className="vq-field-hint">
+                    {tx("Allowed origin wildcard guidance")}
+                </p>
             </Section>
             {authoring ? (
                 <RoleTable

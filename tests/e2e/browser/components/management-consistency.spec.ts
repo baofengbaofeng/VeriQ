@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
 /**
@@ -64,6 +65,38 @@ for (const language of ["en", "zh"] as const) {
             picker.getByRole("button", { name: zh ? "不使用技能" : "Use no skills", exact: true }),
         ).toBeVisible();
         await expect(picker.getByRole("table", { name: library, exact: true })).toBeVisible();
+    });
+
+    test(`skill deletion requires a danger confirmation (${language})`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const zh = language === "zh";
+        await page.route("**/account/skills?*", (route) =>
+            route.fulfill({
+                json: pageData([
+                    {
+                        skillId: crypto.randomUUID(),
+                        versionId: crypto.randomUUID(),
+                        name: "Review",
+                        code: "review",
+                        revision: 1,
+                        enabled: true,
+                        permitted: true,
+                        mine: true,
+                        isLatest: true,
+                        uses: 0,
+                    },
+                ]),
+            }),
+        );
+        await page.goto("/account");
+        await page.getByRole("tab", { name: zh ? "我的技能" : "My skills", exact: true }).click();
+        await page.getByRole("button", { name: zh ? "删除" : "Delete", exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("button", { name: zh ? "确认删除" : "Delete", exact: true })).toHaveClass(
+            /vq-btn-danger/,
+        );
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("cell", { name: "Review", exact: true })).toBeVisible();
     });
 
     test(`report deep links select the ordered Execution submenu (${language})`, async ({ page }) => {
@@ -755,7 +788,7 @@ test("administrator users keep the initial row, pinned actions and backend filte
     await search.fill("absent");
     await search.press("Enter");
     await expect.poll(() => requests.at(-1)?.get("q")).toBe("absent");
-    const empty = table.getByRole("cell", { name: "未找到符合条件的用户", exact: true });
+    const empty = table.getByRole("cell", { name: "暂无数据", exact: true });
     await expect(empty).toHaveAttribute("colspan", "7");
     await expect(table.getByRole("row").nth(1)).toHaveCSS("height", "48px");
 });
@@ -963,7 +996,13 @@ test("administrator audit keeps the table during loading and clears backend filt
     }
     await row.getByRole("cell").first().hover();
     await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
+    const download = page.getByRole("button", { name: "Download", exact: true });
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain('"Workspace","Operation","Actor","Target","Source","Outcome","Time"');
+    expect(csv).toContain(workspace.name);
+    expect(csv).toContain(user.displayName);
+    for (const id of [audit.id, user.id, workspace.id]) expect(csv).not.toContain(id);
     await page.setViewportSize({ width: 1280, height: 800 });
     const moved = await table.evaluate((element) => {
         const [first, second, middle] = element.querySelectorAll("th");
@@ -1132,6 +1171,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     const loading = table.getByRole("row").nth(1);
     const spinner = loading.getByRole("status", { name: "Loading VeriQ…" });
     try {
+        await expect(download).toBeDisabled();
         await expect(table.getByRole("columnheader", { name: "Operation", exact: true })).toBeVisible();
         await expect(spinner.locator("svg")).toBeVisible();
         await expect(spinner).toHaveText("");
@@ -1140,6 +1180,7 @@ test("administrator audit keeps the table during loading and clears backend filt
         release();
     }
     await expect(table.getByRole("cell", { name: "No data" })).toBeVisible();
+    await expect(download).toBeDisabled();
     await expect(outcomeHeader).toHaveCSS("text-align", "center");
     await expect(chart).toBeVisible();
     await expect(area).toBeAttached();
@@ -2930,7 +2971,7 @@ test("plan triggers retry an ambiguous receipt after another plan and reload", a
     await expect.poll(() => runs.size).toBe(3);
 });
 
-test("plan choices request one eligible device page and retain selected IDs on jumps", async ({ page }) => {
+test("plan choices keep selections when loading additional eligible devices", async ({ page }) => {
     await consoleFixture(page);
     const reads: URLSearchParams[] = [];
     const pageOne = crypto.randomUUID(),
@@ -2943,8 +2984,9 @@ test("plan choices request one eligible device page and retain selected IDs on j
         return route.fulfill({
             json: {
                 page: number,
-                size: 10,
-                total: params.get("ids") ? 1 : 1001,
+                size: Number(params.get("size")),
+                total: params.get("ids") ? 1 : 101,
+                totalPages: params.get("ids") ? 1 : 2,
                 items: [{ ...row, trustStatus: "MANAGED" }],
             },
         });
@@ -2954,13 +2996,17 @@ test("plan choices request one eligible device page and retain selected IDs on j
     const plan = page.getByRole("dialog", { name: "Create plan" });
     await plan.getByRole("checkbox", { name: "Select execution device First" }).check();
     expect(reads).toHaveLength(1);
-    await plan.getByRole("button", { name: "Last page", exact: true }).click();
+    await expect(plan.getByRole("button", { name: "Last page", exact: true })).toHaveCount(0);
+    await expect(plan.getByRole("searchbox")).toHaveCount(0);
+    await expect(plan.getByRole("combobox", { name: "Browsers", exact: true })).toHaveAccessibleDescription(/Chromium/);
+    await plan.getByRole("button", { name: "Load more", exact: true }).click();
     await plan.getByRole("checkbox", { name: "Select execution device Last" }).check();
-    await expect(plan.getByRole("checkbox", { name: "Remove First" })).toBeChecked();
-    expect(reads.filter((p) => !p.has("ids")).map((p) => p.get("page"))).toEqual(["1", "101"]);
+    await expect(plan.getByRole("checkbox", { name: "Select execution device First" })).toBeChecked();
+    await expect(plan.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    expect(reads.filter((p) => !p.has("ids")).map((p) => p.get("page"))).toEqual(["1", "2"]);
     expect(reads.every((p) => p.get("purpose") === "PLAN")).toBe(true);
-    expect(reads.filter((p) => p.has("ids")).map((p) => p.get("ids"))).toEqual([pageOne]);
-    await plan.getByRole("checkbox", { name: "Remove First" }).click();
+    expect(reads.filter((p) => p.has("ids")).map((p) => p.get("ids"))).toEqual([]);
+    await plan.getByRole("checkbox", { name: "Select execution device First" }).click();
     await expect(plan.getByRole("checkbox", { name: "Select execution device Last" })).toBeChecked();
 });
 

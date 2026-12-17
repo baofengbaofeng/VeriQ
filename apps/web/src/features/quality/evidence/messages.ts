@@ -1,4 +1,5 @@
 export const qualityEvidenceMessages = {
+    "Enable connection hint": ["勾选后可使用此连接采集证据。", "Allow evidence collection through this connection."],
     "Source captured": ["已采集", "Captured"],
     "Waiting for source evidence": ["等待采集", "Waiting for capture"],
     "Source capture failed": ["采集失败，请检查证据连接", "Capture failed. Check the evidence connection"],
@@ -209,7 +210,6 @@ export const qualityEvidenceMessages = {
     ],
     "Evidence connection saved.": ["证据连接已保存。", "Evidence connection saved."],
     "Evidence connection table": ["证据连接表", "Evidence connection table"],
-    "Filter log connection type": ["筛选日志连接类型", "Filter log connection type"],
     "All log connection types": ["所有日志连接类型", "All log connection types"],
     "No evidence connections.": ["暂无证据连接。", "No evidence connections."],
     "No matching evidence connections.": ["没有匹配的证据连接。", "No matching evidence connections."],
