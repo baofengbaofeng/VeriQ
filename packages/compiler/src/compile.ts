@@ -13,7 +13,7 @@ import {
     assetSourceBytes,
     canonicalBytes,
     resolveBinding,
-    resolveInitialVariables,
+    resolveAttemptVariables,
     validateSchema,
     type AssetSnapshotV1,
     type ConnectedSourceSnapshotV2,
@@ -570,7 +570,11 @@ export function assembleExecution(
     if (!matchesData) {
         throw new Error(matrixVersions.some(Boolean) ? "DATA_ROW_MISMATCH" : "UNEXPECTED_DATA_ROW");
     }
-    const initialVariables = resolveInitialVariables(selectedCase.document.initialVariables, snapshot.variables);
+    const initialVariables = resolveAttemptVariables(
+        selectedCase.document.initialVariables,
+        snapshot.variables,
+        snapshot.namespace,
+    );
     if (selectedCase.document.fixtureVersionId) {
         const fixture = source.assets.find((a) => a.versionId === selectedCase.document.fixtureVersionId);
         if (fixture?.kind !== "FIXTURE") throw new Error("FIXTURE_REQUIRED");

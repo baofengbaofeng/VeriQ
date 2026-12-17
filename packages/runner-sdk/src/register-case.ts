@@ -17,7 +17,8 @@ import { pathToFileURL } from "node:url";
 import {
     validateSchema,
     resolveBinding,
-    resolveInitialVariables,
+    resolveAttemptVariables,
+    isAttemptVariable,
     type AssetSnapshotV1,
     type ConnectedSourceSnapshotV2,
     type CompiledCase,
@@ -255,6 +256,11 @@ export async function executeCase(
                 });
         for (const child of step.children) await collect(child);
     }
+    let firstFailure: StepResult | undefined;
+    function earliestFailure(step: StepResult): StepResult {
+        const child = step.children.find((r) => r.status !== "PASSED" && r.status !== "SKIPPED");
+        return child ? earliestFailure(child) : step;
+    }
     async function runSteps(
         steps: CompiledStep[],
         context: StepContext,
@@ -270,6 +276,8 @@ export async function executeCase(
             cleanupWindow?.throwIfAborted();
             result.steps.push(r);
             await emit({ type: "STEP_FINISHED", step: r });
+            if (r.status === "SKIPPED") continue;
+            if (r.status !== "PASSED") firstFailure ??= earliestFailure(r);
             onStep?.(r);
             if (r.status !== "PASSED") failed ??= r;
             if (r.cancelled) break;
@@ -328,7 +336,11 @@ export async function executeCase(
         if ((options.emit || options.onEvent) && !options.redact) throw new Error("REDACTION_PROVIDER_REQUIRED");
         const role = execution.environment.roles.find((r) => r.roleKey === execution.roleKey);
         if (!role) throw new Error("ROLE_NOT_FOUND");
-        const initialVariables = resolveInitialVariables(plan.document.initialVariables, execution.variables);
+        const initialVariables = resolveAttemptVariables(
+            plan.document.initialVariables,
+            execution.variables,
+            execution.namespace,
+        );
         if (plan.document.fixtureVersionId) {
             const asset = source.assets.find((a) => a.versionId === plan.document.fixtureVersionId);
             if (asset?.kind !== "FIXTURE") throw new Error("FIXTURE_REQUIRED");
@@ -360,7 +372,7 @@ export async function executeCase(
                 durationMs: Math.round(performance.now() - ssoStarted),
             };
         }
-        let variables = execution.variables;
+        let variables = { ...execution.variables, ...initialVariables };
         if (fixture) {
             preparing = true;
             result.cleanupStatus = "PENDING";
@@ -378,6 +390,7 @@ export async function executeCase(
             protect(token);
             if (!fixtureSchemas.compile(fixture.outputSchema)(prepared.variables))
                 throw new Error("FIXTURE_OUTPUT_INVALID");
+            if (Object.keys(prepared.variables).some(isAttemptVariable)) throw new Error("DUPLICATE_VARIABLE");
             variables = { ...variables, ...prepared.variables };
         }
         await options.capture?.start();
@@ -476,6 +489,8 @@ export async function executeCase(
                             if (signal.aborted || options.page.isClosed()) throw new Error("PAGE_CLEANUP_UNAVAILABLE");
                             const context = createStepContext({
                                 ...requirePresent(stepOptions),
+                                vars: requirePresent(ctx).vars,
+                                cleanup: firstFailure ? { blocker: firstFailure } : {},
                                 signal,
                                 deadline,
                                 onEvent: async (event) => {

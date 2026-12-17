@@ -73,6 +73,8 @@ export interface StepContextOptions {
      * standalone cleanup phase can wait for operations to settle and continue using the same page.
      */
     preservePageOnAbort?: boolean;
+    /** Present only in the isolated cleanup context. */
+    cleanup?: { blocker?: StepResult };
     deadline?: number;
     downloads?: { directory: string; maxBytes: number };
     files?: (paths: string[]) => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>;

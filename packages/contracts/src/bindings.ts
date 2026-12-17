@@ -108,3 +108,35 @@ export function resolveInitialVariables(declarations: ParameterTypes | undefined
             throw new Error("INITIAL_VARIABLES_INVALID");
     return Object.fromEntries(entries.map(([key]) => [key, requireDefined(values[key])]));
 }
+
+export const NAMESPACE_VARIABLE = "veriqNamespace";
+export const TOKEN_VARIABLE = "veriqToken";
+
+/** Derives the stable display suffix without changing a namespace that has no hexadecimal digits. */
+export function namespaceToken(namespace: string): string {
+    return (
+        namespace
+            .replace(/[^0-9a-fA-F]/gu, "")
+            .toLowerCase()
+            .slice(-12) || namespace
+    );
+}
+
+export function isAttemptVariable(name: string): boolean {
+    return name === NAMESPACE_VARIABLE || name === TOKEN_VARIABLE;
+}
+
+/** Resolve the same pre-fixture scope during package assembly and execution. */
+export function resolveAttemptVariables(
+    declarations: ParameterTypes | undefined,
+    values: JsonObject,
+    namespace: string,
+): JsonObject {
+    if (Object.keys(declarations ?? {}).some(isAttemptVariable) || Object.keys(values).some(isAttemptVariable))
+        throw new Error("DUPLICATE_VARIABLE");
+    return {
+        ...resolveInitialVariables(declarations, values),
+        [NAMESPACE_VARIABLE]: namespace,
+        [TOKEN_VARIABLE]: namespaceToken(namespace),
+    };
+}

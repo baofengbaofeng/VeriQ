@@ -1483,3 +1483,65 @@ it("expands case lifecycle with distinct paths and a shared step budget", () => 
     );
     expect(analyze(limited).issues.map((issue) => issue.code)).toContain("EXPANDED_STEP_LIMIT");
 });
+
+it.each(["veriqNamespace", "veriqToken"])("reserves %s at every declaration site", (name) => {
+    expect(codes(snapshot(undefined, [], { initialVariables: { [name]: "string" } }))).toContain("DUPLICATE_VARIABLE");
+    expect(
+        codes(
+            snapshot(undefined, [fixture({ type: "object", properties: { [name]: { type: "string" } } })], {
+                fixtureVersionId: id(3),
+            }),
+        ),
+    ).toContain("DUPLICATE_VARIABLE");
+    const read: StepV1 = {
+        id: "read",
+        action: "reload",
+        observers: [{ id: "value", method: "GET", path: "/" }],
+        extract: [{ source: "response:value", pointer: "/key", to: name, required: true, valueType: "string" }],
+    };
+    expect(codes(snapshot([read]))).toContain("DUPLICATE_VARIABLE");
+    expect(codes(snapshot(undefined, [flow(3, [read])]))).toContain("DUPLICATE_VARIABLE");
+});
+
+it("tracks only earlier extracts used by a cleanup step, including scoped targets", () => {
+    const doc = snapshot(
+        [
+            {
+                id: "read",
+                action: "reload",
+                observers: [{ id: "value", method: "GET", path: "/" }],
+                extract: [
+                    { source: "response:value", pointer: "/key", to: "rowKey", required: false, valueType: "string" },
+                ],
+            },
+        ],
+        [],
+        {
+            lifecycle: {
+                cleanup: [
+                    {
+                        on: "FAILURE",
+                        steps: [
+                            { id: "select", action: "click", target: "target" },
+                            { id: "check", action: "reload" },
+                        ],
+                    },
+                ],
+            },
+        },
+    );
+    doc.assets[1] = asset(2, "ELEMENT_CATALOG", {
+        schemaVersion: "1.0",
+        elements: [
+            {
+                key: "row",
+                locator: { by: "role", role: "row", name: "{{vars.veriqToken}}" },
+                recordKey: "{{vars.rowKey}}",
+            },
+            { key: "target", scope: "row", locator: { by: "text", value: "{{vars.veriqNamespace}}" } },
+        ],
+    });
+    const result = analyze(rehash(doc));
+    expect(result.issues).toEqual([]);
+    expect(result.cases[0]?.cleanup?.[0]?.steps.map((s) => s.requiredVariables)).toEqual([["rowKey"], undefined]);
+});

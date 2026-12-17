@@ -38,6 +38,8 @@ export interface CompiledStep {
     before: CompiledAssertion[];
     responseAssertions: CompiledAssertion[];
     after: CompiledAssertion[];
+    /** Upstream extractions required before a cleanup action can start. */
+    requiredVariables?: string[];
     children?: CompiledStep[];
 }
 /**

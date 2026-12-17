@@ -10,6 +10,7 @@ import type { Dialog } from "@playwright/test";
 import { expect } from "@playwright/test";
 import {
     accepts,
+    isAttemptVariable,
     resolvePointer,
     valueType,
     type JsonObject,
@@ -61,6 +62,14 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
         children: [],
         events: [],
     };
+    if (ctx.cleanup && plan.requiredVariables?.some((name) => !Object.hasOwn(ctx.vars, name))) {
+        const cause = ctx.cleanup.blocker;
+        result.status = "SKIPPED";
+        if (cause) result.blockedByStepId = cause.id;
+        if (cause?.blockedByAssertionId) result.blockedByAssertionId = cause.blockedByAssertionId;
+        await skipStep(plan, ctx, cause?.id, cause?.blockedByAssertionId);
+        return result;
+    }
     let datasetPhase: DatasetPhase | undefined;
     function beginPhase() {
         datasetPhase = outer.datasets?.phase?.();
@@ -68,6 +77,7 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
     }
     const deferred: CompiledAssertion[] = [];
     let blocker: string | undefined;
+    if (s.extract?.some(({ to }) => isAttemptVariable(to))) throw new Error("DUPLICATE_VARIABLE");
     await ctx.onEvent?.({ type: "STEP_STARTED", stepId: s.id });
     async function assertions(items: CompiledAssertion[], counts?: Map<string, number>): Promise<void> {
         for (const item of items) {
@@ -230,6 +240,7 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
                 for (const child of plan.children) {
                     const r = await executeStep(child, childCtx);
                     result.children.push(r);
+                    if (r.status === "SKIPPED") continue;
                     if (r.status !== "PASSED") {
                         if (result.status !== "ERROR" && r.status !== "CANCELLED") result.status = r.status;
                         if (r.status === "ERROR" && r.errorCode) result.errorCode ??= r.errorCode;
@@ -371,7 +382,7 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
 export async function skipStep(
     plan: ResolvedStep,
     ctx: Pick<StepContext, "onEvent">,
-    blockedByStepId: string,
+    blockedByStepId?: string,
     blockedByAssertionId?: string,
 ): Promise<void> {
     await ctx.onEvent?.({
@@ -380,7 +391,7 @@ export async function skipStep(
         result: {
             status: "SKIPPED",
             durationMs: 0,
-            blockedByStepId,
+            ...(blockedByStepId ? { blockedByStepId } : {}),
             ...(blockedByAssertionId ? { blockedByAssertionId } : {}),
         },
     });

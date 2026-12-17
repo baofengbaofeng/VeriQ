@@ -16,6 +16,9 @@ import {
     assetSourceBytes,
     canonicalBytes,
     resolveBinding,
+    NAMESPACE_VARIABLE,
+    TOKEN_VARIABLE,
+    isAttemptVariable,
     validateSchema,
     type AssetSnapshotV1,
     type AssetVersionV1,
@@ -62,6 +65,8 @@ interface SymbolType {
  * expands and validates them against the current step.
  */
 interface Scope {
+    cleanupExtracts?: Set<string>;
+    dependencies?: Set<string>;
     pages?: Set<string>;
     data: Map<string, SymbolType>;
     vars: Map<string, SymbolType>;
@@ -75,6 +80,12 @@ interface Scope {
     assertionBudget?: {
         count: number;
     };
+}
+function attemptSymbols(): Map<string, SymbolType> {
+    return new Map([
+        [NAMESPACE_VARIABLE, { type: "string" }],
+        [TOKEN_VARIABLE, { type: "string" }],
+    ]);
 }
 /**
  * The analysis result stores both issues and constructed case plans; when issues exist the plan may be
@@ -285,7 +296,10 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
             let full: SymbolType | undefined;
             for (const m of matches) {
                 const keys = requirePresent(m[2]).split(".");
-                let found = scope[m[1] as "data" | "vars"].get(requirePresent(keys.shift()));
+                const root = requirePresent(keys.shift());
+                let found = scope[m[1] as "data" | "vars"].get(root);
+                const guarded = m[1] === "vars" && scope.cleanupExtracts?.has(root);
+                if (guarded) scope.dependencies?.add(root);
                 let optional = found?.optional ?? false;
                 for (const k of keys) {
                     found = found?.properties?.get(k);
@@ -300,8 +314,8 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                         fail(m[1] === "vars" ? "VARIABLE_USED_BEFORE_DEFINED" : "UNKNOWN_DATA_BINDING", p, m[0]);
                     continue;
                 }
-                if (optional) fail("POSSIBLY_MISSING_VARIABLE", p, m[0]);
-                if (m[0] === v) full = found;
+                if (optional && !guarded) fail("POSSIBLY_MISSING_VARIABLE", p, m[0]);
+                if (m[0] === v) full = guarded ? { ...found, optional: false } : found;
                 else if ((found.alternatives ?? [found.type]).some((t) => ["object", "array", "null"].includes(t)))
                     fail("BINDING_TYPE_MISMATCH", p);
             }
@@ -674,6 +688,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
         );
         const out: CompiledStep[] = [];
         for (const [i, s] of list.entries()) {
+            if (scope.cleanupExtracts) scope.dependencies = new Set();
             const path = `${p}/${i}`;
             if (++budget.count > 500) {
                 fail(
@@ -819,6 +834,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
             const { beforeAssertions: _before, afterAssertions: _after, ...action } = s;
             out.push({
                 step: { ...action, id: wireId(path) },
+                ...(scope.dependencies?.size ? { requiredVariables: [...scope.dependencies] } : {}),
                 sourceId: s.id,
                 sourcePath: path,
                 before,
@@ -858,11 +874,16 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 const scope: Scope = {
                     datasets: named,
                     data: new Map(),
-                    vars: new Map(Object.entries(d.initialVariables ?? {}).map(([key, type]) => [key, { type }])),
+                    vars: attemptSymbols(),
                     ...(c?.kind === "ELEMENT_CATALOG"
                         ? { catalog: new Set(c.document.elements.map((e) => e.key)) }
                         : {}),
                 };
+                for (const [key, type] of Object.entries(d.initialVariables ?? {})) {
+                    if (isAttemptVariable(key))
+                        fail("DUPLICATE_VARIABLE", p + "/initialVariables/" + pointerKey(key), key);
+                    else scope.vars.set(key, { type });
+                }
                 if (c?.kind === "ELEMENT_CATALOG") {
                     scope.locatorBindings = new Map();
                     const elements = new Map(c.document.elements.map((e) => [e.key, e]));
@@ -951,6 +972,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                             fail("FIXTURE_OUTPUT_DECLARATIONS_REQUIRED", p);
                         else
                             for (const [key, symbol] of declared.properties ?? []) {
+                                if (isAttemptVariable(key)) continue;
                                 if (scope.vars.has(key))
                                     fail(
                                         "DUPLICATE_VARIABLE",
@@ -964,7 +986,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 const budget = { count: 0 };
                 scope.assertionBudget = { count: 0 };
                 scope.pages = new Set();
-                const cleanupScope = { ...scope, vars: new Map(scope.vars), pages: new Set<string>() };
+                const initialNames = new Set(scope.vars.keys());
                 const write = d.kind === "WRITE";
                 const prepare = steps(
                     d.lifecycle?.prepare ?? [],
@@ -976,6 +998,11 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                     write,
                 );
                 const expanded = steps(d.steps, a.versionId, scope, p + "/steps", [], budget, write);
+                // A failure or cancellation may interrupt even a required extraction.
+                const cleanupExtracts = new Set([...scope.vars.keys()].filter((key) => !initialNames.has(key)));
+                const cleanupVars = new Map(scope.vars);
+                for (const name of cleanupExtracts)
+                    cleanupVars.set(name, { ...requirePresent(scope.vars.get(name)), optional: true });
                 const conditions = d.lifecycle?.cleanup ?? [];
                 unique(
                     conditions.map((branch) => branch.on),
@@ -986,7 +1013,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                     steps: steps(
                         list,
                         a.versionId,
-                        { ...cleanupScope, vars: new Map(cleanupScope.vars), pages: new Set() },
+                        { ...scope, cleanupExtracts, vars: new Map(cleanupVars), pages: new Set() },
                         p + "/lifecycle/cleanup/" + index + "/steps",
                         [],
                         budget,
@@ -1088,7 +1115,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
              */
             const scope: Scope = {
                 data: new Map(Object.entries(a.document.parameters ?? {}).map(([k, v]) => [k, sym(v)])),
-                vars: new Map(),
+                vars: attemptSymbols(),
                 library: true,
                 localDefinitions: localDefinitions(a.document.steps, new Set([a.versionId])),
             };
@@ -1099,7 +1126,7 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 a.versionId,
                 {
                     data: new Map(Object.entries(a.document.parameters ?? {}).map(([k, v]) => [k, sym(v)])),
-                    vars: new Map(),
+                    vars: attemptSymbols(),
                     library: true,
                     externalObservers: true,
                 },
@@ -1144,7 +1171,12 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 ["outputSchema", a.document.outputSchema],
             ] as const) {
                 checkJsonSchema(s, p + "/" + key);
-                if (!schemaSymbol(s)) fail("FIXTURE_SCHEMA_TYPE_REQUIRED", p + "/" + key);
+                const symbol = schemaSymbol(s);
+                if (!symbol) fail("FIXTURE_SCHEMA_TYPE_REQUIRED", p + "/" + key);
+                if (key === "outputSchema")
+                    for (const name of symbol?.properties?.keys() ?? [])
+                        if (isAttemptVariable(name))
+                            fail("DUPLICATE_VARIABLE", p + "/outputSchema/properties/" + pointerKey(name), name);
             }
         }
     }
