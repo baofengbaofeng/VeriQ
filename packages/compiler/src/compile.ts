@@ -633,6 +633,13 @@ export function assembleExecution(
         if (adapter.workspaceId !== snapshot.workspaceId) throw new Error("AUTH_ADAPTER_WORKSPACE_MISMATCH");
         if (sha256(canonicalBytes(adapter.configuration)) !== adapter.contentHash)
             throw new Error("AUTH_ADAPTER_HASH_MISMATCH");
+        const config = adapter.configuration;
+        if (
+            config.kind === "BROWSER_SSO" &&
+            (!isAllowedOrigin(origins, config.idpOrigin) ||
+                (config.callbackOrigin && !isAllowedOrigin(origins, config.callbackOrigin)))
+        )
+            throw new Error("UNAUTHORIZED_ORIGIN");
     }
     const environmentAsset = source.assets.find((a) => a.versionId === snapshot.environmentVersionId);
     if (environmentAsset) {

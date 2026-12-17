@@ -5,9 +5,9 @@
  */
 import { EventEmitter } from "node:events";
 import type { Page } from "@playwright/test";
-import { guardSsoPage } from "../src/fixtures/sso-boundary.js";
+import { guardBrowserLogin } from "../src/fixtures/login-boundary.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { SsoLineage, type Admission, type Owner } from "../src/fixtures/sso-lineage.js";
+import { LoginNavigationTracker, type Admission, type Owner } from "../src/fixtures/login-navigation.js";
 
 function fixture(holdAcknowledgements = false) {
     const decide = vi.fn((...args: unknown[]) => {
@@ -17,7 +17,7 @@ function fixture(holdAcknowledgements = false) {
     const violation = vi.fn(() => {
         lineage.close();
     });
-    const lineage = new SsoLineage(decide, violation);
+    const lineage = new LoginNavigationTracker(decide, violation);
     function join(
         id: string,
         loader: string,
@@ -187,7 +187,7 @@ async function initialBoundaryFixture(holdScript = false, holdHandoff?: "open" |
     const app = "https://app.example",
         idp = "https://idp.example";
     const denied = vi.fn();
-    const guard = await guardSsoPage(
+    const guard = await guardBrowserLogin(
         page as unknown as Page,
         { app, idp, api: "https://api.example", submitPath: "/submit", callbackPath: "/callback" },
         denied,

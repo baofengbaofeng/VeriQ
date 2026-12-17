@@ -1681,14 +1681,14 @@ export type AuthAdapterConfigV1 =
       identityPath: SafeString & Path;
       identityPointer: string;
     }
-  | BrowserSsoAuthConfigV1;
-export type BrowserSsoPath = string;
+  | BrowserLoginConfigV1;
+export type BrowserLoginPath = string;
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "BrowserSsoOrigin".
+ * via the `definition` "BrowserLoginOrigin".
  */
-export type BrowserSsoOrigin = string;
-export type BrowserSsoLabel = string;
+export type BrowserLoginOrigin = string;
+export type BrowserLoginLabel = string;
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "CompiledAssetBundle".
@@ -1898,7 +1898,7 @@ export type ExecutionEventV1 =
       payload: {
         outcome: AttemptOutcome;
         cleanupStatus: CleanupStatus;
-        authentication?: BrowserSsoResultV1;
+        authentication?: BrowserLoginResultV1;
       };
     };
 /**
@@ -2853,19 +2853,21 @@ export interface ContractDefinitions {
   NewPageObserverV1?: NewPageObserverV1;
   DownloadObserverV1?: DownloadObserverV1;
   AuthAdapterConfigV1?: AuthAdapterConfigV1;
-  BrowserSsoAuthConfigV1?: BrowserSsoAuthConfigV1;
+  BrowserLoginConfigV1?: BrowserLoginConfigV1;
+  BrowserLoginInputLocator?: BrowserLoginInputLocator;
+  BrowserLoginSubmitLocator?: BrowserLoginSubmitLocator;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoPath".
+   * via the `definition` "BrowserLoginPath".
    */
-  BrowserSsoPath?: (SafeString & Path) & BrowserSsoPath;
-  BrowserSsoOrigin?: BrowserSsoOrigin;
+  BrowserLoginPath?: (SafeString & Path) & BrowserLoginPath;
+  BrowserLoginOrigin?: BrowserLoginOrigin;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoLabel".
+   * via the `definition` "BrowserLoginLabel".
    */
-  BrowserSsoLabel?: SafeString & BrowserSsoLabel;
-  BrowserSsoResultV1?: BrowserSsoResultV1;
+  BrowserLoginLabel?: SafeString & BrowserLoginLabel;
+  BrowserLoginResultV1?: BrowserLoginResultV1;
   AuthAdapterVersionV1?: AuthAdapterVersionV1;
   FixtureIdentityV1?: FixtureIdentityV1;
   ArtifactSensitivity?: ArtifactSensitivity;
@@ -3610,31 +3612,31 @@ export interface AuthAdapterVersionV1 {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "BrowserSsoAuthConfigV1".
+ * via the `definition` "BrowserLoginConfigV1".
  */
-export interface BrowserSsoAuthConfigV1 {
+export interface BrowserLoginConfigV1 {
   kind: "BROWSER_SSO";
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoPath".
+   * via the `definition` "BrowserLoginPath".
    */
-  entryPath: (SafeString & Path) & BrowserSsoPath;
-  idpOrigin: BrowserSsoOrigin;
+  entryPath: (SafeString & Path) & BrowserLoginPath;
+  idpOrigin: BrowserLoginOrigin;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoPath".
+   * via the `definition` "BrowserLoginPath".
    */
-  idpLoginPath: (SafeString & Path) & BrowserSsoPath;
+  idpLoginPath: (SafeString & Path) & BrowserLoginPath;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoPath".
+   * via the `definition` "BrowserLoginPath".
    */
-  idpSubmitPath: (SafeString & Path) & BrowserSsoPath;
+  idpSubmitPath: (SafeString & Path) & BrowserLoginPath;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoPath".
+   * via the `definition` "BrowserLoginPath".
    */
-  callbackPath: (SafeString & Path) & BrowserSsoPath;
+  callbackPath: (SafeString & Path) & BrowserLoginPath;
   /**
    * Origin-relative literal path: starts with exactly one slash; no backslash or C0/DEL controls. After DSL
    * substitution the SDK must recheck the path and WHATWG-resolved origin against the frozen authorized
@@ -3647,19 +3649,96 @@ export interface BrowserSsoAuthConfigV1 {
   identityPointer: Pointer;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoLabel".
+   * via the `definition` "BrowserLoginLabel".
    */
-  usernameLabel: SafeString & BrowserSsoLabel;
+  usernameLabel?: SafeString & BrowserLoginLabel;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoLabel".
+   * via the `definition` "BrowserLoginLabel".
    */
-  passwordLabel: SafeString & BrowserSsoLabel;
+  passwordLabel?: SafeString & BrowserLoginLabel;
   /**
    * This interface was referenced by `ContractDefinitions`'s JSON-Schema
-   * via the `definition` "BrowserSsoLabel".
+   * via the `definition` "BrowserLoginLabel".
    */
-  submitName: SafeString & BrowserSsoLabel;
+  submitName?: SafeString & BrowserLoginLabel;
+  submitMode?: "FORM" | "SCRIPT";
+  usernameLocator?: BrowserLoginInputLocator;
+  passwordLocator?: BrowserLoginInputLocator;
+  submitLocator?: BrowserLoginSubmitLocator;
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  challengeLocators?:
+    | [BrowserLoginInputLocator]
+    | [BrowserLoginInputLocator, BrowserLoginInputLocator]
+    | [BrowserLoginInputLocator, BrowserLoginInputLocator, BrowserLoginInputLocator]
+    | [BrowserLoginInputLocator, BrowserLoginInputLocator, BrowserLoginInputLocator, BrowserLoginInputLocator]
+    | [
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator
+      ]
+    | [
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator
+      ]
+    | [
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator
+      ]
+    | [
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator,
+        BrowserLoginInputLocator
+      ];
+  callbackOrigin?: BrowserLoginOrigin;
+  /**
+   * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+   * via the `definition` "BrowserLoginPath".
+   */
+  landingPath?: (SafeString & Path) & BrowserLoginPath;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "BrowserLoginInputLocator".
+ */
+export interface BrowserLoginInputLocator {
+  by: "id" | "placeholder" | "label";
+  /**
+   * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+   * via the `definition` "BrowserLoginLabel".
+   */
+  value: SafeString & BrowserLoginLabel;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "BrowserLoginSubmitLocator".
+ */
+export interface BrowserLoginSubmitLocator {
+  by: "id" | "text" | "button";
+  /**
+   * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+   * via the `definition` "BrowserLoginLabel".
+   */
+  value: SafeString & BrowserLoginLabel;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -3850,9 +3929,9 @@ export interface EvidenceFileEntryV1 {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
- * via the `definition` "BrowserSsoResultV1".
+ * via the `definition` "BrowserLoginResultV1".
  */
-export interface BrowserSsoResultV1 {
+export interface BrowserLoginResultV1 {
   stage: "ENTRY" | "IDP" | "CALLBACK" | "IDENTITY";
   outcome: "PASSED" | "FAILED" | "CANCELLED";
   durationMs: number;

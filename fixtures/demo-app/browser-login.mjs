@@ -11,8 +11,8 @@ function site(origin) {
     );
     return { hostname, port: Number(port) };
 }
-const stateKey = "__Host-veriq_sso_state",
-    sessionKey = "__Host-veriq_sso_session";
+const stateKey = "__Host-veriq_login_state",
+    sessionKey = "__Host-veriq_login_session";
 const cookie = (k, v) => k + "=" + v + "; Path=/; Secure; HttpOnly; SameSite=Lax";
 function exactly(params, name) {
     const values = params.getAll(name);
@@ -24,21 +24,21 @@ function redirect(res, target, status = 303) {
     res.end();
     return true;
 }
-export class Sso {
+export class BrowserLogin {
     #salt = token();
     #hash;
     #attempts = new Map();
     #sessions = new Map();
     constructor(env, clock = () => performance.now()) {
-        this.business = env.VERIQ_DEMO_SSO_APP_ORIGIN;
-        this.idp = env.VERIQ_DEMO_SSO_IDP_ORIGIN;
+        this.business = env.VERIQ_DEMO_BROWSER_LOGIN_APP_ORIGIN;
+        this.idp = env.VERIQ_DEMO_BROWSER_LOGIN_IDP_ORIGIN;
         const a = site(this.business),
             b = site(this.idp);
         check(a.port !== b.port && a.hostname !== b.hostname);
         this.appPort = a.port;
         this.idpPort = b.port;
-        this.user = env.VERIQ_DEMO_SSO_USERNAME;
-        const password = env.VERIQ_DEMO_SSO_PASSWORD;
+        this.user = env.VERIQ_DEMO_BROWSER_LOGIN_USERNAME;
+        const password = env.VERIQ_DEMO_BROWSER_LOGIN_PASSWORD;
         check(this.user?.length >= 1 && this.user.length <= 120 && password?.length >= 24 && password.length <= 256);
         this.#hash = scryptSync(password, this.#salt, 32);
         this.clock = clock;
@@ -63,9 +63,9 @@ export class Sso {
             const state = token();
             this.#attempts.set(state, { until: this.clock() + 60000 });
             res.setHeader("Set-Cookie", cookie(stateKey, state));
-            return redirect(res, this.idp + "/sso/sign-in?state=" + state, 302);
+            return redirect(res, this.idp + "/browser-login/sign-in?state=" + state, 302);
         }
-        if (url.pathname !== "/sso/callback") return false;
+        if (url.pathname !== "/browser-login/callback") return false;
         res.setHeader("Referrer-Policy", "no-referrer");
         const state = exactly(url.searchParams, "state"),
             code = exactly(url.searchParams, "code");
@@ -81,19 +81,19 @@ export class Sso {
     async identity({ req, res, url, body }) {
         check("https://" + req.headers.host === this.idp && req.socket.encrypted, 403);
         res.setHeader("Referrer-Policy", "same-origin");
-        check(["/sso/sign-in", "/sso/login"].includes(url.pathname), 404);
-        if (req.method === "GET" && url.pathname === "/sso/sign-in") {
+        check(["/browser-login/sign-in", "/browser-login/login"].includes(url.pathname), 404);
+        if (req.method === "GET" && url.pathname === "/browser-login/sign-in") {
             const state = exactly(url.searchParams, "state");
             this.pending(state);
             res.setHeader("Content-Type", "text/html; charset=utf-8");
             res.end(
-                "<!doctype html><html lang='en'><title>Employee demo identity</title><h1>Employee demo sign in</h1><form method='post' action='/sso/login'><input type='hidden' name='state' value='" +
+                "<!doctype html><html lang='en'><title>Employee demo identity</title><h1>Employee demo sign in</h1><form method='post' action='/browser-login/login'><input type='hidden' name='state' value='" +
                     state +
                     "'><label>Username <input name='username' autocomplete='username' required></label><label>Password <input name='password' type='password' autocomplete='current-password' required></label><button type='submit'>Sign in</button></form></html>",
             );
             return;
         }
-        check(req.method === "POST" && url.pathname === "/sso/login", 405);
+        check(req.method === "POST" && url.pathname === "/browser-login/login", 405);
         check(req.headers.origin === this.idp, 403);
         check(req.headers["content-type"]?.split(";")[0] === "application/x-www-form-urlencoded");
         const form = new URLSearchParams(body);
@@ -106,6 +106,6 @@ export class Sso {
         // Password verification yields. Check the state again before issuing its single code.
         check(this.pending(state) === record, 403);
         record.code = token();
-        redirect(res, this.business + "/sso/callback?" + new URLSearchParams({ state, code: record.code }));
+        redirect(res, this.business + "/browser-login/callback?" + new URLSearchParams({ state, code: record.code }));
     }
 }

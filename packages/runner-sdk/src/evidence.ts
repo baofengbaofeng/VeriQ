@@ -126,7 +126,7 @@ export class EvidencePolicy {
         if (
             this.datasetProtected &&
             value.authentication &&
-            !validateSchema("BrowserSsoResultV1", value.authentication).length
+            !validateSchema("BrowserLoginResultV1", value.authentication).length
         )
             identifiers.add("authentication");
         const dynamic = new Set(["expected", "value", "data", "vars", "variables", "headers"]);

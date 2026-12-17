@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { canonicalBytes, resolvePointer, type FixtureIdentityV1, type JsonValue } from "@veriq/contracts";
 import type { LifecycleContext, FixtureServiceContext } from "../register-case.js";
 import { authorizedURL } from "../request-origin.js";
-import { authenticateBrowserSso } from "./browser-sso.js";
+import { authenticateBrowserLogin } from "./browser-login.js";
 const headers = new WeakMap<BrowserContext, { origin: string; token: string }>();
 /**
  * Public function businessHeaders assembles business request headers from authentication material: does not write
@@ -146,7 +146,7 @@ export async function authenticateBusiness(
     const role = context.execution.environment.roles.find((r) => r.roleKey === context.execution.roleKey);
     if (!role) throw new Error("ROLE_NOT_FOUND");
     const config = pinnedAdapter(context, role);
-    if (config.kind === "BROWSER_SSO") return authenticateBrowserSso(context, role, config);
+    if (config.kind === "BROWSER_SSO") return authenticateBrowserLogin(context, role, config);
     const base = context.execution.environment.apiBaseURL;
     const authenticated = await authenticatedRequest(context, role, base);
     const browser = context.page.context();

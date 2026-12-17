@@ -5,7 +5,7 @@ import { pageQueryString, type CollectionQuery } from "../../lib/page-query";
  * Raw evidence downloads remain constrained by Workspace role; redacted display fields come from the display API.
  */
 
-import { validateSchema, type BrowserSsoResultV1, type PlatformComponents } from "@veriq/contracts";
+import { validateSchema, type BrowserLoginResultV1, type PlatformComponents } from "@veriq/contracts";
 import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import {
@@ -94,12 +94,12 @@ export type ReportEvent = S["ReportEventDTO"];
  * Reads only contract-validated authentication facts from the attempt's terminal event; unknown fields in the
  * generic history JSON or arbitrary error text must not enter the summary.
  */
-export function reportAuthentication(events: readonly ReportEvent[]): BrowserSsoResultV1 | undefined {
+export function reportAuthentication(events: readonly ReportEvent[]): BrowserLoginResultV1 | undefined {
     const payload = events.find((event) => event.type === "ATTEMPT_FINISHED")?.payload;
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
     const authentication: unknown = payload.authentication;
-    if (authentication === undefined || validateSchema("BrowserSsoResultV1", authentication).length) return undefined;
-    return authentication as BrowserSsoResultV1;
+    if (authentication === undefined || validateSchema("BrowserLoginResultV1", authentication).length) return undefined;
+    return authentication as BrowserLoginResultV1;
 }
 /**
  * ReportArtifactDTO: metadata for evidence such as screenshots/traces; download fetches the Blob separately and

@@ -5,7 +5,16 @@ import { requirePresent } from "@veriq/contracts/required";
  * wait queue.
  */
 export type Owner = "APP" | "API" | "IDP" | "OTHER";
-export type Admission = "initial" | "initialIdpRead" | "chain" | "landing" | "handoff" | "identity" | "resource";
+export type Admission =
+    | "initial"
+    | "initialIdpRead"
+    | "chain"
+    | "landing"
+    | "handoff"
+    | "identity"
+    | "resource"
+    | "submission"
+    | "callback";
 
 interface Hop {
     method: string;
@@ -39,7 +48,7 @@ interface Pair {
 }
 
 interface Document {
-    kind: "landing" | "identity";
+    kind: "landing" | "identity" | "callback";
     loader: string;
     owner: Owner;
     grant: { valid: boolean; fulfilled: boolean };
@@ -58,7 +67,7 @@ const validId = (id: unknown): id is string => typeof id === "string" && id.leng
  * Validates parent hops and single-use constraints before each forwarding, preventing stale events from overwriting the
  * next hop of the same network request.
  */
-export class SsoLineage {
+export class LoginNavigationTracker {
     private pairs = new Map<string, Pair>();
     private documents = new Map<string, Document>();
     private completed = new Map<
@@ -151,7 +160,7 @@ export class SsoLineage {
         return [...this.completed.values()].some((hop) => hop.last === id || hop.previous.includes(id));
     }
 
-    private continueResource(id: string, admission: Admission) {
+    private continueResource(id: string, admission: Admission, tag?: string) {
         if (this.continuing.has(id)) return this.violation();
         if (!this.withinBudget(1)) return this.decide(id, false, false);
         const turn = {};
@@ -159,7 +168,7 @@ export class SsoLineage {
         const acknowledge = () => {
             if (this.continuing.get(id) === turn) this.continuing.delete(id);
         };
-        this.decide(id, true, false, admission, undefined, acknowledge);
+        this.decide(id, true, false, admission, tag, acknowledge);
     }
 
     paused(key: string, hop: PausedHop) {
@@ -203,11 +212,23 @@ export class SsoLineage {
         if (!network || !paused) return;
         let allowed =
             network.method === paused.method &&
-            network.type === paused.type &&
+            // Chromium can classify a fetch as XHR at interception and Fetch on the network event.
+            (network.type === paused.type ||
+                (paused.admission === "submission" &&
+                    ["XHR", "Fetch"].includes(network.type) &&
+                    ["XHR", "Fetch"].includes(paused.type))) &&
             network.target === paused.target &&
             network.redirected === paused.redirected &&
             (paused.type !== "Document" || this.completed.get(key)?.last === paused.parent) &&
             !this.usedDocumentId(paused.id);
+        if (paused.admission === "submission")
+            allowed =
+                allowed &&
+                network.owner === "IDP" &&
+                network.target === "IDP" &&
+                !!network.tag &&
+                network.tag === paused.responseTag &&
+                !network.redirected;
         if (allowed && paused.admission === "resource") {
             const owner = pair.source;
             allowed = !!owner?.valid;
@@ -217,7 +238,7 @@ export class SsoLineage {
         this.pairs.delete(key);
         if (paused.type !== "Document") {
             if (!allowed) return this.decide(paused.id, false, false);
-            this.continueResource(paused.id, paused.admission);
+            this.continueResource(paused.id, paused.admission, paused.responseTag);
             const waiting = this.resourceWait;
             if (waiting?.pairs.delete(pair) && !waiting.pairs.size) this.finishResourceWait();
             return;
@@ -225,7 +246,7 @@ export class SsoLineage {
         const documentKind =
             paused.admission === "handoff"
                 ? "landing"
-                : paused.admission === "landing" || paused.admission === "identity"
+                : paused.admission === "landing" || paused.admission === "identity" || paused.admission === "callback"
                   ? paused.admission
                   : undefined;
         if (documentKind && (network.owner !== paused.target || this.documents.has(paused.id))) allowed = false;
@@ -473,7 +494,7 @@ export class SsoLineage {
         for (const [key, pair] of this.pairs) this.match(key, pair);
     }
 
-    confirmed(kind: "landing" | "identity"): boolean {
+    confirmed(kind: Document["kind"]): boolean {
         return [...this.documents.values()].some((doc) => doc.kind === kind && doc.committed && doc.grant.fulfilled);
     }
 

@@ -1,8 +1,8 @@
 import { requirePresent } from "../src/required.ts";
 import { expect, test } from "vitest";
-import { validateSchema, assetSourceBytes, type BrowserSsoAuthConfigV1 } from "../src/index.js";
+import { validateSchema, assetSourceBytes, type BrowserLoginConfigV1 } from "../src/index.js";
 import source from "../fixtures/asset-source.json" with { type: "json" };
-import browserSso from "../fixtures/browser-sso.json" with { type: "json" };
+import browserLogin from "../fixtures/browser-login.json" with { type: "json" };
 const id = "00000000-0000-4000-8000-000000000001";
 test("attempt start accepts a numeric Chromium startup version and preserves historical events", () => {
     const event = {
@@ -37,26 +37,26 @@ test("fixed auth configurations accept supported handlers and reject uploaded co
     expect(validateSchema("AuthAdapterConfigV1", { kind: "SCRIPT", source: "eval()" })).not.toEqual([]);
 });
 
-test("browser SSO requires an exact HTTPS origin and literal phase paths", () => {
-    const configuration = { ...browserSso, kind: "BROWSER_SSO" } satisfies BrowserSsoAuthConfigV1;
+test("browser login requires an exact HTTPS origin and literal phase paths", () => {
+    const configuration = { ...browserLogin, kind: "BROWSER_SSO" } satisfies BrowserLoginConfigV1;
     expect(validateSchema("AuthAdapterConfigV1", configuration)).toEqual([]);
     for (const idpOrigin of [
-        "http://idp.sso.test",
-        "https://idp.sso.test/",
-        "https://idp.sso.test:443",
-        "https://idp.sso.test:65536",
-        "https://operator@idp.sso.test",
-        "https://*.sso.test",
+        "http://idp.login.test",
+        "https://idp.login.test/",
+        "https://idp.login.test:443",
+        "https://idp.login.test:65536",
+        "https://operator@idp.login.test",
+        "https://*.login.test",
     ]) {
-        expect(validateSchema("AuthAdapterConfigV1", { ...browserSso, idpOrigin })).not.toEqual([]);
+        expect(validateSchema("AuthAdapterConfigV1", { ...browserLogin, idpOrigin })).not.toEqual([]);
     }
     for (const entryPath of ["//other.test", "/employees?next=x", "/employees#top"]) {
-        expect(validateSchema("AuthAdapterConfigV1", { ...browserSso, entryPath })).not.toEqual([]);
+        expect(validateSchema("AuthAdapterConfigV1", { ...browserLogin, entryPath })).not.toEqual([]);
     }
-    expect(validateSchema("AuthAdapterConfigV1", { ...browserSso, submitName: "" })).not.toEqual([]);
+    expect(validateSchema("AuthAdapterConfigV1", { ...browserLogin, submitName: "" })).not.toEqual([]);
 });
 
-test("attempt finish events accept bounded SSO results and reject unreviewed facts", () => {
+test("attempt finish events accept bounded browser login results and reject unreviewed facts", () => {
     const event = {
         schemaVersion: "1.0",
         attemptId: id,
@@ -148,4 +148,32 @@ test("initial variable declarations expose only own correctly typed frozen value
     expect(() => resolveInitialVariables({ name: "string" }, Object.create({ name: "Ada" }))).toThrow(
         "INITIAL_VARIABLES_INVALID",
     );
+});
+
+test("browser login accepts one complete locator group and pins cross-origin return paths", () => {
+    const { usernameLabel, passwordLabel, submitName, ...paths } = browserLogin;
+    const spec = {
+        ...paths,
+        submitMode: "SCRIPT",
+        usernameLocator: { by: "placeholder", value: usernameLabel },
+        passwordLocator: { by: "id", value: passwordLabel },
+        submitLocator: { by: "text", value: submitName },
+        callbackOrigin: "https://bridge.test",
+        landingPath: "/start",
+        challengeLocators: [{ by: "id", value: "challenge" }],
+    };
+    expect(validateSchema("AuthAdapterConfigV1", spec)).toEqual([]);
+    for (const change of [
+        { usernameLabel },
+        { submitMode: "AUTO" },
+        { passwordLocator: null },
+        { usernameLocator: { by: "css", value: "*" } },
+        { submitLocator: { by: "text", value: "" } },
+        { challengeLocators: [] },
+        { callbackOrigin: "http://bridge.test" },
+        { landingPath: "//other.test" },
+    ])
+        expect(validateSchema("AuthAdapterConfigV1", { ...spec, ...change })).not.toEqual([]);
+    const { landingPath: _, ...noLanding } = spec;
+    expect(validateSchema("AuthAdapterConfigV1", noLanding)).not.toEqual([]);
 });

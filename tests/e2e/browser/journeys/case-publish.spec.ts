@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
     await installed(page);
 });
 
-const rotationReferenceHint = "Choose the existing reference to update, for example employee_sso_login.";
+const rotationReferenceHint = "Choose the existing reference to update, for example browser_login.";
 
 /**
  * Credential operations switch through actual menu interaction, check the overlay's appearance and select
@@ -283,7 +283,7 @@ test("environment manager creates immutable auth and credential versions without
         '{"id":"editor"}. With identity field path /id, enter editor. For multiple IDs, enter editor, reviewer.';
     await expect(newRef).toHaveAccessibleDescription(
         "Start with an ASCII letter or underscore. Remaining characters can be ASCII letters, digits, _ or -. " +
-            "Use at most 160 characters and a unique key in this Workspace, for example employee_sso_login.",
+            "Use at most 160 characters and a unique key in this Workspace, for example browser_login.",
     );
     await expect(identities).toHaveJSProperty("type", "text");
     await expect(identities).toHaveAccessibleDescription(identitiesHint);
@@ -596,9 +596,9 @@ test("credential rotation lists distinct current Workspace references across all
  * Save the browser authentication adapter through the real admin API, verifying that public form labels and
  * fixed paths are filled in, and switching back to HTTP mode hides dedicated fields.
  */
-test("authentication settings create a Browser SSO adapter version", async ({ page }) => {
+test("authentication settings create a browser login adapter version", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    const { workspaceId } = await editorScope(page, `sso-adapter-${randomUUID()}`);
+    const { workspaceId } = await editorScope(page, `browser-login-adapter-${randomUUID()}`);
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const panel = page.getByRole("tabpanel", { name: "Authentication adapters", exact: true });
     const type = panel.getByRole("combobox", { name: "Type", exact: true });
@@ -608,10 +608,10 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     await page.getByRole("option", { name: "BROWSER_SSO", exact: true }).click();
     const fields = [
         ["Protected entry path", "/employees"],
-        ["IdP origin", "https://idp.sso.test:8443"],
+        ["IdP origin", "https://idp.login.test:8443"],
         ["IdP sign-in page path", "/login"],
         ["IdP form submission path", "/session"],
-        ["Application callback path", "/sso/callback"],
+        ["Application callback path", "/login/callback"],
         ["Username field label", "Username"],
         ["Password field label", "Password"],
         ["Submit button name", "Sign in"],
@@ -638,11 +638,11 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     const detailButton = summary.getByRole("button", { name: "Details" });
     const details = page.getByRole("dialog", { name: "Authentication adapter details", exact: true });
     await detailButton.press("Enter");
-    const idpOrigin = details.getByText("https://idp.sso.test:8443", { exact: true });
+    const idpOrigin = details.getByText("https://idp.login.test:8443", { exact: true });
     await expect(idpOrigin).toBeVisible();
     await expect(idpOrigin).toHaveCSS("font-size", "12px");
     await expect(details.getByRole("table").getByRole("row").first()).toBeVisible();
-    await expect(details.getByText("/sso/callback", { exact: true })).toBeVisible();
+    await expect(details.getByText("/login/callback", { exact: true })).toBeVisible();
     await details.getByRole("button", { name: "Close", exact: true }).press("Escape");
     await expect(details).toHaveCount(0);
     await expect(detailButton).toBeFocused();
@@ -657,7 +657,7 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     await acknowledge.click();
     await expect(summary.getByRole("cell", { name: "Revoked", exact: true })).toBeVisible();
     await detailButton.click();
-    await expect(details.getByText("/sso/callback", { exact: true })).toBeVisible();
+    await expect(details.getByText("/login/callback", { exact: true })).toBeVisible();
 });
 
 /**
@@ -2845,4 +2845,71 @@ test("dataset field writes stop at 100 characters without shortening row keys", 
     const draft = await saveDraft(page);
     expect(draft.revision).toBe(2);
     expect(draft.content).toEqual(content(valid));
+});
+
+test("authentication settings pin script login controls and a separate callback", async ({ page }) => {
+    const { workspaceId, headers } = await editorScope(page, `login-${randomUUID()}`);
+    await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
+    const panel = page.getByRole("tabpanel", { name: "Authentication adapters", exact: true });
+    const choose = async (name: string, option: string) => {
+        await panel.getByRole("combobox", { name, exact: true }).click();
+        await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await choose("Type", "BROWSER_SSO");
+    await choose("Submission mode", "Script submission");
+    await choose("Username locator", "Placeholder");
+    await choose("Password locator", "Element ID");
+    await choose("Submit locator", "Element ID");
+    for (const [name, value] of [
+        ["Protected entry path", "/start"],
+        ["IdP origin", "https://login.test"],
+        ["IdP sign-in page path", "/login"],
+        ["IdP form submission path", "/session"],
+        ["Application callback path", "/return"],
+        ["Callback origin", "https://bridge.test"],
+        ["Landing path", "/home"],
+        ["Username locator value", "Account"],
+        ["Password locator value", "pass"],
+        ["Submit locator value", "send"],
+        ["Challenge values", "code, second"],
+    ] as const)
+        await panel.getByRole("textbox", { name, exact: true }).fill(value);
+    const path = `/api/v1/workspaces/${workspaceId}/auth-adapters`;
+    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === "POST");
+    await panel.getByRole("button", { name: "Create adapter version", exact: true }).click();
+    const response = await saved;
+    expect(response.status()).toBe(201);
+    const { configuration } = await response.json();
+    expect(configuration).toMatchObject({
+        submitMode: "SCRIPT",
+        callbackOrigin: "https://bridge.test",
+        landingPath: "/home",
+        usernameLocator: { by: "placeholder", value: "Account" },
+        passwordLocator: { by: "id", value: "pass" },
+        submitLocator: { by: "id", value: "send" },
+        challengeLocators: [
+            { by: "id", value: "code" },
+            { by: "id", value: "second" },
+        ],
+    });
+    expect(configuration).not.toHaveProperty("usernameLabel");
+    for (const invalid of [
+        { submitName: "Extra" },
+        { submitLocator: { by: "css", value: "*" } },
+        { landingPath: undefined },
+        { callbackOrigin: "http://bridge.test" },
+        { submitMode: "UNKNOWN" },
+    ]) {
+        const rejected = await page.request.post(path, {
+            headers,
+            data: { configuration: { ...configuration, ...invalid } },
+        });
+        expect(rejected.status()).toBe(422);
+    }
+    expect((await (await page.request.get(path, { headers })).json()).total).toBe(1);
+    await page.getByRole("dialog", { name: "Operation succeeded" }).getByRole("button", { name: "OK" }).click();
+    await panel.getByRole("button", { name: /Adapter details for/ }).click();
+    const details = page.getByRole("dialog", { name: "Authentication adapter details" });
+    await expect(details.getByText("https://bridge.test", { exact: true })).toBeVisible();
+    await expect(details.getByText("Element ID · send", { exact: true })).toBeVisible();
 });

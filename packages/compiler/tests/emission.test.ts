@@ -744,6 +744,8 @@ it("cold assembly validates declared initial values and complete fixture schemas
             $defs: { label: { type: "string", minLength: 2 } },
             properties: {
                 name: { $ref: "#/$defs/label" },
+                attempt: { const: "run-21" },
+                suffix: { const: "21" },
                 constant: { type: "integer" },
             },
             required: ["name", "constant"],
@@ -762,7 +764,12 @@ it("cold assembly validates declared initial values and complete fixture schemas
     const s = snapshot(undefined, [fixture], {
         fixtureVersionId: id(3),
         initialVariables: { private: "string" },
-        fixtureInput: { name: "{{vars.private}}", constant: 1 },
+        fixtureInput: {
+            name: "{{vars.private}}",
+            constant: 1,
+            attempt: "{{vars.veriqNamespace}}",
+            suffix: "{{vars.veriqToken}}",
+        },
     });
     const r = compileFiles(s, distribution()),
         e = execution();
@@ -1011,4 +1018,33 @@ it("connected snapshot never writes dataset marker in case and validation artifa
             await rm(root, { recursive: true, force: true });
         }
     }
+});
+
+it("requires authorization for both login and callback origins during assembly", () => {
+    const output = compileFiles(snapshot(), distribution());
+    const frozen = execution();
+    const configuration = {
+        kind: "BROWSER_SSO",
+        entryPath: "/entry",
+        identityPath: "/me",
+        identityPointer: "/id",
+        idpOrigin: "https://login.test",
+        idpLoginPath: "/login",
+        idpSubmitPath: "/submit",
+        callbackOrigin: "https://bridge.test",
+        callbackPath: "/return",
+        landingPath: "/home",
+        usernameLabel: "Name",
+        passwordLabel: "Password",
+        submitName: "Continue",
+    } as const;
+    const adapter = requirePresent(frozen.authAdapters?.[0]);
+    adapter.configuration = configuration;
+    adapter.contentHash = hash(canonicalBytes(configuration));
+    const assemble = () => assembleExecution(output.bundle, frozen, output.files);
+    expect(assemble).toThrow("UNAUTHORIZED_ORIGIN");
+    frozen.environment.allowedOrigins.push(configuration.idpOrigin);
+    expect(assemble).toThrow("UNAUTHORIZED_ORIGIN");
+    frozen.environment.allowedOrigins.push(configuration.callbackOrigin);
+    expect(assemble().snapshot.authAdapters).toEqual(frozen.authAdapters);
 });

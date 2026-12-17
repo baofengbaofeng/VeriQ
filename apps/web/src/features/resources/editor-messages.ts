@@ -688,7 +688,46 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "令牌认证选 HTTP_BEARER，调用登录接口选 HTTP_SESSION，经浏览器完成单点登录选 BROWSER_SSO。",
         "Choose HTTP_BEARER for bearer tokens, HTTP_SESSION for a login API, or BROWSER_SSO for browser sign-in.",
     ],
-    "Browser SSO setup hint": [
+    "Submission mode": ["提交方式", "Submission mode"],
+    "Native form": ["原生表单", "Native form"],
+    "Script submission": ["脚本提交", "Script submission"],
+    "Field label": ["字段标签", "Field label"],
+    "Element ID": ["元素 ID", "Element ID"],
+    Placeholder: ["占位符", "Placeholder"],
+    "Visible text": ["可见文本", "Visible text"],
+    "Button name": ["按钮名称", "Button name"],
+    "Callback origin": ["回调来源", "Callback origin"],
+    "Callback origin hint": [
+        "跨站回调时填写已授权的 HTTPS 来源，同站回调可留空。",
+        "Enter an allowed HTTPS origin for a separate callback site. Leave blank for the application site.",
+    ],
+    "Landing path": ["最终落地路径", "Landing path"],
+    "Landing path hint": [
+        "回调完成后到达的业务页面路径。指定回调来源时必填。",
+        "Application path after the callback. Required when a callback origin is set.",
+    ],
+    "Username locator": ["账号定位方式", "Username locator"],
+    "Password locator": ["密码定位方式", "Password locator"],
+    "Submit locator": ["提交控件定位方式", "Submit locator"],
+    "Username locator value": ["账号控件定位值", "Username locator value"],
+    "Password locator value": ["密码控件定位值", "Password locator value"],
+    "Submit locator value": ["提交控件定位值", "Submit locator value"],
+    "Username locator value hint": ["填写账号框的 ID 或占位符。", "Enter the ID or placeholder of the username field."],
+    "Password locator value hint": [
+        "仅填写密码框的 ID 或占位符。",
+        "Enter only the ID or placeholder of the password field.",
+    ],
+    "Submit locator value hint": [
+        "填写提交控件的 ID 或可见文本。",
+        "Enter the ID or visible text of the submit control.",
+    ],
+    "Challenge locator": ["额外验证定位方式", "Challenge locator"],
+    "Challenge values": ["额外验证控件定位值", "Challenge values"],
+    "Challenge values hint": [
+        "最多 8 个，用英文逗号分隔。任一控件可见即停止登录。",
+        "Enter up to eight comma-separated values. Login stops when any matching control becomes visible.",
+    ],
+    "Browser login setup hint": [
         "仅用于业务角色。将身份提供商的来源加入执行环境的允许来源，" +
             "并在凭证固定版本中用 HTTP_SESSION 保存测试账号和密码。",
         "For business roles only. Add the IdP to the environment's allowed origins and save the test account " +
@@ -711,13 +750,13 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "IdP form submission path": ["身份提供商表单提交路径", "IdP form submission path"],
     "IdP form submission path hint": [
-        "登录表单发送 POST 请求的路径，例如 /session。",
-        "The IdP path where the form sends its POST request, for example /session.",
+        "登录时发送 POST 请求的路径，例如 /session。",
+        "The IdP path that accepts the login POST, for example /session.",
     ],
     "Application callback path": ["业务回调路径", "Application callback path"],
     "Application callback path hint": [
-        "单点登录后返回业务系统的回调路径，例如 /sso/callback。填写固定路径即可。",
-        "The application path that receives the sign-in callback, for example /sso/callback. Enter only the path.",
+        "单点登录后返回业务系统的回调路径，例如 /login/callback。填写固定路径即可。",
+        "The application path that receives the sign-in callback, for example /login/callback. Enter only the path.",
     ],
     "Username field label": ["账号输入框标签", "Username field label"],
     "Username field label hint": [
@@ -769,16 +808,16 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "引用 Key / Secret ref": ["引用 Key", "Secret ref"],
     "New credential reference hint": [
         "以英文字母或下划线开头，可继续使用英文字母、数字、下划线或连字符。" +
-            "最多 160 个字符，在当前工作区内须唯一，例如 employee_sso_login。",
+            "最多 160 个字符，在当前工作区内须唯一，例如 browser_login。",
         "Start with an ASCII letter or underscore. Remaining characters can be ASCII letters, digits, _ or -. " +
-            "Use at most 160 characters and a unique key in this Workspace, for example employee_sso_login.",
+            "Use at most 160 characters and a unique key in this Workspace, for example browser_login.",
     ],
     "Select an existing reference": ["选择已有引用", "Select an existing reference"],
     "Search credential references": ["搜索凭证引用", "Search credential references"],
     "No matching credential references.": ["未找到符合条件的凭证引用。", "No matching credential references."],
     "Existing credential reference hint": [
-        "选择要追加版本的已有引用，例如 employee_sso_login。",
-        "Choose the existing reference to update, for example employee_sso_login.",
+        "选择要追加版本的已有引用，例如 browser_login。",
+        "Choose the existing reference to update, for example browser_login.",
     ],
     "Adapter created: {{versionId}}": ["已创建适配器：{{versionId}}", "Adapter created: {{versionId}}"],
     "Credential saved: {{versionId}}": ["已保存凭证版本：{{versionId}}", "Credential saved: {{versionId}}"],

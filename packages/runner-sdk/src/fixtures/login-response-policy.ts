@@ -15,7 +15,7 @@ interface ResponseHeader {
  * Response-phase events are used only to rebuild the same TLS-passed main document; redirects continue to be handled
  * by the existing hop-by-hop request-phase check.
  */
-export interface SsoDocumentResponse {
+export interface LoginDocumentResponse {
     requestId: string;
     responseStatusCode?: number;
     responseStatusText?: string;
@@ -67,12 +67,14 @@ async function readDocument(session: CDPSession, requestId: string, stopped: () 
  * The synthesized document response explicitly carries the original body; changing only headers or omitting the body
  * cannot reliably trigger the native connection restriction of this browser version.
  */
-export async function applySsoDocumentPolicy(
+export async function applyLoginDocumentPolicy(
     session: CDPSession,
-    response: SsoDocumentResponse,
+    response: LoginDocumentResponse,
     allowedOrigins: ReadonlySet<string>,
     idpDocument: boolean,
     stopped: () => boolean,
+    submitUrl?: string,
+    navigationOrigin?: string,
 ): Promise<void> {
     const { requestId, responseStatusCode: status } = response;
     if (!status || status === 304 || response.responseErrorReason) throw new Error("SSO_ORIGIN_NOT_ALLOWED");
@@ -82,7 +84,9 @@ export async function applySsoDocumentPolicy(
     }
     const originalHeaders = response.responseHeaders;
     if (status < 200 || !originalHeaders) throw new Error("SSO_ORIGIN_NOT_ALLOWED");
-    const sites = idpDocument ? [] : [...allowedOrigins].map((origin) => JSON.stringify(origin));
+    const sites = (idpDocument ? (navigationOrigin ? [navigationOrigin] : []) : [...allowedOrigins]).map((origin) =>
+        JSON.stringify(origin),
+    );
     const policy = `(${["response-origin", ...sites].join(" ")}); redirects=allow; webrtc=block`;
     const existing = originalHeaders.filter(({ name }) => name.toLowerCase() === nativeHeader);
     if (existing.length > 1 || (existing.length === 1 && existing[0]?.value.trim() !== policy))
@@ -102,8 +106,11 @@ export async function applySsoDocumentPolicy(
     });
     if (!existing.length) headers.push({ name: "Connection-Allowlist", value: policy });
     const sandbox = "worker-src 'none'; child-src 'none'; frame-src 'none'";
+    // Restrict script connections to one literal URL. Chromium also checks the request before transmission.
+    if (submitUrl && !/^https:\/\/[^\s;,'"]+$/u.test(submitUrl)) throw new Error("SSO_FLOW_INVALID");
+    const connect = submitUrl ?? "'none'";
     headers.push(
-        { name: "Content-Security-Policy", value: idpDocument ? sandbox + "; connect-src 'none'" : sandbox },
+        { name: "Content-Security-Policy", value: idpDocument ? sandbox + "; connect-src " + connect : sandbox },
         { name: "Content-Length", value: String(body.length) },
     );
     await session.send("Fetch.fulfillRequest", {

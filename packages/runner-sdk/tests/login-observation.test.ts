@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
 import { Buffer } from "node:buffer";
 import type { BrowserContext } from "@playwright/test";
 import { expect, test } from "vitest";
-import { createSsoObservation } from "./sso-observation.js";
+import { createLoginObservation } from "./login-observation.js";
 
 const privateText = "unreportable-observation-input";
 
@@ -32,7 +32,7 @@ function fixture() {
         }
     }
     const context = new Context();
-    const trace = createSsoObservation("https://app.test", "https://idp.test");
+    const trace = createLoginObservation("https://app.test", "https://idp.test");
     trace.attach(context as unknown as BrowserContext);
     return { trace, context, seen, session, pending };
 }

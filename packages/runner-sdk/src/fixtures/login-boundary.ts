@@ -6,19 +6,22 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { identityTimeoutMs, SsoLineage, type Admission, type Owner } from "./sso-lineage.js";
-import { applySsoDocumentPolicy, hasExactPolicyOrigin, type SsoDocumentResponse } from "./sso-response-policy.js";
+import { identityTimeoutMs, LoginNavigationTracker, type Admission, type Owner } from "./login-navigation.js";
+import { applyLoginDocumentPolicy, hasExactPolicyOrigin, type LoginDocumentResponse } from "./login-response-policy.js";
 
 /**
  * All addresses come from the caller's already-checked frozen environment and authentication configuration; sites the
  * server may authorize are not added by redirects in requests.
  */
-export interface SsoNetworkScope {
+export interface LoginNetworkScope {
     app: string;
     api: string;
     idp: string;
     submitPath: string;
     callbackPath: string;
+    callbackOrigin?: string;
+    landingPath?: string;
+    scriptLoginPath?: string;
 }
 
 const invalidResponseStreamId =
@@ -30,7 +33,7 @@ interface ActiveResponse {
     canceledAt?: number;
 }
 
-interface PausedRequest extends SsoDocumentResponse {
+interface PausedRequest extends LoginDocumentResponse {
     request: { url: string; method: string };
     redirectedRequestId?: string;
     networkId?: string;
@@ -42,9 +45,9 @@ interface PausedRequest extends SsoDocumentResponse {
  * The public installation interface allows only the selected page's network path to remain active; handlers are kept
  * until the Context closes, and callers cannot remove protection early.
  */
-export async function guardSsoPage(
+export async function guardBrowserLogin(
     page: Page,
-    scope: SsoNetworkScope,
+    scope: LoginNetworkScope,
     onViolation: () => void,
     protect: (value: string) => void,
 ) {
@@ -52,7 +55,9 @@ export async function guardSsoPage(
     // This native response policy is only accepted on the locked Chromium 158 series; unverified versions must not
     // silently continue execution.
     if (!/^158\.\d+\.\d+\.\d+$/u.test(context.browser()?.version() ?? "")) throw new Error("SSO_SCOPE_UNAVAILABLE");
-    if (![scope.app, scope.api, scope.idp].every(hasExactPolicyOrigin)) throw new Error("SSO_SCOPE_UNAVAILABLE");
+    const callbackOrigin = scope.callbackOrigin ?? scope.app;
+    if (![scope.app, scope.api, scope.idp, callbackOrigin].every(hasExactPolicyOrigin))
+        throw new Error("SSO_SCOPE_UNAVAILABLE");
     const session = await context.newCDPSession(page);
     const tree = (await session.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
     const mainFrameId = tree.frameTree.frame.id;
@@ -61,6 +66,13 @@ export async function guardSsoPage(
     let loginParent: string | undefined;
     let submitting = false;
     let callback = false;
+    let loginLoader: string | undefined;
+    let scriptArmed = false;
+    let scriptResponse: string | undefined;
+    let scriptAccepted = false;
+    function loginDocument(url: URL) {
+        return url.origin === scope.idp && url.pathname === scope.scriptLoginPath;
+    }
     let business = false;
     let failed = false;
     let denying = false;
@@ -79,7 +91,7 @@ export async function guardSsoPage(
     void violation.catch(() => {});
 
     if (!mainFrameId || mainFrameId.length > 256) throw new Error("SSO_SCOPE_UNAVAILABLE");
-    const lineage = new SsoLineage(decide, markViolation);
+    const lineage = new LoginNavigationTracker(decide, markViolation);
     const responseKey = randomBytes(32);
     const awaitingResponse = new Map<string, { tag: string; businessNetwork?: string }>();
     const pendingRejections = new Set<string>();
@@ -211,7 +223,7 @@ export async function guardSsoPage(
         if (carriesLoginMaterial(url)) return false;
         if (event.resourceType === "Document" && event.frameId !== mainFrameId) return false;
         if (business) return appOrigins.has(url.origin);
-        if (!authOrigins.has(url.origin)) return false;
+        if (!authOrigins.has(url.origin) && !(submitting && url.origin === callbackOrigin)) return false;
         const document = event.resourceType === "Document";
         if (document && event.redirectedRequestId && ++documentRedirects > 16) return false;
         const method = event.request.method;
@@ -233,15 +245,21 @@ export async function guardSsoPage(
             if (
                 !submitting ||
                 !loginValues.size ||
-                !document ||
+                (scope.scriptLoginPath
+                    ? !scriptArmed || !loginLoader || !["XHR", "Fetch"].includes(event.resourceType)
+                    : !document) ||
                 url.origin !== scope.idp ||
                 url.pathname !== scope.submitPath ||
-                url.search ||
+                url.href !== scope.idp + scope.submitPath ||
                 event.redirectedRequestId ||
                 loginParent
             )
                 return false;
             loginParent = event.requestId;
+            if (scope.scriptLoginPath) {
+                scriptArmed = false;
+                return "submission";
+            }
             return "chain";
         }
         if (method !== "GET" && method !== "HEAD") return false;
@@ -252,17 +270,29 @@ export async function guardSsoPage(
         if (url.origin === scope.idp && !callback) {
             // Identity-site read requests during the fill phase must be an approved submission's main-document
             // navigation; concurrently initiated script requests do not have this chain.
-            if (!document || !redirectedLogin) return false;
+            if (scope.scriptLoginPath || !document || !redirectedLogin) return false;
             loginParent = event.requestId;
             return "chain";
         }
-        // Releasing the callback does not mean the old login page has unloaded; only the form's navigation chain is
-        // released, and other business requests wait until the main document actually becomes the business site page.
-        if (!document || !redirectedLogin || url.origin !== scope.app || method !== "GET") return false;
-        if (!callback && url.pathname !== scope.callbackPath) return false;
-        callback = true;
-        loginParent = event.requestId;
-        url.searchParams.forEach(protect);
+        if (!document || method !== "GET") return false;
+        if (!callback) {
+            // A script navigates independently of its completed POST. Consume its verified response just once.
+            const validParent = scope.scriptLoginPath
+                ? scriptAccepted && !event.redirectedRequestId && !!loginLoader
+                : redirectedLogin;
+            if (!validParent || url.origin !== callbackOrigin || url.pathname !== scope.callbackPath) return false;
+            callback = true;
+            scriptAccepted = false;
+            loginParent = event.requestId;
+            url.searchParams.forEach(protect);
+            if (url.origin !== scope.app || (scope.landingPath && url.pathname !== scope.landingPath))
+                return "callback";
+        } else {
+            if (!redirectedLogin && !(lineage.confirmed("callback") && !event.redirectedRequestId)) return false;
+            if (url.origin !== scope.app || (scope.landingPath && url.pathname !== scope.landingPath)) return false;
+            loginParent = event.requestId;
+            url.searchParams.forEach(protect);
+        }
         return "landing";
     }
 
@@ -282,6 +312,10 @@ export async function guardSsoPage(
         acknowledged?: () => void,
         businessNetwork?: string,
     ) {
+        if (allowed && admission === "submission") {
+            if (!tag || id !== loginParent || scriptResponse) allowed = false;
+            else scriptResponse = tag;
+        }
         if (allowed && document) {
             const count = awaitingResponse.size + activeResponses.size;
             if (
@@ -296,7 +330,10 @@ export async function guardSsoPage(
         }
         if (allowed && !failed && !denying && !(submitting && admission === "initial")) {
             void session
-                .send("Fetch.continueRequest", { requestId: id, interceptResponse: document })
+                .send("Fetch.continueRequest", {
+                    requestId: id,
+                    interceptResponse: document || admission === "submission",
+                })
                 .then(acknowledged, () => {
                     acknowledged?.();
                     markViolation();
@@ -358,8 +395,11 @@ export async function guardSsoPage(
                     markViolation();
                 return;
             }
+            const submitted = scope.scriptLoginPath && event.request.method === "POST";
+            if (submitted && (!loginDocument(new URL(event.documentURL)) || event.loaderId !== loginLoader))
+                return markViolation();
             const tag =
-                event.type === "Document" && !url.username && !url.password && !carriesLoginMaterial(url)
+                (event.type === "Document" || submitted) && !url.username && !url.password && !carriesLoginMaterial(url)
                     ? requestTag(event.requestId, event.request)
                     : undefined;
             const target = owner(url.origin);
@@ -380,8 +420,11 @@ export async function guardSsoPage(
     }
 
     function onFrame({ frame }: { frame: { id: string; url: string; loaderId: string } }) {
-        if (frame.id === mainFrameId && URL.canParse(frame.url))
-            lineage.frame(frame.loaderId, owner(new URL(frame.url).origin));
+        if (frame.id === mainFrameId && URL.canParse(frame.url)) {
+            const current = new URL(frame.url);
+            loginLoader = loginDocument(current) ? frame.loaderId : undefined;
+            lineage.frame(frame.loaderId, owner(current.origin));
+        }
     }
 
     /**
@@ -396,6 +439,26 @@ export async function guardSsoPage(
             const target = new URL(event.request.url);
             const atResponse = event.responseStatusCode !== undefined || event.responseErrorReason !== undefined;
             const networkId = event.networkId;
+            if (atResponse && scriptResponse && id === loginParent) {
+                const tag = scriptResponse;
+                scriptResponse = undefined;
+                const status = event.responseStatusCode ?? 0;
+                if (
+                    failed ||
+                    denying ||
+                    event.frameId !== mainFrameId ||
+                    !loginLoader ||
+                    !["XHR", "Fetch"].includes(event.resourceType) ||
+                    event.responseErrorReason ||
+                    tag !== requestTag(networkId, event.request) ||
+                    status < 200 ||
+                    (status >= 300 && status < 400)
+                )
+                    return decide(id, false, false);
+                scriptAccepted = status < 300;
+                void session.send("Fetch.continueResponse", { requestId: id }).catch(markViolation);
+                return;
+            }
             if (atResponse) {
                 const expected = awaitingResponse.get(id);
                 awaitingResponse.delete(id);
@@ -418,12 +481,18 @@ export async function guardSsoPage(
                 const responseNetwork = business ? undefined : networkId;
                 activeResponses.set(id, ticket);
                 if (!successfulDocument) lineage.response(id, false);
-                void applySsoDocumentPolicy(
+                void applyLoginDocumentPolicy(
                     session,
                     event,
                     appOrigins,
-                    target.origin === scope.idp,
+                    target.origin === scope.idp || !appOrigins.has(target.origin),
                     () => failed || denying || ticket.canceledAt !== undefined,
+                    loginDocument(target) ? scope.idp + scope.submitPath : undefined,
+                    loginDocument(target)
+                        ? callbackOrigin
+                        : target.origin === callbackOrigin && callback
+                          ? scope.app
+                          : undefined,
                 )
                     .then(() => {
                         if (activeResponses.get(id) !== ticket) return;
@@ -478,7 +547,7 @@ export async function guardSsoPage(
             if (lineage.isContinuing(id)) return markViolation();
             if (!id || id.length > 256) return decide(id, false, document);
             const admission = authorized(event);
-            const tag = document ? requestTag(event.networkId, event.request) : undefined;
+            const tag = document || admission === "submission" ? requestTag(event.networkId, event.request) : undefined;
             if (typeof admission === "boolean")
                 return decide(
                     id,
@@ -522,7 +591,7 @@ export async function guardSsoPage(
     await context.routeWebSocket("**/*", async (route) => {
         // Forbid establishing remote WebSockets and close only the page-side connection, so messages do not leave the
         // browser without passing through the ordinary HTTP route.
-        await route.close({ code: 1008, reason: "Blocked by SSO network policy" });
+        await route.close({ code: 1008, reason: "Blocked by browser login network policy" });
         markViolation();
     });
     // Even if a popup or embedded frame has not yet sent an HTTP request, stop the attempt and forbid further egress
@@ -530,6 +599,21 @@ export async function guardSsoPage(
     context.on("page", markViolation);
     context.once("close", stop);
     page.on("frameattached", markViolation);
+    // Native connection policy may block an off-site navigation before Fetch sees the request.
+    session.on("Page.frameRequestedNavigation", ({ frameId, url }) => {
+        if (failed || business || frameId !== mainFrameId || !scriptAccepted || callback) return;
+        try {
+            const requested = new URL(url);
+            if (
+                requested.origin !== callbackOrigin ||
+                requested.pathname !== scope.callbackPath ||
+                carriesLoginMaterial(requested)
+            )
+                markViolation();
+        } catch {
+            markViolation();
+        }
+    });
     session.on("Page.frameNavigated", onFrame);
     session.on("Network.requestWillBeSent", onNetwork);
     session.on("Network.loadingFinished", onTerminal);
@@ -558,6 +642,11 @@ export async function guardSsoPage(
          * Tightens reachable targets before filling begins, pauses business-direction requests before the real return
          * hop, and keeps login fields only at the established identity site.
          */
+        armScriptSubmission() {
+            if (!scope.scriptLoginPath || !submitting || !loginLoader || loginParent || scriptArmed || failed)
+                throw new Error("SSO_FLOW_INVALID");
+            scriptArmed = true;
+        },
         prepareSubmission() {
             submitting = true;
         },
@@ -580,7 +669,7 @@ export async function guardSsoPage(
             }
         },
         /**
-         * Observes the submitted native navigation chain entering the configured business callback; a page reload or
+         * Observes the verified return chain entering the configured business callback; a page reload or
          * matching route alone cannot prove the identity was established.
          */
         observedDocument(kind: "landing" | "identity") {

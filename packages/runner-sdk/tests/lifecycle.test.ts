@@ -425,91 +425,155 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
     },
 );
 
-it.each(["success", "failure", "absent"] as const)("isolates cleanup bindings on %s", async (mode) => {
+it.each(["success", "failure", "absent", "multiple", "later"] as const)(
+    "isolates cleanup bindings on %s",
+    async (mode) => {
+        const { source, execution } = input();
+        const version = requirePresent(source.assets[0]);
+        if (version.kind !== "CASE") throw Error();
+        const hasValue = mode === "success" || mode === "later";
+        const failed = mode !== "success" && mode !== "absent";
+        execution.namespace = "run_AC-12";
+        version.document.fixtureInput = { prefix: "{{vars.veriqToken}}" };
+        version.document.lifecycle = {
+            prepare: [
+                {
+                    id: "seed",
+                    action: "goto",
+                    path: "/seed/{{vars.veriqNamespace}}",
+                    observers: [{ id: "seed", method: "GET", path: "/seed/run_AC-12" }],
+                    extract: [
+                        { to: "seedKey", source: "response:seed", pointer: "/id", required: true, valueType: "string" },
+                    ],
+                },
+            ],
+            cleanup: [
+                {
+                    on: failed ? "FAILURE" : "SUCCESS",
+                    steps: [
+                        { id: "remove", action: "apiRequest", method: "DELETE", path: "/items/{{vars.itemKey}}" },
+                        { id: "verify", action: "goto", path: "/check/{{vars.seedKey}}/{{vars.veriqToken}}" },
+                    ],
+                },
+            ],
+        };
+        version.document.steps = [
+            {
+                id: "create",
+                action: "goto",
+                path: "/result/{{vars.veriqToken}}",
+                observers: [{ id: "result", method: "GET", path: "/result/ac12" }],
+                extract: [
+                    {
+                        to: "itemKey",
+                        source: "response:result",
+                        pointer: "/key",
+                        required: mode !== "absent",
+                        valueType: "string",
+                    },
+                ],
+            },
+        ];
+        const failingStep = {
+            id: "mismatch",
+            action: "reload",
+            failurePolicy: "CONTINUE",
+            afterAssertions: [
+                {
+                    id: "wrong",
+                    type: "url",
+                    source: "page",
+                    operator: "contains",
+                    expected: "/not-visited",
+                    severity: "BLOCK",
+                    expectedSource: "REQ",
+                    timeoutMs: 100,
+                },
+            ],
+        } satisfies CaseDslV1["steps"][number];
+        if (mode === "multiple") version.document.steps.unshift(failingStep);
+        if (mode === "later") version.document.steps.push(failingStep);
+        f.responses.set("/result/ac12", hasValue ? { key: "xyz" } : {});
+        const { rehash } = await import("../../compiler/tests/helpers.js");
+        const compiled = analyze(rehash(source));
+        expect(compiled.issues).toEqual([]);
+        execution.assetSourceHash = source.sourceHash;
+        const offset = f.requests.length;
+        const events: unknown[] = [];
+        const result = await executeCase(requirePresent(compiled.cases[0]), source, {
+            page: f.page,
+            execution,
+            redact: (v) => v,
+            onEvent: async (e) => {
+                events.push(e);
+            },
+            lifecycle: {
+                authenticate: async () => ({ identityId: "test" }),
+                prepare: async (_, context) => {
+                    expect(context.fixtureInput).toEqual({ prefix: "ac12" });
+                    return { variables: { code: "ok" }, cleanupToken: "opaque" };
+                },
+                cleanup: async () => {},
+            },
+        });
+        const requests = f.requests.slice(offset);
+        expect(result.cleanupStatus).toBe("SUCCEEDED");
+        expect(result.businessOutcome).toBe(failed ? "FAILED" : "PASSED");
+        expect(requests.filter((r) => r.method === "DELETE").map((r) => r.path)).toEqual(
+            hasValue ? ["/items/xyz"] : [],
+        );
+        expect(requests.some((r) => r.path === "/check/saved-1/ac12")).toBe(true);
+        if (!hasValue) {
+            const skipped = result.steps.find((s) => s.status === "SKIPPED");
+            expect(skipped).toBeDefined();
+            expect(skipped?.blockedByStepId).toBe(failed ? result.steps[1]?.id : undefined);
+            if (mode === "multiple") expect(skipped?.blockedByAssertionId).toBe(result.steps[1]?.assertions[0]?.id);
+            expect(events).toContainEqual(
+                expect.objectContaining({
+                    type: "STEP_FINISHED",
+                    stepId: skipped?.id,
+                    result: expect.objectContaining({ status: "SKIPPED" }),
+                }),
+            );
+        }
+    },
+);
+
+it("matches a catalog role name against the attempt suffix without changing the catalog", async () => {
     const { source, execution } = input();
     const version = requirePresent(source.assets[0]);
     if (version.kind !== "CASE") throw Error();
-    execution.namespace = "run_AC-12";
-    version.document.fixtureInput = { prefix: "{{vars.veriqToken}}" };
-    version.document.lifecycle = {
-        prepare: [
-            {
-                id: "seed",
-                action: "goto",
-                path: "/seed/{{vars.veriqNamespace}}",
-                observers: [{ id: "seed", method: "GET", path: "/seed/run_AC-12" }],
-                extract: [
-                    { to: "seedKey", source: "response:seed", pointer: "/id", required: true, valueType: "string" },
-                ],
-            },
-        ],
-        cleanup: [
-            {
-                on: mode === "failure" ? "FAILURE" : "SUCCESS",
-                steps: [
-                    { id: "remove", action: "apiRequest", method: "DELETE", path: "/items/{{vars.itemKey}}" },
-                    { id: "verify", action: "goto", path: "/check/{{vars.seedKey}}/{{vars.veriqToken}}" },
-                ],
-            },
-        ],
-    };
-    version.document.steps = [
-        {
-            id: "create",
-            action: "goto",
-            path: "/result/{{vars.veriqToken}}",
-            observers: [{ id: "result", method: "GET", path: "/result/ac12" }],
-            extract: [
-                {
-                    to: "itemKey",
-                    source: "response:result",
-                    pointer: "/key",
-                    required: mode !== "absent",
-                    valueType: "string",
-                },
-            ],
-        },
+    delete version.document.fixtureVersionId;
+    source.assets = [
+        version,
+        asset(2, "ELEMENT_CATALOG", {
+            schemaVersion: "1.0",
+            elements: [{ key: "control", locator: { by: "role", role: "button", name: "{{vars.veriqToken}}" } }],
+        }),
     ];
-    f.responses.set("/result/ac12", mode === "success" ? { key: "xyz" } : {});
+    version.document.steps = [
+        { id: "open", action: "goto", path: "/" },
+        { id: "select", action: "click", target: "control" },
+    ];
     const { rehash } = await import("../../compiler/tests/helpers.js");
     const compiled = analyze(rehash(source));
     expect(compiled.issues).toEqual([]);
     execution.assetSourceHash = source.sourceHash;
-    const offset = f.requests.length;
-    const events: unknown[] = [];
-    const result = await executeCase(requirePresent(compiled.cases[0]), source, {
-        page: f.page,
-        execution,
-        redact: (v) => v,
-        onEvent: async (e) => {
-            events.push(e);
-        },
-        lifecycle: {
-            authenticate: async () => ({ identityId: "test" }),
-            prepare: async (_, context) => {
-                expect(context.fixtureInput).toEqual({ prefix: "ac12" });
-                return { variables: { code: "ok" }, cleanupToken: "opaque" };
-            },
-            cleanup: async () => {},
-        },
+    await f.page.route(f.origin + "/", async (route) => {
+        await route.fulfill({
+            contentType: "text/html",
+            body: '<button onclick="this.remove()">ab12</button><button>ab13</button>',
+        });
     });
-    const requests = f.requests.slice(offset);
-    expect(result.cleanupStatus).toBe("SUCCEEDED");
-    expect(result.businessOutcome).toBe(mode === "failure" ? "FAILED" : "PASSED");
-    expect(requests.filter((r) => r.method === "DELETE").map((r) => r.path)).toEqual(
-        mode === "success" ? ["/items/xyz"] : [],
-    );
-    expect(requests.some((r) => r.path === "/check/saved-1/ac12")).toBe(true);
-    if (mode !== "success") {
-        const skipped = result.steps.find((s) => s.status === "SKIPPED");
-        expect(skipped).toBeDefined();
-        expect(skipped?.blockedByStepId).toBe(mode === "failure" ? result.steps[1]?.id : undefined);
-        expect(events).toContainEqual(
-            expect.objectContaining({
-                type: "STEP_FINISHED",
-                stepId: skipped?.id,
-                result: expect.objectContaining({ status: "SKIPPED" }),
-            }),
-        );
+    try {
+        const result = await executeCase(requirePresent(compiled.cases[0]), source, {
+            page: f.page,
+            execution: { ...execution, namespace: "run_AB12" },
+            lifecycle: { authenticate: async () => ({ identityId: "test" }) },
+        });
+        expect(result.businessOutcome).toBe("PASSED");
+        expect(await f.page.getByRole("button").allTextContents()).toEqual(["ab13"]);
+    } finally {
+        await f.page.unroute(f.origin + "/");
     }
 });

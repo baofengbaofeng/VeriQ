@@ -114,9 +114,13 @@
                 </li>
                 <li>
                     For <code>HTTP_SESSION</code>, the adapter also needs the login path. For <code>BROWSER_SSO</code>,
-                    enter the protected entry path, identity provider origin and sign-in and form submission paths,
-                    application callback path, and the accessible names of the username and password fields and submit
-                    button.
+                    enter the protected entry path, HTTPS identity provider origin, login and POST paths, and callback
+                    path. Use the native form mode for a POST form. Select script submission for a page without a form
+                    that sends one same-origin POST with Fetch or XHR. Specify field labels, IDs or placeholders and a
+                    submit button name, ID or visible text. Enter the exact callback origin and final application path
+                    when the callback uses another site. Allow both sites and the provider in the environment.
+                    Configure visible challenge controls to stop login when additional verification is required.
+                    Browser login requires protected evidence and an allowed identity.
                 </li>
                 <li>
                     In <strong>Credentials</strong>, choose <strong>Create reference</strong>, enter
@@ -290,8 +294,11 @@
                 </li>
                 <li>
                     <code>HTTP_SESSION</code> 需要额外填写登录路径。<code>BROWSER_SSO</code>
-                    需要受保护入口路径、身份提供方
-                    Origin、登录与表单提交路径、应用回调路径，以及用户名、密码和提交按钮的可访问名称。
+                    需要填写受保护入口路径、身份提供方的 HTTPS 来源、登录路径、POST 提交路径和回调路径。
+                    原生表单使用默认提交方式。无表单页面通过 Fetch 或 XHR 发起一次同源 POST 时选择脚本提交。
+                    输入框可按标签、ID 或占位符定位，提交控件可按按钮名称、ID 或可见文本定位。
+                    跨站回调需指定回调来源和最终业务页面路径，并将业务站点、身份提供方及回调站点加入环境允许来源。
+                    配置额外验证控件后，控件可见即停止登录。使用浏览器登录须开启敏感证据保护并指定允许的身份。
                 </li>
                 <li>
                     在<strong>凭证</strong>中选择<strong>创建引用</strong>，将 <code>checkout-reader</code> 填为<strong

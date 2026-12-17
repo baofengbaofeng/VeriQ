@@ -114,12 +114,12 @@ test("separate HTTPS sites enforce origin, browser binding, one-time codes, expi
         username = "employee-demo";
     let now = 0;
     Object.assign(env, {
-        VERIQ_DEMO_SSO_APP_ORIGIN: app,
-        VERIQ_DEMO_SSO_IDP_ORIGIN: idp,
-        VERIQ_DEMO_SSO_CERT: cert,
-        VERIQ_DEMO_SSO_KEY: key,
-        VERIQ_DEMO_SSO_USERNAME: username,
-        VERIQ_DEMO_SSO_PASSWORD: password,
+        VERIQ_DEMO_BROWSER_LOGIN_APP_ORIGIN: app,
+        VERIQ_DEMO_BROWSER_LOGIN_IDP_ORIGIN: idp,
+        VERIQ_DEMO_BROWSER_LOGIN_CERT: cert,
+        VERIQ_DEMO_BROWSER_LOGIN_KEY: key,
+        VERIQ_DEMO_BROWSER_LOGIN_USERNAME: username,
+        VERIQ_DEMO_BROWSER_LOGIN_PASSWORD: password,
     });
     const server = await start(env, undefined, () => now);
     t.after(() => server.close());
@@ -144,7 +144,7 @@ test("separate HTTPS sites enforce origin, browser binding, one-time codes, expi
         const state = new URL(signin).searchParams.get("state");
         const login = (origin, pass) =>
             send(
-                idp + "/sso/login",
+                idp + "/browser-login/login",
                 { origin, "content-type": "application/x-www-form-urlencoded" },
                 new URLSearchParams({ state, username, password: pass }).toString(),
             );

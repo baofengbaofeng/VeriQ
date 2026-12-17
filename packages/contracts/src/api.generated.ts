@@ -5320,7 +5320,7 @@ export interface components {
             payload: {
                 outcome: components["schemas"]["AttemptOutcome"];
                 cleanupStatus: components["schemas"]["CleanupStatus"];
-                authentication?: components["schemas"]["BrowserSsoResultV1"];
+                authentication?: components["schemas"]["BrowserLoginResultV1"];
             };
         };
         BundleManifestV1: {
@@ -9358,7 +9358,7 @@ export interface components {
             | "UNKNOWN_DATASET_FIELD" | "UNKNOWN_PAGE_KEY" | "UNKNOWN_TARGET" | "VERIQ_BROWSER_CONNECTION_FAILED"
             | "VERIQ_BROWSER_GUARD_RESTORE_CONFLICT" | "VERIQ_BROWSER_GUARD_RESTORE_FAILED"
             | "WRITE_REDIRECT_FORBIDDEN";
-        BrowserSsoResultV1: {
+        BrowserLoginResultV1: {
             /**
              * @enum {unknown}
              */
@@ -9370,27 +9370,51 @@ export interface components {
             durationMs: number;
             errorCode?: components["schemas"]["ProtectedExecutionErrorCode"];
         };
-        BrowserSsoPath: string & components["schemas"]["Path"];
+        BrowserLoginPath: string & components["schemas"]["Path"];
         /**
          * Format: uri
          */
-        BrowserSsoOrigin: string;
-        BrowserSsoLabel: string & components["schemas"]["SafeString"];
-        BrowserSsoAuthConfigV1: {
+        BrowserLoginOrigin: string;
+        BrowserLoginLabel: string & components["schemas"]["SafeString"];
+        BrowserLoginInputLocator: {
+            /**
+             * @enum {unknown}
+             */
+            by: "id" | "placeholder" | "label";
+            value: components["schemas"]["BrowserLoginLabel"];
+        };
+        BrowserLoginSubmitLocator: {
+            /**
+             * @enum {unknown}
+             */
+            by: "id" | "text" | "button";
+            value: components["schemas"]["BrowserLoginLabel"];
+        };
+        BrowserLoginConfigV1: {
             /**
              * @constant
              */
             kind: "BROWSER_SSO";
-            entryPath: components["schemas"]["BrowserSsoPath"];
-            idpOrigin: components["schemas"]["BrowserSsoOrigin"];
-            idpLoginPath: components["schemas"]["BrowserSsoPath"];
-            idpSubmitPath: components["schemas"]["BrowserSsoPath"];
-            callbackPath: components["schemas"]["BrowserSsoPath"];
+            entryPath: components["schemas"]["BrowserLoginPath"];
+            idpOrigin: components["schemas"]["BrowserLoginOrigin"];
+            idpLoginPath: components["schemas"]["BrowserLoginPath"];
+            idpSubmitPath: components["schemas"]["BrowserLoginPath"];
+            callbackPath: components["schemas"]["BrowserLoginPath"];
             identityPath: components["schemas"]["Path"];
             identityPointer: components["schemas"]["Pointer"];
-            usernameLabel: components["schemas"]["BrowserSsoLabel"];
-            passwordLabel: components["schemas"]["BrowserSsoLabel"];
-            submitName: components["schemas"]["BrowserSsoLabel"];
+            usernameLabel?: components["schemas"]["BrowserLoginLabel"];
+            passwordLabel?: components["schemas"]["BrowserLoginLabel"];
+            submitName?: components["schemas"]["BrowserLoginLabel"];
+            /**
+             * @enum {unknown}
+             */
+            submitMode?: "FORM" | "SCRIPT";
+            usernameLocator?: components["schemas"]["BrowserLoginInputLocator"];
+            passwordLocator?: components["schemas"]["BrowserLoginInputLocator"];
+            submitLocator?: components["schemas"]["BrowserLoginSubmitLocator"];
+            challengeLocators?: components["schemas"]["BrowserLoginInputLocator"][];
+            callbackOrigin?: components["schemas"]["BrowserLoginOrigin"];
+            landingPath?: components["schemas"]["BrowserLoginPath"];
         };
         AuthAdapterConfigV1: {
             /**
@@ -9407,7 +9431,7 @@ export interface components {
             loginPath: components["schemas"]["Path"];
             identityPath: components["schemas"]["Path"];
             identityPointer: string;
-        } | components["schemas"]["BrowserSsoAuthConfigV1"];
+        } | components["schemas"]["BrowserLoginConfigV1"];
         IssuerKeyV1: {
             keyId: components["schemas"]["Key"];
             /**

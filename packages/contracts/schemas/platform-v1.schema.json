@@ -5461,7 +5461,7 @@
                                     "$ref": "#/$defs/CleanupStatus"
                                 },
                                 "authentication": {
-                                    "$ref": "#/$defs/BrowserSsoResultV1"
+                                    "$ref": "#/$defs/BrowserLoginResultV1"
                                 }
                             },
                             "required": ["outcome", "cleanupStatus"],
@@ -6308,30 +6308,30 @@
                     "additionalProperties": false
                 },
                 {
-                    "$ref": "#/$defs/BrowserSsoAuthConfigV1"
+                    "$ref": "#/$defs/BrowserLoginConfigV1"
                 }
             ]
         },
-        "BrowserSsoAuthConfigV1": {
+        "BrowserLoginConfigV1": {
             "type": "object",
             "properties": {
                 "kind": {
                     "const": "BROWSER_SSO"
                 },
                 "entryPath": {
-                    "$ref": "#/$defs/BrowserSsoPath"
+                    "$ref": "#/$defs/BrowserLoginPath"
                 },
                 "idpOrigin": {
-                    "$ref": "#/$defs/BrowserSsoOrigin"
+                    "$ref": "#/$defs/BrowserLoginOrigin"
                 },
                 "idpLoginPath": {
-                    "$ref": "#/$defs/BrowserSsoPath"
+                    "$ref": "#/$defs/BrowserLoginPath"
                 },
                 "idpSubmitPath": {
-                    "$ref": "#/$defs/BrowserSsoPath"
+                    "$ref": "#/$defs/BrowserLoginPath"
                 },
                 "callbackPath": {
-                    "$ref": "#/$defs/BrowserSsoPath"
+                    "$ref": "#/$defs/BrowserLoginPath"
                 },
                 "identityPath": {
                     "$ref": "#/$defs/Path"
@@ -6340,13 +6340,43 @@
                     "$ref": "#/$defs/Pointer"
                 },
                 "usernameLabel": {
-                    "$ref": "#/$defs/BrowserSsoLabel"
+                    "$ref": "#/$defs/BrowserLoginLabel"
                 },
                 "passwordLabel": {
-                    "$ref": "#/$defs/BrowserSsoLabel"
+                    "$ref": "#/$defs/BrowserLoginLabel"
                 },
                 "submitName": {
-                    "$ref": "#/$defs/BrowserSsoLabel"
+                    "$ref": "#/$defs/BrowserLoginLabel"
+                },
+                "submitMode": {
+                    "enum": [
+                        "FORM",
+                        "SCRIPT"
+                    ]
+                },
+                "usernameLocator": {
+                    "$ref": "#/$defs/BrowserLoginInputLocator"
+                },
+                "passwordLocator": {
+                    "$ref": "#/$defs/BrowserLoginInputLocator"
+                },
+                "submitLocator": {
+                    "$ref": "#/$defs/BrowserLoginSubmitLocator"
+                },
+                "challengeLocators": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                        "$ref": "#/$defs/BrowserLoginInputLocator"
+                    }
+                },
+                "callbackOrigin": {
+                    "$ref": "#/$defs/BrowserLoginOrigin"
+                },
+                "landingPath": {
+                    "$ref": "#/$defs/BrowserLoginPath"
                 }
             },
             "required": [
@@ -6357,19 +6387,93 @@
                 "idpSubmitPath",
                 "callbackPath",
                 "identityPath",
-                "identityPointer",
-                "usernameLabel",
-                "passwordLabel",
-                "submitName"
+                "identityPointer"
+            ],
+            "additionalProperties": false,
+            "if": {
+                "properties": { "usernameLocator": true },
+                "required": [
+                    "usernameLocator"
+                ]
+            },
+            "then": {
+                "required": [
+                    "usernameLocator",
+                    "passwordLocator",
+                    "submitLocator"
+                ],
+                "properties": {
+                    "usernameLocator": true, "passwordLocator": true, "submitLocator": true,
+                    "usernameLabel": false,
+                    "passwordLabel": false,
+                    "submitName": false
+                }
+            },
+            "else": {
+                "required": [
+                    "usernameLabel",
+                    "passwordLabel",
+                    "submitName"
+                ],
+                "properties": {
+                    "usernameLabel": true, "passwordLabel": true, "submitName": true,
+                    "usernameLocator": false,
+                    "passwordLocator": false,
+                    "submitLocator": false
+                }
+            },
+            "dependentRequired": {
+                "callbackOrigin": [
+                    "landingPath"
+                ]
+            }
+        },
+        "BrowserLoginInputLocator": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "enum": [
+                        "id",
+                        "placeholder",
+                        "label"
+                    ]
+                },
+                "value": {
+                    "$ref": "#/$defs/BrowserLoginLabel"
+                }
+            },
+            "required": [
+                "by",
+                "value"
             ],
             "additionalProperties": false
         },
-        "BrowserSsoPath": {
+        "BrowserLoginSubmitLocator": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "enum": [
+                        "id",
+                        "text",
+                        "button"
+                    ]
+                },
+                "value": {
+                    "$ref": "#/$defs/BrowserLoginLabel"
+                }
+            },
+            "required": [
+                "by",
+                "value"
+            ],
+            "additionalProperties": false
+        },
+        "BrowserLoginPath": {
             "type": "string",
             "allOf": [{ "$ref": "#/$defs/Path" }],
             "not": { "pattern": "[?#]|(?:^|/)(?:\\.|%2[eE]){1,2}(?:/|$)" }
         },
-        "BrowserSsoOrigin": {
+        "BrowserLoginOrigin": {
             "type": "string",
             "format": "uri",
             "maxLength": 267,
@@ -6385,14 +6489,14 @@
                 ]
             }
         },
-        "BrowserSsoLabel": {
+        "BrowserLoginLabel": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
             "pattern": "^\\S(?:.*\\S)?$(?![\\s\\S])",
             "allOf": [{ "$ref": "#/$defs/SafeString" }]
         },
-        "BrowserSsoResultV1": {
+        "BrowserLoginResultV1": {
             "type": "object",
             "properties": {
                 "stage": {

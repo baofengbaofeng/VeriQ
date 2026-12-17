@@ -842,6 +842,8 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 after: after.filter(dependent),
                 ...(children ? { children } : {}),
             });
+            // A skipped cleanup action cannot supply its own outputs to later cleanup steps.
+            for (const name of extracts) scope.cleanupExtracts?.add(name);
         }
         return out;
     }
@@ -1013,7 +1015,12 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                     steps: steps(
                         list,
                         a.versionId,
-                        { ...scope, cleanupExtracts, vars: new Map(cleanupVars), pages: new Set() },
+                        {
+                            ...scope,
+                            cleanupExtracts: new Set(cleanupExtracts),
+                            vars: new Map(cleanupVars),
+                            pages: new Set(),
+                        },
                         p + "/lifecycle/cleanup/" + index + "/steps",
                         [],
                         budget,
@@ -1158,6 +1165,17 @@ export function analyze(snapshot: AssetSnapshotV1, legacyDiagnosticLimit?: numbe
                 (v): v is string => !!v,
             ))
                 if (!isAllowedOrigin(allowed, new URL(base).origin)) fail("UNAUTHORIZED_ORIGIN", p);
+            for (const role of a.document.roles) {
+                const config = snapshot.authAdapters?.find(
+                    (item) => item.versionId === role.authAdapterVersionId,
+                )?.configuration;
+                if (
+                    config?.kind === "BROWSER_SSO" &&
+                    (!isAllowedOrigin(allowed, config.idpOrigin) ||
+                        (config.callbackOrigin && !isAllowedOrigin(allowed, config.callbackOrigin)))
+                )
+                    fail("UNAUTHORIZED_ORIGIN", p + "/allowedOrigins");
+            }
             try {
                 new Intl.DateTimeFormat(a.document.locale, {
                     timeZone: a.document.timezone,

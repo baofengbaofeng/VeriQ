@@ -57,7 +57,7 @@ function errorCategory(error: unknown) {
     return "OTHER";
 }
 
-export function createSsoObservation(app: string, idp: string) {
+export function createLoginObservation(app: string, idp: string) {
     const events: Fields[] = [];
     const requests = new Map<string, number>();
     const streams = new Map<string, { request: number }>();
@@ -305,7 +305,7 @@ export function createSsoObservation(app: string, idp: string) {
             let dropped = droppedEvents;
             for (;;) {
                 const output = JSON.stringify({
-                    type: "SSO_TEST_TRACE",
+                    type: "BROWSER_LOGIN_TEST_TRACE",
                     firstDenied: frozen,
                     stage: currentStage,
                     droppedEvents: dropped,

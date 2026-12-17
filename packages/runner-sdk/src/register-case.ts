@@ -29,7 +29,7 @@ import {
     type FixtureV1,
     type CleanupStatus,
     type AttemptOutcome,
-    type BrowserSsoResultV1,
+    type BrowserLoginResultV1,
 } from "@veriq/contracts";
 import { createStepContext, type StepContext, type StepContextOptions, type StepResult } from "./context.js";
 import { executeStep, skipStep } from "./execute-step.js";
@@ -72,8 +72,8 @@ export interface LifecycleContext extends FixtureServiceContext {
     credentials?: CredentialProvider;
     fixtureInput?: JsonObject;
     protect?: (value: JsonValue) => void;
-    onSsoStage?: (stage: BrowserSsoResultV1["stage"]) => void;
-    onSsoOriginDenied?: () => void;
+    onLoginStage?: (stage: BrowserLoginResultV1["stage"]) => void;
+    onLoginOriginDenied?: () => void;
 }
 /**
  * Public interface LifecycleProvider defines lifecycle hooks such as authenticate: must return a non-empty identityId.
@@ -99,7 +99,7 @@ export interface CaseResult {
     steps: StepResult[];
     errorCode?: string;
     cleanupErrorCode?: string;
-    authentication?: BrowserSsoResultV1;
+    authentication?: BrowserLoginResultV1;
 }
 /**
  * Public type SdkEvent is the union of real-time events reported upward during whole-case execution, dedicated to the
@@ -207,8 +207,8 @@ export async function executeCase(
     let stepOptions: StepContextOptions | undefined;
     let fixtureInput: JsonObject = {};
     let originFailure = false;
-    let ssoStage: BrowserSsoResultV1["stage"] = "ENTRY";
-    let ssoStarted: number | undefined;
+    let loginStage: BrowserLoginResultV1["stage"] = "ENTRY";
+    let loginStarted: number | undefined;
     const route = async (r: Route) => {
         const url = new URL(r.request().url());
         if (!isAllowedOrigin(execution.environment.allowedOrigins, url.origin)) {
@@ -222,8 +222,8 @@ export async function executeCase(
         signal,
         fixtureInput,
         protect,
-        onSsoStage: (stage) => (ssoStage = stage),
-        onSsoOriginDenied: () => {
+        onLoginStage: (stage) => (loginStage = stage),
+        onLoginOriginDenied: () => {
             originFailure = true;
         },
         ...(options.credentials
@@ -355,7 +355,7 @@ export async function executeCase(
         await options.page.context().route("**/*", route);
         const adapter = execution.authAdapters?.find((a) => a.versionId === role.authAdapterVersionId);
         if (adapter?.configuration.kind === "BROWSER_SSO") {
-            ssoStarted = performance.now();
+            loginStarted = performance.now();
             if (!options.datasetProtected) throw new Error("SSO_SCOPE_UNAVAILABLE");
         }
         const identity = await bounded(
@@ -365,11 +365,11 @@ export async function executeCase(
         );
         if (!identity.identityId || (role.allowedIdentityIds && !role.allowedIdentityIds.includes(identity.identityId)))
             throw new Error("IDENTITY_NOT_ALLOWED");
-        if (ssoStarted !== undefined) {
+        if (loginStarted !== undefined) {
             result.authentication = {
-                stage: ssoStage,
+                stage: loginStage,
                 outcome: "PASSED",
-                durationMs: Math.round(performance.now() - ssoStarted),
+                durationMs: Math.round(performance.now() - loginStarted),
             };
         }
         let variables = { ...execution.variables, ...initialVariables };
@@ -449,15 +449,15 @@ export async function executeCase(
     } catch (e) {
         result.businessOutcome = options.signal?.aborted ? "CANCELLED" : "ERROR";
         result.errorCode = e instanceof Error && /^[A-Z_]+$/.test(e.message) ? e.message : "EXECUTION_ERROR";
-        if (ssoStarted !== undefined && !result.authentication) {
+        if (loginStarted !== undefined && !result.authentication) {
             const code = validateSchema("ProtectedExecutionErrorCode", result.errorCode).length
                 ? "SSO_AUTHENTICATION_FAILED"
                 : result.errorCode;
             result.authentication = {
-                stage: ssoStage,
+                stage: loginStage,
                 outcome: options.signal?.aborted ? "CANCELLED" : "FAILED",
-                durationMs: Math.round(performance.now() - ssoStarted),
-                errorCode: code as BrowserSsoResultV1["errorCode"] & string,
+                durationMs: Math.round(performance.now() - loginStarted),
+                errorCode: code as BrowserLoginResultV1["errorCode"] & string,
             };
         }
     } finally {

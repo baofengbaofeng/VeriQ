@@ -209,7 +209,7 @@ export const zh = {
     searchEvidence: "搜索证据",
     noEvidence: "没有匹配的证据",
     steps: "步骤与断言",
-    authentication: "浏览器 SSO 认证",
+    authentication: "浏览器登录",
     authenticationStage: { ENTRY: "业务入口", IDP: "身份提供商登录", CALLBACK: "业务回调", IDENTITY: "身份核验" },
     authenticationOutcome: { PASSED: "已通过", FAILED: "失败", CANCELLED: "已取消" },
     expected: "预期",
@@ -512,7 +512,7 @@ const en: typeof zh = {
     searchEvidence: "Search evidence",
     noEvidence: "No matching evidence",
     steps: "Steps and assertions",
-    authentication: "Browser SSO authentication",
+    authentication: "Browser login",
     authenticationStage: {
         ENTRY: "Application entry",
         IDP: "IdP sign-in",

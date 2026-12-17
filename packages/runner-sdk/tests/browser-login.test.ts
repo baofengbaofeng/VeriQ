@@ -17,13 +17,16 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 import { chromium, type BrowserContext, type Browser, type BrowserServer, type Page } from "@playwright/test";
 import {
     canonicalBytes,
-    type BrowserSsoAuthConfigV1,
-    type BrowserSsoResultV1,
+    type BrowserLoginConfigV1,
+    type BrowserLoginResultV1,
     type ExecutionSnapshotV1,
 } from "@veriq/contracts";
 import { afterAll, beforeAll, expect, onTestFailed, test } from "vitest";
+import { executeCase } from "../src/register-case.js";
+import { analyze } from "../../compiler/src/index.js";
+import { snapshot, rehash } from "../../compiler/tests/helpers.js";
 import { authenticateBusiness } from "../src/fixtures/auth.js";
-import { createSsoObservation } from "./sso-observation.js";
+import { createLoginObservation } from "./login-observation.js";
 
 let browser: Browser;
 let browserServer: BrowserServer;
@@ -32,6 +35,19 @@ let idpOrigin: string;
 let identityOrigin: string;
 let forbiddenOrigin: string;
 const servers: Server[] = [];
+let scriptMode:
+    | "fetch"
+    | "xhr"
+    | "inline"
+    | "direct"
+    | "prompt"
+    | "late"
+    | "repeat"
+    | "early"
+    | "wrong"
+    | "offsite"
+    | "unlisted"
+    | undefined;
 let redirectStatus = 303;
 let denyEntry = false;
 let redirectIdentity = false;
@@ -130,6 +146,9 @@ beforeAll(async () => {
                     '<script src="/callback-script.js"></script>' +
                         (callbackPage === "timer" ? '<script src="/parser.js"></script>' : ""),
                 );
+            if (scriptMode === "inline")
+                return html(res, "<script>location.replace(" + JSON.stringify(appOrigin + "/protected") + ")</script>");
+            if (scriptMode) return redirect(res, appOrigin + "/protected", 303);
             if (redirectHops) return redirect(res, "/chain-1", 303);
             return redirect(res, "/protected", 303);
         }
@@ -145,7 +164,7 @@ beforeAll(async () => {
     });
     forbiddenOrigin = "http://127.0.0.1:" + (await listen(forbidden));
 
-    const certDir = mkdtempSync(join(tmpdir(), "veriq-sso-cert-"));
+    const certDir = mkdtempSync(join(tmpdir(), "veriq-login-cert-"));
     try {
         const certificate = join(certDir, "tls.pem");
         const key = join(certDir, "tls.key");
@@ -188,6 +207,7 @@ beforeAll(async () => {
                 for await (const chunk of req) body += String(chunk);
                 const values = new URLSearchParams(body);
                 if (values.get("user") === "tester" && values.get("password") === password) {
+                    if (scriptMode) return res.writeHead(200, { "content-type": "application/json" }).end("{}");
                     const encoded =
                         callbackLoginMaterial === "base64"
                             ? Buffer.from(password).toString("base64")
@@ -198,6 +218,39 @@ beforeAll(async () => {
                     return redirect(res, appOrigin + "/callback" + suffix, redirectStatus);
                 }
                 return res.writeHead(403).end();
+            }
+            if (scriptMode) {
+                const next =
+                    scriptMode === "offsite" ? forbiddenOrigin : scriptMode === "direct" ? appOrigin : identityOrigin;
+                const callback = next + (scriptMode === "wrong" ? "/unknown" : "/callback");
+                return html(
+                    res,
+                    `
+                    <label for="user"></label><input id="user" placeholder="Account">
+                    <input type="password" id="pass">
+                    <input id="challenge" ${scriptMode === "prompt" ? "" : "hidden"}>
+                    <div id="send"><span>Continue</span></div>
+                    <script>
+                    const mode = ${JSON.stringify(scriptMode)};
+                    function post() {
+                        const body = new URLSearchParams({user: user.value, password: pass.value});
+                        if (mode === "xhr") return new Promise(resolve => {
+                            const req = new XMLHttpRequest();
+                            req.open("POST", "/submit");
+                            req.onload = resolve;
+                            req.send(body);
+                        });
+                        return fetch("/submit", {method:"POST", body});
+                    }
+                    if (mode === "early") pass.oninput = post;
+                    send.onclick = async () => {
+                        await post();
+                        if (mode === "late") { challenge.hidden = false; return; }
+                        if (mode === "repeat") await post();
+                        location.replace(${JSON.stringify(callback)});
+                    };
+                    </script>`,
+                );
             }
             html(
                 res,
@@ -252,14 +305,16 @@ async function attempt({
     observation,
     afterLogin,
     configureContext,
+    runCase,
     apiOrigin = appOrigin,
 }: {
+    runCase?: (page: Page, execution: ExecutionSnapshotV1) => Promise<void>;
     configureContext?: (context: BrowserContext) => void;
     apiOrigin?: string;
     identities?: string[];
     loginPassword?: string;
-    stages?: BrowserSsoResultV1["stage"][];
-    observation?: ReturnType<typeof createSsoObservation>;
+    stages?: BrowserLoginResultV1["stage"][];
+    observation?: ReturnType<typeof createLoginObservation>;
     afterLogin?: (page: Page) => Promise<void>;
 } = {}) {
     const browserContext = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
@@ -280,10 +335,18 @@ async function attempt({
             callbackPath: "/callback",
             identityPath: "/me",
             identityPointer: "/identity",
-            usernameLabel: "Account",
-            passwordLabel: "Password",
-            submitName: "Sign in",
-        } satisfies BrowserSsoAuthConfigV1;
+            ...(scriptMode
+                ? {
+                      submitMode: "SCRIPT",
+                      ...(scriptMode === "direct" ? {} : { callbackOrigin: identityOrigin }),
+                      landingPath: "/protected",
+                      usernameLocator: { by: "placeholder", value: "Account" },
+                      passwordLocator: { by: "id", value: "pass" },
+                      submitLocator: { by: "id", value: "send" },
+                      challengeLocators: [{ by: "id", value: "challenge" }],
+                  }
+                : { usernameLabel: "Account", passwordLabel: "Password", submitName: "Sign in" }),
+        } satisfies BrowserLoginConfigV1;
         const role = {
             roleKey: "editor",
             authAdapterVersionId: adapterId,
@@ -317,12 +380,18 @@ async function attempt({
                 schemaVersion: "1.0",
                 baseURL: appOrigin,
                 apiBaseURL: apiOrigin,
-                allowedOrigins: [appOrigin, idpOrigin, ...(apiOrigin === appOrigin ? [] : [apiOrigin])],
+                allowedOrigins: [
+                    appOrigin,
+                    idpOrigin,
+                    ...(scriptMode && scriptMode !== "unlisted" ? [identityOrigin] : []),
+                    ...(apiOrigin === appOrigin ? [] : [apiOrigin]),
+                ],
                 locale: "en-US",
                 timezone: "UTC",
                 roles: [role],
             },
         } satisfies ExecutionSnapshotV1;
+        if (runCase) return await runCase(page, execution);
         const auth = await authenticateBusiness({
             page,
             execution,
@@ -333,11 +402,11 @@ async function attempt({
                     return { username: "tester", password: loginPassword };
                 },
             },
-            onSsoStage(stage) {
+            onLoginStage(stage) {
                 stages?.push(stage);
                 observation?.stage(stage);
             },
-            ...(observation ? { onSsoOriginDenied: observation.denied } : {}),
+            ...(observation ? { onLoginOriginDenied: observation.denied } : {}),
         });
         observation?.stage("AUTHENTICATED");
         await expect(page.locator("main").textContent()).resolves.toBe("Business page");
@@ -350,7 +419,88 @@ async function attempt({
     }
 }
 
-test("opens a fresh SSO login and verifies the application session in every attempt", async () => {
+test.each(["fetch", "late"] as const)("script login protects case events during %s", async (mode) => {
+    scriptMode = mode;
+    try {
+        await attempt({
+            async runCase(page, execution) {
+                const source = snapshot([{ id: "refresh", action: "reload" }], [], { roleKey: execution.roleKey });
+                source.workspaceId = execution.workspaceId;
+                const plan = analyze(rehash(source)).cases[0];
+                if (!plan) throw Error("PLAN_REQUIRED");
+                const events: unknown[] = [];
+                const result = await executeCase(plan, source, {
+                    page,
+                    execution: { ...execution, assetSourceHash: source.sourceHash, caseVersionId: plan.caseVersionId },
+                    datasetProtected: true,
+                    lifecycle: { authenticate: authenticateBusiness },
+                    credentials: { resolve: async () => ({ username: "tester", password }) },
+                    redact: (value) => value,
+                    onEvent: async (event) => {
+                        events.push(event);
+                    },
+                    emit: async (event) => {
+                        events.push(event);
+                    },
+                });
+                expect(result.authentication?.outcome).toBe(mode === "fetch" ? "PASSED" : "FAILED");
+                if (mode === "late") expect(result.authentication?.errorCode).toBe("SSO_CHALLENGE_REQUIRED");
+                else expect(result.businessOutcome).toBe("PASSED");
+                expect(events).toContainEqual(expect.objectContaining({ type: "CASE_FINISHED" }));
+                const eventsText = JSON.stringify(events);
+                expect(
+                    [password, "tester", "business=1", "test-credential", "flow=one"].some((v) =>
+                        eventsText.includes(v),
+                    ),
+                ).toBe(false);
+            },
+        });
+    } finally {
+        scriptMode = undefined;
+    }
+});
+
+test.each(["fetch", "xhr", "inline", "direct"] as const)(
+    "script login verifies the returned identity after %s",
+    async (mode) => {
+        received.length = 0;
+        scriptMode = mode;
+        try {
+            const observation = createLoginObservation(appOrigin, idpOrigin);
+            await expect(attempt({ observation })).resolves.toBe("tester");
+            const report = JSON.stringify(observation.report());
+            expect(report.includes(password) || report.includes("tester") || report.includes("business=1")).toBe(false);
+            expect(received.filter((r) => r.method === "POST")).toHaveLength(1);
+            expect(received.filter((r) => r.path === "/callback")).toHaveLength(1);
+            expect(received.filter((r) => r.path === "/me")).toHaveLength(1);
+        } finally {
+            scriptMode = undefined;
+        }
+    },
+);
+
+test.each(["prompt", "late", "early", "repeat", "wrong", "offsite", "unlisted"] as const)(
+    "script login stops at %s without starting identity verification",
+    async (mode) => {
+        received.length = 0;
+        scriptMode = mode;
+        try {
+            await expect(attempt()).rejects.toThrow(
+                mode === "prompt" || mode === "late" ? "SSO_CHALLENGE_REQUIRED" : "SSO_ORIGIN_NOT_ALLOWED",
+            );
+            expect(received.filter((r) => r.method === "POST")).toHaveLength(
+                ["early", "prompt", "unlisted"].includes(mode) ? 0 : 1,
+            );
+            expect(received.some((r) => r.path === "/me" || r.station === "FORBIDDEN" || r.path === "/unknown")).toBe(
+                false,
+            );
+        } finally {
+            scriptMode = undefined;
+        }
+    },
+);
+
+test("opens a fresh browser login and verifies the application session in every attempt", async () => {
     received.length = 0;
     redirectStatus = 303;
     denyEntry = false;
@@ -382,7 +532,7 @@ test("blocks an undeclared redirect before the receiving server gets a request",
 test("classifies a rejected login at the IdP and never verifies an application session", async () => {
     received.length = 0;
     denyEntry = false;
-    const stages: BrowserSsoResultV1["stage"][] = [];
+    const stages: BrowserLoginResultV1["stage"][] = [];
     await expect(attempt({ loginPassword: randomUUID(), stages })).rejects.toThrow("SSO_AUTHENTICATION_FAILED");
     expect(stages).toEqual(["IDP"]);
     expect(received.filter((r) => r.path === "/callback" || r.path === "/me")).toHaveLength(0);
@@ -392,7 +542,7 @@ test("requires the browser session to identify an explicitly allowed account", a
     received.length = 0;
     redirectStatus = 303;
     denyEntry = false;
-    const stages: BrowserSsoResultV1["stage"][] = [];
+    const stages: BrowserLoginResultV1["stage"][] = [];
     await expect(attempt({ identities: ["another-user"], stages })).rejects.toThrow("IDENTITY_NOT_ALLOWED");
     expect(stages).toEqual(["IDP", "CALLBACK", "IDENTITY"]);
     expect(received.filter((r) => r.path === "/me")).toHaveLength(1);
@@ -462,7 +612,7 @@ test.each(["gzip", "br"] as const)(
     async (encoding) => {
         redirectStatus = 303;
         denyEntry = false;
-        const observation = createSsoObservation(appOrigin, idpOrigin);
+        const observation = createLoginObservation(appOrigin, idpOrigin);
         onTestFailed(() => {
             console.error(observation.report());
         });
@@ -502,7 +652,7 @@ test("fails closed if an application response already has a different native egr
     }
 });
 
-test.each(["stun", "quic"] as const)("keeps native %s packets off the network after SSO", async (kind) => {
+test.each(["stun", "quic"] as const)("keeps native %s packets off the network after browser login", async (kind) => {
     redirectStatus = 303;
     denyEntry = false;
     const socket = createSocket("udp4");
@@ -699,7 +849,7 @@ test("completes authentication with 100 independent login stylesheets discovered
         release = resolve;
     });
     const seen = new Set<string>();
-    const observation = createSsoObservation(appOrigin, idpOrigin);
+    const observation = createLoginObservation(appOrigin, idpOrigin);
     onTestFailed(() => {
         console.error(observation.report());
     });
@@ -755,7 +905,7 @@ test("retains callback-page refresh and the final application-origin requirement
     try {
         callbackPage = "meta";
         received.length = 0;
-        const observation = createSsoObservation(appOrigin, idpOrigin);
+        const observation = createLoginObservation(appOrigin, idpOrigin);
         onTestFailed(() => {
             console.error(observation.report());
         });

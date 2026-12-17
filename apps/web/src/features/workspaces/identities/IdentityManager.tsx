@@ -22,7 +22,9 @@ import {
     validateSchema,
     type JsonObject,
     type AuthAdapterConfigV1,
-    type BrowserSsoAuthConfigV1,
+    type BrowserLoginConfigV1,
+    type BrowserLoginInputLocator,
+    type BrowserLoginSubmitLocator,
 } from "@veriq/contracts";
 import { DialogHeading, DialogActions, DialogSurface, Button, Section } from "@veriq/ui";
 import { Button as DialogButton, Field, Select, SelectItem } from "../../../components";
@@ -60,7 +62,15 @@ function parseAllowedIdentities(value: string) {
         .map((identity) => identity.trim())
         .filter(Boolean);
 }
-type AdapterForm = Omit<BrowserSsoAuthConfigV1, "kind"> & {
+type AdapterForm = Omit<
+    BrowserLoginConfigV1,
+    "kind" | "usernameLocator" | "passwordLocator" | "submitLocator" | "challengeLocators"
+> & {
+    usernameBy: BrowserLoginInputLocator["by"];
+    passwordBy: BrowserLoginInputLocator["by"];
+    submitBy: BrowserLoginSubmitLocator["by"];
+    challengeBy: BrowserLoginInputLocator["by"];
+    challengeValues: string;
     kind: AuthAdapterConfigV1["kind"];
     loginPath: string;
 };
@@ -68,16 +78,24 @@ type AdapterForm = Omit<BrowserSsoAuthConfigV1, "kind"> & {
  * The browser sign-in paths and form accessible names are used both to create adapters and to summarize versions;
  * the account and password are still written separately by the credential form.
  */
-const browserSsoFields = [
+const browserLoginFields = [
     { name: "entryPath", label: "Protected entry path" },
     { name: "idpOrigin", label: "IdP origin" },
     { name: "idpLoginPath", label: "IdP sign-in page path" },
     { name: "idpSubmitPath", label: "IdP form submission path" },
     { name: "callbackPath", label: "Application callback path" },
-    { name: "usernameLabel", label: "Username field label" },
-    { name: "passwordLabel", label: "Password field label" },
-    { name: "submitName", label: "Submit button name" },
 ] as const;
+
+const inputMethods = ["label", "id", "placeholder"] as const;
+const methodLabels = {
+    FORM: "Native form",
+    SCRIPT: "Script submission",
+    label: "Field label",
+    id: "Element ID",
+    placeholder: "Placeholder",
+    text: "Visible text",
+    button: "Button name",
+};
 
 function versionStatusLabel(revoked: boolean) {
     return revoked ? tx("REVOKED") : tx("Identity version: Active");
@@ -160,10 +178,50 @@ function AdapterDetails({
         { label: tx("Identity field path"), value: <code>{configuration.identityPointer}</code> },
         ...(configuration.kind === "HTTP_SESSION"
             ? [{ label: tx("登录路径 / Login path"), value: <code>{configuration.loginPath}</code> }]
-            : browserSsoFields.map(({ name, label }) => ({
-                  label: tx(label),
-                  value: <code>{configuration[name]}</code>,
-              }))),
+            : [
+                  ...browserLoginFields.map(({ name, label }) => ({
+                      label: tx(label),
+                      value: <code>{configuration[name]}</code>,
+                  })),
+                  { label: tx("Submission mode"), value: tx(methodLabels[configuration.submitMode ?? "FORM"]) },
+                  ...(
+                      [
+                          ["Callback origin", configuration.callbackOrigin],
+                          ["Landing path", configuration.landingPath],
+                          ["Username field label", configuration.usernameLabel],
+                          ["Password field label", configuration.passwordLabel],
+                          ["Submit button name", configuration.submitName],
+                      ] as const
+                  ).flatMap(([key, value]) => (value ? [{ label: tx(key), value: <code>{value}</code> }] : [])),
+                  ...(
+                      [
+                          ["Username locator", configuration.usernameLocator],
+                          ["Password locator", configuration.passwordLocator],
+                          ["Submit locator", configuration.submitLocator],
+                      ] as const
+                  ).flatMap(([key, spec]) =>
+                      spec
+                          ? [
+                                {
+                                    label: tx(key),
+                                    value: (
+                                        <code>
+                                            {tx(methodLabels[spec.by])} · {spec.value}
+                                        </code>
+                                    ),
+                                },
+                            ]
+                          : [],
+                  ),
+                  ...(configuration.challengeLocators ?? []).map((v, index) => ({
+                      label: tx("Challenge locator") + " " + (index + 1),
+                      value: (
+                          <code>
+                              {tx(methodLabels[v.by])} · {v.value}
+                          </code>
+                      ),
+                  })),
+              ]),
     ];
     return (
         <VersionDetailsDialog
@@ -395,10 +453,47 @@ function adapterConfiguration({
     identityPath,
     identityPointer,
     loginPath,
-    ...browserSso
+    usernameBy,
+    passwordBy,
+    submitBy,
+    challengeBy,
+    challengeValues,
+    submitMode,
+    usernameLabel = "",
+    passwordLabel = "",
+    submitName = "",
+    callbackOrigin,
+    landingPath,
+    ...browserLogin
 }: AdapterForm): AuthAdapterConfigV1 {
     if (kind === "HTTP_SESSION") return { kind, identityPath, identityPointer, loginPath };
-    if (kind === "BROWSER_SSO") return { kind, identityPath, identityPointer, ...browserSso };
+    if (kind === "BROWSER_SSO") {
+        const challengeLocators = challengeValues
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean)
+            .map((value) => ({ by: challengeBy, value }));
+        const legacy = usernameBy === "label" && passwordBy === "label" && submitBy === "button";
+        return {
+            kind,
+            identityPath,
+            identityPointer,
+            ...browserLogin,
+            ...(submitMode === "SCRIPT" ? { submitMode } : {}),
+            ...(callbackOrigin ? { callbackOrigin } : {}),
+            ...(landingPath ? { landingPath } : {}),
+            ...(legacy
+                ? { usernameLabel, passwordLabel, submitName }
+                : {
+                      usernameLocator: { by: usernameBy, value: usernameLabel },
+                      passwordLocator: { by: passwordBy, value: passwordLabel },
+                      submitLocator: { by: submitBy, value: submitName },
+                  }),
+            ...(challengeLocators.length
+                ? { challengeLocators: challengeLocators as NonNullable<BrowserLoginConfigV1["challengeLocators"]> }
+                : {}),
+        };
+    }
     return { kind, identityPath, identityPointer };
 }
 
@@ -520,6 +615,14 @@ function IdentityForms({
             idpLoginPath: "",
             idpSubmitPath: "",
             callbackPath: "",
+            submitMode: "FORM",
+            callbackOrigin: "",
+            landingPath: "",
+            usernameBy: "label",
+            passwordBy: "label",
+            submitBy: "button",
+            challengeBy: "id",
+            challengeValues: "",
             usernameLabel: "",
             passwordLabel: "",
             submitName: "",
@@ -531,11 +634,17 @@ function IdentityForms({
     const { reset: resetAuth } = auth;
     const [busy, setBusy] = useState(false);
     const [invalidAdapterFields, setInvalidAdapterFields] = useState<ReadonlySet<string>>(() => new Set());
-    const adapterField = (name: Exclude<keyof AdapterForm, "kind">, label: string, hint: string) => (
-        <Field key={name} label={tx(label)} hint={tx(hint)} invalid={invalidAdapterFields.has(name)} required>
+    const adapterField = (name: Exclude<keyof AdapterForm, "kind">, label: string, hint: string, required = true) => (
+        <Field
+            key={name}
+            label={tx(label)}
+            hint={tx(hint)}
+            invalid={invalidAdapterFields.has(name)}
+            required={required}
+        >
             <input
                 autoComplete="off"
-                required
+                required={required}
                 {...auth.register(name)}
                 onFocus={() =>
                     setInvalidAdapterFields((current) => {
@@ -546,6 +655,33 @@ function IdentityForms({
                 }
             />
         </Field>
+    );
+    const loginChoice = (
+        name: "submitMode" | "usernameBy" | "passwordBy" | "submitBy" | "challengeBy",
+        label: string,
+        values: readonly (keyof typeof methodLabels)[],
+    ) => (
+        <Controller
+            name={name}
+            control={auth.control}
+            render={({ field }) => (
+                <Field label={tx(label)} htmlFor={authTypeId + name} required>
+                    <Select
+                        id={authTypeId + name}
+                        value={field.value ?? ""}
+                        onValueChange={field.onChange}
+                        appearance="default-dropdown"
+                        required
+                    >
+                        {values.map((value) => (
+                            <SelectItem key={value} value={value}>
+                                {tx(methodLabels[value])}
+                            </SelectItem>
+                        ))}
+                    </Select>
+                </Field>
+            )}
+        />
     );
     const authSubmit = useRef<HTMLButtonElement>(null);
     const credentialSubmit = useRef<HTMLButtonElement>(null);
@@ -609,6 +745,9 @@ function IdentityForms({
     };
     const kind = credential.watch("kind"),
         authKind = auth.watch("kind");
+    const username = auth.watch("usernameBy") === "label" ? "Username field label" : "Username locator value";
+    const password = auth.watch("passwordBy") === "label" ? "Password field label" : "Password locator value";
+    const submit = auth.watch("submitBy") === "button" ? "Submit button name" : "Submit locator value";
     return (
         <section className="vq-identity-manager">
             {readOnly && <p>{tx("Archived Workspaces are read-only.")}</p>}
@@ -628,7 +767,20 @@ function IdentityForms({
                             onSubmit={auth.handleSubmit((data) => {
                                 const configuration = adapterConfiguration(data);
                                 const issues = validateSchema("AuthAdapterConfigV1", configuration);
-                                setInvalidAdapterFields(new Set(issues.map(({ path }) => path.slice(1))));
+                                const names = new Map([
+                                    ["usernameLocator", "usernameLabel"],
+                                    ["passwordLocator", "passwordLabel"],
+                                    ["submitLocator", "submitName"],
+                                    ["challengeLocators", "challengeValues"],
+                                ]);
+                                setInvalidAdapterFields(
+                                    new Set(
+                                        issues.map(({ path }) => {
+                                            const name = path.split("/")[1] ?? "";
+                                            return names.get(name) ?? name;
+                                        }),
+                                    ),
+                                );
                                 if (issues.length) return;
                                 run(authSubmit.current, tx("Create adapter version"), async () => {
                                     const saved = await adapter.createAdapter(configuration, scope);
@@ -671,9 +823,30 @@ function IdentityForms({
                                 adapterField("loginPath", "登录路径 / Login path", "Login path hint")}
                             {authKind === "BROWSER_SSO" && (
                                 <>
-                                    <p>{tx("Browser SSO setup hint")}</p>
-                                    {browserSsoFields.map(({ name, label }) =>
+                                    <p>{tx("Browser login setup hint")}</p>
+                                    {loginChoice("submitMode", "Submission mode", ["FORM", "SCRIPT"])}
+                                    {browserLoginFields.map(({ name, label }) =>
                                         adapterField(name, label, `${label} hint`),
+                                    )}
+                                    {adapterField("callbackOrigin", "Callback origin", "Callback origin hint", false)}
+                                    {adapterField(
+                                        "landingPath",
+                                        "Landing path",
+                                        "Landing path hint",
+                                        !!auth.watch("callbackOrigin"),
+                                    )}
+                                    {loginChoice("usernameBy", "Username locator", inputMethods)}
+                                    {adapterField("usernameLabel", username, username + " hint")}
+                                    {loginChoice("passwordBy", "Password locator", inputMethods)}
+                                    {adapterField("passwordLabel", password, password + " hint")}
+                                    {loginChoice("submitBy", "Submit locator", ["button", "id", "text"])}
+                                    {adapterField("submitName", submit, submit + " hint")}
+                                    {loginChoice("challengeBy", "Challenge locator", inputMethods)}
+                                    {adapterField(
+                                        "challengeValues",
+                                        "Challenge values",
+                                        "Challenge values hint",
+                                        false,
                                     )}
                                 </>
                             )}

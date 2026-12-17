@@ -1,10 +1,10 @@
 {
     "kind": "BROWSER_SSO",
     "entryPath": "/employees",
-    "idpOrigin": "https://idp.sso.test:8443",
+    "idpOrigin": "https://idp.login.test:8443",
     "idpLoginPath": "/login",
     "idpSubmitPath": "/session",
-    "callbackPath": "/sso/callback",
+    "callbackPath": "/login/callback",
     "identityPath": "/me",
     "identityPointer": "/id",
     "usernameLabel": "Username",

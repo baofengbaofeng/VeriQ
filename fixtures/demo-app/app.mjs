@@ -4,7 +4,7 @@ import { createServer as https } from "node:https";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { Store, Problem, check, text, object, digest, equal } from "./store.mjs";
-import { Sso } from "./sso.mjs";
+import { BrowserLogin } from "./browser-login.mjs";
 
 const files = new Map(
     [
@@ -44,12 +44,12 @@ function fixture(store, data, prepare) {
     );
     return store.prepare(data);
 }
-async function employee(ctx, { store, tokens, build, controls }, sso) {
+async function employee(ctx, { store, tokens, build, controls }, browserLogin) {
     const { req, res, url, cookies, body } = ctx;
     const path = url.pathname,
         q = url.searchParams;
     const identity = () => {
-        if (sso?.active(cookies)) return "editor";
+        if (browserLogin?.active(cookies)) return "editor";
         const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
         const index = tokens.findIndex((t) => equal(t, bearer) || equal(digest(t), cookies.demo_session));
         check(index >= 0, 401);
@@ -138,7 +138,7 @@ function handler(context, mode) {
             }
             const ctx = { req, res, url, cookies, body: Buffer.concat(chunks).toString() };
             if (mode === "identity") {
-                await context.sso.identity(ctx);
+                await context.browserLogin.identity(ctx);
                 return;
             }
             if (mode === "fixture")
@@ -146,9 +146,9 @@ function handler(context, mode) {
                     ["/me", "/prepare", "/query", "/cleanup", "/maintenance", "/build-info"].includes(url.pathname),
                     404,
                 );
-            const sso = mode === "business" ? context.sso : null;
-            if (sso?.entry(ctx)) return;
-            const result = await employee(ctx, context, sso);
+            const browserLogin = mode === "business" ? context.browserLogin : null;
+            if (browserLogin?.entry(ctx)) return;
+            const result = await employee(ctx, context, browserLogin);
             if (!res.writableEnded) res.end(JSON.stringify(result));
         } catch (error) {
             const status = error instanceof Problem ? error.status : error instanceof SyntaxError ? 400 : 500;
@@ -193,17 +193,25 @@ export async function start(env = process.env, controls, clock) {
         store.db.close();
     }
     try {
-        if (Object.keys(env).some((key) => key.startsWith("VERIQ_DEMO_SSO_"))) {
-            check(!tokens.includes(env.VERIQ_DEMO_SSO_PASSWORD));
-            const sso = new Sso(env, clock);
-            context.sso = sso;
-            const tls = { cert: readFileSync(env.VERIQ_DEMO_SSO_CERT), key: readFileSync(env.VERIQ_DEMO_SSO_KEY) };
-            await bind(sso.appPort, "business", "127.0.0.1", tls);
-            await bind(sso.idpPort, "identity", "127.0.0.1", {
-                cert: env.VERIQ_DEMO_SSO_IDP_CERT ? readFileSync(env.VERIQ_DEMO_SSO_IDP_CERT) : tls.cert,
-                key: env.VERIQ_DEMO_SSO_IDP_KEY ? readFileSync(env.VERIQ_DEMO_SSO_IDP_KEY) : tls.key,
+        if (Object.keys(env).some((key) => key.startsWith("VERIQ_DEMO_BROWSER_LOGIN_"))) {
+            check(!tokens.includes(env.VERIQ_DEMO_BROWSER_LOGIN_PASSWORD));
+            const browserLogin = new BrowserLogin(env, clock);
+            context.browserLogin = browserLogin;
+            const tls = {
+                cert: readFileSync(env.VERIQ_DEMO_BROWSER_LOGIN_CERT),
+                key: readFileSync(env.VERIQ_DEMO_BROWSER_LOGIN_KEY),
+            };
+            await bind(browserLogin.appPort, "business", "127.0.0.1", tls);
+            await bind(browserLogin.idpPort, "identity", "127.0.0.1", {
+                cert: env.VERIQ_DEMO_BROWSER_LOGIN_IDP_CERT
+                    ? readFileSync(env.VERIQ_DEMO_BROWSER_LOGIN_IDP_CERT)
+                    : tls.cert,
+                key: env.VERIQ_DEMO_BROWSER_LOGIN_IDP_KEY
+                    ? readFileSync(env.VERIQ_DEMO_BROWSER_LOGIN_IDP_KEY)
+                    : tls.key,
             });
-            if (env.VERIQ_DEMO_SSO_FIXTURE_PORT) await bind(Number(env.VERIQ_DEMO_SSO_FIXTURE_PORT), "fixture");
+            if (env.VERIQ_DEMO_BROWSER_LOGIN_FIXTURE_PORT)
+                await bind(Number(env.VERIQ_DEMO_BROWSER_LOGIN_FIXTURE_PORT), "fixture");
         } else await bind(Number(env.VERIQ_DEMO_PORT ?? 8090), "ordinary", env.VERIQ_DEMO_BIND);
         return { port: servers[0].address().port, close };
     } catch (error) {
