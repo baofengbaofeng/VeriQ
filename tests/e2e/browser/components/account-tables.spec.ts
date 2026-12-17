@@ -375,7 +375,10 @@ test("workspace identity tables search across pages without displaying credentia
     const adapterPages = page.getByRole("navigation", { name: "Adapter table pagination" });
     await adapterPages.getByRole("button", { name: "Next" }).click();
     await expect(adapterTable.locator("tbody tr")).toHaveCount(1);
-    await page.getByRole("searchbox", { name: "Search adapter versions" }).fill("/me10");
+    const adapterSearch = page.getByRole("searchbox", { name: "Search adapter versions" });
+    await expect(adapterSearch).toHaveAttribute("placeholder", "Search adapter versions");
+    await expect(page.locator(".vq-data-table-toolbar:visible .vq-field-hint")).toHaveCount(0);
+    await adapterSearch.fill("/me10");
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
     const credentials = page.getByRole("table", { name: "Credential version list" });
@@ -388,6 +391,8 @@ test("workspace identity tables search across pages without displaying credentia
     await credentialPages.getByRole("button", { name: "Next" }).click();
     await expect(credentials.locator("tbody tr")).toHaveCount(1);
     const credentialSearch = page.getByRole("searchbox", { name: "Search credential versions" });
+    await expect(credentialSearch).toHaveAttribute("placeholder", "Search credential versions");
+    await expect(page.locator(".vq-data-table-toolbar:visible .vq-field-hint")).toHaveCount(0);
     await credentialSearch.fill("sample_10");
     await expect(credentialPages.locator('[aria-current="page"]')).toHaveText("1");
     await expect(credentials.locator("tbody tr")).toHaveCount(1);

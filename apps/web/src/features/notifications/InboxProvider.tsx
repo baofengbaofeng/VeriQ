@@ -111,8 +111,9 @@ export function InboxProvider({
     const dismissAlert = useCallback((id: string) => {
         setQueue((current) => current && { ...current, pending: current.pending.filter((row) => row.id !== id) });
     }, []);
+    const overviewKey = [...inboxKey(owner), "overview", parentSignal ? "form" : "console"] as const;
     const overview = useQuery({
-        queryKey: [...inboxKey(owner), "overview", parentSignal ? "form" : "console"],
+        queryKey: overviewKey,
         queryFn: ({ signal: request }) =>
             notificationApi.overview(lifetime ? AbortSignal.any([request, lifetime]) : request, alertFloor(queue)),
         enabled: !!owner && !!lifetime,
@@ -194,6 +195,7 @@ export function InboxProvider({
         waiting: string,
         result: string,
         submit: (active: AbortSignal) => Promise<void>,
+        confirmed?: () => boolean,
     ) {
         if (!owner || !signal || signal.aborted || mutation.current === signal) return;
         mutation.current = signal;
@@ -207,6 +209,10 @@ export function InboxProvider({
             signal.throwIfAborted();
             await cache.invalidateQueries({ queryKey: inboxKey(owner) }, { throwOnError: true });
             signal.throwIfAborted();
+            if (confirmed && !confirmed()) {
+                feedback.complete("failure", tx("Some notifications are still unread. Try again."));
+                return;
+            }
             feedback.complete("success", tx(result));
         } catch (error) {
             if (!signal.aborted) {
@@ -235,9 +241,37 @@ export function InboxProvider({
     async function markAll(trigger: HTMLElement, current: InboxPage) {
         const through = current.readThrough;
         if (!through || !current.unreadCount) return;
-        await mutate(trigger, "Marking notifications as read…", "Notifications marked as read.", async (active) => {
-            await notificationApi.readAll(through, parentSignal ? AbortSignal.any([active]) : active);
-        });
+        const currentPages = () =>
+            cache
+                .getQueriesData<InboxPage>({
+                    queryKey: [...inboxKey(owner), "page"],
+                    type: "active",
+                })
+                .flatMap(([, page]) => (page ? [page] : []));
+        const original = new Set(
+            [current, ...currentPages()].flatMap((page) =>
+                page.items.filter((row) => !row.readAt).map((row) => row.id),
+            ),
+        );
+        await mutate(
+            trigger,
+            "Marking notifications as read…",
+            "Notifications marked as read.",
+            async (active) => {
+                await notificationApi.readAll(through, parentSignal ? AbortSignal.any([active]) : active);
+            },
+            () => {
+                // A 200 response can be a no-op. Verify the refreshed receipts, including the
+                // visible page, while allowing new deliveries after the clicked watermark.
+                const refreshed = cache.getQueryData<Awaited<ReturnType<typeof notificationApi.overview>>>(overviewKey);
+                if (!refreshed) return false;
+                return [refreshed.head, ...currentPages()].every(
+                    (page) =>
+                        !(page.readThrough === through && page.unreadCount > 0) &&
+                        !page.items.some((row) => !row.readAt && original.has(row.id)),
+                );
+            },
+        );
     }
 
     // After accepting, re-read the member directory and inbox; without authorization, the workspace's existing

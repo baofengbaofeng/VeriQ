@@ -4,9 +4,12 @@ use super::*;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use run_query::{FINAL_ATTEMPTS, FINISHED, OUTCOME};
 
-// Each origin probes its own unique key before the bounded delivery merge.
+// Assign the entire eligible snapshot in a single statement. A per-request LIMIT here
+// would leave old messages to be delivered above the user's read watermark on refresh.
 fn due() -> String {
-    format!("WITH due AS (
+    format!("INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,
+        link_id,turn_id,assistant_turn_id,run_id,occurred_at,created_by,updated_by)
+WITH due AS (
  SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS assistant_turn_id,NULL AS run_id,l.created_at AS happened
  FROM access_links l JOIN accounts a ON l.email=a.email
  WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
@@ -34,8 +37,10 @@ fn due() -> String {
  AND (k.kind='RUN_STARTED' OR ({FINISHED}))
  AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=m.account_id AND n.kind=k.kind AND n.run_id=r.id)
 )
-SELECT d.* FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
-ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id LIMIT 100")
+SELECT UUID(),?,d.workspace_id,
+    ? + ROW_NUMBER() OVER (ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id),
+    kind,link_id,turn_id,assistant_turn_id,run_id,happened,?,?
+FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0")
 }
 
 async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
@@ -43,39 +48,32 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
     // cannot insert an unseen item below an already issued read watermark.
     query("INSERT INTO notification_cursors(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=notification_cursors.id")
         .bind(uid).bind(uid).bind(uid).execute(&mut *db).await?;
-    let mut position: i64 =
+    let cursor: i64 =
         query_scalar("SELECT through_seq FROM notification_cursors WHERE account_id=? FOR UPDATE")
             .bind(uid)
             .fetch_one(&mut *db)
             .await?;
-    let rows = query(&due())
+    // A restored or lagging cursor must never exclude receipts already in the list.
+    let last: Option<i64> =
+        query_scalar("SELECT MAX(sequence_no) FROM account_notifications WHERE account_id=?")
+            .bind(uid)
+            .fetch_one(&mut *db)
+            .await?;
+    let start = cursor.max(last.unwrap_or(0));
+    let inserted = query(&due())
         .bind(uid)
         .bind(uid)
         .bind(uid)
         .bind(uid)
-        .fetch_all(&mut *db)
-        .await?;
-    if !rows.is_empty() {
-        let mut batch = sqlx::QueryBuilder::<sqlx::MySql>::new(
-            "INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,link_id,turn_id,assistant_turn_id,run_id,occurred_at,created_by,updated_by) ",
-        );
-        batch.push_values(rows, |mut fields, row| {
-            position += 1;
-            fields
-                .push_bind(id())
-                .push_bind(uid)
-                .push_bind(row.get::<i64, _>("workspace_id"))
-                .push_bind(position)
-                .push_bind(row.get::<String, _>("kind"))
-                .push_bind(row.get::<Option<i64>, _>("link_id"))
-                .push_bind(row.get::<Option<i64>, _>("turn_id"))
-                .push_bind(row.get::<Option<i64>, _>("assistant_turn_id"))
-                .push_bind(row.get::<Option<i64>, _>("run_id"))
-                .push_bind(row.get::<PlainDateTime, _>("happened"))
-                .push_bind(uid)
-                .push_bind(uid);
-        });
-        batch.build().execute(&mut *db).await?;
+        .bind(uid)
+        .bind(start)
+        .bind(uid)
+        .bind(uid)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    let position = start + inserted as i64;
+    if position != cursor {
         query("UPDATE notification_cursors SET through_seq=? WHERE account_id=?")
             .bind(position)
             .bind(uid)
@@ -255,7 +253,7 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     .fetch_all(&mut *db)
     .await?;
     let through: Option<String> = query_scalar(
-        "SELECT public_id FROM account_notifications WHERE account_id=? AND sequence_no=?",
+        "SELECT public_id FROM account_notifications WHERE account_id=? AND sequence_no<=? ORDER BY sequence_no DESC LIMIT 1",
     )
     .bind(uid)
     .bind(position)

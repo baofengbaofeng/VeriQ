@@ -33,14 +33,17 @@ export function TopPopover({
                     className="vq-popover-position"
                     side="top"
                     sideOffset={8}
+                    arrowPadding={8}
                     collisionPadding={12}
                     collisionAvoidance={{ side: "none", align: "shift" }}
                 >
                     <Popover.Popup className="vq-top-popover">
                         <Popover.Arrow className="vq-popover-arrow" />
+                        <div className="vq-popover-header">
+                            <Popover.Title>{title}</Popover.Title>
+                        </div>
                         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus allows keyboard scrolling of long messages. */}
                         <div className="vq-popover-scroll" tabIndex={0}>
-                            <Popover.Title>{title}</Popover.Title>
                             {children}
                         </div>
                     </Popover.Popup>

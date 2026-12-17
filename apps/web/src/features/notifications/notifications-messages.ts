@@ -31,6 +31,10 @@ export const notificationMessages = {
     "View report": ["查看报告", "View report"],
     "Mark all as read": ["全部已读", "Mark all as read"],
     "Marking notifications as read…": ["正在标记通知为已读…", "Marking notifications as read…"],
+    "Some notifications are still unread. Try again.": [
+        "部分消息仍未读，请重试。",
+        "Some notifications are still unread. Try again.",
+    ],
     "Notifications marked as read.": ["通知已标记为已读。", "Notifications marked as read."],
     "Accepting invitation…": ["正在接受邀请…", "Accepting invitation…"],
     "Invitation accepted.": ["已接受邀请。", "Invitation accepted."],

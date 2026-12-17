@@ -124,3 +124,62 @@ async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyho
     assert!(app.inbox_signals.0.lock().unwrap().is_empty());
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn one_watermark_covers_the_backlog_but_not_later_replies() -> anyhow::Result<()> {
+    let f = Fixture::open().await?;
+    let mut tx = f.pool.begin().await?;
+    let conversation = query(
+        "INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by)
+        VALUES(?,UUID(),'bulk read',?,?)",
+    )
+    .bind(f.w)
+    .bind(f.uid)
+    .bind(f.uid)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    let replies = "INSERT INTO turns(workspace_id,public_id,conversation_id,request_key,digest,purpose,prompt,answer,state,deadline,created_by,updated_by)
+        WITH RECURSIVE series(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM series WHERE i<?)
+        SELECT ?,UUID(),?,UUID(),UNHEX(SHA2(UUID(),256)),'CHAT','question','reply','COMPLETED',UTC_TIMESTAMP(6),?,? FROM series";
+    query(replies)
+        .bind(251)
+        .bind(f.w)
+        .bind(conversation)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *tx)
+        .await?;
+    let through = deliver(&mut tx, f.uid).await.unwrap();
+    assert_eq!(through, 251);
+    assert_eq!(stats(&mut tx, f.uid, through).await.unwrap().1, 251);
+    // A stale cursor used to return the wrong readThrough despite a correct unread count.
+    query("UPDATE notification_cursors SET through_seq=1 WHERE account_id=?")
+        .bind(f.uid)
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(deliver(&mut tx, f.uid).await.unwrap(), through);
+    query(replies)
+        .bind(1)
+        .bind(f.w)
+        .bind(conversation)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *tx)
+        .await?;
+    let next = deliver(&mut tx, f.uid).await.unwrap();
+    assert_eq!(next, through + 1);
+    assert_eq!(mark_through(&mut tx, f.uid, through).await.unwrap(), 251);
+    assert_eq!(mark_through(&mut tx, f.uid, through).await.unwrap(), 0);
+    assert_eq!(stats(&mut tx, f.uid, next).await.unwrap().1, 1);
+    let unread: i64 = query_scalar(
+        "SELECT sequence_no FROM account_notifications WHERE account_id=? AND read_at IS NULL",
+    )
+    .bind(f.uid)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(unread, next);
+    tx.rollback().await?;
+    Ok(())
+}

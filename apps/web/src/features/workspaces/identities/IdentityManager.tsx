@@ -863,7 +863,6 @@ function IdentityForms({
                             label={tx("Authentication adapter versions")}
                             view={adapterTable}
                             searchLabel={tx("Search adapter versions")}
-                            searchHint={tx("Adapter search guidance")}
                             paginationLabel={tx("Adapter table pagination")}
                             busy={busy || adapters.isFetching || adapters.isError}
                             exportColumns={[
@@ -1160,7 +1159,6 @@ function IdentityForms({
                             label={tx("Credential version list")}
                             view={credentialTable}
                             searchLabel={tx("Search credential versions")}
-                            searchHint={tx("Credential search guidance")}
                             paginationLabel={tx("Credential table pagination")}
                             busy={busy || credentials.isFetching || credentials.isError}
                             exportColumns={[

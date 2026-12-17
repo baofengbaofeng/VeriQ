@@ -128,13 +128,21 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     await expect(table.getByRole("button", { name: "跳转", exact: true })).toHaveCount(2);
     const tableReply = table.getByRole("row").filter({ hasText: sessionTitle });
     await tableReply.locator(".vq-message-trigger").hover();
+    const title = page.locator(".vq-popover-header").getByRole("heading");
+    await expect(title).toHaveText("Agent 回复");
+    await expect(title).toHaveCSS("font-size", "16px");
     const popup = page.locator(".vq-popover-scroll");
+    await expect(popup).toHaveCSS("font-size", "14px");
+    await expect(popup).toContainText(workspaceName + " · " + sessionTitle);
     await expect(popup.locator("strong")).toHaveText("Formatted");
     await expect(popup).toContainText("Last paragraph");
     expect(await popup.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await popup.hover();
+    const titleBeforeScroll = await title.boundingBox();
     await page.mouse.wheel(0, 200);
     await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await expect(title).toBeInViewport();
+    expect(await title.boundingBox()).toEqual(titleBeforeScroll);
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
     await expect(tableReply.getByText("未读", { exact: true })).toBeVisible();
@@ -227,7 +235,11 @@ test("the account item opens the notification list directly and restores focus o
     await expect(summary.locator("[title]")).toHaveCount(0);
     await expect(summary.getByRole("button")).toHaveAccessibleName(englishSummary);
     await summary.hover();
-    await expect(page.locator(".vq-top-popover")).toContainText(englishSummary);
+    const popover = page.locator(".vq-top-popover");
+    await expect(popover.getByRole("heading")).toHaveText("Plan run finished");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveText(englishSummary);
+    await expect(popover.locator(".vq-popover-header")).toHaveCSS("padding", "12px 20px");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("padding", "20px");
     await page.keyboard.press("Escape");
     await expect(summary).toHaveText(englishSummary);
     await expect(summary).toHaveCSS("text-overflow", "ellipsis");
@@ -240,6 +252,13 @@ test("the account item opens the notification list directly and restores focus o
     await expect(
         localizedTable.getByText("【Notification workspace】Earlier run（通过）", { exact: true }),
     ).toBeVisible();
+    await localizedTable.getByRole("columnheader").first().hover();
+    await localizedTable.locator(".vq-message-trigger").hover();
+    await expect(popover.getByRole("heading")).toHaveText("计划运行已结束");
+    await expect(popover).toHaveCSS("background-color", "rgb(30, 38, 53)");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveText("【Notification workspace】Earlier run（通过）");
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
     const localizedReport = localizedTable.getByRole("button", {
         name: "跳转",
         exact: true,
@@ -311,6 +330,58 @@ test("invitation expiry refreshes only the open list while the account overview 
     expired = false;
     await openNotifications(page);
     await expect(accept).toBeVisible();
+});
+
+test("mark all checks the original unread rows even when the write returns HTTP 200", async ({ page }) => {
+    await shellFixture(page, []);
+    const row = {
+        id: randomUUID(),
+        kind: "RUN_STARTED",
+        workspaceId: randomUUID(),
+        workspaceName: "Inbox workspace",
+        runId: randomUUID(),
+        planName: "Unchanged plan",
+        occurredAt: stamp,
+        readAt: null as string | null,
+        outcome: null,
+    };
+    let writes = 0;
+    await page.route("**/api/v1/notifications?*", (route) => {
+        const unread = row.readAt ? 0 : 1;
+        const overview = new URL(route.request().url()).searchParams.has("deliveryOrder");
+        const items = overview && !unread ? [] : [row];
+        return route.fulfill({
+            json: {
+                items,
+                page: 1,
+                size: 10,
+                total: items.length,
+                totalPages: items.length,
+                readThrough: row.id,
+                deliveryThrough: "1",
+                unreadCount: unread,
+            },
+        });
+    });
+    await page.route("**/api/v1/notifications/read-all", (route) => {
+        expect(route.request().postDataJSON()).toEqual({ through: row.id });
+        if (++writes === 2) row.readAt = stamp; // another tab completed the write
+        return route.fulfill({ json: { updated: 0 } });
+    });
+    await page.goto("/notifications");
+    const markAll = page.getByRole("button", { name: "Mark all as read", exact: true });
+    await expect(page.getByRole("cell", { name: "Unread", exact: true })).toBeVisible();
+    await markAll.click();
+    await expect(page.locator(".vq-operation-result")).toHaveAttribute("data-result", "failure");
+    await page.getByRole("dialog").getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("cell", { name: "Unread", exact: true })).toBeVisible();
+    await markAll.click();
+    await expect(page.locator(".vq-operation-result")).toHaveAttribute("data-result", "success");
+    await page.getByRole("dialog").getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("cell", { name: "Read", exact: true })).toBeVisible();
+    await expect(markAll).toBeDisabled();
+    await expect(page.locator(".vq-notification-dot")).toHaveCount(0);
+    expect(writes).toBe(2);
 });
 
 test("marking all as read keeps notices arriving behind the inbox watermark unread", async ({ page }) => {

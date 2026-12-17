@@ -38,6 +38,7 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
     };
     const notices = [local, foreign, invite];
     let deny = false;
+    let allRead = false;
     const calls: { method: string; path: string; body: unknown; origin?: string }[] = [];
     await page.exposeFunction(
         "inboxTestCall",
@@ -49,9 +50,11 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
                 if (deny) return "DENIED";
                 const query = new URLSearchParams(path.split("?")[1]);
                 const page = Number(query.get("page"));
+                const items = page > 1 ? [{ ...local, planName: page === 2 ? "older" : "oldest" }] : notices;
+                const visible = allRead ? items.map((row) => ({ ...row, readAt: stamp })) : items;
                 return {
-                    items: page > 1 ? [{ ...local, planName: page === 2 ? "older" : "oldest" }] : notices,
-                    unreadCount: 3,
+                    items: allRead && query.has("unread") ? [] : visible,
+                    unreadCount: allRead ? 0 : 3,
                     readThrough: "known-watermark",
                     page,
                     size: Number(query.get("size")),
@@ -59,7 +62,10 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
                     totalPages: 3,
                 };
             }
-            if (path === "/notifications/read-all") return { updated: 3 };
+            if (path === "/notifications/read-all") {
+                allRead = true;
+                return { updated: 3 };
+            }
             for (const notice of notices) {
                 const item = `/notifications/${notice.id}`;
                 if (path === item || path === `${item}/read`) return { ...notice, readAt: stamp };
@@ -89,8 +95,12 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
     await page.getByRole("link", { name: "Back to notifications" }).click();
     await table.getByRole("button", { name: "Accept invitation", exact: true }).click();
     await page.getByRole("dialog").getByRole("button").last().click();
-    await page.getByRole("button", { name: "Mark all as read" }).click();
+    const markAll = page.getByRole("button", { name: "Mark all as read" });
+    await markAll.click();
+    await expect(page.locator(".vq-operation-result")).toHaveAttribute("data-result", "success");
     await page.getByRole("dialog").getByRole("button").last().click();
+    await expect(markAll).toBeDisabled();
+    await expect(table.getByRole("cell", { name: "Read", exact: true })).toHaveCount(3);
     const writes = calls.filter((call) => call.method === "POST");
     expect(writes.map((call) => [call.path, call.origin, call.body])).toEqual([
         [`/notifications/${foreign.id}/read`, undefined, {}],

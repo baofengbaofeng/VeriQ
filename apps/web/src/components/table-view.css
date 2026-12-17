@@ -498,13 +498,3 @@ th[aria-sort="ascending"] .vq-sort-header svg,
 th[aria-sort="descending"] .vq-sort-header svg {
     color: var(--color-brand-500, #465fff);
 }
-
-.vq-table-search-field {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-}
-.vq-data-table-toolbar:has(.vq-table-search-field),
-.vq-data-table-controls:has(.vq-table-search-field) {
-    align-items: start;
-}

@@ -12,7 +12,19 @@ impl Fixture {
     pub async fn open() -> anyhow::Result<Self> {
         let url = std::env::var("VERIQ_TEST_DATABASE_URL")?;
         anyhow::ensure!(url.ends_with("_test"));
-        let pool = MySqlPool::connect(&url).await?;
+        // Match the control API pool. MySQL's default REPEATABLE READ takes gap
+        // locks during INSERT ... SELECT, even across unrelated test accounts.
+        let pool = MySqlPoolOptions::new()
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    query("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                        .execute(conn)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect(&url)
+            .await?;
         let mut db = pool.begin().await?;
         let uid=query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),CONCAT(UUID(),'@example.test'),'test')")
             .execute(&mut *db).await?.last_insert_id() as i64;

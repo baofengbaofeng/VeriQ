@@ -1,40 +1,90 @@
 .vq-popover-position {
     z-index: 1200;
+    isolation: isolate;
 }
+
+/* TailAdmin Default Popover, top placement. Keep the header visible while the body scrolls. */
 .vq-top-popover {
+    display: flex;
+    flex-direction: column;
     width: min(390px, calc(100vw - 24px));
-    background: var(--vq-surface);
-    color: var(--vq-secondary);
+    max-block-size: min(360px, var(--available-height));
+    background: #fff;
     border-radius: 12px;
     box-shadow:
         0 4px 8px -2px rgb(16 24 40 / 10%),
-        0 2px 4px -2px rgb(16 24 40 / 8%);
+        0 2px 4px -2px rgb(16 24 40 / 6%);
+    text-align: start;
+    transform-origin: var(--transform-origin);
 }
-[data-theme="dark"] .vq-top-popover {
-    background: #1e2635;
+.vq-popover-header {
+    flex: none;
+    padding: 12px 20px;
+    border-radius: 12px 12px 0 0;
+    border-bottom: 1px solid oklch(92.8% 0.006 264.531);
+    background: oklch(96.7% 0.003 264.542);
+}
+.vq-popover-header > h2 {
+    margin: 0;
+    color: oklch(27.8% 0.033 256.848);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
 }
 .vq-popover-scroll {
-    box-sizing: border-box;
-    padding: 16px 20px;
-    max-block-size: min(360px, var(--available-height));
+    min-block-size: 0;
+    padding: 20px;
     overflow: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
     white-space: normal;
+    color: oklch(55.1% 0.027 264.364);
+    font-size: 14px;
+    line-height: 20px;
 }
-.vq-popover-scroll > h2 {
-    font-size: inherit;
-    margin: 0 0 8px;
-    font-weight: 600;
+.vq-popover-scroll > * + * {
+    margin-block-start: 12px;
+}
+.vq-popover-scroll :is(.vq-agent-md, p) {
+    color: inherit;
+    line-height: inherit;
 }
 .vq-popover-scroll :is(pre, table) {
     max-width: 100%;
     overflow: auto;
 }
 .vq-popover-arrow {
-    bottom: -5px;
+    bottom: -6px;
     width: 12px;
-    height: 12px;
+    height: 6px;
     background: inherit;
-    transform: rotate(45deg);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+[data-theme="dark"] .vq-top-popover {
+    background: #1e2635;
+}
+[data-theme="dark"] .vq-popover-header {
+    border-color: oklch(27.8% 0.033 256.848);
+    background: oklch(27.8% 0.033 256.848);
+}
+[data-theme="dark"] .vq-popover-header > h2 {
+    color: rgb(255 255 255 / 90%);
+}
+[data-theme="dark"] .vq-popover-scroll {
+    color: oklch(70.7% 0.022 261.325);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .vq-top-popover {
+        transition:
+            opacity 100ms,
+            transform 100ms;
+    }
+    .vq-top-popover[data-starting-style] {
+        transform: translateY(8px) scale(0.95);
+        opacity: 0;
+    }
+    .vq-top-popover[data-ending-style] {
+        transform: scale(0.95);
+        opacity: 0;
+    }
 }

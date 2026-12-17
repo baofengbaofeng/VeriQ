@@ -11,7 +11,6 @@ import {
     Fragment,
     isValidElement,
     useContext,
-    useId,
     useLayoutEffect,
     useRef,
     type HTMLAttributes,
@@ -289,7 +288,6 @@ export function DataTable<Row>({
     label,
     view,
     searchLabel,
-    searchHint,
     searchMaxLength = 254,
     exportColumns,
     exportAllowed = true,
@@ -306,7 +304,6 @@ export function DataTable<Row>({
     label: string;
     view?: TableDataView<Row>;
     searchLabel?: string;
-    searchHint?: string;
     searchMaxLength?: number;
     exportColumns?: readonly TableExportColumn<Row>[];
     exportAllowed?: boolean;
@@ -347,13 +344,7 @@ export function DataTable<Row>({
         count: count === undefined ? undefined : format.format(count),
     };
     const search = searchLabel && (
-        <TableSearch
-            hint={searchHint}
-            label={searchLabel}
-            value={view.search}
-            onChange={view.setSearch}
-            maxLength={searchMaxLength}
-        />
+        <TableSearch label={searchLabel} value={view.search} onChange={view.setSearch} maxLength={searchMaxLength} />
     );
     const size = (
         <div className="vq-data-table-size">
@@ -466,7 +457,6 @@ export function TableBody({
  * icon and input styling, so multi-table pages can distinguish their search fields.
  */
 export function TableSearch({
-    hint,
     label,
     value,
     onChange,
@@ -476,10 +466,8 @@ export function TableSearch({
     value: string;
     onChange: (value: string) => void;
     maxLength?: number;
-    hint?: string;
 }) {
-    const hintId = useId();
-    const control = (
+    return (
         <div className="vq-user-search">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
@@ -487,7 +475,6 @@ export function TableSearch({
             </svg>
             <input
                 type="search"
-                aria-describedby={hint ? hintId : undefined}
                 aria-label={label}
                 placeholder={label}
                 value={value}
@@ -495,16 +482,6 @@ export function TableSearch({
                 onChange={(event) => onChange(event.currentTarget.value)}
             />
         </div>
-    );
-    return hint ? (
-        <div className="vq-table-search-field">
-            {control}
-            <span className="vq-field-hint" id={hintId}>
-                {hint}
-            </span>
-        </div>
-    ) : (
-        control
     );
 }
 
